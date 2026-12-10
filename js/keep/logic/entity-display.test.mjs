@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/entity-display.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { entityCategory, entitySubtype, entityColorSuffix, entityRelStyleKey, entityAvatarIcon, entityMapSub, entityIndustry } from "./entity-display.js";
+import { entityCategory, entitySubtype, entityColorSuffix, entityRelStyleKey, entityAvatarIcon, entityMapSub, entityIndustry, isIndividual } from "./entity-display.js";
 
 test("entityIndustry returns the business industry, empty otherwise", () => {
   assert.equal(entityIndustry({ kind: "business", subtype: "LLC", industry: "Media" }), "Media");
@@ -56,4 +56,12 @@ test("entityMapSub: UBO for the account holder, subtype/role for everyone else",
   assert.equal(entityMapSub({ kind: "person", subtype: "Spouse" }), "Spouse");
   assert.equal(entityMapSub({ kind: "business", subtype: "LLC" }), "LLC");
   assert.equal(entityMapSub({ kind: "person", sub: "Business partner" }), "Business partner"); // map-node shape
+});
+
+test("isIndividual is true for the client (personal) and named people only", () => {
+  assert.equal(isIndividual({ kind: "personal" }), true);
+  assert.equal(isIndividual({ kind: "person" }), true);
+  assert.equal(isIndividual({ kind: "business" }), false);
+  assert.equal(isIndividual({ kind: "trust" }), false);
+  assert.equal(isIndividual({}), false);
 });

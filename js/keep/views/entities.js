@@ -5,10 +5,9 @@
 // chrome from shell.js. Public: renderKeepEntityList/Grid/Entities/Entity.
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { s } from "../../svg.js";
 import { assetStatus, entitySummary } from "../logic/analysis.js";
 import { parsePct } from "../logic/ownership.js";
-import { entityCategory, entitySubtype, entityColorSuffix as colorSuffix, entityIndustry } from "../logic/entity-display.js";
+import { entityCategory, entitySubtype, entityColorSuffix as colorSuffix, entityIndustry, isIndividual } from "../logic/entity-display.js";
 import { relationshipMap, relToolbar } from "./relmap-view.js";
 import { fetchRules, getEntities, getEntity, getMapData } from "../../supabase.js";
 import {
@@ -31,6 +30,18 @@ function entitiesToggle(active) {
     // Fourth: jump to the account's own (logged-in) entity — the ultimate beneficial owner.
     seg("UBO", "user", "#/keep/entity", "owner", "Ultimate beneficial owner"),
   ]);
+}
+
+// The top of every Entities view (Rows, Cards, Relationships): back row,
+// heading, the view switcher and the privacy row, so the three cannot drift.
+function entitiesHead(active) {
+  return [
+    originBackRow(),
+    el("h1", { class: "k-h1", text: "Entities" }),
+    el("p", { class: "k-sub", text: "You, your businesses, and your trusts — the owners of the assets in your account." }),
+    entitiesToggle(active),
+    entitiesPrivacyRow(),
+  ];
 }
 
 // Total insured/estimated value across an entity's assets.
@@ -214,7 +225,7 @@ function enableCardDrag(grid, saveRoot) {
 // Cards are grouped into type rows in a fixed order: Individuals, then
 // Businesses, then Trusts. Each row scrolls horizontally if it overflows.
 const CARD_GROUPS = [
-  { title: "Individuals", match: (e) => e.kind === "personal" || e.kind === "person" },
+  { title: "Individuals", match: isIndividual },
   { title: "Businesses", match: (e) => e.kind === "business" },
   { title: "Trusts", match: (e) => e.kind === "trust" },
 ];
@@ -264,11 +275,7 @@ async function renderEntityCollection(layout) {
   ]);
 
   const view = page("list", [
-    originBackRow(),
-    el("h1", { class: "k-h1", text: "Entities" }),
-    el("p", { class: "k-sub", text: "You, your businesses, and your trusts — the owners of the assets in your account." }),
-    entitiesToggle(layout),
-    entitiesPrivacyRow(),
+    ...entitiesHead(layout),
     entities.length ? el("div", {}, [stats, body]) : el("div", { class: "k-empty", text: "No entities yet — use New entity to add one." }),
   ]);
   mount(view);
@@ -284,11 +291,7 @@ export function renderKeepEntities() {
   const tools = relToolbar(drawMap, host);
   drawMap();
   const view = page("list", [
-    originBackRow(),
-    el("h1", { class: "k-h1", text: "Entities" }),
-    el("p", { class: "k-sub", text: "You, your businesses, and your trusts — the owners of the assets in your account." }),
-    entitiesToggle("map"),
-    entitiesPrivacyRow(),
+    ...entitiesHead("map"),
     tools,
     host,
     el("p", { class: "k-relcaption", text: "Each arrow points from an owner to what it owns; the bar on an entity shows its ownership split, coloured by owner type (blue people, red businesses, amber trusts). Use the controls above to re-orient, regroup, focus on one entity, or declutter. Drag anywhere to move the map; tap an entity you manage to open it." }),

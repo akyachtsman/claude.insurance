@@ -8,13 +8,12 @@
 import { el } from "../../dom.js";
 import { go, previousRoute } from "../../main.js";
 import { icon } from "../../icons.js";
-import { s } from "../../svg.js";
-import { ASSET_META } from "../logic/asset-meta.js";
-import { policyKind, policyType, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
+import { assetMeta } from "../logic/asset-meta.js";
+import { policyKind, policyType, policyRows, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
 import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { buildPdf, docLines, docName } from "../logic/docfile.js";
 import { REQUEST_STAGES, stageInfo } from "../logic/requests.js";
-import { entityColorSuffix as colorSuffix, entityAvatarIcon } from "../logic/entity-display.js";
+import { entityColorSuffix as colorSuffix, entityAvatarIcon, isIndividual } from "../logic/entity-display.js";
 import { getUser, getEntities, getEntity, getPrefs, savePrefs, signOut } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
@@ -107,8 +106,7 @@ function buildReminderSettings() {
     persist();
   });
 
-  return el("div", { class: "k-grp" }, [
-    el("div", { class: "k-grp__h" }, [icon("bell", { size: 15 }), el("span", { text: "Renewal reminders" })]),
+  return detailGroup("bell", "Renewal reminders", [
     el("div", { class: "k-setrow" }, [
       el("div", {}, [el("div", { class: "k-setrow__t", text: "Email reminders" }), el("div", { class: "k-setrow__s", text: "Get an email before each policy renews" })]),
       sw,
@@ -123,6 +121,38 @@ function buildReminderSettings() {
 }
 
 // ── small helpers ────────────────────────────────────────────────────────────
+// Put a submit or action button into its busy state ("Adding…", "Saving…") and
+// return a function that puts it back. The label is the button's first <span>,
+// and the idle text is read from it, so a caller cannot restore a different
+// label from the one it started with.
+function setButtonBusy(btn, busyLabel) {
+  const label = btn.querySelector("span");
+  const idle = label.textContent;
+  btn.setAttribute("disabled", "disabled");
+  label.textContent = busyLabel;
+  return () => { btn.removeAttribute("disabled"); label.textContent = idle; };
+}
+
+// An inline text link in a table cell or a credit line.
+function ilink(href, text) {
+  return el("a", { class: "k-ilink", attrs: { href }, text });
+}
+
+// A titled group on the Account, Add entity and policy pages: a small icon and
+// a heading over its content.
+function detailGroup(iconName, title, children) {
+  return el("div", { class: "k-grp" }, [
+    el("div", { class: "k-grp__h" }, [icon(iconName, { size: 15 }), el("span", { text: title })]),
+    ...[].concat(children),
+  ]);
+}
+
+// A list of [label, value] pairs.
+function defList(rows) {
+  return el("dl", { class: "k-pg" }, rows.map(([dt, dd]) =>
+    el("div", {}, [el("dt", { text: dt }), el("dd", { text: dd })])));
+}
+
 function money(v) {
   // `== null`, not `!v`: money(0) returned "" and a legitimate zero rendered
   // blank. Two call sites already worked around it with `|| "$0"`.
@@ -281,7 +311,7 @@ if (typeof document !== "undefined" && !document.__keepMenusInit) {
   document.__keepMenusInit = true;
   document.addEventListener("click", (e) => {
     if (!e.target.closest(".k-pop")) closeKeepMenus();
-    if (!e.target.closest(".k-cmd")) document.querySelectorAll(".k-cmd.is-open").forEach((s) => s.classList.remove("is-open"));
+    if (!e.target.closest(".k-cmd")) closeKeepSearch();
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeKeepMenus(); closeKeepSearch(); } });
   // Fixed-positioned popovers (e.g. the Documents download menu inside a scroll
@@ -478,13 +508,11 @@ function popover(trigger, panel, alignRight) {
 // Notifications come from policies that are expiring or lapsed (the renewal signal).
 function buildNotifications() {
   const out = [];
-  for (const ent of getEntities())
-    for (const a of ent.assets)
-      for (const p of a.policies || []) {
-        const k = policyKind(p);
-        if (k === "warn") out.push({ kind: "warn", text: `${p.line} expires in ${p.renewalInDays} days`, sub: `${a.name} · renew soon`, href: `#/keep/policy/${p.id}` });
-        else if (k === "exp") out.push({ kind: "exp", text: `${p.line} has lapsed`, sub: `${a.name} · action needed`, href: `#/keep/policy/${p.id}` });
-      }
+  for (const { policy: p, asset: a } of policyRows(getEntities())) {
+    const k = policyKind(p);
+    if (k === "warn") out.push({ kind: "warn", text: `${p.line} expires in ${p.renewalInDays} days`, sub: `${a.name} · renew soon`, href: `#/keep/policy/${p.id}` });
+    else if (k === "exp") out.push({ kind: "exp", text: `${p.line} has lapsed`, sub: `${a.name} · action needed`, href: `#/keep/policy/${p.id}` });
+  }
   return out;
 }
 
@@ -701,7 +729,7 @@ const BACK_ELIGIBLE = {
 // empties — so the two cannot disagree about what route a hash names, which is
 // what the trailing-slash and query-string variants (`#/keep/login/`,
 // `#/keep/login?x=1`) both exploited.
-function keepSubRoute(hash) {
+export function keepSubRoute(hash) {
   const parts = hash.replace(/^#/, "").split("?")[0].split("/").filter(Boolean);
   return parts[0] === "keep" ? (parts[1] || "") : null;
 }
@@ -738,6 +766,11 @@ function backLink(fallbackHref, fallbackLabel) {
     // plain "Back" for dynamic routes (entity/asset).
     label = KEEP_LABELS[href] || null;
   }
+  return backRow(href, label);
+}
+
+// The one markup for a back control, shared by `backLink` and `originBackRow`.
+function backRow(href, label) {
   return el("div", { class: "k-backrow" }, [
     el("a", { class: "k-back", attrs: { href } }, [
       icon("arrow-right", { size: 18, class: "icon-flip" }),
@@ -769,25 +802,18 @@ function routeLabel(hash) {
 function originBackRow() {
   const prev = originRoute();
   if (!prev) return null;
-  const label = routeLabel(prev);
-  return el("div", { class: "k-backrow" }, [
-    el("a", { class: "k-back", attrs: { href: prev } }, [
-      icon("arrow-right", { size: 18, class: "icon-flip" }),
-      el("span", { text: label ? `Back to ${label}` : "Back" }),
-    ]),
-  ]);
+  return backRow(prev, routeLabel(prev));
 }
 
 function cic(asset) {
-  const meta = ASSET_META[asset.type] || { cic: "home", icon: "shield" };
+  const meta = assetMeta(asset.type);
   return el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 28 })]);
 }
 
 // Canonical category label for an asset's type (Home, Vehicle, Commercial space…)
 // — a fixed vocabulary, so the Type column never echoes freeform meta text.
 function assetTypeLabel(asset) {
-  const meta = ASSET_META[asset.type];
-  return (meta && meta.label) || "Other";
+  return assetMeta(asset.type).label;
 }
 
 // Detailed, frame-less asset-type picture (drawn straight on the row). Used as
@@ -817,15 +843,19 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 // UNCHANGED — so an absent effective_date or renewal_date rendered as TODAY: a
 // fabricated, plausible-looking date, which is worse than a visible blank
 // because nothing signals it was never recorded. Both columns are nullable.
-function dateFromDays(days) {
-  if (days == null || !Number.isFinite(Number(days))) return "—";
+// The calendar date `days` from today, or null when there is no usable number.
+function dateAt(days) {
+  if (days == null || !Number.isFinite(Number(days))) return null;
   const d = new Date(); d.setDate(d.getDate() + Number(days));
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  return d;
+}
+function dateFromDays(days) {
+  const d = dateAt(days);
+  return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : "—";
 }
 function dateShort(days) {
-  if (days == null || !Number.isFinite(Number(days))) return "—";
-  const d = new Date(); d.setDate(d.getDate() + Number(days));
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  const d = dateAt(days);
+  return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : "—";
 }
 // ⚠️ TAKES THE POLICY, NOT A NUMBER (2026-10-14) — see policyKind. The badge is
 // the Keep's answer to "is this in force?", and until this change it could only
@@ -906,8 +936,7 @@ function primaryEntity() {
 
 function entityAvatar(entity) {
   // Detailed line icon + colour, both from the single entity-display source.
-  const isPerson = entity.kind === "personal" || entity.kind === "person";
-  const suffix = isPerson ? "person" : colorSuffix(entity);
+  const suffix = isIndividual(entity) ? "person" : colorSuffix(entity);
   return el("span", { class: `k-bigav k-bigav--${suffix}` }, [icon(entityAvatarIcon(entity), { size: 30 })]);
 }
 
@@ -1027,4 +1056,5 @@ export {
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, dateShort, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, requestStepper,
+  setButtonBusy, ilink, detailGroup, defList,
 };

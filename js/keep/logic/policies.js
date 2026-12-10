@@ -144,41 +144,62 @@ export function renewalBand(renewalInDays) {
 // (small glyph on policy detail cards) + color (the `cic` tile-colour class).
 // The adapter (js/supabase.js) and the views all read from here, so the two
 // former line→presentation maps can no longer drift.
+// Each facet is written ONCE and shared by the exact-line table and the
+// fallbacks below: they used to carry two copies of ten of these objects, so a
+// label or icon changed in one place could silently disagree with the other.
+const FACET = {
+  home: { key: "home", label: "Home insurance", icon: "as-home", card: "home", color: "home" },
+  windstorm: { key: "windstorm", label: "Windstorm insurance", icon: "as-home", card: "umbrella", color: "home" },
+  flood: { key: "flood", label: "Flood insurance", icon: "as-home", card: "flood", color: "boat" },
+  dwelling: { key: "dwelling", label: "Dwelling insurance", icon: "as-home", card: "home", color: "home" },
+  auto: { key: "auto", label: "Auto insurance", icon: "as-auto", card: "auto", color: "auto" },
+  commercialAuto: { key: "commercial-auto", label: "Commercial auto insurance", icon: "as-truck", card: "commercial-auto", color: "auto" },
+  watercraft: { key: "watercraft", label: "Watercraft insurance", icon: "as-boat", card: "boat", color: "boat" },
+  valuables: { key: "valuables", label: "Valuables insurance", icon: "as-gem", card: "gem", color: "gem" },
+  business: { key: "business", label: "Business insurance", icon: "as-commercial", card: "general-liability", color: "cp" },
+  liability: { key: "liability", label: "Liability insurance", icon: "as-shield", card: "general-liability", color: "cp" },
+  umbrella: { key: "umbrella", label: "Umbrella insurance", icon: "as-shield", card: "umbrella", color: "cp" },
+  eo: { key: "eo", label: "Errors & omissions (E&O)", icon: "as-shield", card: "general-liability", color: "cp" },
+  workers: { key: "workers", label: "Workers' comp", icon: "as-commercial", card: "general-liability", color: "cp" },
+  renters: { key: "renters", label: "Renters insurance", icon: "as-home", card: "home", color: "home" },
+  condo: { key: "condo", label: "Condo insurance", icon: "as-home", card: "home", color: "home" },
+};
+
 const POLICY_LINE = {
-  "Homeowners (HO-3)": { key: "home", label: "Home insurance", icon: "as-home", card: "home", color: "home" },
-  "Windstorm": { key: "windstorm", label: "Windstorm insurance", icon: "as-home", card: "umbrella", color: "home" },
-  "Flood (NFIP)": { key: "flood", label: "Flood insurance", icon: "as-home", card: "flood", color: "boat" },
-  "Dwelling": { key: "dwelling", label: "Dwelling insurance", icon: "as-home", card: "home", color: "home" },
-  "Personal auto": { key: "auto", label: "Auto insurance", icon: "as-auto", card: "auto", color: "auto" },
-  "Commercial auto": { key: "commercial-auto", label: "Commercial auto insurance", icon: "as-truck", card: "commercial-auto", color: "auto" },
-  "Watercraft": { key: "watercraft", label: "Watercraft insurance", icon: "as-boat", card: "boat", color: "boat" },
-  "Scheduled personal property": { key: "valuables", label: "Valuables insurance", icon: "as-gem", card: "gem", color: "gem" },
-  "Business owner's policy (BOP)": { key: "business", label: "Business insurance", icon: "as-commercial", card: "general-liability", color: "cp" },
-  "General liability": { key: "liability", label: "Liability insurance", icon: "as-shield", card: "general-liability", color: "cp" },
-  "Umbrella": { key: "umbrella", label: "Umbrella insurance", icon: "as-shield", card: "umbrella", color: "cp" },
+  "Homeowners (HO-3)": FACET.home,
+  "Windstorm": FACET.windstorm,
+  "Flood (NFIP)": FACET.flood,
+  "Dwelling": FACET.dwelling,
+  "Personal auto": FACET.auto,
+  "Commercial auto": FACET.commercialAuto,
+  "Watercraft": FACET.watercraft,
+  "Scheduled personal property": FACET.valuables,
+  "Business owner's policy (BOP)": FACET.business,
+  "General liability": FACET.liability,
+  "Umbrella": FACET.umbrella,
 };
 const POLICY_LINE_OTHER = { key: "other", label: "Other", icon: "as-box", card: "shield", color: "home" };
 
 // Ordered [pattern, facet] fallbacks — first match wins, so more specific lines
 // (commercial auto, E&O, umbrella) must precede their broader cousins.
 const POLICY_LINE_FALLBACK = [
-  [/flood/, { key: "flood", label: "Flood insurance", icon: "as-home", card: "flood", color: "boat" }],
-  [/wind|hail/, { key: "windstorm", label: "Windstorm insurance", icon: "as-home", card: "umbrella", color: "home" }],
-  [/errors|omission|\be&o\b|professional liab/, { key: "eo", label: "Errors & omissions (E&O)", icon: "as-shield", card: "general-liability", color: "cp" }],
-  [/worker|comp\b/, { key: "workers", label: "Workers' comp", icon: "as-commercial", card: "general-liability", color: "cp" }],
-  [/umbrella/, { key: "umbrella", label: "Umbrella insurance", icon: "as-shield", card: "umbrella", color: "cp" }],
+  [/flood/, FACET.flood],
+  [/wind|hail/, FACET.windstorm],
+  [/errors|omission|\be&o\b|professional liab/, FACET.eo],
+  [/worker|comp\b/, FACET.workers],
+  [/umbrella/, FACET.umbrella],
   // Auto lines are more specific than bare "liability" — a "commercial auto
   // liability" policy must match auto, not the general-liability catch-all
   // below. commercial-auto stays ahead of plain auto (it contains "auto").
-  [/commercial auto/, { key: "commercial-auto", label: "Commercial auto insurance", icon: "as-truck", card: "commercial-auto", color: "auto" }],
-  [/\bauto\b|vehicle|motor/, { key: "auto", label: "Auto insurance", icon: "as-auto", card: "auto", color: "auto" }],
-  [/liability/, { key: "liability", label: "Liability insurance", icon: "as-shield", card: "general-liability", color: "cp" }],
-  [/renter/, { key: "renters", label: "Renters insurance", icon: "as-home", card: "home", color: "home" }],
-  [/condo/, { key: "condo", label: "Condo insurance", icon: "as-home", card: "home", color: "home" }],
-  [/watercraft|boat|marine|yacht/, { key: "watercraft", label: "Watercraft insurance", icon: "as-boat", card: "boat", color: "boat" }],
-  [/jewel|scheduled|valuab|fine art|collect/, { key: "valuables", label: "Valuables insurance", icon: "as-gem", card: "gem", color: "gem" }],
-  [/business|\bbop\b|commercial|general/, { key: "business", label: "Business insurance", icon: "as-commercial", card: "general-liability", color: "cp" }],
-  [/home|dwelling|hazard|property/, { key: "home", label: "Home insurance", icon: "as-home", card: "home", color: "home" }],
+  [/commercial auto/, FACET.commercialAuto],
+  [/\bauto\b|vehicle|motor/, FACET.auto],
+  [/liability/, FACET.liability],
+  [/renter/, FACET.renters],
+  [/condo/, FACET.condo],
+  [/watercraft|boat|marine|yacht/, FACET.watercraft],
+  [/jewel|scheduled|valuab|fine art|collect/, FACET.valuables],
+  [/business|\bbop\b|commercial|general/, FACET.business],
+  [/home|dwelling|hazard|property/, FACET.home],
 ];
 
 // The full presentation facet for a policy (or a bare line string). Used by the
@@ -301,4 +322,17 @@ export function inForceNote(counts) {
   if (c.unclear) bits.push(`${c.unclear} unclear`);
   if (c.undated) bits.push(`${c.undated} undated`);
   return bits.length ? `in force · ${bits.join(" · ")}` : "in force";
+}
+
+// Every policy across a client's entities, each with the asset and entity it
+// hangs from, in entity → asset → policy order. One walk shared by the Policies
+// table, the Documents table, the landing page's renewals report and the
+// notifications menu, which each used to repeat the same three nested loops.
+export function policyRows(entities) {
+  const out = [];
+  for (const entity of entities || [])
+    for (const asset of entity.assets || [])
+      for (const policy of asset.policies || [])
+        out.push({ policy, asset, entity });
+  return out;
 }

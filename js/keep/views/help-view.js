@@ -14,7 +14,7 @@ import { askHelp, loadHelpGuide, getUser, authEpoch, onAuthChange} from "../../s
 import {
   cleanQuestion, validateQuestion, suggestionChips, answerShape, creditedTopics,
 } from "../logic/help.js";
-import { page, originBackRow } from "./shell.js";
+import { page, originBackRow, keepSubRoute } from "./shell.js";
 import { helpModelLabel } from "../logic/help-model.js";
 
 // FR-10's sentence, in ONE place. It is shown up front (before any question, so
@@ -155,14 +155,14 @@ onAuthChange(() => { lastAsk = null; liveView = null; pendingByOwner.clear(); })
 let helpRenderGen = 0;
 // Parsed the way `main.js` parses it — strip the query, split, drop empties —
 // rather than matched with a second regex that could disagree with the router
-// about what a hash names. Same reasoning as `keepSubRoute` in shell.js, and it
-// tolerates the trailing-slash and query-string forms for free.
+// about what a hash names. It IS `keepSubRoute` from shell.js, so the two
+// parses cannot drift apart, and it tolerates the trailing-slash and
+// query-string forms for free.
 // (It also avoids a false positive in check-undefined-calls.js, which reads
 // `help(` inside a regex literal as a call to an undeclared `help`. Recorded in
 // CLAUDE.md: the guard's own comment says it under-reports rather than cry wolf,
 // and on regex literals it does the opposite.)
-const onHelp = () =>
-  location.hash.replace(/^#/, "").split("?")[0].split("/").filter(Boolean)[1] === "help";
+const onHelp = () => keepSubRoute(location.hash) === "help";
 
 export async function renderKeepHelp() {
   const gen = ++helpRenderGen;

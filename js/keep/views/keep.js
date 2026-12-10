@@ -6,14 +6,13 @@
 import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { s } from "../../svg.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
   ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests,
   getHelpModel, setHelpModel,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
-import { renewalBand, renewalCounts, inForceNote, policyKind, annualPremium, formatPremium } from "../logic/policies.js";
+import { renewalBand, renewalCounts, inForceNote, policyKind, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
 import { statusDisplay, stageInfo, isPending } from "../logic/requests.js";
 import { docName } from "../logic/docfile.js";
 import { OWNERSHIP_ROLES, totalStake, validateOwnership, stakeLabel } from "../logic/ownership.js";
@@ -23,7 +22,7 @@ import { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderK
 export { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity };
 export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.js";
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
-import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, backLink, originBackRow, policyTypeIcon, dateShort, expiryBadge, signOutButton, sortableTable, statTile, requestStepper } from "./shell.js";
+import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, backLink, originBackRow, policyTypeIcon, dateShort, expiryBadge, signOutButton, sortableTable, statTile, requestStepper, setButtonBusy, ilink, detailGroup, defList } from "./shell.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
 export function renderKeepLogin() {
@@ -34,13 +33,11 @@ export function renderKeepLogin() {
 
   async function submit() {
     error.textContent = "";
-    btn.setAttribute("disabled", "disabled");
-    btn.querySelector("span").textContent = "Signing in…";
+    const done = setButtonBusy(btn, "Signing in…");
     const res = await signIn(emailInput.value.trim(), pwInput.value);
     if (res.ok) { go("#/keep"); return; }
     error.textContent = res.error || "Could not sign in. Check your email and password.";
-    btn.removeAttribute("disabled");
-    btn.querySelector("span").textContent = "Log in";
+    done();
   }
 
   const form = el("form", { class: "k-authcard" }, [
@@ -84,13 +81,16 @@ const RENEWAL_STYLE = {
 
 // Every policy across the user's entities, with its asset/entity context.
 function collectPolicies() {
-  const out = [];
-  for (const ent of getEntities())
-    for (const a of ent.assets)
-      for (const p of (a.policies || []))
-        out.push({ policy: p, asset: a, entity: ent });
-  return out;
+  return policyRows(getEntities());
 }
+
+// Columns the Policies and Documents tables share, so the two cannot drift.
+const ENTITY_COLUMN = { label: "Entity", get: (r) => r.entity.name, cell: (r) => ilink(`#/keep/entity/${r.entity.id}`, r.entity.name) };
+const ASSET_COLUMN = { label: "Asset", get: (r) => r.asset.name, cell: (r) => ilink(`#/keep/asset/${r.asset.id}`, r.asset.name) };
+const POLICY_COLUMN = { label: "Policy", get: (r) => r.policy.line, cell: (r) => [
+  ilink(`#/keep/policy/${r.policy.id}`, r.policy.line),
+  el("div", { class: "k-imuted", text: r.policy.number || "" }),
+] };
 
 // Landing — welcome + "what would you like to do?" + a renewals report and
 // at-a-glance boxes. The home of the Keep (#/keep).
@@ -241,12 +241,9 @@ export function renderKeepInsurance() {
   const columns = [
     // Leading column: the detailed, frame-less policy-type picture. No `get` → not sortable.
     { label: "", cell: (r) => policyTypeIcon(r.policy) },
-    { label: "Policy", get: (r) => r.policy.line, cell: (r) => [
-      el("a", { class: "k-ilink", attrs: { href: `#/keep/policy/${r.policy.id}` }, text: r.policy.line }),
-      el("div", { class: "k-imuted", text: r.policy.number || "" }),
-    ] },
-    { label: "Entity", get: (r) => r.entity.name, cell: (r) => el("a", { class: "k-ilink", attrs: { href: `#/keep/entity/${r.entity.id}` }, text: r.entity.name }) },
-    { label: "Asset", get: (r) => r.asset.name, cell: (r) => el("a", { class: "k-ilink", attrs: { href: `#/keep/asset/${r.asset.id}` }, text: r.asset.name }) },
+    POLICY_COLUMN,
+    ENTITY_COLUMN,
+    ASSET_COLUMN,
     { label: "Carrier", get: (r) => r.policy.carrier || "", cell: (r) => el("span", { text: r.policy.carrier || "—" }) },
     { label: "Renewal", get: (r) => r.policy.renewalInDays, cell: (r) => expiryBadge(r.policy) },
     { label: "Premium", get: (r) => annualPremium(r.policy) || 0, cell: (r) => el("span", { text: formatPremium(r.policy) }) },
@@ -338,8 +335,7 @@ export function renderKeepAddEntity() {
   // A person is a whole individual — they aren't split into ownership stakes, so
   // the stake editor is replaced by a fixed 100% note when the type is a person.
   const personNote = el("p", { class: "k-setnote", attrs: { hidden: "hidden" }, text: "A person is a whole individual — they're always 100% themselves and can't be split into ownership stakes." });
-  const ownership = el("div", { class: "k-grp" }, [
-    el("div", { class: "k-grp__h" }, [icon("handshake", { size: 15 }), el("span", { text: "Ownership" })]),
+  const ownership = detailGroup("handshake", "Ownership", [
     el("p", { class: "k-setnote", text: "Who owns this entity? Add owners from your existing entities and give each a stake. Stakes can total up to 100%." }),
     ownEditor,
     personNote,
@@ -365,12 +361,12 @@ export function renderKeepAddEntity() {
     const v = validateOwnership(rows);
     if (!v.ok) { error.textContent = v.error; return; }
 
-    submit.setAttribute("disabled", "disabled"); submit.querySelector("span").textContent = "Adding…";
+    const done = setButtonBusy(submit, "Adding…");
     const typeLabel = typeSelect.value;
     const res = await addEntity({ kind: kindForType(typeLabel), name, typeLabel });
     if (!res.ok) {
       error.textContent = res.error || "Could not add the entity.";
-      submit.removeAttribute("disabled"); submit.querySelector("span").textContent = "Add entity";
+      done();
       return;
     }
     // Record ownership edges (best-effort; the entity is already created).
@@ -398,13 +394,8 @@ export function renderKeepAddEntity() {
 
 // Every document flattened to one row, with its policy/asset/entity context.
 function collectDocuments() {
-  const out = [];
-  for (const ent of getEntities())
-    for (const a of ent.assets)
-      for (const p of (a.policies || []))
-        for (const d of (p.documents || []))
-          out.push({ doc: d, entity: ent, asset: a, policy: p, hay: `${docName(d)} ${p.line} ${a.name} ${ent.name}`.toLowerCase() });
-  return out;
+  return collectPolicies().flatMap(({ policy: p, asset: a, entity: ent }) =>
+    (p.documents || []).map((d) => ({ doc: d, entity: ent, asset: a, policy: p, hay: `${docName(d)} ${p.line} ${a.name} ${ent.name}`.toLowerCase() })));
 }
 
 // Documents — a flat table: one row per document, with the entity, asset and
@@ -415,14 +406,11 @@ export function renderKeepDocuments() {
   const columns = [
     { label: "Document", get: (r) => docName(r.doc), cell: (r) => [
       el("span", { class: "k-doc-ic" }, [icon("doc", { size: 15 })]),
-      el("a", { class: "k-ilink", attrs: { href: `#/keep/policy/${r.policy.id}` }, text: docName(r.doc) }),
+      ilink(`#/keep/policy/${r.policy.id}`, docName(r.doc)),
     ] },
-    { label: "Entity", get: (r) => r.entity.name, cell: (r) => el("a", { class: "k-ilink", attrs: { href: `#/keep/entity/${r.entity.id}` }, text: r.entity.name }) },
-    { label: "Asset", get: (r) => r.asset.name, cell: (r) => el("a", { class: "k-ilink", attrs: { href: `#/keep/asset/${r.asset.id}` }, text: r.asset.name }) },
-    { label: "Policy", get: (r) => r.policy.line, cell: (r) => [
-      el("a", { class: "k-ilink", attrs: { href: `#/keep/policy/${r.policy.id}` }, text: r.policy.line }),
-      el("div", { class: "k-imuted", text: r.policy.number || "" }),
-    ] },
+    ENTITY_COLUMN,
+    ASSET_COLUMN,
+    POLICY_COLUMN,
     { label: "Download", cell: (r) => downloadButton(r.doc, [r.policy.line, r.asset.name, r.entity.name]) },
   ];
 
@@ -456,19 +444,17 @@ function roleLabel(role) {
 }
 
 export function renderKeepAccount() {
-  const pg = (rows) => el("dl", { class: "k-pg" }, rows.map(([dt, dd]) => el("div", {}, [el("dt", { text: dt }), el("dd", { text: dd })])));
   const user = getUser();
   const view = page("account", [
     backLink("#/keep", "home"),
     el("h1", { class: "k-h1", text: "Account" }),
     el("p", { class: "k-sub", text: "Your profile and notification settings." }),
-    el("div", { class: "k-grp" }, [
-      el("div", { class: "k-grp__h" }, [icon("user", { size: 15 }), el("span", { text: "Profile" })]),
+    detailGroup("user", "Profile", [
       // Role came from a literal, so a broker or underwriter signing in saw
       // "Role: Client". It is on the profile and already read elsewhere in this
       // file. "Member since" was a literal too; dropped rather than fabricated,
       // since profiles exposes no created_at the client can read.
-      pg([["Name", user.name], ["Email", user.email],
+      defList([["Name", user.name], ["Email", user.email],
           ["Role", roleLabel(user.role)], ["Broker", BROKER_NAME]]),
     ]),
     buildReminderSettings(),
@@ -628,7 +614,7 @@ function helpTierCard() {
     status,
     el("p", { class: "k-tier__fine" }, [
       el("span", { text: `List prices as at ${PRICES_AS_AT}; check the Anthropic Console for current rates. ` }),
-      el("span", { text: "The desk reads this when a client asks a question — there is nothing to deploy. To confirm a change is in use, ask a question yourself: an answer shown to a broker names the model that produced it." }),
+      el("span", { text: "The desk reads this when a client asks a question — there is nothing to deploy. To confirm a change is in use, ask a question yourself: every answer names the model that produced it." }),
     ]),
   ]);
 }

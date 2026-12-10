@@ -12,8 +12,9 @@
 // their Keep session. js/vendor/README.md carries the version, the regenerate
 // command, the sha256 and the revisit trigger a pinned copy obliges us to keep.
 import { createClient } from "./vendor/supabase-js.js";
-import { ASSET_META } from "./keep/logic/asset-meta.js";
-import { policyPresentation } from "./keep/logic/policies.js";
+import { assetMeta } from "./keep/logic/asset-meta.js";
+import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
+import { isIndividual } from "./keep/logic/entity-display.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -316,7 +317,7 @@ async function loadTree(knownUser) {
     relationships,
     prefs: {
       email: profile.reminder_email !== false,
-      schedule: Array.isArray(profile.reminder_schedule) ? [...profile.reminder_schedule] : [60, 30, 14, 7, 1],
+      schedule: Array.isArray(profile.reminder_schedule) ? [...profile.reminder_schedule] : [...REMINDER_SCHEDULE],
     },
   };
 }
@@ -336,7 +337,6 @@ function adaptEntity(row, assets) {
     icon: row.kind === "business" ? "briefcase" : (row.kind === "trust" ? "doc" : undefined),
     initials: row.kind === "personal" ? "ME" : initialsOf(row.name),
     assets,
-    _hasAssets: assets.length > 0,
     // Every entity the client creates — including family members (People) — is
     // theirs to manage: listed in My Entities, clickable on the map, and
     // selectable as an owner.
@@ -442,7 +442,7 @@ export function getMapData() {
   // added (spouse, partners…), even those with no relationship yet, so no one is
   // missing from the flowchart — plus any entity that appears in a relationship
   // edge. Unlinked people simply sit in the top band with no connectors.
-  cache.entities.forEach((e) => { if (e._managed && (e.kind === "personal" || e.kind === "person")) ids.add(e.id); });
+  cache.entities.forEach((e) => { if (e._managed && isIndividual(e)) ids.add(e.id); });
   cache.relationships.forEach((r) => { ids.add(r.from); ids.add(r.to); });
   const nodes = [...ids].map((id) => {
     const e = cache.entityById.get(id);
@@ -459,7 +459,7 @@ export function getMapData() {
       // other individual nodes — not the "ME" marker used in the entity views.
       initials: e.kind === "personal" ? initialsOf(e.name) : e.initials,
       assetNames: (e.assets || []).map((a) => a.name),
-      assetIcons: (e.assets || []).map((a) => (ASSET_META[a.type] || {}).icon || "shield"),
+      assetIcons: (e.assets || []).map((a) => assetMeta(a.type).icon),
       href: e._managed ? `#/keep/entity/${e.id}` : null,
     };
   }).filter(Boolean);
@@ -478,7 +478,7 @@ export function getMapData() {
 
 // ── Reminder preferences (profiles) ─────────────────────────────────────────
 export function getPrefs() {
-  return cache ? cache.prefs : { email: true, schedule: [60, 30, 14, 7, 1] };
+  return cache ? cache.prefs : { email: true, schedule: [...REMINDER_SCHEDULE] };
 }
 
 export async function savePrefs(prefs) {
@@ -731,5 +731,3 @@ function groupBy(arr, keyFn) {
   return out;
 }
 
-// ASSET_META re-exported so views keep a single import surface for Keep data.
-export { ASSET_META };

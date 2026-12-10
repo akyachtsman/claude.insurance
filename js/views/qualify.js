@@ -5,15 +5,12 @@
 import { el, mount } from "../dom.js";
 import { go, previousRoute } from "../main.js";
 import { icon, iconBadge } from "../icons.js";
-import { enhance } from "../motion.js";
+import { enhance, prefersReduced } from "../motion.js";
 import { getQuestionnaire } from "../content.js";
 import { setProfile } from "../store.js";
 import { progress } from "../components/progress.js";
 import { withGlossary } from "../components/glossary.js";
 import { eyebrow } from "../components/ui.js";
-
-const prefersReduced = () =>
-  window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export async function renderQualify(params) {
   const data = await getQuestionnaire();
