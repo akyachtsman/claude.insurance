@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/policies.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { policyKind, reminderInfo, renewalBand, renewalCounts, inForceNote, policyType, annualPremium, policyPresentation, formatPremium, statusIsAffirmative, statusIsEnded, statusText } from "./policies.js";
+import { policyKind, reminderInfo, renewalBand, renewalCounts, inForceNote, policyType, annualPremium, policyPresentation, formatPremium, statusIsAffirmative, statusIsEnded, statusText, policyRows } from "./policies.js";
 
 // A policy that is in force apart from whatever the test overrides. policyKind
 // takes the POLICY now, not a number, so every case has to name the status it
@@ -329,4 +329,17 @@ test("renewalCounts tolerates an empty or absent list", () => {
   const zero = { active: 0, attention: 0, undated: 0, unclear: 0, pending: 0 };
   assert.deepEqual(renewalCounts([]), zero);
   assert.deepEqual(renewalCounts(), zero);
+});
+
+test("policyRows flattens entity -> asset -> policy, in order, and tolerates gaps", () => {
+  const p1 = { id: "p1" }, p2 = { id: "p2" }, p3 = { id: "p3" };
+  const a1 = { id: "a1", policies: [p1, p2] }, a2 = { id: "a2" }, a3 = { id: "a3", policies: [p3] };
+  const e1 = { id: "e1", assets: [a1, a2] }, e2 = { id: "e2" }, e3 = { id: "e3", assets: [a3] };
+  assert.deepEqual(policyRows([e1, e2, e3]), [
+    { policy: p1, asset: a1, entity: e1 },
+    { policy: p2, asset: a1, entity: e1 },
+    { policy: p3, asset: a3, entity: e3 },
+  ]);
+  assert.deepEqual(policyRows(null), []);
+  assert.deepEqual(policyRows([]), []);
 });

@@ -6,12 +6,11 @@
 import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { s } from "../../svg.js";
 import { ASSET_META } from "../logic/asset-meta.js";
 import { policyKind, reminderInfo, formatPremium, statusText } from "../logic/policies.js";
 import { validateRequest, statusDisplay, defaultSubject, stageInfo, nextStage } from "../logic/requests.js";
 import { findPolicy, getUser, getPrefs, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement, approveEnhancement, advanceRequest } from "../../supabase.js";
-import { sep, page, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper } from "./shell.js";
+import { sep, page, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg } from "./shell.js";
 
 export function renderKeepPolicy(params, id) {
   const found = findPolicy(id);
@@ -35,12 +34,6 @@ export function renderKeepPolicy(params, id) {
     : (kind === "warn" ? "Expiring soon" : "Active");
   const rinfo = reminderInfo(policy.renewalInDays, activeSchedule());
 
-  const grp = (ic, title, inner) => el("div", { class: "k-grp" }, [
-    el("div", { class: "k-grp__h" }, [icon(ic, { size: 15 }), el("span", { text: title })]),
-    inner,
-  ]);
-  const pg = (rows) => el("dl", { class: "k-pg" }, rows.map(([dt, dd]) =>
-    el("div", {}, [el("dt", { text: dt }), el("dd", { text: dd })])));
   const chips = (items) => el("div", { class: "k-pcard__chips" }, items.map((c) => el("span", { class: "legacy-pill", text: c })));
 
   const covt = el("div", { class: "k-covt" }, policy.coverages.map((c) => {
@@ -144,11 +137,11 @@ export function renderKeepRequest(policyId) {
     const message = messageInput.value.trim();
     const v = validateRequest({ subject, message });
     if (!v.ok) { error.textContent = v.error; return; }
-    submit.setAttribute("disabled", "disabled"); submit.querySelector("span").textContent = "Sending…";
+    const done = setButtonBusy(submit, "Sending…");
     const res = await addEnhancementRequest({ subject, message, policyId: ctx.policyId, assetId: ctx.assetId, entityId: ctx.entityId, context: ctx.label || null });
     if (!res.ok) {
       error.textContent = res.error || "Could not send your request. Please try again.";
-      submit.removeAttribute("disabled"); submit.querySelector("span").textContent = "Send request to broker";
+      done();
       return;
     }
     // Best-effort email to broker + client; the request is already saved.
@@ -191,12 +184,12 @@ export async function renderKeepRequests() {
   const NEXT_LABEL = { broker_review: "Mark received", underwriting: "Send to underwriter" };
   function stageButton(label, ic, run) {
     const b = el("button", { class: "k-btn k-btn--sm", attrs: { type: "button" } }, [el("span", { text: label }), icon(ic, { size: 16 })]);
-    b.addEventListener("click", async () => { b.setAttribute("disabled", "disabled"); b.querySelector("span").textContent = "Saving…"; await run(); renderKeepRequests(); });
+    b.addEventListener("click", async () => { setButtonBusy(b, "Saving…"); await run(); renderKeepRequests(); });
     return b;
   }
   function declineButton(r) {
     const b = el("button", { class: "k-btn k-btn--ghost k-btn--sm", attrs: { type: "button" } }, [el("span", { text: "Decline" })]);
-    b.addEventListener("click", async () => { b.setAttribute("disabled", "disabled"); b.querySelector("span").textContent = "…"; await advanceRequest(r.id, "declined"); renderKeepRequests(); });
+    b.addEventListener("click", async () => { setButtonBusy(b, "…"); await advanceRequest(r.id, "declined"); renderKeepRequests(); });
     return b;
   }
   function stageControls(r) {

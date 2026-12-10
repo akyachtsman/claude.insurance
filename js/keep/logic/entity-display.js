@@ -49,6 +49,13 @@ export function entityIndustry(entity) {
   return entity && entity.industry ? entity.industry : "";
 }
 
+// A human being rather than an organisation: the account holder (`personal`) or
+// a person they added (`person`). The avatar, the Cards grouping and the map's
+// always-shown nodes all ask this same question.
+export function isIndividual(entity) {
+  return entity.kind === "personal" || entity.kind === "person";
+}
+
 // Sprite glyph for the entity avatar (frame-less line icon), by kind.
 export function entityAvatarIcon(entity) {
   return entity.kind === "business" ? "ent-company" : (entity.kind === "trust" ? "ent-trust" : "ent-person");

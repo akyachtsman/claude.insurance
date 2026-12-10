@@ -20,3 +20,12 @@ export const ASSET_META = {
   // in keep.js). Kept in sync so these render an icon/colour instead of crashing.
   other: { cic: "home", icon: "shield", label: "Other" },
 };
+
+// The presentation for an asset type, falling back to `other` for a type this
+// map does not know. `other` is the neutral marker every caller already used as
+// its own inline fallback (home tile colour, shield icon, label "Other"), so
+// they now share it instead of restating it. hasOwnProperty, not a bare lookup:
+// `type` comes from a database row, and ASSET_META["constructor"] is truthy.
+export function assetMeta(type) {
+  return Object.prototype.hasOwnProperty.call(ASSET_META, type) ? ASSET_META[type] : ASSET_META.other;
+}

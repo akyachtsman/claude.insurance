@@ -1,7 +1,7 @@
 // motion.js — tasteful scroll-reveal + stat count-up, fully gated by
 // prefers-reduced-motion (design.md). Pairs with motion.css (.reveal classes).
 
-const prefersReduced = () =>
+export const prefersReduced = () =>
   window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // Reveal .reveal / .reveal-stagger elements as they enter the viewport.

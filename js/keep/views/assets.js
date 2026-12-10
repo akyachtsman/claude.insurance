@@ -6,12 +6,11 @@
 import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { s } from "../../svg.js";
-import { ASSET_META } from "../logic/asset-meta.js";
+import { assetMeta } from "../logic/asset-meta.js";
 import { analyzeAsset } from "../logic/analysis.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
 import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities } from "../../supabase.js";
-import { BROKER_NAME, sep, page, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile } from "./shell.js";
+import { BROKER_NAME, sep, page, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink } from "./shell.js";
 
 // Assets — every asset across all entities in one table, sorted by clicking the
 // column headers (defaults to Entity). Assets whose entity didn't load (true
@@ -23,13 +22,13 @@ export function renderKeepAssets() {
 
   function entityCell(entity) {
     if (!entity) return el("span", { class: "k-orphanbadge", text: "Orphan · no entity" });
-    return el("a", { class: "k-ilink", attrs: { href: `#/keep/entity/${entity.id}` }, text: entity.name });
+    return ilink(`#/keep/entity/${entity.id}`, entity.name);
   }
 
   const columns = [
     // Leading column: the detailed, frame-less asset-type picture. No `get` → not sortable.
     { label: "", cell: (r) => assetTypeIcon(r.asset) },
-    { label: "Asset", get: (r) => r.asset.name, cell: (r) => el("a", { class: "k-ilink", attrs: { href: `#/keep/asset/${r.asset.id}` }, text: r.asset.name }) },
+    { label: "Asset", get: (r) => r.asset.name, cell: (r) => ilink(`#/keep/asset/${r.asset.id}`, r.asset.name) },
     { label: "Type", get: (r) => assetTypeLabel(r.asset), cell: (r) => el("span", { text: assetTypeLabel(r.asset) }) },
     { label: "Entity", get: (r) => (r.entity ? r.entity.name : "￿"), cell: (r) => entityCell(r.entity) },
     { label: "Value", get: (r) => r.asset.value || 0, cell: (r) => el("span", { text: r.asset.value ? money(r.asset.value) : "—" }) },
@@ -118,12 +117,12 @@ export async function renderKeepAsset(params, id) {
   const { entity, asset } = found;
   const settings = await fetchRules();
   const { mustHave, recommended, gaps } = analyzeAsset(asset, settings);
-  // Fall back to a neutral marker for any asset type not in ASSET_META (e.g. a
-  // freshly-added "other"/land asset) so the detail page never blanks out.
-  const assetMeta = ASSET_META[asset.type] || { cic: "home", icon: "shield" };
+  // Falls back to the neutral `other` marker for any asset type not in
+  // ASSET_META, so the detail page never blanks out.
+  const meta = assetMeta(asset.type);
 
   const covRow = (c) => el("div", { class: `k-crow${c.status === "gap" ? " gap" : ""}` }, [
-    el("span", { class: `k-cic k-cic--${assetMeta.cic}` }, [icon(c.icon, { size: 26 })]),
+    el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(c.icon, { size: 26 })]),
     el("div", { class: "k-crow__main" }, [
       el("div", { class: "k-crow__name", text: c.title }),
       el("div", { class: "k-crow__why", text: c.why }),
@@ -147,7 +146,7 @@ export async function renderKeepAsset(params, id) {
         el("span", { text: asset.name }),
       ]),
     el("div", { class: "k-ahero" }, [
-      el("span", { class: `k-cic k-cic--${assetMeta.cic}` }, [icon(assetMeta.icon, { size: 34 })]),
+      el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 34 })]),
       el("div", {}, [
         el("h1", { text: asset.name }),
         el("div", { class: "k-facts" }, asset.facts.map((f) => el("span", { text: f })).concat(asset.value ? [el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })])] : [])),
@@ -332,14 +331,14 @@ export function renderKeepAddAsset(preselectEntityId) {
       const name = nameInput.value.trim();
       if (!name) { error.textContent = "Give this asset a name."; return; }
       if (!entSelect.value) { error.textContent = "Choose which entity this belongs to."; return; }
-      submit.setAttribute("disabled", "disabled"); submit.querySelector("span").textContent = "Adding…";
+      const done = setButtonBusy(submit, "Adding…");
       const res = await addAsset({
         entityId: entSelect.value, type: state.type, name,
         meta: state.label, value: valueInput.value ? Number(valueInput.value) : null,
       });
       if (!res.ok) {
         error.textContent = res.error || "Could not add the asset.";
-        submit.removeAttribute("disabled"); submit.querySelector("span").textContent = `Add ${lower}`;
+        done();
         return;
       }
       await ensureData();
