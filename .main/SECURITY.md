@@ -1,0 +1,164 @@
+# Security — claude.insurance
+
+Supabase project `insurance` (`bdsegmjcgfmgzuxwiplj`). Edge Functions and deploys:
+[EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md); the Help desk boundary: [HELP-DESK.md](HELP-DESK.md).
+
+## Before touching the database
+Measure what this session's credential reaches, every session, before any database call:
+```
+mcp__Supabase__execute_sql(bdsegmjcgfmgzuxwiplj):
+  select current_user, session_user,
+         (select rolsuper     from pg_roles where rolname = session_user) as is_superuser,
+         (select rolbypassrls from pg_roles where rolname = session_user) as bypasses_rls,
+         (select application_name from pg_stat_activity where pid = pg_backend_pid()) as app_name;
+mcp__Supabase__list_projects
+```
+Expected: `postgres` / `postgres`, superuser false, BYPASSRLS **true**, `app_name` `mgmt-api`, and
+four projects (`trading dashboard`, `insurance`, `property dashboard`, `apfp`). Record anything
+narrower; report anything wider (superuser, a fifth project, another `app_name`) before working.
+Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → single-project scope).
+
+## Model
+- **Auth:** Supabase Auth, broker invite + password. RLS keys on `auth.uid()`.
+- **Write model:** clients have full CRUD on their own entities and assets; `policies` are
+  read-only to clients (broker-written, the system of record).
+- **Keys:** the publishable key ships in the browser (RLS is the guard). The `service_role` key is
+  the `DB_SERVICE_KEY` GitHub secret, server-side only; `DB_URL` = the project URL. Never ship a
+  service-role key. `ANTHROPIC_API_KEY` and the email provider key are Edge Function secrets only.
+- **Roles:** `client`, `broker`, `underwriter` in `profiles.role`. Request lifecycle: requested →
+  broker_review → underwriting → approved (+ declined); the broker reviews and sends to
+  underwriting, the underwriter decides.
+- **Staff read path in the static app:** `er_broker_select/update` and
+  `er_underwriter_select/update` let staff read and write every client's `enhancement_requests`.
+  There is still no lead-reading UI: brokers get leads via Supabase and email.
+- **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
+  SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.
+- **Vendored client:** `js/vendor/supabase-js.js`, pinned 2.112.4, reproducible through
+  `js/vendor/package-lock.json` and `npm ci`. Run the regenerate block in `js/vendor/README.md`
+  from the repository root (it enters `js/vendor/` itself). Revisit on any client security advisory
+  and at every `/refresh-repo`. No ES module import from a CDN: it cannot carry an integrity hash.
+
+## Privileges and RLS
+- **`service_role` holds no table privileges here** (only REFERENCES/TRIGGER/TRUNCATE); `BYPASSRLS` skips policies, not privileges. It works only where a
+  migration grants it explicitly: `help_queries` (select, insert, delete), `help_settings`
+  (select), `enhancement_notifications` (select, insert), and EXECUTE on `claim_notification`.
+  Edge Functions read client tables as the caller (publishable key + their JWT). A new server-only
+  table needs its own explicit grant **and** a line in `handler.ts`'s doc comment.
+- **Permissive policies OR their `using` and their `with check` independently.** For an UPDATE one
+  policy's `using` and another's `with check` can combine, so repeat the role predicate inside each
+  `with check` (`20261009210000_er_stage_guard_role_in_with_check.sql`); the duplication is
+  load-bearing. RESTRICTIVE policies are not the alternative (they AND, so no staff account could
+  update). A probe asserts the **denial**, not that a clause exists.
+- **A column a policy cannot express is a column grant.** `with check` sees only the new row.
+  - `profiles`: `authenticated` may UPDATE only `reminder_email, reminder_schedule`, and holds no
+    INSERT, so `role` is not self-assignable and no client can create a `profiles` row.
+  - `enhancement_requests`: `authenticated` may UPDATE only `(status, approved_at)` and INSERT only
+    `owner, subject, message, policy_id, asset_id, entity_id, context`; the `status` default
+    `'requested'` satisfies `er_insert_own`. The write-once trigger on the old stamp columns is belt.
+  - `er_broker_update` has no `with check` on `owner`/`subject`/`body`; the column grant is the
+    boundary, and it matters again if the grant is ever widened.
+- **When narrowing a column, check every statement type that can write it** (INSERT and UPDATE at
+  least) and make its default the safe value.
+- `help_queries`: `authenticated` holds nothing; no UPDATE at grant or policy level.
+- `help_settings`: a singleton; `authenticated` holds SELECT + UPDATE (model) only, broker-only
+  policies `hs_broker_select`/`hs_broker_update`; `service_role` SELECT; `anon` nothing; nobody
+  holds INSERT or DELETE; `updated_at`/`updated_by` stamped by an INVOKER trigger.
+- `enhancement_notifications`: `anon`/`authenticated` hold nothing, RLS on with zero policies.
+- `stamp_requested_notified` / `stamp_approved_notified` (SECURITY DEFINER) remain but EXECUTE is
+  revoked from `authenticated`; their stamp columns are vestigial. If the 0029 advisor warning on
+  `stamp_requested_notified` reappears, it is expected; do not "fix" it (the migration says why).
+- The probe in `20261013005250_stamp_requested_notified.sql` ends by resetting the demo row's
+  `requested_notified_at` to null, which is now refused: use the documented disable/enable pair,
+  or leave the demo row stamped.
+- A SECURITY DEFINER function that authorizes on `auth.uid()` cannot be called with a service-role
+  client: `auth.uid()` is NULL there and every predicate matches nothing.
+- Narrow a `select` when its last consumer disappears.
+- After any new table, re-run both `data.md` → *Supabase Defaults* check queries (in the footer of
+  `20261029231313_revoke_unused_table_privileges.sql`).
+
+## Audits on record
+- **Secret columns** (`data.md` → *Secret Columns*): `policies.interests` holds a mortgagee loan
+  number (secret); `policies.number` is borderline, treated as secret. Only the owning client reads
+  either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; `anon` INSERT-only, nobody
+  SELECT), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). No view in
+  `public`; no definer function reads `policies`; `help-ask` sends `number`, not `interests`.
+  Check 3 (column grant / definer reader) is **not applied, accepted**: a household is one login,
+  and a column revoke would break `loadTree`'s `select("*")`. **Revisit trigger:** any staff SELECT
+  policy on `policies`, a second login on one client's records, or a new credential column; any of
+  these makes check 3 a merge blocker. No "readable by all, tighten later" deferral exists.
+- **Supabase defaults:** `20261029231313` revoked TRUNCATE, REFERENCES, TRIGGER and MAINTAIN from
+  `anon`/`authenticated` on every data table and in `postgres`'s default privileges.
+  `privilege.test.mjs` treats a REVOKE-only `ALTER DEFAULT PRIVILEGES` as benign and fails
+  closed on any that grants. Residual:
+  `supabase_admin`'s own defaults (it owns no table in `public`; every migration runs as `postgres`).
+  `pg_net`, `pg_cron`, `pg_graphql` are not installed; if `pg_net` is ever enabled, record
+  `net.http_request_queue`'s PUBLIC grant here with the three rules: never expose `net`,
+  `extensions`, `cron` or `vault` through the Data API; never enable `pg_graphql` without re-running
+  this audit; never write a function in an exposed schema that reads `net.*`. The 2026-10-29
+  revoke was applied through the Supabase connector on the owner's authorization for that
+  migration, not the SQL Editor `data.md` → *MCP Configuration* names. The advisor's only
+  remaining notes are INFO `rls_enabled_no_policy` on `enhancement_notifications` and
+  `help_queries`, server-only by design.
+
+## Project settings the repo cannot check
+These are dashboard configuration, invisible to migrations, `pg_policies`, source scans and CI.
+A session asks the owner for the reading and never claims the setting from this file.
+
+| Setting | Required | Who checks, how |
+|---|---|---|
+| Public sign-up | off | Owner opens `https://bdsegmjcgfmgzuxwiplj.supabase.co/auth/v1/settings?apikey=<publishable key from js/supabase.js>` at each `/refresh-repo`, before any invite and before deploying `help-ask` (its daily cap assumes a bounded account count): `disable_signup: true` and `external.email: true` (also `external.anonymous_users: false`). The toggle is Authentication → Sign In / Up → User Signups → "Allow new users to sign up". Never the Email provider's "Enable email provider" switch: it disables login too. |
+| Custom SMTP | on, sender not a personal mailbox | Owner: Authentication → Emails → SMTP Settings, before any real invite. Built-in SMTP refuses non-team addresses ("Email address not authorized"). `auth_logs` can corroborate a send (`/invite` 200), not the toggle. |
+| Leaked-password protection | on | `get_advisors` (security) lists no `auth_leaked_password_protection`; only the owner can set it. |
+| Auth email templates | the rewritten invite | Owner, dashboard; source `supabase/templates/invite.html`. |
+
+- A row in `auth.users` outside the three `@example.com` demo accounts shows sign-up **was**
+  possible; it detects a breach, not the setting. `auth` holds no config table.
+- Even with sign-up open, a self-made account sees an empty Keep and never reaches a paid Help desk
+  ask, because `help-ask` requires a `profiles` row and no client can create one.
+
+## Invite runbook (every new client)
+1. Create the auth user through the dashboard or the Admin API. Never a hand-written
+   `insert into auth.users`: NULL `confirmation_token`, `recovery_token`, `email_change_token_new`
+   or `email_change` make GoTrue answer HTTP 500 "Database error querying schema".
+2. Create the `profiles` row with the right `role` as `postgres` (dashboard SQL editor). Nothing
+   else creates it; without it the Keep works and the Help desk refuses every question.
+3. Before the first real client: rotate the broker and underwriter passwords out of the repo, or
+   move the demo accounts to a separate project ([OPEN.md](OPEN.md)). Staff roles read every
+   client's enhancement requests.
+
+## Shared Supabase account
+- A session's Supabase connection is the Management API under the account's OAuth grant to Claude
+  (not a personal access token): `postgres`, BYPASSRLS, not superuser, measured on `insurance`
+  only. Revoke it in the Supabase ↔ Claude integration, not on the Access Tokens page.
+- The grant is account-level: `list_projects` returns `trading dashboard` (`kwugzhyfjevzwgplhtsd`),
+  `insurance`, `property dashboard` (`yucnxlimmrgzbqtdizle`), `apfp` (`qnjrwbgxywkdfbfuzwas`).
+  Accepted for now (same owner). Before production, split into per-project accounts/orgs. A
+  Supabase PAT can be scoped to one project and one capability; copy that shape.
+
+## Working on the database from a session
+- `supabase/migrations/` means live and matching `list_migrations`; `supabase/proposed/` holds
+  the rest. Destructive commands, data resets, migrations and deploys need the owner's explicit approval.
+- Through the Supabase MCP, `DROP POLICY`, `DROP TABLE`, `DELETE` and a top-level `UPDATE` with no
+  `WHERE` hang 60s and apply nothing (not Postgres). Write `ALTER POLICY` instead of DROP+CREATE;
+  give a probe UPDATE a `WHERE` or wrap it in a CTE. Never route a DROP through a `DO $$ … $$`
+  block to get past the classifier.
+- When `apply_migration` cannot run a file, apply it with `execute_sql` and write the
+  `supabase_migrations.schema_migrations` row by hand (version, name, statements) so versions match
+  the filenames.
+- After applying SQL typed into a tool call, read the catalog back; do not trust the call.
+- `set local role authenticated` + `set local "request.jwt.claims"` enforces RLS and column
+  privileges. Check the probe uid's role first (`select id, role from profiles`):
+  `22222222-2222-4222-8222-222222222222` is the seeded broker. Without `set local role` you are
+  `postgres` and bypass RLS.
+- Wrap a write probe in `begin; … rollback;` (honoured), never insert-then-delete.
+- HTTPS to the project, `supabase.com` and the live site is blocked from a session; only
+  `raw.githubusercontent.com` and git transport work. So no real PostgREST, `/auth/v1` or function
+  call is possible from here.
+
+## Demo data
+- Demo logins: [TESTING.md](TESTING.md). `auth.users` held exactly three `@example.com` rows until a
+  2026-10-15 test invite added one non-demo row.
+- The seeded policies hold absolute dates and rot. The designed demo is the relative snapshot in
+  `js/keep/fixtures/sample.mjs`: 1 lapsed · 1 expiring in 12 days · 5 active. When the home page
+  stops reading that, re-base the live rows onto `current_date` with the fixture's offsets
+  (effective and renewal dates). Never change `status`: all seven are genuinely `active`.

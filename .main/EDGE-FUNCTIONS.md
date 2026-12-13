@@ -1,0 +1,115 @@
+# Edge Functions and deploys — claude.insurance
+
+Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `notify-enhancement`
+(enhancement-request emails). Both deploy with `verify_jwt` ON.
+
+## Deploying
+- Deploy only through `.github/workflows/functions-deploy.yml`, which runs
+  `supabase functions deploy` from the runner's checkout, so the deployed files are the repo's.
+  Do not deploy by retyping source into `mcp__Supabase__deploy_edge_function`: it works from a
+  session, but it takes content inline and a hand copy diverges silently. Prefer the path that
+  uploads the file; the tool stays behind `ask` in `.claude/settings.json`.
+- It deploys a **named matrix** (`help-ask`, `notify-enhancement`), never a bare
+  `supabase functions deploy`, which would push every directory under `supabase/functions/`.
+- `help-ask` is three modules (`index.ts`, `handler.ts`, `prompt.ts`) and they deploy together.
+- Path filter: `supabase/functions/**` for its rows, `supabase/config.toml`, and the workflow itself
+  (so a comment-only edit of the workflow redeploys; accepted, it is the safe direction).
+- Ordering: a push run skips when a newer run of this workflow (by file name) exists;
+  `workflow_dispatch` is exempt; an API failure proceeds.
+- Needs the `SUPABASE_ACCESS_TOKEN` repository secret: a PAT scoped to project `insurance`, Edge
+  Functions read-write only, **not** Edge Function Secrets, expiry Never. Access cannot be widened
+  after creation. The workflow's non-empty check does not prove the token is valid; a revoked token
+  fails at the deploy step.
+- `supabase/config.toml` pins `verify_jwt = true` for both functions. An absent `[functions.*]`
+  block preserves whatever is live, it does not apply the default. Only the CLI reads that file;
+  the MCP deploy tool takes `verify_jwt` explicitly.
+- Smoke probes (never billable): an `OPTIONS` must return the handler's literal body `ok` (the
+  worker booted and resolved every module); an unauthenticated `POST` must return 401 whose body is
+  **not** the handler's own `{"error":"unauthorized"}` (else `verify_jwt` is off). The probe body
+  must pass the handler's validation, because both handlers validate before reading
+  `Authorization`: `help-ask` `{"question":"ping"}`; `notify-enhancement` an all-zeros `requestId`
+  with a valid `event` (matches no row, so it cannot take a claim). Assert no response header.
+- Verify a deploy by `get_edge_function`: version moved, `verify_jwt: true`, `entrypoint_path`
+  under `/home/runner/work/…`, and each module's sha256 equal to the repo's. Not by the green tick.
+- `verify_jwt` is not user authentication: the publishable key is a valid project JWT and passes
+  the gateway. It stops keyless traffic and malformed bearers only; the user gate is in each handler.
+- A session cannot delete an Edge Function (no MCP delete, no PAT, egress blocked); the owner does
+  it in the Dashboard. `desk-ask` was such a retired stub, deleted 2026-10-14; it is cited in
+  comments and is **not** an older name for `help-ask`. It was the only local gateway control, so
+  gateway behaviour can no longer be re-probed from a session.
+
+## notify-enhancement
+- Every table access goes through the caller's client under RLS ([RULINGS.md](RULINGS.md)). The
+  underwriter's role comes from their own `profiles` row; on `requested` the client's email comes
+  from their own JWT. Callers: `js/keep/views/policies-view.js` (`requested`, as the client) and
+  `approveEnhancement()` in `js/supabase.js` (`approved`, as the underwriter). There is no
+  service-role caller path.
+- One service-key use remains, not a table: `auth.admin.getUserById` on the `approved` path
+  (`profiles` has no email). `privilege.test.mjs` pins it and fails on any `authAdmin.from(`.
+- Dedup: `public.claim_notification(uuid, text)` (SECURITY DEFINER, `search_path` pinned, EXECUTE
+  `service_role` only) runs `insert … select … where <status matches> on conflict do nothing
+  returning` into `enhancement_notifications`, keyed `(request_id, event)`: one statement, no race.
+- Order: return before claiming when `RESEND_API_KEY` is unset; take the claim before any
+  `sendEmail`. A configured-but-erroring provider leaves the claim taken with nothing delivered
+  (logged `where: "requested_send"`); there is no un-stamp, because one reopens unbounded resends.
+- The `row.status` pre-check is for the error message only; the claim is the gate. The vestigial
+  `requested_notified_at`/`approved_notified_at` are never selected.
+- The `requested` email must not be sent once the request has moved on (`bad_stage` refusal).
+- Whether `RESEND_API_KEY`, `BROKER_EMAIL` and `FROM_EMAIL` are set is unknown; with no key the
+  function answers 200 `{sent:false, reason:"no_provider_key"}`, so a 200 is not proof of mail.
+
+## The deploy header and `privilege.test.mjs`
+- `notify-enhancement/index.ts`'s deploy header carries the authoritative pre-deploy checks:
+  `list_migrations` against the `CONFIRM APPLIED:` line, then catalog queries (a)–(c) (exact: who
+  holds and who owns the claim table, RLS on with zero policies, the claim RPC's `prosecdef`,
+  `proconfig`, `proacl`) and (d1)/(d2) (definer functions a client role may execute; every
+  non-internal definer trigger in `public`). They make the escalation surface small and listed,
+  not empty and proven; the header names what is not covered (views without `security_invoker`,
+  `ALTER DEFAULT PRIVILEGES`, role membership, rules, dynamic SQL, CASCADE). Expect (d2) to return
+  zero rows while no definer trigger function exists.
+- The `CONFIRM APPLIED:` line is derived (set equality) from migrations revoking on tables named in
+  `.from(...)` **plus** the claim table; a future RPC over a further table must be added by hand.
+- `privilege.test.mjs` is a net, not a proof. It parses every statement of every migration and fails
+  by name on anything it cannot classify: an unknown statement kind, an unclassifiable GRANT/REVOKE
+  target or grantee (grantees are SQL identifiers, exact-matched), `REVOKE GRANT OPTION FOR`, any
+  string literal naming `grant`/`revoke` outside a `COMMENT`, a dollar-quoted body containing them,
+  `ALTER TABLE … RENAME`, and any function body (located from its `AS` clause) touching a protected
+  table other than the claim RPC (identified from the statement header). Pins go through
+  `sqlStatements` exactly as the sweep does.
+- An RPC defined only in `supabase/proposed/` is allowed only while that file is listed in
+  `proposed/README.md` as blocking the deploy. That gate proves source consistency, not that a
+  migration is applied.
+- The test also gates the header's claims: catalog-shaped relations after `from`/`join` must be
+  real, the prosrc query carries its own not-exhaustive note, every known gap is named in the
+  NOT-COVERED paragraph (the gap-list array in the test is canonical: a new gap goes there first),
+  and the (d2) EXPECT says "zero rows" while no SECURITY DEFINER trigger function exists, or names
+  the one that does.
+- Reading (a)–(c): a null `proacl` means PUBLIC may execute; a table's owner is not subject to its
+  own policies unless FORCE ROW LEVEL SECURITY is set.
+- Scanner details: an unqualified table name is refused, not assumed `public`; a function whose
+  body cannot be delimited is reported through `requireFunction()`; `WITH GRANT OPTION` and
+  `GRANTED BY` are stripped as suffixes. An `insert` whose row value is a grant statement is
+  reported on purpose; if a legitimate job-queue table appears, model it, never loosen the check.
+
+## Reading the logs from a session
+- `mcp__Supabase__query_logs` takes ClickHouse SQL over one table, `logs`, filtered by `source`;
+  the window defaults to and is capped at the last 24 hours (`iso_timestamp_start`/`_end` to narrow).
+  `select distinct source from logs` lists sources: `edge_logs`, `function_logs`,
+  `function_edge_logs`, `postgres_logs`, `postgrest_logs`, `auth_logs`, `auth_audit_logs`,
+  `pgbouncer_logs`, `storage_logs`, `realtime_logs`.
+- `function_edge_logs` holds inbound function invocations; `edge_logs` holds PostgREST traffic,
+  the browser's (Chrome user agent) and the functions' (`Deno/… SupabaseEdgeRuntime/…`) alike.
+  When unsure of the source, drop the filter and select `source`.
+- Inbound request rows can be missing (a smoke `POST | 401` absent 15 minutes after the fact). A
+  missing row is not a missing request; counts are floors. A 404 is evidence about a response, not
+  about whether a function is deployed.
+- `function_logs` carries platform `booted`/`shutdown`; a handler's own `console.error` there has
+  not yet been observed ([OPEN.md](OPEN.md)). First positive control:
+  ```sql
+  select cast(timestamp as datetime) as t, event_message
+  from logs
+  where source = 'function_logs' and event_message like '%"where":"answer"%'
+  order by timestamp desc
+  ```
+  A billed non-answer visible in `edge_logs` (201, no DELETE, fast 200) with no matching line here
+  means the channel is the defect.

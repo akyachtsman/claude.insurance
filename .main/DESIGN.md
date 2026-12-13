@@ -1,0 +1,58 @@
+# Design — claude.insurance
+
+## House style and palette
+- On the house style (`design.md`). `.claude/directive-sync.json` carries `"house_style": true`, so
+  `/refresh-repo` keeps `styles/components.css` and `styles/components.js` verbatim and checks
+  `styles/tokens.css` by token name.
+- Palette: the owner's Direction C ruling ([RULINGS.md](RULINGS.md)). `styles/tokens.css` declares
+  every house token name with this palette's values, never the house's; a refresh never resets them.
+- Where the palette had no value for a new house name (the success, warning and expired status
+  pairs) the house value is used. The old `--color-ok/-warn/-gap` are not reused: they fail 4.5:1
+  as pill text.
+- Theme `harbor`, set by `data-theme="harbor"` on root `<html>`. Self-hosted OFL fonts in
+  `css/fonts/`, declared in `css/fonts.css`. The marketing site and the Keep share one identity.
+
+## The house-style move (`/design-intake` 1c, three steps)
+1. Done (2026-10-29, no visible change): house files installed; the 7 colliding classes renamed
+   `legacy-*`; every screen still on its own look under `.legacy-screen`; `DESIGN-GAPS.md` lists them.
+2. Move screens one PR at a time.
+3. Delete `styles/legacy.css` (three pins holding the house page base back on unmoved screens,
+   scoped under `.legacy-screen`).
+
+## House page script
+- `styles/components.js` (`window.House`) is verbatim; `js/keep/views/shell.js` imports it for its
+  side effect, so it is on the module graph and in `index.html`'s `MODULES`. Only `House.typeahead`
+  is used; `House.init` binds nothing today (no `aria-disabled`, `.menu-btn`, `.segmented`,
+  `[data-icon]` or `.th-sort` in the app).
+- The app bar search is `House.typeahead`. Its list hangs from `.k-page`, never inside `.k-bar`:
+  the bar's `backdrop-filter` makes it the containing block for the fixed list. The page stops a
+  Ctrl/Cmd-click on an option in the capture phase so it does not move the current tab. The list
+  closes when nothing matches (design.md §16). The home command box keeps its own list and its
+  "No matches" message.
+
+## The Keep app bar
+- `KEEP_NAV` in `shell.js` is the single source for the five destinations; the wide `.k-nav` strip
+  and the compact `.k-pop--nav` popover (built on the shared `popover()`) both render from it.
+- `.k-nav` shows only above **1129px**; `.k-pop--nav` at or below it. They are exact inverses.
+- Sacrifice order under width pressure, never touching the logo mark or a 44px touch target:
+  1. `.k-bar .k-tag` (the "The Keep" pill) hidden at ≤1129px — scoped to `.k-bar`, because the
+     login card's `.k-abrand` renders `.k-tag` too.
+  2. The brand wordmark `.k-brand__name` hidden at ≤385px (an ellipsised wordmark is worse than none).
+  3. At ≤560px the compact bar: 44px search (200px on focus), `--space-3` gutters, `--space-2` gap;
+     `.k-seg` (Entities tablist) wraps.
+  The logo's `flex: none` is belt, not load-bearing. The bar fits from 320px up.
+- To measure an intrinsic width, neutralise the shrink first (`flex: none; overflow: visible`):
+  `scrollWidth` on a flex container whose children shrink reports what it settled for. Verify any
+  breakpoint change across the whole band at 1px either side of every boundary; a green
+  `scrollWidth` can hide a truncated wordmark or a crushed logo.
+- Menu panels (`.k-menu`): `popover()` sets `max-height` from the panel's measured top on each open
+  (`Math.max(0, room)`, never a floor), re-measures open panels on `resize` (keeps them open), and
+  closes a popover whose wrap the breakpoint hid. The CSS `dvh` declaration is only the pre-open
+  fallback. A scroll inside a `.k-menu` does not close it; a window scroll closes every `.k-pop`.
+- `icon()` renders an empty `<svg>` for a name with no sprite symbol, with no error; check new
+  names against `id="icon-…"` in `index.html`.
+
+## Diagrams
+- The Relationships map follows `design.md` → *Diagrams & connectors* (the authority) and the native
+  `artifact-diagramming` skill. Verify connector geometry programmatically against the served build.
+- `.k-relmap` and its ancestors keep `touch-action` including `pan-y` and `pinch-zoom`.
