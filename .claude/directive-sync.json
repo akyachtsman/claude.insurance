@@ -16,9 +16,9 @@
       "local_note": "Bound to this local tree. Re-recorded 2026-12-13 after readCredentialFromClaude() learned to read .main/TESTING.md (claude.directives #528, the one-layout split); claude.directives #492 made kit_dir_kept() read `local`, so an edit under tests/ re-asks."
     },
     ".github/scripts/ui-tests/playwright.config.js": {
-      "blob": "9a2b4ad9a65ab1f9ce5afbd0395af8aaecbb3573",
+      "blob": "05cb0212a82247b0b3366505152b50152edd1715",
       "local": "d1d39bdda12677c013b1ac4b444305ff9285ff96",
-      "reason": "DECLINED with the kit-helper migration above -- it arrives in the same upstream bundle and is not separable from it in practice. Upstream now derives the screenshot directory from GITHUB_WORKSPACE instead of a hardcoded ../../../, which only resolves when the kit sits at exactly .github/scripts/ui-tests/. It does here, so this is LATENT rather than live: the local relative path is correct for this layout. Same revisit trigger as the tests/ entry. Re-recorded 2026-10-25 at d23c822: the local file gained upstream's iphone/WebKit project comment (directives #474) by hand, and nothing else."
+      "reason": "DECLINED with the kit-helper migration above -- it arrives in the same upstream bundle and is not separable from it in practice. Upstream now derives the screenshot directory from GITHUB_WORKSPACE instead of a hardcoded ../../../, which only resolves when the kit sits at exactly .github/scripts/ui-tests/. It does here, so this is LATENT rather than live: the local relative path is correct for this layout. Same revisit trigger as the tests/ entry. Re-recorded 2026-10-25 at d23c822: the local file gained upstream's iphone/WebKit project comment (directives #474) by hand, and nothing else. Re-recorded 2026-12-13 at 0270ccc: upstream's only change since was a comment dropping qa-response.yml from the viewport note; the local copy has its own wording there and never named qa-response, so nothing to apply."
     }
   },
   "house_style": true
