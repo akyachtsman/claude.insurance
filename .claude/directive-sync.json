@@ -1,7 +1,7 @@
 {
   "upstream": {
-    "sha": "d32a9d0cb6f17b77c3771503ec0bfe95931c9043",
-    "synced": "2026-10-27"
+    "sha": "0270ccca004a1ee4888b89408e05949e97d1203a",
+    "synced": "2026-12-13"
   },
   "refresh_kept": {
     ".github/scripts/check-contrast.js": {
