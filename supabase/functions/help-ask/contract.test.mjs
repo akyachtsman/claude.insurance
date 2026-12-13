@@ -25,7 +25,7 @@
 // executed test is the stronger of them.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { answerShape, FAILURE_NOTICE, ANSWER_REASONS } from "../../../js/keep/logic/help.js";
@@ -615,7 +615,16 @@ test("the key-source log carries a cause, never a key", () => {
 // would copy for a new call site, and which way round the boot log reads.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const claudeMd = readFileSync(join(here, "../../../CLAUDE.md"), "utf8");
+// "The project's CLAUDE.md" is CLAUDE.md plus the `.main/` files its index names
+// (claude.directives `.main/REPO_RULES.md` section 10); the key resolver's record
+// lives in `.main/HELP-DESK.md`, so read them all.
+const repoRoot = join(here, "../../..");
+const claudeMd = [readFileSync(join(repoRoot, "CLAUDE.md"), "utf8")]
+  .concat(readdirSync(join(repoRoot, ".main"))
+    .filter((f) => f.endsWith(".md"))
+    .sort()
+    .map((f) => readFileSync(join(repoRoot, ".main", f), "utf8")))
+  .join("\n");
 
 test("CLAUDE.md documents resolveSupabaseKey's REAL parameter order", () => {
   // Codex #286: the record said `(legacyRaw, keySetRaw, keyName)` after the flip.

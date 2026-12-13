@@ -1,0 +1,79 @@
+# Coding — claude.insurance
+
+## Standards (every new feature or button)
+- **Collapsible reveals.** Any control that expands extra content (a panel button, an inline
+  expander, an accordion) gives an obvious way to collapse it: a toggle with a rotating chevron or
+  back arrow and `aria-expanded`. Dropdowns and menus also close on click-outside and Escape.
+- **Origin-aware back.** Any back, return or cancel control returns to the page the user actually
+  came from (the router's previous route), falling back to the hierarchical parent only when there
+  is no prior in-app page (deep link, fresh load). Never assume the breadcrumb parent.
+- **One canonical label, one shared module.** Every label derives from one canonical record field
+  through one shared module (`js/keep/logic/entity-display.js` for entities; `ASSET_META`, `money`,
+  `dateShort`, `formatPremium` for the rest; reference: `docs/data-model.md`). Never re-synthesize
+  a label per view.
+- **Non-overlapping connectors.** `design.md` → *Diagrams & connectors* is the rule, including
+  edge labels on their own lane ([DESIGN.md](DESIGN.md)).
+- No third-party code on the render path: dependencies are vendored ([SECURITY.md](SECURITY.md)).
+
+## Back controls
+- One predicate, `originRoute()` in `shell.js`, decides every origin; `originHref()` (the `backLink`
+  call sites and `kProgress`'s cancel) and `originBackRow()` both go through it.
+- It reads an allow-list, `BACK_ELIGIBLE`, keyed on the Keep sub-route: 18 routes, 14 eligible.
+  Not eligible: `login` and the single-use forms `add-asset`, `add-entity`, `request` (matched
+  bare, so the general form is covered). `requests` (the list) stays eligible. Forgetting a route
+  costs a missing back control, never one pointing at a login card or a submitted form.
+- `keepSubRoute()` mirrors `main.js`'s parse (strip query, split, drop empties), so `…/login/` and
+  `…/login?x=1` classify as the router reads them.
+- `check-keep-back-routes.mjs` asserts `BACK_ELIGIBLE`'s keys equal `dispatchKeep`'s routes (set
+  equality, both forms: `case` labels and the pre-switch early returns), fails closed, and fails by
+  name on any `sub` mention it cannot read. It is a net, not a proof (open: [OPEN.md](OPEN.md)).
+- `KEEP_LABELS` names back targets; single-use forms stay unnamed.
+- A lateral app-bar tab switch counts as an origin ("Back to entities" on Policies); kept.
+- The add-asset cancel reads a static "Back" (`kProgress`'s label is fixed).
+
+## Auth and session state (the Keep)
+The login screen prefills one shared demo credential, so two people on one account is normal:
+owner-scoping cannot fence them apart.
+- `authEpoch()` (`js/supabase.js`) is a login generation, bumped on `signIn`, `signOut` and a
+  login-key change. Any view caching private state across navigations binds to it. It is not
+  folded into `invalidate()` (a data write must not drop a cached answer).
+- `js/supabase.js` has **exactly one** `onAuthStateChange` subscriber (no scenario covers it;
+  check with `grep -c onAuthStateChange js/supabase.js`). It compares the login key
+  (user id + `last_sign_in_at`), ignores `TOKEN_REFRESHED` and `INITIAL_SESSION`, treats a
+  same-session `SIGNED_IN` (refocus) as no change, stays silent on the first gain of a session and
+  announces a gain after a loss. A password change (`updateUser`) does not move the key.
+- On a login change: bump the epoch, re-dispatch the route (`main.js`), and clear view module state
+  (`help-view.js`).
+- A double bump (same tab plus the broadcast) is normal: only inequality is read.
+
+## Router and data cache
+- `route()` bumps `dispatchGen` immediately before its `try` (after `nav.track` and the hash
+  parse); `dispatchKeep` checks it after every await, `route()`'s `catch` checks it, and so do
+  `setActiveNav`/`focusMain`. One counter per layer; an auth change supersedes by calling `route()`.
+- `ensureData()` stamps each fill with `cacheGen`, which every `invalidate()` moves, and refuses to
+  store a fill whose stamp changed; it still returns the tree, and all three callers
+  (`dispatchKeep`, `renderKeepAddEntity`, the add-asset submit) discard it.
+- The generation check after `getSession()` is kept for an expired session, which goes to the network.
+- Every client write path clears or refreshes the cache: `addEntity`, `addRelationship`, `addAsset`
+  call `invalidate()`; `savePrefs` updates `cache.prefs`. The cache otherwise lives for the login:
+  a broker-written change shows after a reload or a local write, not on refocus.
+- A render that awaits must re-check, before mounting, its own generation, that the hash still
+  names its route, and `authEpoch()` (a sign-out changes neither of the first two).
+
+## Policy state
+- `policyKind(policy)` (`js/keep/logic/policies.js`) applies the Help desk prompt's precedence:
+  `status`, then cover start (`effective_date`), then `renewal_date`. Kinds include `nostatus`,
+  `ended` (a documented terminal list, loud), `pending`, and `unknown` (neutral, shown verbatim).
+  The terminal list may only move a status from neutral to loud, never make a policy read as in force.
+- `renewalCounts` buckets: `undated` means no renewal date only; `unclear` and `pending` are their
+  own. `inForceNote()` builds the subtitle for both views.
+- Six readers in three files (`expiryBadge`'s four call sites, the landing page's "Active policies"
+  and "Lapsed" counters, the policy detail status) go through these. When changing a shared fact,
+  grep for re-implementations (`policies++`, `renewalInDays < 0`), not only for callers.
+
+## Pitfalls
+- Take field names from the **tables**, not the nested view shape (`assets.type`, `policies.number`).
+- Fixtures must model what the adapter emits (every policy carries `status`).
+- `check-undefined-calls.js` reads a regex literal containing `word(` as a call; parse the hash as
+  `main.js` does instead of matching a second regex.
+- The Help desk view's own invariants: [HELP-DESK.md](HELP-DESK.md).

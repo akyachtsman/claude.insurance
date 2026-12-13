@@ -109,7 +109,12 @@ const test = base.extend({
 function readCredentialFromClaude() {
   try {
     const root = resolve(process.cwd(), '../../..'); // up from .github/scripts/ui-tests
-    const claude = readFileSync(resolve(root, 'CLAUDE.md'), 'utf8');
+    // The credential row lives in .main/TESTING.md since the one-layout split
+    // (claude.directives #528); CLAUDE.md is still read, after it, for a repo
+    // that has not split.
+    const claude = ['.main/TESTING.md', 'CLAUDE.md']
+      .map((f) => { try { return readFileSync(resolve(root, f), 'utf8'); } catch { return ''; } })
+      .join('\n');
     // Username/password PAIR form, tried first:
     //   | Keep credential (valid) | `user` / `keep-demo-2026` … |
     // Captures the SECOND token deliberately. detectAndAuth fills the password

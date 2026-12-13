@@ -1,0 +1,31 @@
+# Open items — claude.insurance
+
+One line each: what is wrong, where, what decides it.
+
+## Owner decisions
+- **Published demo credentials:** the client, broker and underwriter passwords are in this public repo ([TESTING.md](TESTING.md)) and staff roles read every client's requests; the "no real data" precondition expired with the 2026-10-15 test invite (4 `auth.users` rows, 1 non-demo). Decides: owner rotates them or moves the demo accounts to a separate project, before the first real client.
+- **Kit-helper migration** (`.github/scripts/ui-tests/tests/`, upstream `tests/lib/`): (A) take verbatim and lose `readCredentialFromClaude()`, (B) take and edit one line (CUSTOM from day one), (C) defer (standing). Deferring keeps this repo's `awaitAuthReady` resolving on `response`, not `requestfinished`. Decides: owner, or `TEST_AUTH_READY_REQUEST` being set, whichever first.
+- **Route guard is a net** (`check-keep-back-routes.mjs` cannot see a route selected without mentioning `sub`): a table-driven Keep dispatch that both `js/main.js` and `BACK_ELIGIBLE` derive from would make it exact. Decides: owner ruling (rewrites core routing). The next failure of the scan is a redesign, not a patch.
+- **Exact Help desk retry wait** (`help_queries`): a billing-line marker column set at the point of no return would let the wait count committed rows only. Decides: owner (migration).
+- **Renewal reminders send nothing:** the Account page saves `profiles.reminder_email`/`reminder_schedule` (default `[60, 30, 14, 7, 1]`) and no function, schedule or sender reads them. Decides: owner product decision (what it says, who sends it; same sending-domain question as invites).
+- **Invite email deliverability** (`supabase/templates/invite.html`): a test invite landed in spam; the From is a personal `@gmail.com` and the accept link is on `<ref>.supabase.co`; SPF/DKIM/DMARC results were never read. Decides: owner sets a sending domain with SPF/DKIM/DMARC and a custom Auth domain.
+- **Throwaway probe row** in `enhancement_requests`, committed before rollback-wrapped probes were used: needs one owner line (`supabase/migrations/20261013014854_enhancement_requests_insert_column_scope.sql` says which).
+- **Redundant `drop policy`** in `supabase/proposed/20261006_profiles_no_client_insert.sql` is unrun (cannot be issued through the MCP; the policy is narrower and dormant). Decides: owner runs it in the SQL editor, or drops the file.
+- **Shared Supabase account** reaches four projects ([SECURITY.md](SECURITY.md)). Decides: owner splits per project before production.
+
+## Unverified
+- **No broker or underwriter scenario:** S9 signs in as the client and the offline scenarios fake sessions, so the staff views and the request lifecycle are exercised by nobody. Decides: a live scenario with a staff login.
+- **Secret key for `help-ask` (urgent: legacy keys stop at the end of 2026):** whether `SUPABASE_SECRET_KEYS` exists cannot be checked from a session. Decides: the next deploy's `where: "keys"` boot line; owner creates a secret key (Settings → API Keys) if it says `absent`.
+- **Enhancement emails:** whether `RESEND_API_KEY`, `BROKER_EMAIL`, `FROM_EMAIL` are set is unknown; no enhancement email is proven sent. Decides: owner reads the secrets and sends one test request.
+- **`function_logs` channel:** no handler `console.error` has been observed there. Decides: the first billed non-answer (query in [EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)); fallback is a column on `help_queries` (migration, owner).
+- **Publishable-key path through the `help-ask` gateway** has never been exercised live (egress blocked; the smoke probe sends no `apikey`).
+- **`max_tokens: 8192` vs the 60s timeout** is reasoned, not measured. Decides: `where: "provider"` timeouts in the logs; fix is streaming.
+
+## Defects and follow-ups
+- **A failed Keep read renders an empty Keep and caches it:** `loadTree` (`js/supabase.js`) only `console.warn`s and `ensureData` caches the empty tree until the next `invalidate()`. Decides: product decision on the error state (whole portal, per section, retry).
+- **Help desk credit lines bypass the canonical-label modules:** `help-view.js` renders the wire's `name — label: value` (`Me — type: personal`, `type: auto`, `$900000`, `2027-03-12`, `$2400 / yr`) instead of `entity-display.js`/`ASSET_META`/`money`/`dateShort`/`formatPremium`; the entity subtype is never sent. Fix needs a separate client-facing projection beside the model-facing facts (prompt, wire, disclosure and tests change together).
+- **Menu panel below the fold:** at chrome scale 56/54 the panel's top is below a 300px viewport, so `max-height` cannot help. Fix: anchor the panel to the viewport (S30 names it in its precondition).
+- **WebKit `ResizeObserver loop completed with undelivered notifications.`** on the Relationships map, every load (allowed by S33).
+- **Sprite-reference guard not built:** 87 literal and 33 variable `icon()` call sites; a guard must resolve `ASSET_META`, `entityAvatarIcon()`, `KEEP_NAV` and `content/*.json` icons and fail by name on what it cannot read.
+- **Home command box** keeps its own list; moving it onto `House.typeahead` is the follow-up.
+- **`help-ask` CORS** could echo one origin; allowed now that a real answer is proven. Change it separately from any gateway flag.

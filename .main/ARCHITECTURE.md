@@ -1,0 +1,118 @@
+# Architecture — claude.insurance
+
+## Routes and shell
+- `index.html` — app shell; sets `data-theme="harbor"`; loads `js/main.js` (ES module). Its
+  `SHEETS` list, the `<noscript>` copy of it, and `MODULES` (every module on the browser graph,
+  cache-busted together) are checked by `check-asset-manifest.js`.
+- `js/main.js` — hash router.
+  - Public: `#/`, `#/residential`, `#/commercial`, `#/coverage/:id`, `#/qualify`, `#/summary`.
+  - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),
+    `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`,
+    `#/keep/policy/:id`, `#/keep/add-asset`, `#/keep/add-entity`, `#/keep/documents`,
+    `#/keep/insurance` (all policies), `#/keep/requests` (My requests), `#/keep/request/:id` (and
+    bare `#/keep/request`, the general enhancement form), `#/keep/assets` (all assets),
+    `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/account`, `#/keep/security`.
+  - `dispatchKeep` answers `login` with an early return above the session check; every other Keep
+    route goes through the route guard, which sends an unauthenticated visitor to login.
+  - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` to swap site chrome.
+
+## Public site
+- `js/views/` — `landing.js`, `section.js`, `coverage.js`, `qualify.js`, `summary.js`.
+- `js/components/` — `ui.js` (marketing blocks), `progress.js`, `glossary.js`. Public path only:
+  nothing under `js/keep/` imports from here; the Keep's widgets live in `js/keep/views/shell.js`.
+- `js/store.js` — in-memory questionnaire answer store (why a deep link to `#/summary` shows the
+  empty state, S7).
+- `js/content.js` — fetches and caches `content/*.json`; `findTopic` lookup.
+- `js/rules.js` — pure needs/gap engine; tests `js/rules.test.mjs` (`node --test js/rules.test.mjs`).
+- `js/test-settings.mjs` — test-only fixture reading `content/rule-defaults.json` so unit tests use
+  the real seed values; never in `index.html`.
+
+## The Keep (v2, live)
+Invite-only portal: entities (`Me` default + businesses/trusts/persons) → assets → policies →
+coverage analysis. Reads and writes live Supabase under RLS through `js/supabase.js`; real Supabase
+Auth login gate. Reachable by URL, unlinked from the public nav. A demo ribbon marks the seeded
+demo account. Styles: `css/keep.css` (`k-` prefixed).
+- `js/keep/views/` (rendering):
+  - `keep.js` — entry: login, landing/home (renewals report + at-a-glance boxes), documents,
+    account, security (incl. the broker model-tier card), add-entity.
+  - `entities.js` — My Entities list/cards/map, entity detail, card drag-reorder.
+  - `assets.js` — assets table, asset detail, add-asset.
+  - `policies-view.js` — policy detail, request form, My requests; staff controls keyed on `role`.
+  - `shell.js` — shared chrome: app frame, header menus, search, back-nav, doc download,
+    formatters, `KEEP_NAV`, `originRoute()`, `BACK_ELIGIBLE`.
+  - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.
+- `js/keep/logic/` (pure, unit-tested, no DOM): `analysis` (asset → coverage analysis, reuses
+  `rules.js`), `depreciation` (per-asset-type straight-line ACV to a per-type salvage floor;
+  property/land/valuables do not depreciate; shown as an Assets-table column and a "Value &
+  depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
+  `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
+  `docfile`, `help` (question validation, suggestion chips, answer shaping), `help-model` (model
+  tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
+  `asset-meta` (`ASSET_META`: asset-type icon/colour/label; the only one on the render path).
+- `js/keep/fixtures/sample.mjs` — the offline test fixture, Node-only and deliberately outside
+  `logic/`. `check-asset-manifest.js` asserts no `.mjs` is reachable from `js/main.js`, so ~13KB of
+  sample data can never again load on every page.
+
+## Shared modules
+- `js/supabase.js` — live data client, `@supabase/supabase-js` vendored at
+  `js/vendor/supabase-js.js` (see that directory's README). A session-less public client for
+  anonymous lead capture and rule settings; an authenticated client for the Keep. Adapts DB rows to
+  the nested shape the views use (it renames columns on the way, e.g. `type`, `number`); imports
+  `ASSET_META` and nothing from the fixture. Exports `authEpoch()` ([CODING.md](CODING.md)).
+  A stubbed `supabase.js` exists only as a scratchpad overlay for the offline harness, never committed.
+- `js/dom.js` — `textContent`-only DOM helpers.
+- There is no `js/format.js`. Formatters: `js/keep/views/shell.js` (`money`, `dateFromDays`,
+  `dateShort` (takes days, not an ISO string), `expiryBadge`) and `js/keep/logic/policies.js`
+  (`formatPremium`). The public views have no money formatter.
+- `js/icons.js`, `js/svg.js`, `js/motion.js` — sprite icons, SVG element helper, reveal/count-up observers.
+
+## Content
+- `content/coverage.json` (hub topics), `questionnaire.json` (branched schema + glossary),
+  `rule-defaults.json` (seed thresholds mirroring `rule_settings`).
+- `content/help-guide.json` — the Help desk's 15-topic corpus, read by both halves: the browser
+  (suggestion chips, credited-source titles) and `help-ask` (the prompt, fetched from the served
+  Pages copy at `${APP_URL}/content/help-guide.json`). Every topic's `route` must resolve to a real
+  `case` in `dispatchKeep`.
+
+## Styles
+- `styles/` — the house files: `tokens.css` (this palette's values for every house token name,
+  plus the project's own tokens), `components.css` (house, verbatim), `components.js` (house page
+  script, `window.House`, verbatim; imported by `shell.js`), and the project's `legacy.css`
+  (deleted at house-style step 3) ([DESIGN.md](DESIGN.md)).
+- `css/` — project sheets: `fonts.css` (six `@font-face` rules beside `css/fonts/` so relative URLs
+  resolve), `base.css`, `components.css`, `forms.css`, `views.css`, `motion.css` (public), `keep.css`.
+- **Load order is load-bearing:** `styles/tokens.css`, `css/fonts.css`, `styles/components.css`,
+  `styles/legacy.css`, then `css/*` — the house file before the project's sheets so the project's
+  rules win where they overlap.
+
+## Backend layout
+- `supabase/migrations/` — applied schema, matching `list_migrations` version for version.
+  Tables: `leads` + `rule_settings` (public/anon side); `profiles` (+ `reminder_email`,
+  `reminder_schedule`), `entities` (kinds `personal`/`business`/`trust`/`person`),
+  `entity_relationships` (directed owner/trustee links), `assets`, `policies`,
+  `enhancement_requests` (the Keep, auth-keyed); `help_queries` (Help desk throttle log, server-only);
+  `help_settings` (singleton model tier); `enhancement_notifications` (server-only claim table).
+  RLS on every table, default-deny. Grants and policies: [SECURITY.md](SECURITY.md).
+- `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).
+- `supabase/seed/` — the demo seed in run order: `base_demo.sql` → `entity_relationships_demo.sql`
+  → `assets_held_demo.sql`.
+- `supabase/functions/help-ask/` (`index.ts`, `handler.ts`, `prompt.ts`) and
+  `supabase/functions/notify-enhancement/` ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)).
+  `notify-lead` and `notify-renewal` do not exist yet.
+- `supabase/templates/invite.html` — the rewritten Auth invite email.
+- `supabase/config.toml` — pins `verify_jwt = true` for both functions.
+
+## Other
+- `.github/workflows/` — `qa.yml` and `qa-live.yml` (callers of claude.directives' shared workflows,
+  `@v1`) and the project's `functions-deploy.yml`. No `.github/actions/`; the shared workflows read
+  the `ui-suite`, `secret-scan` and `web-guards` composites from claude.directives. The watcher
+  workflows are retired: a failed Pages build is not retried automatically and nothing sets a
+  `codex-flagged` label.
+- `.github/scripts/` — project guards (`check-asset-manifest.js`, `check-undefined-calls.js`,
+  `check-keep-back-routes.mjs`), `check-contrast.js`, `browser-ladder.js`, `package.json`, `ui-tests/`.
+- `docs/data-model.md` — the canonical label/field reference behind "one canonical label".
+- `docs/upstream-findings/` — reports for claude.directives (see its README) ([REFRESH.md](REFRESH.md)).
+- `specs/` — frozen SDD records (001, 003-help-desk), not current architecture; `specs/README.md`
+  lists known divergences.
+- `DESIGN-GAPS.md` — screens not yet moved to the house style.
+- `scripts/setup-playwright.sh` — local browser setup. `learnings.jsonl` — append-only `/learn` log.
