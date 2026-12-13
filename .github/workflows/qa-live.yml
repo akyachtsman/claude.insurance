@@ -1,8 +1,8 @@
 # qa-live.yml — caller of claude.directives' shared-qa-live.yml (#460 step 4,
 # second pilot after claude.prop): Playwright against the live deployed URL
-# after each Pages build, and by manual dispatch. Pinned to an exact
-# claude.directives commit, not a tag (owner, 2026-10-25). Rollback is
-# reverting the pilot PR, which restores the full copy.
+# after each Pages build, and by manual dispatch. Pinned to the moving `@v1`
+# tag (claude.directives #513), like qa.yml. Pins and releases:
+# claude.directives docs/standards/cicd-setup.md -> Callers and pins.
 #
 # This caller keeps the triggers, because they name this project's own deploy:
 # branch-source Pages, so the watched workflow is GitHub's managed
@@ -49,7 +49,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: akyachtsman/claude.directives/.github/workflows/shared-qa-live.yml@55af14e497d7490b7b0d83cf0528f33659df9b41
+    uses: akyachtsman/claude.directives/.github/workflows/shared-qa-live.yml@v1
     with:
       tests-dir: .github/scripts/ui-tests
       # the app_url dispatch input overrides vars.APP_URL if given

@@ -102,9 +102,10 @@ share this one identity.
   architecture; see `specs/README.md` for its known divergences from the code
 - `scripts/setup-playwright.sh` — local browser setup
 - `learnings.jsonl` — append-only session learnings (`/learn`)
-- `.github/workflows/` — 4 workflows: `qa.yml`, `qa-live.yml`, `qa-response.yml`
-  and the project-specific `functions-deploy.yml`. The first three are callers
-  of `claude.directives`' shared workflows, which read their composites
+- `.github/workflows/` — 3 workflows: `qa.yml`, `qa-live.yml` and the
+  project-specific `functions-deploy.yml`. The first two are callers of
+  `claude.directives`' shared workflows, pinned `@v1` (`qa-response.yml` was
+  deleted 2026-12-13: its job is retired upstream, claude.directives #513), which read their composites
   (`ui-suite`, `secret-scan`, `web-guards`) from that repo at the called commit,
   so there is no `.github/actions/` here; `.github/scripts/` holds the project
   guard scripts and `ui-tests/`. ⚠️ The five watcher workflows (`ci-monitor`,
