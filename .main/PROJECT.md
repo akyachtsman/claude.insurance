@@ -47,7 +47,7 @@ Full map: [ARCHITECTURE.md](ARCHITECTURE.md).
   files: `.github/scripts/package.json` declares `"type": "commonjs"`, so an ESM file there must be `.mjs`.
 
 ## Opus-Start List (owner ruling, 2026-11-16)
-Per `global.md` → *Token Cost and Session Models*: every thread starts on Sonnet 5.5
+Per `global.md` → *Token Cost and Session Models*: every thread starts on level 1
 unless its job is on this list, and whoever starts the thread picks its model then.
 - Security audits
 - Database access rules
