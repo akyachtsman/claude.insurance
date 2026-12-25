@@ -59,7 +59,7 @@ function covHero(section, topic) {
 }
 
 function coversSection(topic) {
-  return el("section", { class: "cov-section reveal" }, [
+  return el("section", { class: "cov-section cov-section--wide reveal" }, [
     el("h2", { class: "cov-section__title", text: "What it covers — and what it doesn't" }),
     el("div", { class: "split" }, [
       el("div", { class: "split__col split__col--yes" }, [
@@ -116,7 +116,7 @@ function related(data, section, topic) {
     return coverageCard({ href: `#/coverage/${id}`, iconName: coverageIcon(id), title: f.topic.title, more: "Read more" });
   }).filter(Boolean);
   if (!cards.length) return null;
-  return el("section", { class: "cov-section" }, [
+  return el("section", { class: "cov-section cov-section--wide" }, [
     sectionHead({ eyebrow: "Keep exploring", ebIcon: "book", title: "Related coverages" }),
     el("div", { class: "card-grid card-grid--3 reveal-stagger" }, cards),
   ]);

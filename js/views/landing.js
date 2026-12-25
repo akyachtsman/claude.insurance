@@ -108,7 +108,7 @@ function explore() {
 
 function stats() {
   const items = [
-    { to: 14, suffix: "", label: "Coverage types explained, plainly" },
+    { to: SECTIONS.reduce((n, s) => n + s.items.length, 0), suffix: "", label: "Coverage types explained, plainly" },
     { to: 2, suffix: " min", label: "To a personalized needs summary" },
     { to: 0, suffix: "", label: "Logins needed, or details sold" },
   ];

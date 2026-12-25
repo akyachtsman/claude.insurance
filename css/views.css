@@ -43,20 +43,24 @@
 
 /* ── Coverage explainer layout ───────────────────────────────────────────── */
 .cov-hero { background: var(--color-surface); border-bottom: 1px solid var(--color-border); padding: var(--space-12) 0; }
-.cov-hero__inner { display: grid; grid-template-columns: auto 1fr; gap: var(--space-6); align-items: start; }
+.cov-hero__inner { display: grid; gap: var(--space-5); justify-items: start; }
 .cov-hero__title { font-size: var(--font-5xl); font-weight: 600; line-height: 1.06; letter-spacing: -0.02em; margin-top: var(--space-3); }
 .cov-hero__def { margin-top: var(--space-5); font-size: var(--font-lg); color: var(--color-text-secondary); max-width: 60ch; }
 .cov-hero__cta { margin-top: var(--space-8); }
 
 .breadcrumb { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-sm); color: var(--color-text-secondary); margin-bottom: var(--space-4); }
 .breadcrumb a { font-weight: 600; }
-.breadcrumb .sep { color: var(--color-border-hover); }
+.breadcrumb .sep { color: var(--color-text-secondary); }
 
-.cov-body { max-width: var(--maxw-content); margin: 0 auto; padding: var(--space-16) var(--space-6); display: grid; gap: var(--space-12); }
+/* The body starts on the heading's left edge; its text keeps a readable width. */
+.cov-body { width: 100%; max-width: var(--maxw-wide); margin: 0 auto; padding: var(--space-16) var(--space-6); display: grid; gap: var(--space-12); }
 .cov-section__title { font-size: var(--font-3xl); font-weight: 600; letter-spacing: -0.01em; margin-bottom: var(--space-5); }
+.cov-section { max-width: var(--maxw-content); }
+.cov-section--wide { max-width: none; }
 .cov-section > p { color: var(--color-text-secondary); font-size: var(--font-lg); }
 
 /* Scenario callout. */
+.scenario .eyebrow { color: #9ec5f3; }
 .scenario {
   background: linear-gradient(135deg, #16294f, #1f3b6e);
   color: #fff;
@@ -71,7 +75,7 @@
 /* Related coverages + bottom CTA reuse .card-grid / .band--deep. */
 .cta-band__inner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); flex-wrap: wrap; }
 .cta-band__copy { max-width: 52ch; }
-.cta-band__title { font-size: var(--font-4xl); font-weight: 600; letter-spacing: -0.02em; }
+.cta-band__title { font-size: var(--font-4xl); font-weight: 600; line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; }
 
 /* Placeholder (routes not yet built in the mockup). */
 .placeholder { max-width: var(--maxw-content); margin: 0 auto; padding: var(--space-20) var(--space-6); text-align: center; }
@@ -84,7 +88,6 @@
   .hero__grid { grid-template-columns: 1fr; gap: var(--space-10); }
   .hero__art { order: -1; }
   .hero__art svg { max-width: 320px; }
-  .cov-hero__inner { grid-template-columns: 1fr; }
   .split { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) {

@@ -69,7 +69,7 @@
      login card's `.k-abrand` renders `.k-tag` too.
   2. The brand wordmark `.k-brand__name` hidden at ≤385px (an ellipsised wordmark is worse than none).
   3. At ≤560px the compact bar: 44px search (200px on focus), `--space-3` gutters, `--space-2` gap;
-     `.k-seg` (Entities tablist) wraps.
+     `.k-seg` (the Entities view links) wraps.
   The logo's `flex: none` is belt, not load-bearing. The bar fits from 320px up.
 - To measure an intrinsic width, neutralise the shrink first (`flex: none; overflow: visible`):
   `scrollWidth` on a flex container whose children shrink reports what it settled for. Verify any
