@@ -37,6 +37,11 @@ const PROOF = {
   cyber: { keys: ["liability", "business", "other"], line: /cyber/i, label: /cyber/i, wide: true },
 };
 
+// Does this cover follow the person or company rather than one asset?
+export function followsEntity(id) {
+  return Object.prototype.hasOwnProperty.call(PROOF, id) && Boolean(PROOF[id].wide);
+}
+
 // A cover listed only to say it was turned down is not cover, and an endorsement
 // can take a cover away as well as add one.
 const NOT_COVERED = /^\s*(-+|—|no|none|n\/?a|no cover|no coverage|excluded|not applicable|not carried|not covered|not included|not purchased|declined|rejected|waived|\$?0+(\.0+)?)\s*$/i;

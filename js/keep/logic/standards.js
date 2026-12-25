@@ -145,10 +145,11 @@ export function reviewAsset(asset, settings, around = []) {
   const covers = [...analysis.mustHave, ...analysis.recommended];
   const out = [];
 
-  for (const c of covers.filter((x) => x.status === "gap")) {
-    const reason = WHY_NOT[c.basis] ? `${WHY_NOT[c.basis](c)} ` : "";
-    out.push(finding("missing", c.id, c.title, `${reason}${c.why}`, c.policy));
-  }
+  // A cover not in place, with the policy on file that explains why, if one does.
+  const absent = (group, c) => ({
+    ...finding(group, c.id, c.title, `${WHY_NOT[c.basis] ? `${WHY_NOT[c.basis](c)} ` : ""}${c.why}`, c.policy), basis: c.basis,
+  });
+  for (const c of covers.filter((x) => x.status === "gap")) out.push(absent("missing", c));
 
   // An ended policy nothing replaced, unless a missing cover already says so.
   const live = policies.filter(inForce);
@@ -174,11 +175,12 @@ export function reviewAsset(asset, settings, around = []) {
   // Marked in place by hand, with no policy on file that shows it.
   const marked = covers.filter((c) => c.basis === "marked" && c.id !== "valuables-appraisal");
   if (marked.length) {
-    out.push(finding("fix", "no-policy", "Marked in place, but not on a policy we hold",
-      `No policy on file shows: ${marked.map((c) => c.title).join(", ")}. Ask your broker to add the policy, or to confirm the cover.`));
+    const covers = marked.map((c) => c.title).join(", ");
+    out.push({ ...finding("fix", "no-policy", "Marked in place, but not on a policy we hold",
+      `No policy on file shows: ${covers}. Ask your broker to add the policy, or to confirm the cover.`), covers });
   }
 
-  for (const c of covers.filter((x) => x.status === "suggested")) out.push(finding("consider", c.id, c.title, c.why));
+  for (const c of covers.filter((x) => x.status === "suggested")) out.push(absent("consider", c));
 
   return {
     findings: out,
@@ -310,7 +312,8 @@ function householdFindings(entity, asset, around, findings, settings) {
   const min = Number(((settings || {}).residential || {}).umbrellaVehicleCount);
   const autos = (entity.assets || []).filter((a) => a.type === "auto");
   if (!(min > 0) || autos.length < min || autos[0] !== asset) return [];
-  if (around.some((p) => key(p) === "umbrella" && inForce(p))) return [];
+  // One that has not started counts: the client has already bought it.
+  if (around.some((p) => key(p) === "umbrella" && !hasEnded(p))) return [];
   const homeAsks = (entity.assets || []).some((a) => analyzeAsset(a, settings, around).recommended.some((c) => c.id === "umbrella"));
   if (homeAsks || findings.some((f) => f.id === "umbrella")) return [];
   return [finding("consider", "umbrella", "Umbrella insurance",
