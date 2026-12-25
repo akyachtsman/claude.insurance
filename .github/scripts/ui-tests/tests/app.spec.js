@@ -5348,12 +5348,14 @@ test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw
   await row.locator('.k-exp').scrollIntoViewIfNeeded();
   await expect(row.locator('.k-exp'), 'the renewal is off the side of the screen').toBeInViewport({ ratio: 1 });
   await expect(page.locator('.k-ptable thead')).toBeHidden();
-  // On the narrowest phone the longest badge drops under its label instead of
-  // running past the card, which a page-width check does not see.
+  // On the narrowest phone the longest badge drops under its label. Beside it, it
+  // widened every card past the page's gutter, which a page-width check misses.
   await page.setViewportSize({ width: 320, height: 844 });
-  const spill = await page.locator('.k-ptable tbody tr').filter({ hasText: 'YT-2' })
-    .evaluate((tr) => { const b = tr.querySelector('.k-exp'); return b.getBoundingClientRect().right - b.closest('td').getBoundingClientRect().right; });
-  expect(spill, 'the renewal badge runs past its line at 320px').toBeLessThanOrEqual(0.5);
+  const spill = await page.locator('.k-ptable').evaluate((wrap) => {
+    const edge = wrap.getBoundingClientRect().right;
+    return Math.max(...[...wrap.querySelectorAll('tbody tr, .k-exp')].map((n) => n.getBoundingClientRect().right - edge));
+  });
+  expect(spill, 'a card or its renewal badge runs past the column at 320px').toBeLessThanOrEqual(0.5);
   // Sorting survives the headers going away.
   const sort = page.locator('.k-tsort select');
   await sort.selectOption({ label: 'Policy' });
