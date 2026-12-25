@@ -42,6 +42,11 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   brokers of that brokerage read or change them (`20261225184704_underwriter_list.sql`). Anyone can
   change the demo brokerage's list, so no real person goes in it.
   There is still no lead-reading UI: brokers get leads via Supabase and email.
+- **Outreach:** a broker may insert an `outreach_messages` row only for a client of their own brokerage who
+  has not opted out of that kind (`private.outreach_allowed`; the kind comes from `outreach_campaigns`, never
+  from the page). The client may update only `read_at`. `outreach_decisions` is append-only for everyone.
+  The demo broker login is published, so any visitor can write to the demo client: no real person belongs in
+  the demo brokerage.
 - **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
   SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.
 - **Vendored client:** `js/vendor/supabase-js.js`, pinned 2.112.4, reproducible through
@@ -61,7 +66,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   load-bearing. RESTRICTIVE policies are not the alternative (they AND, so no staff account could
   update). A probe asserts the **denial**, not that a clause exists.
 - **A column a policy cannot express is a column grant.** `with check` sees only the new row.
-  - `profiles`: `authenticated` may UPDATE only `reminder_email, reminder_schedule`, and holds no
+  - `profiles`: `authenticated` may UPDATE only `reminder_email, reminder_schedule` and the three
+    `outreach_*` choices, and holds no
     INSERT, so `role` is not self-assignable and no client can create a `profiles` row.
   - `enhancement_requests`: `authenticated` may UPDATE only `(status, approved_at)` and INSERT only
     `owner, subject, message, policy_id, asset_id, entity_id, context`; the `status` default

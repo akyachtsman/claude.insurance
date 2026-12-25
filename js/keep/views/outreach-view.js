@@ -5,9 +5,10 @@
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getBriefings } from "../../content.js";
-import { fetchRules, getEntities, loadEnhancementRequests, recordsFailed } from "../../supabase.js";
+import { authEpoch, fetchRules, getEntities, loadDecisions, loadEnhancementRequests, recordsFailed, saveDecisions } from "../../supabase.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { issueDate, issuesFor } from "../logic/briefings.js";
+import { decisionOn, decisionRow } from "../logic/decisions.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities, standardRows } from "../logic/standards.js";
 import { BROKER_NAME, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, statTile } from "./shell.js";
@@ -35,14 +36,37 @@ function disclosure(label, panel) {
 }
 
 // One finding, with the button that starts a request about it, or the request
-// already open about it.
-function findingRow(item, f, openRequests) {
-  const asked = askedAbout(item, f.id, openRequests);
+// already open about it. The client may instead keep things as they are, which is
+// recorded and can be undone. It stays on the page and in the counts: the cover is
+// still not there.
+function findingRow(item, f, { open, decisions, decide }) {
+  const asked = askedAbout(item, f.id, open);
+  const settled = decisions && !asked ? decisionOn(item, f, decisions) : null;
+  const status = el("p", { class: "k-find__why", attrs: { role: "status" } });
+  const choice = (label, decision, about) => {
+    const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `${label}: ${about}` } }, [el("span", { text: label })]);
+    btn.addEventListener("click", () => decide(btn, decisionRow(item, f, decision), status));
+    return btn;
+  };
+  const about = `${f.title}, ${item.asset.name}`;
+  if (settled) {
+    const on = new Date(settled.at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+    return el("li", { class: "k-find" }, [
+      el("div", { class: "k-find__main" }, [
+        pill("", settled.decision === "declined" ? "Keeping as it is" : "Not needed"),
+        el("h3", { class: "k-find__t", text: f.title }),
+        el("p", { class: "k-find__why", text: settled.decision === "declined" ? `You chose this on ${on}.` : `${BROKER_NAME}, ${on}: ${settled.reason}` }),
+        status,
+      ]),
+      choice("Look at this again", "reopened", about),
+    ]);
+  }
   return el("li", { class: "k-find" }, [
     el("div", { class: "k-find__main" }, [
       pill(GROUPS[f.group].pill, GROUPS[f.group].label),
       el("h3", { class: "k-find__t", text: f.title }),
       el("p", { class: "k-find__why", text: f.why }),
+      status,
     ]),
     asked
       ? el("a", { class: "btn", attrs: { href: "#/keep/requests" } }, [icon("check", { size: 16 }), el("span", { text: "Asked · see request" })])
@@ -53,10 +77,11 @@ function findingRow(item, f, openRequests) {
           "aria-label": `Ask my broker about ${f.title}, ${item.asset.name}`,
         },
       }, [el("span", { text: "Ask my broker" })]),
+    asked || !decisions ? null : choice("Keep as it is", "declined", about),
   ]);
 }
 
-function assetCard(item, openRequests) {
+function assetCard(item, state) {
   const { asset, entity, findings, inPlace } = item;
   const sorted = [...findings].sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
   return el("article", { class: "k-rev", attrs: { "data-asset": asset.id } }, [
@@ -69,7 +94,7 @@ function assetCard(item, openRequests) {
       item.met ? pill("pill-success", "Meets the standard") : null,
     ]),
     inPlace.length ? el("p", { class: "k-rev__ok", text: `In place: ${inPlace.join(", ")}` }) : null,
-    sorted.length ? el("ul", { class: "k-rev__list" }, sorted.map((f) => findingRow(item, f, openRequests))) : null,
+    sorted.length ? el("ul", { class: "k-rev__list" }, sorted.map((f) => findingRow(item, f, state))) : null,
   ]);
 }
 
@@ -86,11 +111,22 @@ export async function renderKeepReview() {
     return mount(page("review", [originBackRow(), el("h1", { class: "k-h1", text: "Coverage review" }), el("div", { class: "k-empty", text: FAILED })].filter(Boolean)));
   }
   const current = renderGuard();
-  const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
+  const epoch = authEpoch();
+  const [settings, requests, settled] = await Promise.all([fetchRules(), loadEnhancementRequests(), loadDecisions()]);
   if (!current()) return;
   const { items, totals } = reviewEntities(getEntities(), settings);
   const open = requests.filter((r) => isPending(r.status));
-  const card = (i) => assetCard(i, open);
+  // Redrawn from the database, so what the page shows is what was recorded.
+  const decide = async (btn, row, status) => {
+    btn.disabled = true;
+    const res = await saveDecisions([row], epoch);
+    if (!current()) return;
+    if (res.ok) return renderKeepReview();
+    btn.disabled = false;
+    status.textContent = res.error;
+  };
+  const state = { open, decisions: settled.ok ? settled.decisions : null, decide };
+  const card = (i) => assetCard(i, state);
   const checked = items.filter((i) => i.analyzed || i.findings.length);
   const unchecked = items.filter((i) => !checked.includes(i));
 

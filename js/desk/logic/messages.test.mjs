@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EXAMPLE, MESSAGE_KINDS, blanksIn, fill, messagesByKind } from "./messages.js";
+import { EXAMPLE, MESSAGE_KINDS, blanksIn, everyoneMessages, fill, messagesByKind, personal, recipients, sharedBlanks } from "./messages.js";
 
 const library = JSON.parse(readFileSync(new URL("../../../content/outreach-messages.json", import.meta.url)));
 
@@ -36,4 +36,47 @@ test("messages are grouped by kind and none is lost", () => {
   assert.deepEqual(groups.map((g) => g.kind), ["account", "review", "offer", "update"]);
   assert.equal(groups.flatMap((g) => g.messages).length, library.campaigns.length);
   assert.deepEqual(messagesByKind(null), []);
+});
+
+const DAY = 86400000;
+const now = Date.UTC(2026, 11, 25);
+const ana = { id: "c1", name: "Ana Reyes", named: true }, bo = { id: "c2", name: "Bo Lund", named: true }, blank = { id: "c3", name: "Client", named: false };
+const holding = [{ owner: "c1", assets: [{ type: "home" }, { type: "auto" }] }, { owner: "c2", assets: [{ type: "auto" }] }];
+const to = (over, subjectFor = () => "December") => recipients(subjectFor, { clients: [ana, bo, blank], entities: holding, campaign: "briefing", now, ...over });
+
+test("a message to many goes to every client, or to those who hold a kind of asset", () => {
+  assert.deepEqual(to().map((r) => r.client.id), ["c1", "c2", "c3"]);
+  assert.deepEqual(to({ type: "home" }).map((r) => r.client.id), ["c1"]);
+  assert.deepEqual(to().map((r) => r.nameless), [false, false, true], "no one is greeted as Client");
+});
+
+test("a client who has just had the same message is marked, one due again is not", () => {
+  const had = (over) => to({ messages: [{ clientId: "c1", campaign: "briefing", subject: "December", at: now - 10 * DAY, ...over }] })[0].sent;
+  assert.equal(had(), now - 10 * DAY);
+  assert.equal(had({ subject: "November" }), null, "last month's update");
+  assert.equal(had({ campaign: "annual" }), null);
+  assert.equal(had({ clientId: "c2" }), null);
+  assert.equal(had({ at: now - 330 * DAY }), null, "a year on, the yearly review is due");
+});
+
+test("a subject with the client's name in it still counts as the same message", () => {
+  const messages = [{ clientId: "c1", campaign: "briefing", subject: "Your update, Ana", at: now - DAY }];
+  const rows = to({ messages }, (client) => personal("Your update, {first_name}", client));
+  assert.deepEqual(rows.map((r) => Boolean(r.sent)), [true, false, false]);
+});
+
+test("each client gets their own name and the items about what they hold", () => {
+  const issue = { mine: [{ title: "Roofs" }, { title: "Rates" }], others: [{ title: "Vans" }] };
+  assert.equal(personal("Hello {first_name}\n{items}", ana, issue), "Hello Ana\n- Roofs\n- Rates");
+  assert.equal(personal("{items}", bo, { mine: [], others: [{ title: "Vans" }] }), "- Vans", "never an empty list");
+  assert.equal(personal("Hello {first_name}", blank), "Hello {first_name}");
+});
+
+test("the messages for everyone leave only what the broker must write", () => {
+  const all = everyoneMessages(library);
+  assert.deepEqual(all.map((m) => m.id).sort(), ["annual", "briefing", "special"]);
+  const left = Object.fromEntries(all.map((m) => [m.id, sharedBlanks(`${m.subject}\n${m.body}`).filter((b) => !["broker", "issue"].includes(b))]));
+  assert.deepEqual(left.annual, []);
+  assert.deepEqual(left.briefing, []);
+  assert.ok(left.special.length);
 });
