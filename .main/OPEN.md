@@ -15,7 +15,6 @@ One line each: what is wrong, where, what decides it.
 
 ## Unverified
 - **No broker or underwriter scenario:** S9 signs in as the client and the offline scenarios fake sessions, so the staff views and the request lifecycle are exercised by nobody. Decides: a live scenario with a staff login.
-- **Secret key for `help-ask` (urgent: legacy keys stop at the end of 2026):** whether `SUPABASE_SECRET_KEYS` exists cannot be checked from a session. Decides: the next deploy's `where: "keys"` boot line; owner creates a secret key (Settings → API Keys) if it says `absent`.
 - **Enhancement emails:** whether `RESEND_API_KEY`, `BROKER_EMAIL`, `FROM_EMAIL` are set is unknown; no enhancement email is proven sent. Decides: owner reads the secrets and sends one test request.
 - **`function_logs` channel:** no handler `console.error` has been observed there. Decides: the first billed non-answer (query in [EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)); fallback is a column on `help_queries` (migration, owner).
 - **Publishable-key path through the `help-ask` gateway** has never been exercised live (egress blocked; the smoke probe sends no `apikey`).
