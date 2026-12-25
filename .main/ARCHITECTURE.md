@@ -47,6 +47,8 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
   - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.
   - `outreach-view.js` — Coverage review, insurance updates, and the home page's notice of both
     (clients only).
+  - `access.js` — password reset by email and "Choose your password"; both render before the guard.
+    `supabase.js` takes an emailed link's tokens out of the hash before `main.js` runs and signs in with them.
 - `js/keep/logic/` (pure, unit-tested, no DOM): `analysis` (asset → coverage analysis, reuses
   `rules.js`; an in-force policy proves a cover, `assets.held` only fills in where the policies are
   silent, and pass `entityPolicies(entity)` so an umbrella filed elsewhere counts), `standards` (the
@@ -57,6 +59,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
   `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
   `docfile`, `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
+  `auth-link` (what an emailed link put in the hash; auth refusals in plain words),
   `asset-meta` (`ASSET_META`: asset-type icon/colour/label; the only one on the render path).
 - `js/keep/fixtures/sample.mjs` — the offline test fixture, Node-only and deliberately outside
   `logic/`. `check-asset-manifest.js` asserts no `.mjs` is reachable from `js/main.js`, so ~13KB of
@@ -91,7 +94,8 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
   script, `window.House`, verbatim; imported by `shell.js`), and the project's `legacy.css`
   (deleted at house-style step 3) ([DESIGN.md](DESIGN.md)).
 - `css/` — project sheets: `fonts.css` (six `@font-face` rules beside `css/fonts/` so relative URLs
-  resolve), `base.css`, `components.css`, `forms.css`, `views.css`, `motion.css` (public), `keep.css`.
+  resolve), `base.css`, `components.css`, `forms.css`, `views.css`, `motion.css` (public), `keep.css`,
+  `keep-features.css` (one block per feature added since).
 - **Load order is load-bearing:** `styles/tokens.css`, `css/fonts.css`, `styles/components.css`,
   `styles/legacy.css`, then `css/*` — the house file before the project's sheets so the project's
   rules win where they overlap.

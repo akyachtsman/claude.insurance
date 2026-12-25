@@ -15,6 +15,7 @@ import { createClient } from "./vendor/supabase-js.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
 import { isIndividual } from "./keep/logic/entity-display.js";
+import { parseAuthLink } from "./keep/logic/auth-link.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -22,13 +23,20 @@ const CONFIG = {
   anonKey: "sb_publishable_38rZb9UyalhHQ8rFyr-77A_2NXk2bht",
 };
 
-// Keep client — carries the signed-in session (persisted) for authenticated reads/writes.
-export const supabase = createClient(CONFIG.url, CONFIG.anonKey);
+// An invite, reset or sign-in email opens the app with its tokens in the hash,
+// where the router would read them as an unknown route and show the home page.
+// They are taken out here, before main.js runs, and out of the history with them.
+const emailed = parseAuthLink(location.hash);
+if (emailed) history.replaceState(null, "", emailed.kind === "signin" ? "#/keep" : "#/keep/set-password");
+
+// Keep client — carries the signed-in session (persisted) for authenticated
+// reads/writes. `detectSessionInUrl` is off because the line above does that job.
+export const supabase = createClient(CONFIG.url, CONFIG.anonKey, { auth: { detectSessionInUrl: false } });
 
 // Public client — never carries a session, so the anonymous lead-capture path
 // always runs as the `anon` role even if a Keep user is signed in elsewhere.
 const publicClient = createClient(CONFIG.url, CONFIG.anonKey, {
-  auth: { persistSession: false, autoRefreshToken: false },
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
 });
 
 // Demo logins (RLS still scopes every read/write). Two roles for testing:
@@ -134,9 +142,9 @@ function loginKeyOf(session) {
   // ⚠️ THIS LIST USED TO SAY "a password change, a `USER_UPDATED`" AND THOSE ARE
   // NOT COVERED. Neither moves `last_sign_in_at` (GoTrue writes it on a sign-in;
   // `updateUser` touches `updated_at`), so the key compares EQUAL and the
-  // subscriber below is a no-op for them. Nothing in `js/` calls `updateUser` or
-  // a password reset, so nothing is lost today — but a future one would leave the
-  // cached profile stale, and it would do so silently. Found by an independent
+  // subscriber below is a no-op for them. `setPassword` is the one `updateUser`
+  // call, and it changes nothing the cache holds; one that changed the email or
+  // the profile would have to call `invalidate()` itself. Found by an independent
   // review of the round-20 commit, which also noted that the listener deleted in
   // that commit was the only thing invalidating on `USER_UPDATED`.
   return at ? `${id}:${at}` : `${id}:unknown:${Date.now()}:${Math.random()}`;
@@ -171,11 +179,12 @@ function announceLogin(key) {
 // called them; the client broadcasts auth changes to the others over a
 // BroadcastChannel. Without this, signing out and back into the shared account in
 // a second tab left the first tab holding a stale epoch AND still displaying the
-// previous person's answer. `TOKEN_REFRESHED` and `INITIAL_SESSION` are excluded
-// outright; everything else is compared, so a refocus announcing the same login
-// is a no-op.
+// previous person's answer. A `TOKEN_REFRESHED` for the same person is skipped;
+// for a different one it is compared like the rest, because an emailed link with
+// an aged access token signs in through a refresh. A refocus announcing the same
+// login is a no-op.
 supabase.auth.onAuthStateChange((event, session) => {
-  if (event === "TOKEN_REFRESHED") return;
+  if (event === "TOKEN_REFRESHED" && (!loginKey || (session && loginKey.startsWith(`${session.user.id}:`)))) return;
   const next = loginKeyOf(session);
   if (next === loginKey) return;
 
@@ -219,7 +228,54 @@ export async function signOut() {
   // out real visitors and any concurrently running test worker.
   // A dedicated test identity is the proper end state; this removes the hazard.
   await supabase.auth.signOut({ scope: "local" });
+  setupFlag.clear();
   announceLogin(null);
+}
+
+// ── Password setup and reset ────────────────────────────────────────────────
+// Whose password setup is unfinished, kept for this tab only: the tokens leave
+// the address at once, so without it a reload would sign the person in with no
+// password chosen and no way back to the form.
+const SETUP_KEY = "keep.password-setup";
+const setupFlag = {
+  get() { try { return sessionStorage.getItem(SETUP_KEY); } catch { return null; } },
+  set(uid) { try { sessionStorage.setItem(SETUP_KEY, uid); } catch { /* private mode: only a reload is affected */ } },
+  clear() { try { sessionStorage.removeItem(SETUP_KEY); } catch { /* private mode */ } },
+};
+
+// Signs in with the emailed link's tokens, once per page load. Resolves to the
+// link's kind, "expired" when the server refuses it, or null with no link.
+const linkOpened = (async () => {
+  if (!emailed || !emailed.tokens) return emailed && emailed.kind;
+  const { data, error } = await supabase.auth.setSession(emailed.tokens);
+  if (error || !data.session) return "expired";
+  if (emailed.kind === "password") setupFlag.set(data.session.user.id);
+  return emailed.kind;
+})().catch(() => "expired");
+export function emailedLinkOpened() { return linkOpened; }
+
+// What the "choose a password" page should show. A session alone is not enough:
+// only a link may open the form, or an unattended signed-in tab could be used to
+// take the account over.
+export async function passwordSetup() {
+  if (await linkOpened === "expired" && !setupFlag.get()) return { state: "expired" };
+  const session = await getSession();
+  if (!session || setupFlag.get() !== session.user.id) return { state: "none" };
+  return { state: "ready", email: session.user.email || "" };
+}
+
+export async function setPassword(password) {
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) return { ok: false, error };
+  setupFlag.clear();
+  return { ok: true };
+}
+
+// The link returns to this same page; Supabase only honours an address on the
+// project's redirect list, and uses its Site URL otherwise.
+export async function requestPasswordReset(email) {
+  const { error } = await publicClient.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  return error ? { ok: false, error } : { ok: true };
 }
 
 // ── Keep data: load once, assemble the nested shape the views expect ─────────

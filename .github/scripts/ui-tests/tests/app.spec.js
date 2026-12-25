@@ -5586,3 +5586,118 @@ test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw
   await expect(sort).toBeHidden();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIOS 37–38 — A person with no working password can get in (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S37, S38)
+//
+// The invite email's link used to open the public home page: its tokens sit in
+// the hash, which the router read as an unknown route. These drive the real
+// link shapes; only the Auth server is answered here.
+// ─────────────────────────────────────────────────────────────────────────────
+async function routeAccountEmails(page) {
+  const sent = { recover: [], password: [] };
+  await page.route(/\/auth\/v1\/(recover|user)/, async (route) => {
+    const req = route.request();
+    const cors = { ...CORS, 'access-control-allow-methods': 'GET, POST, PUT, OPTIONS' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const json = (body, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (/\/recover/.test(req.url())) {
+      sent.recover.push({ ...JSON.parse(req.postData()), redirect: new URL(req.url()).searchParams.get('redirect_to') });
+      return json({});
+    }
+    if (req.method() === 'PUT') {
+      const { password } = JSON.parse(req.postData());
+      sent.password.push(password);
+      if (password === 'password1') return json({ code: 422, error_code: 'weak_password', msg: 'raw server text', weak_password: { reasons: ['pwned'] } }, 422);
+      return json(userObj(KEEP_USERS.b));
+    }
+    return json(userObj(KEEP_USERS.b));
+  });
+  return sent;
+}
+
+test('S37: a forgotten password can be reset by email, from the login card', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const sent = await routeAccountEmails(page);
+  const card = page.locator('.k-authcard');
+  await page.goto('./#/keep/login');
+  await card.getByRole('link', { name: 'Forgot your password?' }).click();
+  await expect(card.locator('h1')).toHaveText('Reset your password');
+
+  // Nothing is sent for an address that isn't one, or for a demo login.
+  const send = card.getByRole('button', { name: 'Email me a link' });
+  await send.click();
+  await expect(card.locator('.k-error')).toContainText('Enter the email address');
+  await card.getByLabel('Email').fill('user@example.com');
+  await send.click();
+  await expect(card.locator('.k-error')).toContainText('demo login');
+  expect(sent.recover).toHaveLength(0);
+
+  await card.getByLabel('Email').fill('pat@client.test');
+  await send.click();
+  await expect(card.locator('.k-sent')).toContainText('If pat@client.test has an account');
+  expect(sent.recover).toHaveLength(1);
+  expect(sent.recover[0].email).toBe('pat@client.test');
+  expect(sent.recover[0].redirect, 'the link comes back to this page').toBe(new URL(page.url()).origin + new URL(page.url()).pathname);
+
+  await card.getByRole('link', { name: 'Back to log in' }).click();
+  await expect(card.locator('h1')).toHaveText('Welcome back');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S38: an invite link opens the password form, survives a reload, and ends signed in', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  // Fixtures for the data the Keep loads, without the seeded session: the only
+  // way in here is the link.
+  await seedKeepSession(page, 'b');
+  await page.addInitScript(([key]) => {
+    try { if (!sessionStorage.getItem('kept')) { localStorage.removeItem(key); sessionStorage.setItem('kept', '1'); } } catch { /* about:blank */ }
+  }, [`sb-${SB_REF}-auth-token`]);
+  const sent = await routeAccountEmails(page);
+  const card = page.locator('.k-authcard');
+  const s = sessionFor(KEEP_USERS.b);
+
+  await page.goto(`./#access_token=${s.access_token}&expires_at=${s.expires_at}&expires_in=3600&refresh_token=${s.refresh_token}&token_type=bearer&type=invite`);
+  await expect(card.locator('h1')).toHaveText('Choose your password');
+  await expect(card.locator('.k-asub')).toHaveText('For other@example.com');
+  expect(page.url(), 'the tokens leave the address').not.toContain('access_token');
+
+  await page.reload();
+  await expect(card.locator('h1')).toHaveText('Choose your password');
+
+  const save = card.getByRole('button', { name: 'Save password and continue' });
+  const field = card.getByLabel('New password');
+  await field.fill('short');
+  await save.click();
+  await expect(card.locator('.k-error')).toContainText('at least 8');
+  expect(sent.password).toHaveLength(0);
+
+  // A refusal is put in plain words, never the server's own text.
+  await field.fill('password1');
+  await save.click();
+  await expect(card.locator('.k-error')).toContainText('too easy to guess');
+  await expect(save).toBeEnabled();
+
+  await card.getByLabel('Show password').check();
+  await expect(field).toHaveAttribute('type', 'text');
+  await field.fill('harbor lantern 9');
+  await save.click();
+  await expect(page.locator('.k-welcome__h')).toContainText('Welcome back, Other');
+  expect(sent.password).toEqual(['password1', 'harbor lantern 9']);
+
+  // The form belongs to the link. Signed in but with no link opened, it stays shut.
+  await page.goto('./#/keep/set-password');
+  await expect(card.locator('h1')).toHaveText('Open the link in your email');
+
+  // A used or old link says so, and offers a new one.
+  await page.goto('about:blank');
+  await page.goto('./#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired');
+  await expect(card.locator('h1')).toHaveText('This link has expired');
+  await expect(card.getByRole('button', { name: 'Email me a link' })).toBeVisible();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
