@@ -7,12 +7,21 @@ import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
-import { policyKind, reminderInfo, formatPremium, statusText } from "../logic/policies.js";
+import { policyKind, policyStatusLabel, formatPremium } from "../logic/policies.js";
 import { awaitingRenewal } from "../logic/analysis.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
+import { renews } from "../logic/renewals.js";
 import { validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
-import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, getPrefs, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
+import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { downloadRenewals } from "./browse.js";
+import { explainPolicyQuestion } from "../logic/help.js";
+
+function calendarButton(row) {
+  const b = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Add renewal to calendar" })]);
+  b.addEventListener("click", () => downloadRenewals([row], `${row.policy.line} renewal`));
+  return b;
+}
 
 export function renderKeepPolicy(params, id) {
   const found = findPolicy(id);
@@ -24,17 +33,7 @@ export function renderKeepPolicy(params, id) {
   if (!found) return go("#/keep/insurance");
   const { entity, asset, policy } = found;
   const kind = policyKind(policy);
-  // Every branch that is not "ok"/"warn" reports absent or non-affirmative data
-  // as such, and never "Active". `ended` shows the recorded status verbatim —
-  // this app does not own that vocabulary. (Before 2026-10-14 `policyKind` saw
-  // only the renewal date, so a cancelled policy read "Active" here.)
-  const statusLabel = kind === "nostatus" ? "Status not on file"
-    : (kind === "ended" || kind === "unknown") ? statusText(policy.status)
-    : kind === "pending" ? "Cover not started"
-    : kind == null ? "Renewal date not on file"
-    : kind === "exp" ? (Number(policy.renewalInDays) === 0 ? "Due today" : "Lapsed")
-    : (kind === "warn" ? "Expiring soon" : "Active");
-  const rinfo = reminderInfo(policy.renewalInDays, activeSchedule());
+  const statusLabel = policyStatusLabel(policy);
 
   const chips = (items) => el("div", { class: "k-pcard__chips" }, items.map((c) => el("span", { class: "legacy-pill", text: c })));
 
@@ -81,19 +80,18 @@ export function renderKeepPolicy(params, id) {
   main.push(grp("shield", "Coverages & limits", covInner));
   if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));
 
-  const sched = activeSchedule();
-  const reminderText = (getPrefs().email && sched.length)
-    ? ` Renewal reminders: ${sched.join(", ")} days before ${dateFromDays(policy.renewalInDays)}` + (rinfo.next ? ` · next at ${rinfo.next} days` : " · none upcoming")
-    : " Renewal reminders are off — turn them on in Settings.";
   main.push(grp("doc", "Documents & history", el("div", {}, [
     el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, null, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
     el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
-    el("p", { class: "k-note" }, [icon("bell", { size: 14 }), el("span", { text: reminderText })]),
+    el("div", { class: "k-headacts" }, [
+      el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
+      renews(policy) ? calendarButton(found) : null,
+    ]),
   ])));
 
   const facts = [grp("clipboard", "Policy", pg([
     ["Policy number", policy.number], ["Policy form", policy.form], ["Status", statusLabel],
-    ["Effective", dateFromDays(policy.effectiveInDays)], ["Expires / renews", dateFromDays(policy.renewalInDays)], ["Auto-renew", policy.autoRenew ? "On" : "Off"],
+    ["Effective", startDate(policy)], ["Expires / renews", endDate(policy)], ["Auto-renew", policy.autoRenew ? "On" : "Off"],
     ["Named insured", policy.namedInsured], ["Agent of record", policy.agent], ["Agent contact", policy.agentContact],
   ]))];
   const billInner = el("div", {}, [pg([["Annual premium", formatPremium(policy)], ["Payment plan", policy.paymentPlan], ["Billing status", policy.billingStatus]])]);
@@ -136,8 +134,9 @@ export async function renderKeepRequest(policyId, params) {
   const epoch = authEpoch();
   const found = policyId ? findPolicy(policyId) : null;
   const about = !found && params && params.get("asset") ? findAsset(params.get("asset")) : null;
+  const written = (params && params.get("message")) || "";
   let draft = null;
-  if (about) {
+  if (about && !written) {
     const current = renderGuard();
     const settings = await fetchRules();
     if (!current()) return;
@@ -153,7 +152,9 @@ export async function renderKeepRequest(policyId, params) {
 
   const subjectInput = el("input", { attrs: { type: "text", value: draft ? draft.subject : defaultSubject(ctx.line), maxlength: "200" } });
   const messageInput = el("textarea", { attrs: { rows: "5", placeholder: "Describe the change you'd like — e.g. raise liability to $500K, add flood coverage, schedule a new appraisal…", maxlength: "4000" } });
-  if (draft) messageInput.value = draft.message;
+  // Another page can start the message (the "What if" page does); it is still the
+  // person who reads it, edits it and sends it.
+  messageInput.value = draft ? draft.message : written.slice(0, 4000);
   const error = formError();
   const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
 

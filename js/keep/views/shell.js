@@ -42,21 +42,13 @@ function saveCardOrder(ids) {
   catch (e) { /* storage unavailable — ignore */ }
 }
 
-// Reminder preferences live on the user's profile (loaded with the Keep data).
-// activeSchedule reflects the saved set; changes persist via savePrefs().
-function activeSchedule() {
-  const p = getPrefs();
-  return REMINDER_SCHEDULE.filter((d) => p.schedule.includes(d));
-}
-
-// The renewal-reminder setting in one line, under an asset's policies. The
-// controls live on the Account page.
+// Nothing sends reminder emails yet (OPEN.md), so the note under an asset's
+// policies says so and points at what does work.
 function reminderNote() {
-  const days = getPrefs().email ? activeSchedule() : [];
   return el("p", { class: "k-note" }, [
     icon("bell", { size: 14 }),
-    el("span", { text: days.length ? ` Renewal reminders are on: ${days.join(", ")} days before each renewal. ` : " Renewal reminders are off. " }),
-    el("a", { class: "k-ilink", attrs: { href: "#/keep/account" }, text: days.length ? "Change" : "Turn them on" }),
+    el("span", { text: " Reminder emails haven't started yet. Add your renewals to your calendar from " }),
+    el("a", { class: "k-ilink", attrs: { href: "#/keep/insurance" }, text: "Policies" }), el("span", { text: "." }),
   ]);
 }
 
@@ -96,7 +88,7 @@ function buildReminderSettings() {
 
   return detailGroup("bell", "Renewal reminders", [
     el("div", { class: "k-setrow" }, [
-      el("div", {}, [el("div", { class: "k-setrow__t", text: "Email reminders" }), el("div", { class: "k-setrow__s", text: "Get an email before each policy renews" })]),
+      el("div", {}, [el("div", { class: "k-setrow__t", text: "Email reminders" }), el("div", { class: "k-setrow__s", text: "Get an email before each policy renews. These haven't started yet; your choices are saved for when they do." })]),
       sw,
     ]),
     el("div", { class: "k-setlabel", text: "Remind me before each renewal at:" }),
@@ -202,8 +194,13 @@ function downloadDocument(name, context) {
   const bytes = buildPdf(docLines(name, context));
   const arr = new Uint8Array(bytes.length);
   for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i) & 0xff;
-  const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
-  const a = el("a", { attrs: { href: url, download: `${name}.pdf` } });
+  saveFile(`${name}.pdf`, "application/pdf", arr);
+}
+
+// Hand the person a file made in the page.
+function saveFile(name, type, content) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = el("a", { attrs: { href: url, download: name } });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -680,6 +677,8 @@ const KEEP_LABELS = {
   "#/keep/list": "entities",
   "#/keep/grid": "entities",
   "#/keep/insurance": "policies",
+  "#/keep/summary": "the summary",
+  "#/keep/what-if": "what if",
   // Absent until 2026-10-08, so a back control pointing AT the assets table read
   // a bare "Back" instead of naming it. The two add-* forms are deliberately
   // still absent: pointing a user back INTO a half-filled form is not a
@@ -755,6 +754,8 @@ const BACK_ELIGIBLE = {
   reset: false,          // ⚠️ auth, like login
   "set-password": false, // ⚠️ auth, and it opens only from an emailed link
   insurance: true,
+  summary: true,
+  "what-if": true,
   list: true,
   grid: true,
   entities: true,
@@ -815,7 +816,7 @@ function backLink(fallbackHref, fallbackLabel) {
   if (href !== fallbackHref) {
     // Came from somewhere other than the parent — use a known route name, or a
     // plain "Back" for dynamic routes (entity/asset).
-    label = KEEP_LABELS[href] || null;
+    label = KEEP_LABELS[href.split("?")[0]] || null;
   }
   return backRow(href, label);
 }
@@ -833,7 +834,8 @@ function backRow(href, label) {
 // Friendly label for a route, resolving a dynamic entity route to its name so a
 // back control reads "← Jordan Mercer" rather than a bare "Back".
 function routeLabel(hash) {
-  if (KEEP_LABELS[hash]) return KEEP_LABELS[hash];
+  const named = KEEP_LABELS[hash.split("?")[0]];
+  if (named) return named;
   const m = hash.match(/^#\/keep\/entity(?:\/([^/]+))?$/);
   if (m) { const e = m[1] ? getEntity(m[1]) : primaryEntity(); return e ? e.name : "entity"; }
   return null;
@@ -879,9 +881,9 @@ function policyTypeIcon(policy) {
   return el("span", { class: "k-aicon" }, [icon(policyType(policy).icon, { size: 30 })]);
 }
 
-function coveragePill(status) {
+function coveragePill(status, gapLabel = "Gap") {
   if (status === "in-place") return el("span", { class: "k-pill k-pill--ok" }, [icon("check", { size: 15 }), el("span", { text: "In place" })]);
-  if (status === "gap") return el("span", { class: "k-pill k-pill--gap" }, [icon("alert", { size: 15 }), el("span", { text: "Gap" })]);
+  if (status === "gap") return el("span", { class: "k-pill k-pill--gap" }, [icon("alert", { size: 15 }), el("span", { text: gapLabel })]);
   return el("span", { class: "k-pill k-pill--rec" }, [icon("spark", { size: 15 }), el("span", { text: "Suggested" })]);
 }
 
@@ -896,12 +898,20 @@ function dateAt(days) {
   const d = new Date(); d.setDate(d.getDate() + Number(days));
   return d;
 }
-function dateFromDays(days) {
-  const d = dateAt(days);
-  return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : "—";
-}
-function dateShort(days) {
-  const d = dateAt(days);
+const dateText = (d) => (d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : "—");
+const dateFromDays = (days) => dateText(dateAt(days));
+// A policy's own dates come from the date on file: its count of days belongs to the
+// day it was read, and goes stale on a page left open overnight.
+const onFile = (iso, days) => {
+  if (!iso) return dateAt(days);
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const renewsOn = (policy) => onFile(policy.renewalDate, policy.renewalInDays);
+const startDate = (policy) => dateText(onFile(policy.effectiveDate, policy.effectiveInDays));
+const endDate = (policy) => dateText(renewsOn(policy));
+function endDateShort(policy) {
+  const d = renewsOn(policy);
   return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : "—";
 }
 // ⚠️ TAKES THE POLICY, NOT A NUMBER (2026-10-14) — see policyKind. The badge is
@@ -923,16 +933,15 @@ function expiryBadge(policy) {
   // while the line above claimed it owned no vocabulary. Found by review.
   if (kind === "ended") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: statusText(policy.status) })]);
   if (kind === "unknown") return el("span", { class: "k-exp" }, [el("span", { text: statusText(policy.status) })]);
-  if (kind === "pending") return el("span", { class: "k-exp" }, [el("span", { text: `Cover starts ${dateFromDays(policy.effectiveInDays)}` })]);
-  // No renewal date on file. Must come before the Active fallthrough: dateShort
-  // (null) would render "Expired <today>" and the plain fallthrough claims the
-  // policy renews on a date nobody recorded.
+  if (kind === "pending") return el("span", { class: "k-exp" }, [el("span", { text: `Cover starts ${startDate(policy)}` })]);
+  // No renewal date on file. Must come before the Active fallthrough, which would
+  // claim the policy renews on a date nobody recorded.
   if (kind == null) return el("span", { class: "k-exp" }, [el("span", { text: "Renewal date not on file" })]);
   if (kind === "exp" && Number(renewalInDays) === 0) return el("span", { class: "k-exp k-exp--exp" }, [icon("alert", { size: 14 }), el("span", { text: "Due today" })]);
-  if (kind === "exp") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: `Lapsed ${dateShort(renewalInDays)}` })]);
-  if (kind === "warn") return el("span", { class: "k-exp k-exp--warn" }, [icon("alert", { size: 14 }), el("span", { text: `Expires in ${renewalInDays} day${renewalInDays === 1 ? "" : "s"} · ${dateShort(renewalInDays)}` })]);
+  if (kind === "exp") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: `Lapsed ${endDateShort(policy)}` })]);
+  if (kind === "warn") return el("span", { class: "k-exp k-exp--warn" }, [icon("alert", { size: 14 }), el("span", { text: `Expires in ${renewalInDays} day${renewalInDays === 1 ? "" : "s"} · ${endDateShort(policy)}` })]);
   // Active: no check icon — the subtle green text alone conveys the state.
-  return el("span", { class: "k-exp k-exp--ok" }, [el("span", { text: `Active · renews ${dateFromDays(renewalInDays)}` })]);
+  return el("span", { class: "k-exp k-exp--ok" }, [el("span", { text: `Active · renews ${endDate(policy)}` })]);
 }
 
 function policySummaryCard(policy) {
@@ -1104,10 +1113,10 @@ function requestStepper(status) {
 
 
 export {
-  BROKER_NAME, loadCardOrder, saveCardOrder, activeSchedule, buildReminderSettings,
-  money, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
+  BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
+  money, saveFile, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
-  coveragePill, dateFromDays, dateShort, expiryBadge, policiesSection, primaryEntity,
+  coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,
   setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection, noticePanel,
 };

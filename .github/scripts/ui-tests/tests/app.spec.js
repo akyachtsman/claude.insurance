@@ -3077,7 +3077,7 @@ test('S11: an answer carries the AI label and the broker channel, and credits th
   const broker = page.locator('.k-help__broker');
   await expect(broker, 'FR-8 broker channel missing from an ANSWER (reason: "answered")').toHaveCount(1);
   await expect(broker).toContainText(/your broker/i);
-  await expect(broker.locator('a.k-ilink')).toHaveAttribute('href', '#/keep/insurance');
+  await expect(broker.locator('a.k-ilink')).toHaveAttribute('href', '#/keep/request?message=Where+do+I+see+my+policies%3F');
 
   // Exactly one label in the answer state — not zero, and not one per block.
   await expect(page.locator('.k-help__ai'), 'the AI label is missing or duplicated in the answer state').toHaveCount(1);
@@ -5707,6 +5707,382 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+// Serve the Keep's own tables from `tables` and apply writes to them, so a test
+// sees after a reload what the page saved. Registered after `seedKeepSession`,
+// so it answers first; a table it does not hold falls through to that fixture.
+async function routeTables(page, tables) {
+  const writes = [];
+  const cors = { ...CORS, 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' };
+  await page.route(REST_RE, async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const table = url.pathname.split('/').pop();
+    if (!tables[table]) return route.fallback();
+    const filters = [...url.searchParams].filter(([, v]) => /^(eq|in)\./.test(v));
+    // "assets.entity_id" filters by the row's parent, as an embedded table does.
+    const value = (row, k) => { const [parent, col] = k.split('.'); return String(col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]); };
+    const matches = (row) => filters.every(([k, v]) => (v.startsWith('eq.') ? value(row, k) === v.slice(3)
+      : v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).includes(value(row, k))));
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    let rows = tables[table].filter(matches);
+    if (req.method() === 'PATCH') rows.forEach((r) => Object.assign(r, body));
+    if (req.method() === 'DELETE') tables[table] = tables[table].filter((r) => !rows.includes(r));
+    if (req.method() === 'POST') { rows = [].concat(body).map((b, i) => ({ id: `new-${table}-${tables[table].length + i}`, created_at: '2026-12-01T00:00:00Z', ...b })); tables[table].push(...rows); }
+    if (req.method() !== 'GET') writes.push({ method: req.method(), table, body, rows: rows.length });
+    const one = /pgrst\.object/.test(req.headers()['accept'] || '');
+    return route.fulfill({ status: req.method() === 'POST' ? 201 : 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(one ? (rows[0] ?? null) : rows) });
+  });
+  return writes;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 57 — A client can correct and remove their own records (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S57)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S57: an entity and an asset can be edited and deleted, but not one with a policy on file', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const at = '2026-01-01T00:00:00Z';
+  const tables = {
+    entities: [
+      { id: 'e1', owner: u.uid, kind: 'personal', name: 'Me', created_at: at },
+      { id: 'e2', owner: u.uid, kind: 'business', name: 'Costal Cafe', subtype: 'LLC', created_at: at },
+      { id: 'e3', owner: u.uid, kind: 'trust', name: 'Family trust', created_at: at },
+    ],
+    assets: [
+      { id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', value: 900000, created_at: at },
+      { id: 'a2', entity_id: 'e2', type: 'auto', name: 'Van', meta: 'Commercial vehicle', value: 20000, created_at: at },
+    ],
+    policies: [{ id: 'p1', asset_id: 'a1', line: 'Home', status: 'active', renewal_date: dayOffset(200) }],
+  };
+  const writes = await routeTables(page, tables);
+  const dialog = page.locator('dialog.dialog[open]');
+
+  // Edit an asset. A blank name is refused in the dialog; the saved values show
+  // on the page and after a reload.
+  await page.goto('./#/keep/asset/a2');
+  await page.getByRole('button', { name: 'Edit asset' }).click();
+  await expect(dialog.locator('.dialog-title')).toHaveText('Edit asset');
+  expect(await fitProblems(dialog)).toEqual([]);
+  await dialog.getByLabel('Name').fill('');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).toContainText('Give this asset a name');
+  expect(writes).toHaveLength(0);
+  await dialog.getByLabel('Name').fill('Delivery van');
+  await dialog.getByLabel('Estimated value').fill('$24,500');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.k-ahero h1')).toHaveText('Delivery van');
+  expect(writes[0]).toMatchObject({ method: 'PATCH', table: 'assets', body: { name: 'Delivery van', value: 24500, entity_id: 'e2' } });
+  await page.reload();
+  await expect(page.locator('.k-ahero h1')).toHaveText('Delivery van');
+
+  // Edit an entity; Cancel saves nothing.
+  await page.goto('./#/keep/entity/e2');
+  await page.getByRole('button', { name: 'Edit entity' }).click();
+  await dialog.getByLabel('Name').fill('Nope');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.k-eband h1')).toHaveText('Costal Cafe');
+  await page.getByRole('button', { name: 'Edit entity' }).click();
+  await dialog.getByLabel('Name').fill('Coastal Cafe');
+  await dialog.getByLabel('Industry').fill('Restaurants');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.k-eband h1')).toHaveText('Coastal Cafe');
+  await expect(page.locator('.k-eband__sub')).toContainText('Restaurants');
+  // Renaming an entity with no type on file leaves it a trust.
+  await page.goto('./#/keep/entity/e3');
+  await page.getByRole('button', { name: 'Edit entity' }).click();
+  await dialog.getByLabel('Name').fill('Marina trust');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.k-eband h1')).toHaveText('Marina trust');
+  expect(writes.at(-1).body).toMatchObject({ name: 'Marina trust', kind: 'trust', subtype: null });
+
+  // A policy is the broker's record, so what holds one is not deletable here.
+  const count = writes.length;
+  await page.goto('./#/keep/asset/a1');
+  await page.getByRole('button', { name: 'Delete asset' }).click();
+  await expect(dialog).toContainText("can't be deleted");
+  await expect(dialog).toContainText('1 policy on file');
+  await dialog.locator('.dialog-footer').getByRole('button', { name: 'Close' }).click();
+  // Nor is one whose policy arrived after this page was opened.
+  await page.goto('./#/keep/asset/a2');
+  await expect(page.locator('.k-ahero h1')).toHaveText('Delivery van');
+  tables.policies.push({ id: 'p2', asset_id: 'a2', line: 'Auto', status: 'active', renewal_date: dayOffset(90) });
+  await page.getByRole('button', { name: 'Delete asset' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog).toContainText('was not deleted');
+  await dialog.locator('.dialog-footer').getByRole('button', { name: 'Close' }).click();
+  tables.policies.pop();
+  // The same for the entity that holds it.
+  await page.goto('./#/keep/entity/e2');
+  await expect(page.getByRole('button', { name: 'Delete entity' })).toBeVisible();
+  tables.policies.push({ id: 'p3', asset_id: 'a2', line: 'Auto', status: 'active', renewal_date: dayOffset(90) });
+  await page.getByRole('button', { name: 'Delete entity' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog).toContainText('was not deleted');
+  await dialog.locator('.dialog-footer').getByRole('button', { name: 'Close' }).click();
+  tables.policies.pop();
+  await page.goto('./#/keep/asset/a2');
+  expect(writes, 'nothing was deleted').toHaveLength(count);
+
+  // Delete: focus starts on Cancel, and afterwards the page goes to the entity.
+  await page.getByRole('button', { name: 'Delete asset' }).click();
+  await expect(dialog).toContainText('This cannot be undone.');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(page).toHaveURL(/#\/keep\/entity\/e2$/);
+  expect(tables.assets.map((a) => a.id)).toEqual(['a1']);
+  await page.getByRole('button', { name: 'Delete entity' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(page).toHaveURL(/#\/keep\/list$/);
+  await expect(page.locator('#app')).not.toContainText('Coastal Cafe');
+
+  // Signing out in another tab closes an open dialog with the page it belongs to.
+  await page.goto('./#/keep/asset/a1');
+  await page.getByRole('button', { name: 'Edit asset' }).click();
+  await expect(dialog).toBeVisible();
+  const other = await context.newPage();
+  await seedKeepSession(other, 'a');
+  await other.goto('./#/keep/account');
+  await other.getByRole('button', { name: /sign out/i }).first().click();
+  await expect(page.locator('.k-authcard')).toBeVisible();
+  await expect(page.locator('dialog'), 'the record stayed on screen after its login ended').toHaveCount(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// Two entities and four policies for the list pages: one expiring, one far off,
+// one lapsed and one cancelled.
+function browseTables(uid) {
+  const at = '2026-01-01T00:00:00Z';
+  const policy = (id, asset_id, line, carrier, days, premium_amount, over = {}) => ({
+    id, asset_id, line, carrier, number: `N-${id}`, status: 'active', effective_date: dayOffset(days - 365), renewal_date: dayOffset(days),
+    premium_amount, premium_period: 'yr', coverages: [{ label: 'Limit', limit: '$500,000' }], documents: [], ...over,
+  });
+  return {
+    entities: [
+      { id: 'e1', owner: uid, kind: 'personal', name: 'Me', created_at: at },
+      { id: 'e2', owner: uid, kind: 'business', name: 'Coastal Cafe', subtype: 'LLC', created_at: at },
+    ],
+    assets: [
+      { id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', value: 900000, created_at: at },
+      { id: 'a2', entity_id: 'e2', type: 'business', name: 'Cafe', value: 400000, created_at: at },
+      { id: 'a3', entity_id: 'e2', type: 'auto', name: 'Van', value: 20000, created_at: at },
+    ],
+    policies: [
+      policy('p1', 'a1', 'Homeowners (HO-3)', 'Chubb', 200, 4800), policy('p2', 'a1', 'Flood (NFIP)', 'Wright', -40, 1450),
+      policy('p3', 'a2', 'General liability', 'Hartford', 12, 3100), policy('p4', 'a2', 'Umbrella', 'Hartford', 90, 900, { status: 'cancelled' }),
+    ],
+  };
+}
+const savedFile = async (page, press) => {
+  const [download] = await Promise.all([page.waitForEvent('download'), press()]);
+  return { name: download.suggestedFilename(), text: readFileSync(await download.path(), 'utf8') };
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 58 — Policies and assets can be filtered, and Back keeps it (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S58)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S58: lists filter by entity, carrier, status and month, and Back returns to the filtered list', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, browseTables(u.uid));
+  const rows = page.locator('.k-ptable tbody tr:visible');
+
+  await page.goto('./#/keep/insurance');
+  await expect(rows).toHaveCount(4);
+  await page.getByLabel('Status').selectOption({ label: 'Lapsed' });
+  await expect(rows).toHaveCount(2);   // past its date, and cancelled
+  await expect(page.locator('.k-filters__count')).toHaveText('2 of 4 policies');
+  await expect(page).toHaveURL(/#\/keep\/insurance\?status=lapsed$/);
+
+  // Into a policy and back: the same filtered list, by either control.
+  await rows.filter({ hasText: 'Flood' }).getByRole('link', { name: 'Flood (NFIP)' }).click();
+  await expect(page.locator('h1')).toHaveText('Flood (NFIP)');
+  await page.goBack();
+  await expect(rows).toHaveCount(2);
+  await rows.filter({ hasText: 'Flood' }).getByRole('link', { name: 'Harbour House' }).click();
+  await page.getByRole('link', { name: 'Back to policies' }).click();
+  await expect(rows).toHaveCount(2);
+
+  // Two choices that share nothing say so, and clearing brings everything back.
+  await page.getByLabel('Carrier').selectOption('Chubb');
+  await expect(page.locator('.k-browse')).toContainText('No policies match your filters.');
+  await expect(rows).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(rows).toHaveCount(4);
+  await expect(page).toHaveURL(/#\/keep\/insurance$/);
+
+  // The year ahead holds the two policies in force; a month narrows the table.
+  const year = page.locator('.k-year');
+  await expect(year).toContainText('2 policies, $7,900 in annual premium');
+  expect(await fitProblems(year)).toEqual([]);
+  const month = year.getByRole('button', { name: /1 policy renews, \$3,100 a year/ });
+  await month.click();
+  await expect(month).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('General liability');
+  await month.click();
+  await expect(rows).toHaveCount(4);
+  const ics = await savedFile(page, () => year.getByRole('button', { name: 'Add to calendar' }).click());
+  expect(ics.name).toBe('renewals.ics');
+  expect(ics.text.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+  expect(ics.text).toContain(`DTSTART;VALUE=DATE:${dayOffset(12).replaceAll('-', '')}`);
+
+  // Assets, from a link: one with no policy.
+  await page.goto('./#/keep/assets?cover=no');
+  const assets = page.locator('.k-atable tbody tr:visible');
+  await expect(assets).toHaveCount(1);
+  await expect(assets).toContainText('Van');
+  // A link to an asset that is gone shows the list.
+  await page.goto('./#/keep/asset/gone');
+  await expect(page.locator('h1')).toHaveText('Assets');
+  await expect(page.locator('.k-atable tbody tr:visible').first()).toBeVisible();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 59 — A summary of insurance to print or open as a sheet (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S59)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S59: the summary of insurance lists every policy, for one entity or all, on screen, paper and in a spreadsheet', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, browseTables(u.uid));
+
+  await page.goto('./#/keep/insurance');
+  await page.getByRole('link', { name: 'Summary to print' }).click();
+  const sheet = page.locator('.k-sched__sheet');
+  await expect(sheet.locator('h1')).toHaveText('Summary of insurance');
+  await expect(sheet.locator('tbody tr')).toHaveCount(4);
+  await expect(sheet.locator('tbody tr', { hasText: 'Umbrella' })).toContainText('Cancelled');
+  // Only policies in force are added up: 4,800 + 3,100.
+  await expect(sheet).toContainText('Total annual premium, policies in force: $7,900');
+  expect(await fitProblems(sheet)).toEqual([]);
+
+  await page.getByLabel('Entity').selectOption({ label: 'Coastal Cafe' });
+  await page.getByLabel('Show premiums').uncheck();
+  await expect(sheet.locator('tbody tr')).toHaveCount(2);
+  await expect(sheet).not.toContainText('$3,100');
+  await expect(sheet).toContainText('It is not a policy or a certificate of insurance');
+  const csv = await savedFile(page, () => page.getByRole('button', { name: 'Download spreadsheet' }).click());
+  expect(csv.name).toBe('summary-of-insurance.csv');
+  expect(csv.text).toContain('Coastal Cafe,Cafe,General liability,Hartford,N-p3,Expiring soon');
+  expect(csv.text).not.toContain('Harbour House');
+  expect(csv.text).not.toContain('3100');
+
+  // The choices survive a reload, and paper gets the sheet alone.
+  await page.reload();
+  await expect(sheet.locator('tbody tr')).toHaveCount(2);
+  await page.emulateMedia({ media: 'print' });
+  await expect(sheet).toBeVisible();
+  await expect(page.locator('.k-bar')).toBeHidden();
+  await expect(page.locator('.k-sched__bar')).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  // Saved the next day from the page left open, it holds the same dates.
+  await page.clock.setFixedTime(new Date(Date.now() + 86400000));
+  const later = await savedFile(page, () => page.getByRole('button', { name: 'Download spreadsheet' }).click());
+  expect(later.text).toBe(csv.text);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 60 — Owners can be changed, and the map marks gaps and renewals (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S60)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S60: owners are edited from an entity or the map, and the map marks coverage gaps and renewals', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => { if (!/^ResizeObserver loop/.test(e.message)) pageErrors.push(e.message); });
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  const rel = (id, from_entity, to_entity, role, stake) => ({ id, owner: u.uid, from_entity, to_entity, role, stake, created_at: '2026-01-01T00:00:00Z' });
+  tables.entities.push(
+    { id: 'e3', owner: u.uid, kind: 'business', name: 'Cafe Holdings', subtype: 'LLC', created_at: '2026-01-02T00:00:00Z' },
+    { id: 'e4', owner: u.uid, kind: 'person', name: 'Sam', subtype: 'Spouse', created_at: '2026-01-02T00:00:00Z' });
+  tables.entity_relationships = [rel('r1', 'e1', 'e2', 'Owner', '100%'), rel('r2', 'e2', 'e3', 'Owner', '100%')];
+  const writes = await routeTables(page, tables);
+  const dialog = page.locator('dialog.dialog[open]');
+  const rows = dialog.locator('.k-own__row');
+
+  await page.goto('./#/keep/entity/e2');
+  // It has an owner, so it can't be turned into a person, who can't have one.
+  await page.getByRole('button', { name: 'Edit entity' }).click();
+  await dialog.getByLabel('Type').selectOption('Spouse');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toContainText("A person can't have owners");
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  const owners = page.locator('.k-eowners');
+  await expect(owners).toContainText('Owner · 100%');
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
+  await expect(dialog.locator('.dialog-title')).toHaveText('Owners of Coastal Cafe');
+  expect(await fitProblems(dialog)).toEqual([]);
+  // What it owns can't also own it.
+  await expect(rows.first().getByLabel('Owner').locator('option')).toHaveText(['Me', 'Sam']);
+
+  // Over 100% is refused and sends nothing.
+  await dialog.getByRole('button', { name: 'Add owner' }).click();
+  await rows.nth(1).getByLabel('Stake %').fill('40');
+  await expect(dialog.locator('.k-own__total')).toHaveText('Total stake: 140%');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).toContainText("can't exceed 100%");
+  expect(writes).toHaveLength(0);
+  await rows.nth(0).getByLabel('Stake %').fill('60');
+  await rows.nth(1).getByLabel('Role').selectOption('Member');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(owners).toContainText('Owner · 60%');
+  await expect(owners).toContainText('Member · 40%');
+  expect(writes.map((w) => w.method)).toEqual(['PATCH', 'POST']);
+  // Filed under the entity's own owner, whoever is signed in by then.
+  expect(writes[1].body).toMatchObject({ owner: u.uid, from_entity: 'e4', to_entity: 'e2' });
+
+  // On the map the dialog asks which entity; removing an owner deletes one record.
+  await page.goto('./#/keep/entities');
+  await page.getByRole('button', { name: 'Edit owners' }).click();
+  await dialog.getByLabel('Entity').selectOption({ label: 'Coastal Cafe' });
+  await expect(rows).toHaveCount(2);
+  await rows.nth(1).getByRole('button', { name: 'Remove owner' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes.at(-1)).toMatchObject({ method: 'DELETE', table: 'entity_relationships', rows: 1 });
+  expect(tables.entity_relationships.map((r) => [r.from_entity, r.to_entity, r.stake])).toEqual([['e1', 'e2', '60%'], ['e2', 'e3', '100%']]);
+
+  // With the links unread nobody is shown as an owner, so nothing can be saved over them.
+  let unread = true;
+  await page.route(/\/rest\/v1\/entity_relationships/, (route) => (unread && route.request().method() === 'GET'
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  const sent = writes.length;
+  await page.goto('./?again#/keep/entity/e2');
+  await expect(owners).toContainText("The owners couldn't be loaded");
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
+  await expect(dialog).toContainText("they can't be changed");
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  unread = false;
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByLabel('Stake %')).toHaveValue('60');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(writes).toHaveLength(sent);
+  await page.goto('./#/keep/entities');
+
+  // The marks, on the box and in its name for a screen reader.
+  const mark = page.getByLabel('Mark each entity with');
+  await mark.selectOption({ label: 'Next renewal' });
+  await expect(page.locator('.k-relmark')).toHaveCount(4);
+  await expect(page.getByRole('link', { name: /Open Me\..*1 lapsed\./ })).toHaveCount(1);
+  await expect(page.getByRole('link', { name: /Open Sam\..*No policies\./ })).toHaveCount(1);
+  await mark.selectOption({ label: 'Coverage gaps' });
+  await expect(page.getByRole('link', { name: /Open Me\..*coverage gaps?\./ })).toHaveCount(1);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 45 — One visit can cover a household and a business (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S45)
@@ -5745,6 +6121,196 @@ test('S45: choosing home and business asks both sets of questions and gives one 
   await page.locator('.need', { hasText: 'Liquor liability' }).getByRole('link').click();
   await expect(page.locator('h1')).toHaveText('Liquor liability');
   expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 62 — What if this happened? (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S62)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S62: picking an event shows which policy pays and what is left, and starts a request to the broker', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  Object.assign(tables.policies[0], {
+    coverages: [{ label: 'Dwelling', limit: '$900,000' }, { label: 'Personal liability', limit: '$300,000' }],
+    deductibles: [['All-peril', '$5,000']],
+  });
+  await routeTables(page, tables);
+  const head = page.locator('.k-wi__h');
+  const split = page.locator('.k-wi__split');
+  const setLoss = (v) => page.getByLabel('What it costs').evaluate((s, value) => { s.value = value; s.dispatchEvent(new Event('input', { bubbles: true })); }, String(v));
+
+  await page.goto('./#/keep/asset/a1');
+  await page.getByRole('link', { name: 'What if something happened to it?' }).click();
+  await expect(page.locator('h1')).toHaveText('What if this happened?');
+  await setLoss(300000);
+  await expect(head).toHaveText('You would pay the $5,000 deductible');
+  await expect(split).toContainText('$295,000');
+
+  // The flood policy lapsed, so it pays nothing and the page says why.
+  await page.getByLabel('A flood').check();
+  await expect(head).toHaveText('Nothing on file would pay for this');
+  await expect(page.locator('.k-wi__result')).toContainText('no longer in force');
+  // With no policy to write about, the request is still about the asset.
+  const broker = page.getByRole('link', { name: 'Ask your broker about this' });
+  await expect(broker).toHaveAttribute('href', /^#\/keep\/request\?asset=a1&message=/);
+  await broker.click();
+  await expect(page.locator('.k-reqctx')).toBeVisible();
+  await expect(page.locator('textarea')).toHaveValue(/^What if: a flood/);
+  await page.goBack();
+  await expect(head).toHaveText('Nothing on file would pay for this');
+
+  // A lawsuit past the limit: the arrow keys move the amount and the split follows.
+  await page.getByLabel('Someone is hurt there and sues').check();
+  await setLoss(500000);
+  await expect(head).toHaveText('You would be left paying $200,000');
+  await page.getByLabel('What it costs').press('ArrowRight');
+  await expect(head).toHaveText('You would be left paying $225,000');
+  for (const panel of await page.locator('.k-wi__panel').all()) expect(await fitProblems(panel)).toEqual([]);
+
+  await broker.click();
+  await expect(page.locator('textarea')).toHaveValue(/On a \$525,000 loss I could be left paying \$225,000/);
+  await page.goBack();
+  await expect(page.getByLabel('Someone is hurt there and sues')).toBeChecked();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 55 — The Help desk as a conversation, and "Explain this policy" (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S55)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S55: a policy starts a question, a follow-up carries the earlier turn, and Start over clears it', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, browseTables(u.uid));
+  const bodies = [];
+  const answers = ['Your Home policy is active.', 'It renews in June.', 'A fresh answer.'];
+  await page.route(FN_RE, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' },
+      body: JSON.stringify({ ...ANSWER_PAYLOAD, answer: answers[bodies.length - 1], followUps: true }) });
+  });
+  const input = page.locator('.k-help__input');
+  const answer = page.locator('.k-help__a');
+
+  await page.goto('./#/keep/policy/p1');
+  await page.getByRole('link', { name: 'Explain this policy' }).click();
+  await expect(input).toHaveValue(/^Explain my .* policy with .* in plain words/);
+  expect(bodies, 'the question was sent before the client asked it').toHaveLength(0);
+  await page.locator('.k-help__ask').click();
+  await expect(answer).toHaveText('Your Home policy is active.');
+  expect(bodies[0].history).toBeUndefined();
+
+  // The box is empty and invites a follow-up; the first turn folds away below.
+  await expect(input).toHaveValue('');
+  await expect(input).toHaveAttribute('placeholder', 'Ask a follow-up…');
+  await input.fill('And when does it renew?');
+  await page.locator('.k-help__ask').click();
+  await expect(answer).toHaveText('It renews in June.');
+  expect(bodies[1].history).toEqual([{ question: bodies[0].question, answer: 'Your Home policy is active.' }]);
+  const earlier = page.locator('.k-help__turn');
+  await expect(earlier).toHaveCount(1);
+  await earlier.locator('summary').click();
+  await expect(earlier.locator('p')).toBeVisible();
+  expect(await fitProblems(page.locator('.k-help__earlier'))).toEqual([]);
+
+  // The hand-off opens a request with the question written, and Back keeps the talk.
+  await page.getByRole('link', { name: 'Send this question to your broker' }).click();
+  await expect(page.locator('textarea')).toHaveValue('And when does it renew?');
+  await page.goBack();
+  await expect(answer).toHaveText('It renews in June.');
+  await expect(earlier).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Start over' }).click();
+  await expect(answer).toHaveCount(0);
+  await expect(earlier).toHaveCount(0);
+  await input.fill('Where do I see my policies?');
+  await page.locator('.k-help__ask').click();
+  await expect(answer).toHaveText('A fresh answer.');
+  expect(bodies[2].history, 'the cleared conversation was still sent').toBeUndefined();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 61 — Put the Keep on a phone (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S61)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S61: the site can be installed, and Account offers it once', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedKeepSession(page, 'a');
+  await page.goto('./#/keep/account');
+  const section = page.locator('.k-install');
+  await expect(section).toContainText('Add to Home');
+
+  // Every file the manifest names is there, at the size it claims.
+  const icons = await page.evaluate(async () => {
+    const link = document.querySelector('link[rel="manifest"]').href;
+    const m = await (await fetch(link)).json();
+    const srcs = [...m.icons.map((i) => [i.src, i.sizes]), [document.querySelector('link[rel="apple-touch-icon"]').getAttribute('href'), '180x180']];
+    const sizes = await Promise.all(srcs.map(([src, want]) => new Promise((done) => {
+      const img = new Image();
+      img.onload = () => done([`${img.naturalWidth}x${img.naturalHeight}`, want]);
+      img.onerror = () => done([`${src} missing`, want]);
+      img.src = new URL(src, link).href;
+    })));
+    return { start: new URL(m.start_url, link).hash, sizes };
+  });
+  expect(icons.start).toBe('#/keep');
+  for (const [got, want] of icons.sizes) expect(got).toBe(want);
+
+  // The browser's offer becomes a button, and an offer can be used once.
+  await page.evaluate(() => {
+    window.asked = 0;
+    const e = new Event('beforeinstallprompt', { cancelable: true });
+    e.prompt = async () => { window.asked += 1; };
+    window.dispatchEvent(e);
+  });
+  const button = section.getByRole('button', { name: 'Install the Keep' });
+  await button.click();
+  await expect(button).toHaveCount(0);
+  expect(await page.evaluate(() => window.asked)).toBe(1);
+  expect(await fitProblems(section)).toEqual([]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S56: adding an asset shows the cover it should carry as its value and owner change', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  tables.policies.push({ ...tables.policies[0], id: 'p9', line: 'Personal umbrella', carrier: 'Chubb' });
+  const writes = await routeTables(page, tables);
+
+  await page.goto('./#/keep/add-asset');
+  await page.getByRole('button', { name: /^Home/ }).click();
+  const preview = page.getByRole('region', { name: 'Cover it should carry' });
+  const umbrella = preview.locator('.k-crow', { hasText: 'Umbrella' });
+  await expect(preview.getByRole('status')).toHaveText('3 to arrange, 2 worth asking about');
+  await expect(umbrella).toHaveCount(0);
+
+  // A value over the broker's threshold brings in an umbrella; an owner who has one is told so.
+  await page.getByLabel('Estimated value').fill('900000');
+  await expect(umbrella).toContainText('To arrange');
+  await expect(preview.getByRole('status')).toHaveText('4 to arrange, 2 worth asking about');
+  await page.getByLabel('Belongs to').selectOption('e1');
+  await expect(umbrella).toContainText('In place');
+  await page.getByLabel('Belongs to').selectOption('e2');
+  await expect(umbrella).toContainText('To arrange');
+  expect(await fitProblems(preview)).toEqual([]);
+
+  await page.getByLabel('Name').fill('Lake cabin');
+  await page.getByRole('button', { name: 'Add home' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lake cabin');
+  expect(writes[0].body).toMatchObject({ name: 'Lake cabin', entity_id: 'e2', value: 900000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

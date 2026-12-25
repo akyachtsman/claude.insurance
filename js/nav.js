@@ -76,6 +76,9 @@ export function createNavStack() {
       }
       stack.push({ hash: fullHash, id: sig ? sig.id : null });
     },
+    // The current entry's address changed in place (a filter chosen), without a
+    // navigation: what comes after must return to the new address.
+    replaceTop(fullHash) { const top = stack[stack.length - 1]; if (top) top.hash = fullHash; },
     // The route to return to (one below the top), or null at the root.
     previous() { return stack.length >= 2 ? stack[stack.length - 2].hash : null; },
     get depth() { return stack.length; },

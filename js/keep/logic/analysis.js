@@ -44,8 +44,8 @@ export function followsEntity(id) {
 
 // A cover listed only to say it was turned down is not cover, and an endorsement
 // can take a cover away as well as add one.
-const NOT_COVERED = /^\s*(-+|—|no|none|n\/?a|no cover|no coverage|excluded|not applicable|not carried|not covered|not included|not purchased|declined|rejected|waived|\$?0+(\.0+)?)\s*$/i;
-const TAKES_AWAY = /exclu|declin|reject|waive|not cover/i;
+export const NOT_COVERED = /^\s*(-+|—|no|none|n\/?a|no cover|no coverage|excluded|not applicable|not carried|not covered|not included|not purchased|declined|rejected|waived|\$?0+(\.0+)?)\s*$/i;
+export const TAKES_AWAY = /exclu|declin|reject|waive|not cover/i;
 
 // Does the policy say, in so many words, that it does not carry this cover? A row
 // that does carry it wins over one that does not.

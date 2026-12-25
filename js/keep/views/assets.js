@@ -13,13 +13,24 @@ import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
 import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadEnhancementRequests } from "../../supabase.js";
+import { assetFilters } from "../logic/filters.js";
+import { assetActions } from "./dialogs.js";
+import { filteredTable } from "./browse.js";
+import { canAskWhatIf } from "./what-if-view.js";
 import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
+
+// The table under its filters. Default sort: Entity; a whole row opens the asset.
+function assetBrowser(columns, rows, params) {
+  const table = sortableTable(columns, rows, { defaultIdx: 3, defaultDir: 1, rowHref: (r) => `#/keep/asset/${r.asset.id}`, rowClass: (r) => (r.entity ? "" : "k-trorphan") });
+  table.wrap.classList.add("k-atable");
+  return filteredTable({ route: "#/keep/assets", params, rows, filters: assetFilters(rows, assetTypeLabel), table, noun: ["asset", "assets"] });
+}
 
 // Assets — every asset across all entities in one table, sorted by clicking the
 // column headers (defaults to Entity). Assets whose entity didn't load (true
 // orphans) are flagged; the "￿" sort key keeps them last when sorting by
 // Entity ascending.
-export function renderKeepAssets() {
+export function renderKeepAssets(params) {
   const rows = getAllAssets();          // [{ asset, entity|null }]
   const orphanCount = rows.filter((r) => !r.entity).length;
 
@@ -70,7 +81,7 @@ export function renderKeepAssets() {
       statTile("Uninsured", String(uninsured), uninsured ? "no policy yet" : "all covered"),
     ]),
     rows.length
-      ? (() => { const t = sortableTable(columns, rows, { defaultIdx: 3, defaultDir: 1, rowHref: (r) => `#/keep/asset/${r.asset.id}`, rowClass: (r) => (r.entity ? "" : "k-trorphan") }); t.wrap.classList.add("k-atable"); return t.wrap; })()  // default sort: Entity; whole row opens the asset
+      ? assetBrowser(columns, rows, params)
       : el("div", { class: "k-empty", text: "No assets yet — use Add asset to add one." }),
   ]);
   mount(view);
@@ -111,7 +122,7 @@ function depreciationSection(asset) {
 
 export async function renderKeepAsset(params, id) {
   const found = findAsset(id);
-  if (!found) return renderKeepAssets(); // unknown asset → the assets list, not entities
+  if (!found) return renderKeepAssets(new URLSearchParams()); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
   const current = renderGuard();
   const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
@@ -128,15 +139,10 @@ export async function renderKeepAsset(params, id) {
   // `tier` is why the cover is on the list at all: the asset type's core cover,
   // or advice from its value, location and risk.
   const covers = [...mustHave.map((c) => ({ ...c, tier: "Must have" })), ...recommended.map((c) => ({ ...c, tier: "Recommended" }))];
-  const row = (iconName, title, why, action) => el("div", { class: "k-crow" }, [
-    el("span", { class: "k-crow__ic" }, [icon(iconName, { size: 22 })]),
-    el("div", { class: "k-crow__main" }, [el("h3", { class: "k-crow__name", text: title }), el("p", { class: "k-crow__why", text: why })]),
-    action,
-  ]);
   const findingRow = (f) => {
     const cover = covers.find((c) => c.id === f.id);
     const label = f.group === "missing" ? "Request this cover" : "Ask my broker";
-    return row(cover ? cover.icon : "alert", f.title, cover ? `${cover.tier}. ${f.why}` : f.why,
+    return coverRow(cover ? cover.icon : "alert", f.title, cover ? `${cover.tier}. ${f.why}` : f.why,
       askedAbout(review, f.id, open)
         ? el("a", { class: "btn", attrs: { href: "#/keep/requests" } }, [icon("check", { size: 16 }), el("span", { text: "Asked · see request" })])
         : el("a", { class: "btn", attrs: { href: `#/keep/request?asset=${encodeURIComponent(asset.id)}&cover=${encodeURIComponent(f.id)}`, "aria-label": `${label}: ${f.title}` }, text: label }));
@@ -146,7 +152,7 @@ export async function renderKeepAsset(params, id) {
   const rest = covers.filter((c) => c.status !== "gap");
 
   const sections = [
-    backLink("#/keep/assets", "assets"),
+    el("div", { class: "k-rechead" }, [backLink("#/keep/assets", "assets"), assetActions(asset, entity)]),
     el("div", { class: "k-ahero" }, [
       el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 34 })]),
       el("div", {}, [
@@ -172,10 +178,15 @@ export async function renderKeepAsset(params, id) {
   }
 
   sections.push(el("div", { class: "k-two" }, [
-    el("div", {}, [policiesSection(asset)]),
+    el("div", {}, [
+      policiesSection(asset),
+      canAskWhatIf(asset) ? el("p", { class: "k-wilink" }, [
+        el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }),
+      ]) : null,
+    ]),
     el("div", {}, [
       rest.length ? detailSection("Coverage check", "What is in place, and what is worth asking about", [
-        el("div", { class: "k-panel" }, rest.map((c) => row(c.icon, c.title, `${c.tier}. ${c.why}`, coveragePill(c.status)))),
+        el("div", { class: "k-panel" }, rest.map((c) => coverRow(c.icon, c.title, `${c.tier}. ${c.why}`, coveragePill(c.status)))),
       ]) : null,
       depreciationSection(asset),
     ]),
@@ -188,6 +199,36 @@ export async function renderKeepAsset(params, id) {
   ]));
 
   mount(page("assets", sections));
+}
+
+// One cover: what it is, why it matters, and its status or the button that asks for it.
+function coverRow(iconName, title, why, action) {
+  return el("div", { class: "k-crow" }, [
+    el("span", { class: "k-crow__ic" }, [icon(iconName, { size: 22 })]),
+    el("div", { class: "k-crow__main" }, [el("h3", { class: "k-crow__name", text: title }), el("p", { class: "k-crow__why", text: why })]),
+    action,
+  ]);
+}
+
+// The cover an asset being added should carry, redrawn as its value and owner are
+// chosen. A policy that follows the person, such as an umbrella, already counts.
+function coverPreview(type, settings) {
+  const summary = el("p", { class: "k-sub", attrs: { role: "status" } });
+  const list = el("div", { class: "k-panel" });
+  const node = el("section", { class: "k-preview", attrs: { "aria-labelledby": "cover-preview" } }, [
+    el("h2", { attrs: { id: "cover-preview" }, text: "Cover it should carry" }), summary, list,
+  ]);
+  function update(value, entity) {
+    const { mustHave, recommended } = analyzeAsset({ type, value, policies: [], held: [], attrs: {} }, settings, entityPolicies(entity));
+    const covers = [...mustHave, ...recommended];
+    const count = (status) => covers.filter((c) => c.status === status).length;
+    node.hidden = !covers.length;
+    const words = [[count("gap"), "to arrange"], [count("suggested"), "worth asking about"], [count("in-place"), "already in place"]]
+      .filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(", ");
+    if (summary.textContent !== words) summary.textContent = words;
+    list.replaceChildren(...covers.map((c) => coverRow(c.icon, c.title, c.why, coveragePill(c.status, "To arrange"))));
+  }
+  return { node, update };
 }
 
 // Asset choices grouped by section. `type` is the underlying category that
@@ -261,7 +302,7 @@ function kProgress(stepNum, totalSteps, onBack) {
 }
 
 // Add asset: step 1 pick a type, step 2 name it + pick the entity, then write.
-export function renderKeepAddAsset(preselectEntityId) {
+export async function renderKeepAddAsset(preselectEntityId) {
   const entities = getEntities();
   // An asset has to belong to an entity, so with none there is nothing to pick.
   // The entity <select> only gets a placeholder when length > 1, so at zero it
@@ -269,6 +310,9 @@ export function renderKeepAddAsset(preselectEntityId) {
   // for a control that offered no choice — an error the user could not act on.
   // A freshly invited client with no entities yet lands here from the Add menu.
   if (!entities.length) { go("#/keep/add-entity"); return; }
+  const current = renderGuard();
+  const settings = await fetchRules();
+  if (!current()) return;
   // When launched from an entity's page (#/keep/add-asset/:id) the new asset
   // should belong to that entity, not silently default to the first one.
   const preselect = entities.some((e) => e.id === preselectEntityId) ? preselectEntityId : null;
@@ -384,7 +428,12 @@ export function renderKeepAddAsset(preselectEntityId) {
       submit, error,
     ]);
     form.addEventListener("submit", (e) => { e.preventDefault(); create(); });
-    return page("assets", [kProgress(2, 2, () => { state.step = 1; render(); }), form], { read: true });
+    const preview = coverPreview(state.type, settings);
+    const update = () => preview.update(Number(valueInput.value) || 0, entities.find((e) => e.id === entSelect.value));
+    valueInput.addEventListener("input", update);
+    entSelect.addEventListener("change", update);
+    update();
+    return page("assets", [kProgress(2, 2, () => { state.step = 1; render(); }), form, preview.node], { read: true });
   }
 
   function render() { mount(state.step === 1 ? stepOne() : stepTwo()); }

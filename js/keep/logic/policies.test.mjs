@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/policies.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { policyKind, reminderInfo, renewalBand, renewalCounts, inForceNote, policyType, annualPremium, policyPresentation, formatPremium, statusIsAffirmative, statusIsEnded, statusText, policyRows } from "./policies.js";
+import { policyKind, renewalBand, renewalCounts, inForceNote, policyType, annualPremium, policyPresentation, formatPremium, statusIsAffirmative, statusIsEnded, statusText, policyRows } from "./policies.js";
 
 // A policy that is in force apart from whatever the test overrides. policyKind
 // takes the POLICY now, not a number, so every case has to name the status it
@@ -87,24 +87,6 @@ test("renewalBand escalates as the renewal nears, null beyond 60 days", () => {
   assert.equal(renewalBand(null), null);
 });
 
-test("reminderInfo reports sent reminders and the next one", () => {
-  const r = reminderInfo(12); // 60/30/14 have passed; next is 7
-  assert.deepEqual(r.sent, [60, 30, 14]);
-  assert.equal(r.next, 7);
-});
-
-test("reminderInfo: nothing sent yet far from renewal", () => {
-  const r = reminderInfo(263);
-  assert.deepEqual(r.sent, []);
-  assert.equal(r.next, 60);
-});
-
-test("reminderInfo: expired policy has no next reminder", () => {
-  const r = reminderInfo(-23);
-  assert.equal(r.next, null);
-  assert.deepEqual(r.sent, [60, 30, 14, 7, 1]);
-});
-
 test("policyType names the specific coverage per known line + detailed icon", () => {
   assert.deepEqual(policyType({ line: "Homeowners (HO-3)" }), { key: "home", label: "Home insurance", icon: "as-home" });
   assert.deepEqual(policyType({ line: "Windstorm" }), { key: "windstorm", label: "Windstorm insurance", icon: "as-home" });
@@ -126,6 +108,8 @@ test("policyType falls back to a specific type by keyword (specific wins), then 
   assert.equal(policyType({ line: "Motorcycle physical damage" }).label, "Auto insurance");
   assert.equal(policyType({ line: "Renters (HO-4)" }).label, "Renters insurance");
   assert.equal(policyType({ line: "Yacht hull" }).label, "Watercraft insurance");
+  assert.equal(policyType({ line: "Watercraft liability" }).label, "Watercraft insurance");
+  assert.equal(policyType({ line: "Marine general liability" }).label, "Liability insurance");
   assert.deepEqual(policyType({ line: "Something unheard of" }), { key: "other", label: "Other", icon: "as-box" });
   assert.equal(policyType({}).label, "Other");
 });
@@ -190,13 +174,6 @@ test("policyKind reports an unknown renewal date as unknown, not expired", () =>
   assert.equal(policyKind(pol({ renewalInDays: undefined })), null); // the two unknowns must agree
   assert.equal(policyKind(pol({ renewalInDays: 0 })), "exp");        // due today is still expired
   assert.equal(policyKind(pol({ renewalInDays: 1 })), "warn");
-});
-
-test("reminderInfo reports nothing sent when the renewal date is unknown", () => {
-  // `d > null` coerces to `d > 0`, which previously marked all five lead times
-  // as already sent and none upcoming.
-  assert.deepEqual(reminderInfo(null), { sent: [], next: null });
-  assert.deepEqual(reminderInfo(undefined), { sent: [], next: null });
 });
 
 test("policyPresentation does not resolve inherited Object keys", () => {

@@ -7,7 +7,8 @@
 import { el } from "../../dom.js";
 import { s } from "../../svg.js";
 import { icon } from "../../icons.js";
-import { getMapData } from "../../supabase.js";
+import { fetchRules, getEntity, getMapData } from "../../supabase.js";
+import { gapMark, renewalMark } from "../logic/entity-mark.js";
 import { parsePct } from "../logic/ownership.js";
 import { entityRelStyleKey as relStyleKey, entityMapSub } from "../logic/entity-display.js";
 import { capTablesByEntity, orchestrate, edgeKey, alignCross, relOrtho, relHopPath,
@@ -50,7 +51,16 @@ const REL_BAND = { me: 0, person: 0, trust: 1, biz: 2, np: 2 };
 // toolbar and the chart stay in sync. orient: vertical|horizontal · mode:
 // ownership (by depth) | type (by category) · focus: entity id or null · chips:
 // asset-marker declutter toggle.
-const relView = { orient: "vertical", mode: "ownership", focus: null, chips: true };
+const relView = { orient: "vertical", mode: "ownership", focus: null, chips: true, mark: "" };
+// The rules the coverage-gap marks are worked out with; read when first needed.
+let rules = null;
+// Text and background of a mark on a box: the status tokens, as the SVG needs hex.
+const REL_MARK = { bad: ["#C42847", "#FDECEA"], warn: ["#92400E", "#FEF3C7"], ok: ["#166534", "#DCFCE7"], none: ["#55607F", "#EEF2FA"] };
+function markFor(n) {
+  const e = relView.mark && getEntity(n.id);
+  if (!e || (relView.mark === "gaps" && !rules)) return null;
+  return relView.mark === "gaps" ? gapMark(e, rules) : renewalMark(e, new Date());
+}
 // DB entity node → REL_STYLE key. Personal ("me") renders like the other
 // individuals — white with a blue outline — distinguished by its "You" subtitle;
 // nonprofit businesses (green) split from for-profit businesses by subtype.
@@ -530,8 +540,9 @@ function relationshipMap() {
     const ownDesc = cap && cap.length
       ? " Owned by " + cap.map((c) => { const ow = byId.get(c.ownerId); return `${ow ? ow.name : "an owner"} ${c.pct}%`; }).join(", ") + "."
       : "";
+    const mark = markFor(n);
     const g = s("g", interactive
-      ? { class: "k-relnode k-relnode--link", tabindex: "0", role: "link", "aria-label": `Open ${n.name}.${ownDesc}` }
+      ? { class: "k-relnode k-relnode--link", tabindex: "0", role: "link", "aria-label": `Open ${n.name}.${ownDesc}${mark ? ` ${mark.text}.` : ""}` }
       : { class: "k-relnode k-relnode--static", role: "img", "aria-label": `${n.name} (sample).${ownDesc}` });
     const dim = nodeDim(n.id);
     if (dim) g.setAttribute("opacity", dim);
@@ -558,7 +569,7 @@ function relationshipMap() {
     if (owned.length) {
       const sz = 18, stepX = 21, stepY = 21, x0 = n.x + 24, y0 = top + 66 + yoff;
       const perRow = Math.max(1, Math.floor((NODE_W - 48) / stepX) + 1);
-      const maxRows = Math.max(1, Math.floor((NODE_H - 14 - (y0 - top)) / stepY) + 1);
+      const maxRows = Math.max(1, Math.floor((NODE_H - (mark ? 40 : 14) - (y0 - top)) / stepY) + 1);
       const capacity = perRow * maxRows;
       const overflow = owned.length > capacity;
       const shown = overflow ? capacity - 1 : owned.length;
@@ -611,6 +622,15 @@ function relationshipMap() {
         if (label) barG.appendChild(svgText(label, { x: sg.center, y: barY + 11, "text-anchor": "middle", "font-size": wide ? "9.5" : "9", "font-weight": "800", fill: pill.fg, "font-family": FS }));
       });
       g.appendChild(barG);
+    }
+
+    // The mark sits in the lower right corner, inside the box: arrows leave from
+    // the lower edge.
+    if (mark) {
+      const [ink, fill] = REL_MARK[mark.tone];
+      const w = mark.text.length * 6.6 + 20, x = n.x + NODE_W - w - 12, y = top + NODE_H - 30;
+      g.appendChild(s("rect", { x, y, width: w, height: 22, rx: 11, fill }));
+      g.appendChild(svgText(mark.text, { x: x + w / 2, y: y + 15, "text-anchor": "middle", "font-size": "12", "font-weight": "800", fill: ink, "font-family": FS, class: "k-relmark" }));
     }
 
     // Opening: a tap/click is resolved by the viewport pan controller via data-href
@@ -683,7 +703,7 @@ function relCheck(labelText, checked, onToggle) {
 }
 // The perspective toolbar above the map. Each control mutates relView and redraws
 // the chart (drawMap); "Fit to screen" recentres the current chart without a redraw.
-function relToolbar(drawMap, host) {
+function relToolbar(drawMap, host, action) {
   const set = (patch) => { Object.assign(relView, patch); drawMap(); };
   const group = (labelText, control) => el("div", { class: "k-reltool" }, [el("span", { class: "k-reltool__lbl", text: labelText }), control]);
 
@@ -697,6 +717,19 @@ function relToolbar(drawMap, host) {
   ]);
   sel.addEventListener("change", () => set({ focus: sel.value || null }));
 
+  const mark = el("select", { class: "k-relsel", attrs: { "aria-label": "Mark each entity with" } },
+    [["", "Nothing"], ["gaps", "Coverage gaps"], ["renewals", "Next renewal"]].map(([value, text]) => el("option", { attrs: { value }, text })));
+  mark.value = relView.mark;
+  const loadRules = async () => {
+    rules = await fetchRules();
+    if (host.isConnected) drawMap();
+  };
+  if (relView.mark === "gaps" && !rules) loadRules();
+  mark.addEventListener("change", () => {
+    set({ mark: mark.value });
+    if (mark.value === "gaps" && !rules) loadRules();
+  });
+
   const fit = el("button", { class: "btn", attrs: { type: "button" } }, [el("span", { text: "Fit to screen" })]);
   fit.addEventListener("click", () => { const w = host.querySelector(".k-relmap"); if (w && w.__relfit) w.__relfit(); });
 
@@ -704,10 +737,12 @@ function relToolbar(drawMap, host) {
     group("Layout", orient),
     group("Arrange", mode),
     group("Focus", sel),
+    group("Mark", mark),
     group("Show", el("div", { class: "k-relchks" }, [
       relCheck("Assets", relView.chips, (v) => set({ chips: v })),
     ])),
     fit,
+    action || null,
   ]);
 }
 

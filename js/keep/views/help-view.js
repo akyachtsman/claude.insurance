@@ -12,7 +12,7 @@ import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { askHelp, loadHelpGuide, getUser, authEpoch, onAuthChange} from "../../supabase.js";
 import {
-  cleanQuestion, validateQuestion, suggestionChips, answerShape, creditedTopics,
+  cleanQuestion, validateQuestion, suggestionChips, answerShape, creditedTopics, historyFor,
 } from "../logic/help.js";
 import { page, originBackRow, keepSubRoute, formError } from "./shell.js";
 import { helpModelLabel } from "../logic/help-model.js";
@@ -51,7 +51,8 @@ function aiNote(model) {
   return `${AI_NOTE_HEAD} (${helpModelLabel(model) || model})${AI_NOTE_TAIL}`;
 }
 
-// The last answer, kept across navigations. FR-11 invites the client to follow a
+// The conversation, kept across navigations: `turns` holds `{ question, shaped }`,
+// oldest first, and the last one is the answer on screen. FR-11 invites the client to follow a
 // credited source to check it; the back control then promises "Back to help" —
 // and the page they returned to was empty, because all state lived in this
 // function's closure. Checking the answer cost the answer, and re-asking cost
@@ -64,7 +65,8 @@ function aiNote(model) {
 // the login screen prefills one, so "a different person signs in on this
 // machine" is the ordinary case, not a contrived one. Flagged by a security
 // review of the commit that added the cache.
-let lastAsk = null;
+let talk = null;            // { owner, epoch, turns }
+const KEPT_TURNS = 10;
 
 
 // ⚠️ THE BUSY GATE IS MODULE-LEVEL, and that is the point: `inFlight` below is
@@ -119,9 +121,9 @@ let askToken = 0;
 // the screen. That was survivable only because the second render's controls were
 // enabled and the client could ask again; the gate removes that escape, and
 // without this the client would wait, see the controls re-enable, and be shown
-// nothing at all. The answer was already in `lastAsk`, so it appeared on the
+// nothing at all. The answer was already in `talk`, so it appeared on the
 // next visit to Help — which is not a defence of leaving it there.
-let liveView = null;  // { renderAnswer, renderNotice, setBusy, input }
+let liveView = null;  // { show, setBusy, input }
 
 // ⚠️ THE EPOCH GUARDS WHAT IS WRITTEN AND RESTORED, NOT WHAT IS ALREADY HELD.
 // A login change — here or in another tab — must drop this module's state
@@ -141,18 +143,19 @@ let liveView = null;  // { renderAnswer, renderNotice, setBusy, input }
 // the desk by a call that is not theirs. The fix that closed one hole made this
 // line the thing standing between them and the lockout.
 //
-// `lastAsk = null` and `liveView = null` remain BELT, for the reason above, and
+// `talk = null` and `liveView = null` remain BELT, for the reason above, and
 // are kept on data-hygiene grounds no UI test can express: without them the
 // previous person's question, answer and credited record values stay in this
 // module's memory after their session has ended.
 // Labelling the two separately because this PR has twice had a comment call a
 // guard belt after it had stopped being so, and both corrections came a round
 // late.
-onAuthChange(() => { lastAsk = null; liveView = null; pendingByOwner.clear(); });
+onAuthChange(() => { talk = null; liveView = null; pendingByOwner.clear(); });
 
 // Which Help render is current. Bumped on entry, checked after the only await,
 // so a render the client has navigated past cannot mount over what replaced it.
 let helpRenderGen = 0;
+const mine = (owner, epoch) => Boolean(talk && talk.turns.length && talk.owner === owner && talk.epoch === epoch);
 // Parsed the way `main.js` parses it — strip the query, split, drop empties —
 // rather than matched with a second regex that could disagree with the router
 // about what a hash names. It IS `keepSubRoute` from shell.js, so the two
@@ -164,7 +167,7 @@ let helpRenderGen = 0;
 // and on regex literals it does the opposite.)
 const onHelp = () => keepSubRoute(location.hash) === "help";
 
-export async function renderKeepHelp() {
+export async function renderKeepHelp(params) {
   const gen = ++helpRenderGen;
   // The LOGIN this render belongs to. See the third check below — neither the
   // generation nor the hash can see a sign-out.
@@ -207,6 +210,16 @@ export async function renderKeepHelp() {
     el("p", { class: "k-help__ai", text: AI_NOTE }),
   ]);
 
+  // Earlier questions, closed until opened. Outside the live region, so a new
+  // answer is announced without reading the whole conversation again.
+  const earlierRegion = el("div", { class: "k-help__earlier" });
+  const startOver = el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Start over", on: { click: () => {
+    talk = null;
+    input.value = "";
+    show([]);
+    input.focus();
+  } } });
+
   // One in-flight request at a time. A second ask aborts the first rather than
   // racing it — two answers arriving out of order would render the older one.
   let inFlight = null;
@@ -222,6 +235,7 @@ export async function renderKeepHelp() {
   function setBusy(busy) {
     submit.disabled = busy;
     input.disabled = busy;
+    startOver.disabled = busy;
     for (const b of chipButtons) b.disabled = busy;
     submit.querySelector("span").textContent = busy ? "Asking…" : "Ask";
   }
@@ -280,7 +294,7 @@ export async function renderKeepHelp() {
     // says decides what the client is offered.
     blocks.push(el("div", { class: "k-help__broker" }, [
       el("p", { text: "Coverage questions — whether something is covered, or whether a limit is enough — are your broker's to answer in writing." }),
-      el("a", { class: "k-ilink", attrs: { href: "#/keep/insurance" }, text: "Open a policy to send a request" }),
+      el("a", { class: "k-ilink", attrs: { href: `#/keep/request?${new URLSearchParams({ message: question })}` }, text: "Send this question to your broker" }),
     ]));
 
     // FR-10, rendered on EVERY answer regardless of what came back. A model that
@@ -296,6 +310,26 @@ export async function renderKeepHelp() {
     // the person the answer is for.
     blocks.push(el("p", { class: "k-help__ai", text: aiNote(shaped.model) }));
     answerRegion.replaceChildren(...blocks);
+  }
+
+  function renderEarlier(turns) {
+    earlierRegion.replaceChildren(...(turns.length ? [
+      el("div", { class: "k-help__earlierhead" }, [el("h2", { class: "k-lbl", text: "Earlier in this conversation" }), startOver]),
+      ...[...turns].reverse().map((t) => el("details", { class: "k-help__turn" }, [
+        el("summary", { text: t.question }),
+        el("p", { text: t.shaped.answer }),
+      ])),
+    ] : []));
+  }
+
+  // The newest turn in full, the ones before it folded below.
+  function show(turns) {
+    const last = turns[turns.length - 1];
+    renderEarlier(turns.slice(0, -1));
+    if (!last) answerRegion.replaceChildren(el("p", { class: "k-help__ai", text: AI_NOTE }));
+    else if (last.shaped.ok) renderAnswer(last.shaped, last.question);
+    else renderNotice(last.shaped);
+    input.setAttribute("placeholder", last && last.shaped.followUps ? "Ask a follow-up…" : "Ask a question…");
   }
 
   async function ask(raw) {
@@ -349,9 +383,13 @@ export async function renderKeepHelp() {
       el("p", { class: "k-help__ai", text: AI_NOTE }),
     );
 
+    // A failed ask leaves nothing worth keeping.
+    const before = (mine(asker, askEpoch) ? talk.turns : []).filter((t) => t.shaped.ok);
+    renderEarlier(before);
+
     let payload;
     try {
-      payload = await askHelp(question, { signal: controller.signal });
+      payload = await askHelp(question, { signal: controller.signal, history: historyFor(before) });
     } finally {
       // Release on EVERY exit, including a throw. `askHelp` has a catch-all and
       // returns a shaped payload rather than throwing, so this is insurance
@@ -393,7 +431,7 @@ export async function renderKeepHelp() {
     // see no reason it is not working. Found by Codex, on the commit that
     // introduced `liveView`.
     // The client who asked is no longer the client who is here: do not touch
-    // their controls, do not cache this answer and do not render it. `lastAsk`
+    // their controls, do not cache this answer and do not render it. `talk`
     // is deliberately left alone rather than cleared — whatever the CURRENT
     // client has is theirs, and wiping it would let a departed client's
     // in-flight request delete it.
@@ -429,13 +467,14 @@ export async function renderKeepHelp() {
 
     // Through liveView: this render may be the detached one. `??` falls back to
     // our own closures so a single render (the ordinary case) is unchanged.
-    const view = liveView ?? { renderAnswer, renderNotice, input };
+    const view = liveView ?? { show, input };
 
     const shaped = answerShape(payload);
-    lastAsk = { shaped, question, owner: asker, epoch: askEpoch };
-    if (shaped.ok) view.renderAnswer(shaped, question); else view.renderNotice(shaped);
-    // The ask box of the view on screen, not of the render that asked.
-    if (view.input !== input) view.input.value = question;
+    talk = { owner: asker, epoch: askEpoch, turns: [...before, { question, shaped }].slice(-KEPT_TURNS) };
+    view.show(talk.turns);
+    // The ask box of the view on screen, not of the render that asked. Emptied for
+    // a follow-up; otherwise the question stays, to be reworded.
+    view.input.value = shaped.followUps ? "" : question;
 
     // Disabling the focused control drops focus to <body>, and nothing put it
     // back — so after one question a keyboard or screen-reader user had to tab
@@ -476,14 +515,19 @@ export async function renderKeepHelp() {
   if (me && pendingByOwner.has(me)) setBusy(true);
   // Registered AFTER the restore check so a render that throws before this point
   // cannot become the target for an in-flight answer.
-  liveView = { renderAnswer, renderNotice, setBusy, input };
+  liveView = { show, setBusy, input };
   // Same reasoning as the completion guard: a COMPLETED answer must not outlive
   // the login that asked for it either, or signing out leaves it on screen for
   // the next person to sign into the same account.
-  if (lastAsk && me && lastAsk.owner === me && lastAsk.epoch === authEpoch()) {
-    input.value = lastAsk.question;
-    if (lastAsk.shaped.ok) renderAnswer(lastAsk.shaped, lastAsk.question); else renderNotice(lastAsk.shaped);
+  if (me && mine(me, authEpoch())) {
+    const last = talk.turns[talk.turns.length - 1];
+    input.value = last.shaped.followUps ? "" : last.question;
+    show(talk.turns);
   }
+  // Another page can start the question (a policy's "Explain this policy" does).
+  // It is only filled in: an ask is paid for, so the client sends it.
+  const started = cleanQuestion(params && params.get("ask"));
+  if (started && !input.disabled) input.value = started;
 
   mount(page("help", [
     originBackRow(),
@@ -493,5 +537,6 @@ export async function renderKeepHelp() {
     form,
     error,
     answerRegion,
+    earlierRegion,
   ], { read: true }));
 }

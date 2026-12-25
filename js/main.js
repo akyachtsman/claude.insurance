@@ -16,6 +16,8 @@ import {
   renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
+import { renderKeepWhatIf } from "./keep/views/what-if-view.js";
+import { renderKeepSummary } from "./keep/views/schedule.js";
 import { renderKeepShop } from "./keep/views/shop-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
@@ -44,6 +46,12 @@ const nav = createNavStack();
 // what the last two review rounds found.
 const navSignal = createHistorySignal(window.history);
 export function previousRoute() { return nav.previous(); }
+// Record what the page now shows in the address of the entry we are on, without
+// dispatching: a filtered list can be linked to, and Back returns to it.
+export function replaceRoute(hash) {
+  try { history.replaceState(history.state, "", hash); } catch { return; } // a sandboxed page keeps its address
+  nav.replaceTop(hash);
+}
 
 // ⚠️ A LOGIN CHANGE RE-DISPATCHES THE CURRENT ROUTE, including one that happened
 // in ANOTHER TAB. Without this, a cross-tab sign-out left this tab sitting on a
@@ -52,7 +60,13 @@ export function previousRoute() { return nav.previous(); }
 // what is WRITTEN or RESTORED, never what is already on screen. Re-dispatching
 // runs the route guard, which sends an unauthenticated Keep route to the login
 // card and so clears it. Found by Codex, round 19.
-onAuthChange(() => { route(); });
+//
+// A dialog hangs from <body>, outside the page the re-render replaces, so one open
+// over a client's records is closed here too, unsaved.
+onAuthChange(() => {
+  for (const box of document.querySelectorAll("dialog[open]")) window.House.dialog.close(box);
+  route();
+});
 
 // ⚠️ A DISPATCH IN FLIGHT MUST NOT MOUNT AFTER THE LOGIN BEHIND IT HAS CHANGED.
 // `dispatchKeep` awaits `getSession()` and then `ensureData()`, so a COLD Keep
@@ -139,7 +153,8 @@ async function dispatch(parts, params, gen) {
 
 // The Keep sub-router. All 22 routes: #/keep (landing), /login, /list (My
 // Entities), /entities (relationships map), /grid, /entity/:id, /assets,
-// /asset/:id, /shop/:id, /insurance (all policies), /policy/:id, /requests (My requests),
+// /asset/:id, /shop/:id, /insurance (all policies), /summary (the same to print), /what-if
+// (who pays for a loss), /policy/:id, /requests (My requests),
 // /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
 // Coverage review), /add-asset, /add-entity, /documents, /account, /security,
 // /help, /review (Coverage review), /updates (insurance updates), and before
@@ -170,7 +185,11 @@ async function dispatchKeep(rest, params, gen) {
     case undefined:
       return renderKeepLanding();
     case "insurance":
-      return renderKeepInsurance();
+      return renderKeepInsurance(params);
+    case "summary":
+      return renderKeepSummary(params);
+    case "what-if":
+      return renderKeepWhatIf(params);
     case "list":
       return renderKeepEntityList();
     case "grid":
@@ -184,7 +203,7 @@ async function dispatchKeep(rest, params, gen) {
     case "entity":
       return renderKeepEntity({}, id);
     case "assets":
-      return renderKeepAssets();
+      return renderKeepAssets(params);
     case "asset":
       return renderKeepAsset({}, id);
     case "shop":
@@ -202,7 +221,7 @@ async function dispatchKeep(rest, params, gen) {
     case "security":
       return renderKeepSecurity();
     case "help":
-      return renderKeepHelp();
+      return renderKeepHelp(params);
     case "review":
       return renderKeepReview();
     case "updates":

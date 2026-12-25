@@ -13,7 +13,7 @@
       "title": "Your entities",
       "route": "#/keep/list",
       "nav": "Entities",
-      "body": "Every entity you hold cover under \u2014 yourself plus any businesses or trusts. The table shows each one's type, subtype, asset count, open gaps and total value, and you can switch to a card view showing assets, gaps and value. Open one to see its detail.",
+      "body": "Every entity you hold cover under \u2014 yourself plus any businesses or trusts. The table shows each one's type, subtype, asset count, open gaps and total value, and you can switch to a card view showing assets, gaps and value. Open one to see its detail. The pencil and bin on an entity's page edit or remove it; one that still holds assets with policies cannot be removed until your broker takes those policies off.",
       "ask": "Where do I see my entities?"
     },
     {
@@ -29,7 +29,7 @@
       "title": "Relationships map",
       "route": "#/keep/entities",
       "nav": "Entities \u2192 relationships",
-      "body": "A diagram of how your entities own or hold one another \u2014 who is the owner, who is the trustee. Useful when a business is held by a trust, or an asset sits under a company.",
+      "body": "A diagram of how your entities own or hold one another \u2014 who is the owner, who is the trustee. Useful when a business is held by a trust, or an asset sits under a company. Click an entity to see what it owns and to change its owners. The Mark menu shades the map by coverage gaps or by next renewal.",
       "ask": "How do I see how my entities connect?"
     },
     {
@@ -45,7 +45,7 @@
       "title": "All your assets",
       "route": "#/keep/assets",
       "nav": "Assets",
-      "body": "Every asset across all your entities in one sortable table \u2014 type, which entity holds it, value, annual depreciation (or \u201cHolds value\u201d for types that do not depreciate), and how many policies cover it.",
+      "body": "Every asset across all your entities in one sortable table \u2014 type, which entity holds it, value, annual depreciation (or \u201cHolds value\u201d for types that do not depreciate), and how many policies cover it. Filter it by entity, type, or whether an asset has a policy.",
       "ask": "Where do I see all my assets?"
     },
     {
@@ -53,7 +53,7 @@
       "title": "An asset's detail",
       "route": "#/keep/assets",
       "nav": "Assets \u2192 open one",
-      "body": "Everything about one asset. It opens with any cover that is missing, each with a button to request it, then shows the policies on file, a check of the cover in place, and the value and depreciation schedule.",
+      "body": "Everything about one asset. It opens with any cover that is missing, each with a button to request it, then shows the policies on file, a check of the cover in place, and the value and depreciation schedule. The pencil and bin at the top edit or remove it, and What if shows who would pay for a loss.",
       "ask": "How do I check one asset?"
     },
     {
@@ -61,7 +61,7 @@
       "title": "Add an asset",
       "route": "#/keep/add-asset",
       "nav": "Assets \u2192 Add",
-      "body": "Adds a vehicle, property, watercraft or valuable under one of your entities. Give it a type, a name and a value; your broker binds the cover.",
+      "body": "Adds a vehicle, property, watercraft or valuable under one of your entities. Give it a type, a name and a value, and the page shows the cover it should carry as you type. Your broker binds the cover.",
       "ask": "How do I add a new asset?"
     },
     {
@@ -69,7 +69,7 @@
       "title": "All your policies",
       "route": "#/keep/insurance",
       "nav": "Policies",
-      "body": "Every policy across your entities \u2014 carrier, renewal date, premium and documents. Sorted by renewal date so the nearest is first.",
+      "body": "Every policy across your entities \u2014 carrier, renewal date, premium and documents. A chart shows which months your renewals fall in, and choosing a month shows just those. Filter by entity, carrier or status, and download the renewal dates for your calendar.",
       "ask": "Where do I see all my policies?"
     },
     {
@@ -77,8 +77,24 @@
       "title": "A policy's detail",
       "route": "#/keep/insurance",
       "nav": "Policies \u2192 open one",
-      "body": "One policy in full: coverages and limits, renewal reminders, documents to download, and the form to request an enhancement.",
+      "body": "One policy in full: coverages and limits, documents to download, and the form to request an enhancement. \"Explain this policy\" starts a question about it here in Help, and you can add its renewal to your calendar.",
       "ask": "How do I look at one policy?"
+    },
+    {
+      "id": "summary",
+      "title": "Summary of insurance",
+      "route": "#/keep/summary",
+      "nav": "Policies \u2192 Summary to print",
+      "body": "Every policy on one page, grouped by entity, with status, dates, premium and limits, for a lender, an accountant or your own files. Choose one entity or all of them, leave premiums out if you like, then print it, save it as a PDF, or download a spreadsheet. Only policies in force are added up.",
+      "ask": "How do I print a summary of my policies?"
+    },
+    {
+      "id": "what-if",
+      "title": "What if this happened?",
+      "route": "#/keep/what-if",
+      "nav": "Policies \u2192 What if this happened?",
+      "body": "Pick a home, vehicle or business and something that could go wrong, such as a fire or a lawsuit, and move the cost. It shows what the policies on file would pay from their limits and deductibles, and what would be left to pay. It is an illustration, not a claim decision.",
+      "ask": "What would my policies pay after a loss?"
     },
     {
       "id": "review",
@@ -125,8 +141,24 @@
       "title": "Account settings",
       "route": "#/keep/account",
       "nav": "Account menu \u2192 Account settings",
-      "body": "Your name and email, and your renewal-reminder preferences \u2014 the address reminders are sent to (shown there, changed by your broker) and how far ahead you want them.",
+      "body": "Your name and email, and your renewal-reminder preferences \u2014 the address reminders are sent to (shown there, changed by your broker) and how far ahead you want them. Reminder emails haven't started yet; until they do, add renewals to your calendar from the Policies page.",
       "ask": "How do I change my reminder settings?"
+    },
+    {
+      "id": "password",
+      "title": "Reset your password",
+      "route": "#/keep/reset",
+      "nav": "Sign-in screen \u2192 Forgot your password?",
+      "body": "Enter your email and a link to choose a new password is sent to it. The link works once and for a short time; if it has expired, ask for another.",
+      "ask": "How do I reset my password?"
+    },
+    {
+      "id": "install",
+      "title": "The Keep on your phone",
+      "route": "#/keep/account",
+      "nav": "Account menu \u2192 Account settings \u2192 On your phone",
+      "body": "Add the Keep to your phone's home screen so it opens like an app. On an iPhone, open it in Safari, tap Share, then Add to Home Screen. On Android, use Add to Home screen in the browser's menu, or the Install button when it appears.",
+      "ask": "Can I put this on my phone?"
     },
     {
       "id": "security",

@@ -15,6 +15,7 @@ import {
   answerShape,
   creditedTopics,
 } from "./help.js";
+import { historyFor, explainPolicyQuestion } from "./help.js";
 
 // ---------------------------------------------------------------------------
 // Fixtures. Shaped like content/help-guide.json (plan.md -> Data shapes), but
@@ -509,7 +510,7 @@ test("content/help-guide.json: every route is a navigable static Keep address", 
   // The sub-routes dispatchKeep actually answers, read out of its switch rather
   // than hand-listed here — a list copied from the router drifts from it.
   const keepBlock = main.slice(main.indexOf("async function dispatchKeep"));
-  const cases = new Set([...keepBlock.matchAll(/case "([a-z-]+)":/g)].map((m) => m[1]));
+  const cases = new Set([...keepBlock.matchAll(/(?:case|if \(sub ===) "([a-z-]+)"/g)].map((m) => m[1]));
   assert.ok(cases.size > 5, `dispatchKeep cases not found by the parser (got ${cases.size}) — this test is only as good as its parse`);
   assert.ok(cases.has("help"), "dispatchKeep has no `help` case — the Help desk route is not wired");
 
@@ -652,4 +653,18 @@ test("answerShape: a failure carries no model, whatever the payload says", () =>
   const s = answerShape({ answer: "", reason: "unavailable", model: "claude-opus-5-6" });
   assert.equal(s.ok, false);
   assert.ok(!s.model, "a failed ask named a model");
+});
+
+test("historyFor: sends the last answered turns, and only to a function that reads them", () => {
+  const turn = (n, extra = {}) => ({ question: `q${n}`, shaped: { ok: true, answer: `a${n}`, followUps: true, ...extra } });
+  assert.deepEqual(historyFor([turn(1), turn(2), turn(3), turn(4)]).map((t) => t.question), ["q2", "q3", "q4"]);
+  assert.deepEqual(historyFor([turn(1), { question: "bad", shaped: { ok: false, answer: "" } }]), [{ question: "q1", answer: "a1" }]);
+  assert.deepEqual(historyFor([turn(1, { followUps: false })]), []);
+  assert.deepEqual(historyFor(null), []);
+});
+
+test("explainPolicyQuestion: names the policy and always fits the question limit", () => {
+  assert.equal(explainPolicyQuestion({ line: "Home", carrier: "Chubb", number: "P1-2" }),
+    "Explain my Home policy with Chubb (P1-2) in plain words: its status, dates, premium and limits.");
+  assert.ok(validateQuestion(explainPolicyQuestion({ line: "x".repeat(900) })).ok);
 });

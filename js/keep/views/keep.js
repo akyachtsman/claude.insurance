@@ -17,7 +17,7 @@ import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { stageInfo, isPending } from "../logic/requests.js";
 import { docName } from "../logic/docfile.js";
-import { OWNERSHIP_ROLES, totalStake, validateOwnership, stakeLabel } from "../logic/ownership.js";
+import { validateOwnership, stakeLabel } from "../logic/ownership.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
 import { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity } from "./entities.js";
 export { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity };
@@ -25,6 +25,9 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
+import { policyBrowser } from "./browse.js";
+import { ownersEditor } from "./owners.js";
+import { installSection } from "./install.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
 
@@ -247,7 +250,7 @@ export async function renderKeepLanding() {
 
 // Policies — every policy across all entities in one table, sorted by clicking
 // the column headers (defaults to Renewal, soonest first).
-export function renderKeepInsurance() {
+export function renderKeepInsurance(params) {
   const rows = collectPolicies();
 
   function docCell(policy, asset, entity) {
@@ -283,8 +286,16 @@ export function renderKeepInsurance() {
     // route here (`insurance`, `policy`, `request`) and it had no back control at
     // all, so following a credit to check an answer was one-way.
     originBackRow(),
-    el("h1", { class: "k-h1", text: "Policies" }),
-    el("p", { class: "k-sub", text: `Every policy across your entities — ${rows.length} on file.` }),
+    el("div", { class: "k-reqhead" }, [
+      el("div", {}, [
+        el("h1", { class: "k-h1", text: "Policies" }),
+        el("p", { class: "k-sub", text: `Every policy across your entities — ${rows.length} on file.` }),
+      ]),
+      rows.length ? el("div", { class: "k-headacts" }, [
+        el("a", { class: "btn btn-secondary", attrs: { href: "#/keep/what-if" }, text: "What if this happened?" }),
+        el("a", { class: "btn btn-secondary", attrs: { href: "#/keep/summary" }, text: "Summary to print" }),
+      ]) : null,
+    ]),
     el("div", { class: "k-astats" }, [
       statTile("Policies", String(rows.length), `across ${insuredEntities} ${insuredEntities === 1 ? "entity" : "entities"}`),
       // ⚠️ `inForceNote` rather than an inline `${undated} undated`. That literal
@@ -296,7 +307,7 @@ export function renderKeepInsurance() {
       statTile("Annual premium", premiums.length ? (money(premiumTotal) || "$0") : "—", "total on file"),
     ]),
     rows.length
-      ? (() => { const t = sortableTable(columns, rows, { defaultIdx: 5, defaultDir: 1 }); t.wrap.classList.add("k-atable", "k-ptable"); return t.wrap; })()  // Renewal, soonest first
+      ? policyBrowser(columns, rows, params, { defaultIdx: 5, defaultDir: 1 })  // Renewal, soonest first
       : el("div", { class: "k-empty", text: "No policies on file yet — your broker adds them as they're bound." }),
   ]);
   mount(view);
@@ -313,43 +324,9 @@ export function renderKeepAddEntity() {
 
   // ── Ownership: who owns this new entity, and at what stake ──────────────────
   const owners = getEntities(); // existing entities the client manages (You, businesses, trusts)
-  const ownRows = el("div", { class: "k-own" });
-  const ownTotal = el("div", { class: "k-own__total" });
-
-  function readRows() {
-    return [...ownRows.querySelectorAll(".k-own__row")].map((r) => ({
-      ownerId: r.querySelector(".k-own__owner").value,
-      role: r.querySelector(".k-own__role").value,
-      pct: r.querySelector(".k-own__pct").value,
-    }));
-  }
-  function refreshTotal() {
-    const t = totalStake(readRows());
-    ownTotal.textContent = `Total stake: ${t}%`;
-    ownTotal.classList.toggle("over", t > 100);
-  }
-  function addRow(ownerId, role, pct) {
-    const ownerSel = el("select", { class: "k-own__owner" }, owners.map((e) => el("option", { attrs: { value: e.id }, text: e.name })));
-    if (ownerId) ownerSel.value = ownerId;
-    const roleSel = el("select", { class: "k-own__role" }, OWNERSHIP_ROLES.map((r) => el("option", { attrs: { value: r }, text: r })));
-    if (role) roleSel.value = role;
-    const pctInput = el("input", { class: "k-own__pct", attrs: { type: "number", min: "1", max: "100", placeholder: "%", value: pct != null ? String(pct) : "" } });
-    const rm = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Remove owner" } }, [icon("x", { size: 16 })]);
-    const row = el("div", { class: "k-own__row" }, [ownerSel, roleSel, pctInput, rm]);
-    rm.addEventListener("click", () => { row.remove(); refreshTotal(); });
-    pctInput.addEventListener("input", refreshTotal);
-    ownRows.appendChild(row);
-    refreshTotal();
-  }
-  const addOwnerBtn = el("button", { class: "btn", attrs: { type: "button" } }, [icon("plus", { size: 16 }), el("span", { text: "Add owner" })]);
-  addOwnerBtn.addEventListener("click", () => addRow());
   const me = owners.find((e) => e.kind === "personal") || owners[0];
-  if (me) addRow(me.id, "Owner", 100); else refreshTotal();
-
-  const ownEditor = el("div", {}, [
-    ownRows,
-    el("div", { class: "k-own__foot" }, [addOwnerBtn, ownTotal]),
-  ]);
+  const editor = ownersEditor(owners, me ? [{ ownerId: me.id, pct: 100 }] : []);
+  const ownEditor = editor.node;
   // A person is a whole individual — they aren't split into ownership stakes, so
   // the stake editor is replaced by a fixed 100% note when the type is a person.
   const personNote = el("p", { class: "k-setnote", attrs: { hidden: "hidden" }, text: "A person is a whole individual — they're always 100% themselves and can't be split into ownership stakes." });
@@ -375,7 +352,7 @@ export function renderKeepAddEntity() {
     const name = nameInput.value.trim();
     if (!name) { error.textContent = "Give this entity a name."; return; }
     // People aren't split into stakes; everyone else records ownership rows.
-    const rows = isPersonType() ? [] : readRows().filter((r) => r.ownerId);
+    const rows = isPersonType() ? [] : editor.read().filter((r) => r.ownerId);
     const v = validateOwnership(rows);
     if (!v.ok) { error.textContent = v.error; return; }
 
@@ -389,7 +366,7 @@ export function renderKeepAddEntity() {
     }
     // Record ownership edges (best-effort; the entity is already created).
     for (const r of rows) {
-      await addRelationship({ fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
     }
     await ensureData();
     go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
@@ -476,6 +453,7 @@ export function renderKeepAccount() {
           ["Role", roleLabel(user.role)], ["Broker", BROKER_NAME]]),
     ]),
     buildReminderSettings(),
+    installSection(),
     el("div", { class: "k-btn-row" }, [signOutButton("btn")]),
   ], { read: true });
   mount(view);
