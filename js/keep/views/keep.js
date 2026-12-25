@@ -50,7 +50,7 @@ export function renderKeepLogin() {
     btn,
     error,
     el("p", { class: "k-ameta" }, [el("b", { text: "Demo logins: " }), el("span", { text: "“user” (client) · “broker” (broker) · “underwriter” (underwriter) — same password (prefilled)." })]),
-    el("p", { class: "k-ameta", text: `Forgot your password? Contact your broker (${BROKER_NAME}) to reset it.` }),
+    el("p", { class: "k-ameta" }, [el("a", { attrs: { href: "#/keep/reset" }, text: "Forgot your password?" })]),
     // "private to you" dropped: feature 003 sends a digest of the signed-in
     // client's records to Anthropic when they use the Help desk, so an absolute
     // privacy claim on the way in is one the product no longer keeps. The Security

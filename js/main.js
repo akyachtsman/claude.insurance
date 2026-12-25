@@ -15,7 +15,8 @@ import {
   renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
-import { getSession, ensureData, onAuthChange } from "./supabase.js";
+import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
+import { getSession, ensureData, onAuthChange, emailedLinkOpened, passwordSetup } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
@@ -120,17 +121,22 @@ async function dispatch(parts, params, gen) {
   }
 }
 
-// The Keep sub-router. All 18 routes: #/keep (landing), /login, /list (My
+// The Keep sub-router. All 20 routes: #/keep (landing), /login, /list (My
 // Entities), /entities (relationships map), /grid, /entity/:id, /assets,
 // /asset/:id, /insurance (all policies), /policy/:id, /requests (My requests),
-// /request/:id, /add-asset, /add-entity, /documents, /account, /security, /help.
+// /request/:id, /add-asset, /add-entity, /documents, /account, /security, /help,
+// and before sign-in /reset (ask for a password email) and /set-password.
 // (This header previously listed five of them.)
-// Guards every route except login behind a Supabase Auth session, and loads the
+// Guards every route except those three behind a Supabase Auth session, and loads the
 // user's data once before rendering so the views can read it synchronously.
 async function dispatchKeep(rest, gen) {
   const [sub, id] = rest;
   if (sub === "login") return renderKeepLogin();
+  if (sub === "reset") return renderKeepReset();
+  if (sub === "set-password") return openSetPassword(gen);
 
+  // An emailed sign-in link lands on `#/keep` with its session still being set.
+  await emailedLinkOpened();
   const session = await getSession();
   if (gen !== dispatchGen) return;
   if (!session) return renderKeepLogin();
@@ -178,6 +184,12 @@ async function dispatchKeep(rest, gen) {
     default:
       return renderKeepLanding();
   }
+}
+
+async function openSetPassword(gen) {
+  const setup = await passwordSetup();
+  if (gen !== dispatchGen) return;
+  renderKeepSetPassword(setup);
 }
 
 function setActiveNav(path) {
