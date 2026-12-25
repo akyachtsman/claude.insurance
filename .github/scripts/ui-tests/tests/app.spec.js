@@ -5796,6 +5796,52 @@ test('S51: home, asset and policy pages lead with what needs the client', async 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// S52 — Entities, My requests and Add asset
+// ─────────────────────────────────────────────────────────────────────────────
+test('S52: entity names show whole, an approved request ends on a tick, and asset types can be searched', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  const approved = { ...S40_REQUESTS[0], id: 'r2', status: 'approved', subject: 'Add water backup cover', approved_at: dayOffset(-1) };
+  await seedKeepSession(page, 'a', { requests: [...S40_REQUESTS, approved] });
+
+  // Three views, each a link, and the current one says so.
+  await page.goto('./#/keep/grid');
+  const views = page.getByRole('navigation', { name: 'Entities view' }).getByRole('link');
+  await expect(views).toHaveText(['Rows', 'Cards', 'Map'], { timeout: 15_000 });
+  await expect(views.nth(1)).toHaveAttribute('aria-current', 'page');
+  const cut = await page.locator('.k-etile__name').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+  expect(cut, 'an entity name is cut off on its card').toBe(0);
+
+  // Requests: the approved one is finished, the other is waiting on a step.
+  await page.goto('./#/keep/requests');
+  const done = page.locator('.k-reqcard').filter({ hasText: 'Add water backup cover' });
+  await expect(done.locator('.k-step.is-done')).toHaveCount(4, { timeout: 15_000 });
+  await expect(done.locator('.k-step.is-current'), 'an approved request still reads as in progress').toHaveCount(0);
+  await expect(page.locator('.k-reqcard').filter({ hasText: 'harbour cafe' }).locator('.k-step.is-current')).toHaveText(/Underwriting/);
+
+  // Add asset: Business is closed until asked for, and the search looks inside it.
+  await page.goto('./#/keep/add-asset');
+  const bakery = page.locator('.k-choice').filter({ hasText: 'Coffee, bakery' });
+  const search = page.getByRole('searchbox', { name: 'Search asset types' });
+  await expect(search).toBeVisible({ timeout: 15_000 });
+  await expect(bakery).toBeHidden();
+  await page.getByRole('button', { name: /kinds of business/ }).click();
+  await expect(bakery).toBeVisible();
+  await page.getByRole('button', { name: /kinds of business/ }).click();
+  await expect(bakery, 'the list cannot be closed again').toBeHidden();
+  await search.fill('bakery');
+  await expect(page.locator('.k-choice:visible')).toHaveCount(1);
+  await search.fill('zzzz');
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing matches' })).toBeVisible();
+  await expect(page.locator('.k-choice:visible'), 'no way on when nothing matches').toHaveText(/Other asset/);
+  await search.fill('condo');
+  await page.locator('.k-choice:visible').first().click();
+  await expect(page.locator('.k-progress')).toContainText('Step 2 of 2');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // THE BROKER DESK (S41–S44, S49, offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios
 //
