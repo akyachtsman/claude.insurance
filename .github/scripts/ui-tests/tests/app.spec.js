@@ -78,9 +78,34 @@ const _authReadyWatch = [async ({ page }, use) => {
   page.off('response', onResponse);
 }, { auto: true }];
 
+// Against the live site, each published file is downloaded once per worker and the
+// same bytes serve every later scenario. Without this a run asks GitHub Pages for
+// about a hundred files on each load and it answers "Rate limit exceeded" partway
+// through (2026-12-25). The page itself, sign-in and the database stay live.
+// Keyed by path: the ?v= on a module changes on every load.
+const siteFiles = new Map();
+const _siteFiles = [async ({ context }, use) => {
+  const isFile = (url) => url.hostname.endsWith('.github.io') && /\.(js|css|json|woff2?|svg|png|ico|webmanifest)$/.test(url.pathname);
+  if (LIVE_TARGET) await context.route(isFile, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const key = new URL(route.request().url()).pathname;
+    try {
+      let file = siteFiles.get(key);
+      if (!file) {
+        const res = await route.fetch();
+        file = { status: res.status(), contentType: res.headers()['content-type'], body: await res.body() };
+        if (res.ok()) siteFiles.set(key, file);
+      }
+      await route.fulfill(file);
+    } catch { await route.fallback().catch(() => {}); /* the page closed while it loaded */ }
+  });
+  await use();
+}, { auto: true }];
+
 // >>> render-witness
 const test = base.extend({
   _authReadyWatch,
+  _siteFiles,
   renderWitness: async ({ page }, use, testInfo) => {
     // Records NOTHING at setup: the body's own call is the witness (#384).
     let recorded = false;
@@ -5813,6 +5838,8 @@ test('S57: an entity and an asset can be edited and deleted, but not one with a 
   await expect(page.locator('.k-eband__sub')).toContainText('Restaurants');
   // Renaming an entity with no type on file leaves it a trust.
   await page.goto('./#/keep/entity/e3');
+  // The entity before it stays on screen, with its own Edit button, until this one loads.
+  await expect(page.locator('.k-eband h1')).toHaveText('Family trust');
   await page.getByRole('button', { name: 'Edit entity' }).click();
   await dialog.getByLabel('Name').fill('Marina trust');
   await dialog.getByRole('button', { name: 'Save' }).click();
