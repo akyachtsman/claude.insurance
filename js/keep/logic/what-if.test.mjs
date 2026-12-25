@@ -431,7 +431,9 @@ test("actual cash value keeps the most it pays", () => {
   };
   const capped = car("Actual cash value, maximum $25,000", 40000);
   assert.equal(car("ACV up to $25,000", 40000).pays, 25000);
-  assert.equal(car("ACV, $5,000 per wheel", 40000).pays, null);
+  for (const limit of ["ACV, $5,000 per wheel", "80% of actual cash value", "ACV less salvage"]) {
+    assert.deepEqual([car(limit, 40000).pays, car(limit, 40000).limitText], [null, limit]);
+  }
   assert.deepEqual([capped.pays, capped.you, capped.limitText], [25000, 10000, "Actual cash value, maximum $25,000"]);
   assert.equal(car("ACV up to $60,000", 30000).pays, 30000);
   assert.equal(car("ACV", 40000).pays, 34500);

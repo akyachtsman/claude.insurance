@@ -145,7 +145,8 @@ export function firstAmount(text) {
 // else, such as "$10,000 per item", "$5,000 per month" or "80% of $500,000".
 const LIMIT_WORDS = "a accident actual acv aggregate agreed amount and any bi bodily cash claim combined cost csl each event for home injury k limit liability loss m maximum max million occurrence of one or pd per person policy property damage replacement single stated the to total up value".split(" ");
 const wordsIn = (text) => String(text || "").toLowerCase().match(/[a-z]+/g) || [];
-const limitAmount = (text) => (!/%/.test(text) && wordsIn(text).every((w) => LIMIT_WORDS.includes(w)) ? firstAmount(text) : null);
+const plainLimit = (text) => !/%/.test(text) && wordsIn(text).every((w) => LIMIT_WORDS.includes(w));
+const limitAmount = (text) => (plainLimit(text) ? firstAmount(text) : null);
 
 // The deductible row this names. "Fire deductible" is the fire's, but a "Fire deductible
 // waiver" endorsement is not about the cover, so the word is dropped only here.
@@ -316,7 +317,7 @@ export function whatIf({ asset, entity, event, loss }) {
     if (row) {
       limitText = String(row.limit || "");
       limit = limitAmount(limitText);
-      if (/acv|actual cash/i.test(limitText) && (limit != null || firstAmount(limitText) == null)) {
+      if (/acv|actual cash/i.test(limitText) && plainLimit(limitText)) {
         // An amount beside it is the most it pays, however much the asset is worth.
         if (limit == null) limitText = "Actual cash value";
         limit = asset.value > 0 ? Math.min(asset.value, limit == null ? Infinity : limit) : null;
