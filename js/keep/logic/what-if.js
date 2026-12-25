@@ -35,7 +35,7 @@ const THEFT = /^(?!.*identity).*(theft|stolen)/i;
 const FIRE_LIMIT = /^fire\s*((and|&) lightning)?\s*((damage|loss|coverage|cover|limit|sub-?limit)\s*)*$/i;
 const THEFT_LIMIT = /^(theft|burglary)( (and|&) (theft|burglary))?( (loss|coverage|cover|limit|sub-?limit))*$/i;
 const COLLISION = /^(?!.*other than collision).*collision/i;
-const NOT_COLLISION = /comprehensive|other than collision/i;
+const NOT_COLLISION = /\bcomp\b|comprehensive|other than collision/i;
 const VEHICLE_DAMAGE = /physical damage/i;
 const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 
@@ -48,31 +48,31 @@ const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 // asset of the same owner, as in analysis.js. `why` is said when nothing responds.
 const EVENTS = {
   home: [
-    { id: "fire", label: "A fire", line: [property], named: FIRE, cover: [FIRE_LIMIT, /dwelling|building/i], deductible: [ALL_PERIL], share: 0.35 },
+    { id: "fire", label: "A fire", line: [property], named: FIRE, cover: [FIRE_LIMIT, /dwelling|building/i], deductible: [FIRE, ALL_PERIL], share: 0.35 },
     { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: WIND, cover: [WIND, /dwelling|building/i], deductible: [/hurricane|wind|hail/i, ALL_PERIL], share: 0.25, wind: true },
-    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], cover: [/^(?!.*content).*flood/i, /building|dwelling/i], deductible: [/building|flood|^deductible/i], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
-    { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT_LIMIT, /personal property|contents|belongings/i], deductible: [ALL_PERIL], start: 25000, max: 250000 },
-    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], cover: [/quake/i, /dwelling|building/i], deductible: [/dwelling|quake/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
+    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], cover: [/^(?!.*content).*flood/i, /building|dwelling/i], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
+    { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT_LIMIT, /personal property|contents|belongings/i], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
+    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], cover: [/quake/i, /dwelling|building/i], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
     { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], cover: /liability/i, liability: true, start: 750000, max: 3000000 },
   ],
   auto: [
     { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], cover: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
-    { id: "damage", label: "It is damaged in a crash", line: [vehicle], cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE], share: 0.4, start: 15000, max: 80000 },
-    { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE], share: 1, start: 30000, max: 80000 },
+    { id: "damage", label: "It is damaged in a crash", line: [vehicle], cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 0.4, start: 15000, max: 80000 },
+    { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 1, start: 30000, max: 80000 },
   ],
   watercraft: [
     { id: "damage", label: "It is damaged or sinks", line: [isLine("watercraft")], cover: /hull|physical|boat|vessel|agreed/i, deductible: [/hull|physical/i, ALL_PERIL], share: 0.5, start: 40000, max: 200000, why: "Most home policies cover a boat for very little, if at all." },
     { id: "injury", label: "Someone is hurt on the water", line: [isLine("watercraft")], cover: /liability/i, liability: true, start: 500000, max: 3000000 },
   ],
   valuables: [
-    { id: "stolen", label: "They are lost or stolen", line: [isLine("valuables")], every: true, deductible: [ALL_PERIL], share: 1, start: 10000, max: 100000, why: "Home policies often stop at a few thousand dollars for jewelry and collectibles." },
+    { id: "stolen", label: "They are lost or stolen", line: [isLine("valuables")], every: true, deductible: [THEFT, ALL_PERIL], share: 1, start: 10000, max: 100000, why: "Home policies often stop at a few thousand dollars for jewelry and collectibles." },
   ],
   business: [
-    { id: "fire", label: "A fire damages the premises", line: [business], named: FIRE, cover: /^(?!.*liab).*(property|contents|building)/i, deductible: [ALL_PERIL], start: 150000, max: 1000000 },
+    { id: "fire", label: "A fire damages the premises", line: [business], named: FIRE, cover: /^(?!.*liab).*(property|contents|building)/i, deductible: [FIRE, ALL_PERIL], start: 150000, max: 1000000 },
     { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, liability: true, start: 750000, max: 4000000 },
     { id: "closed", label: "The business has to close for months", line: [business], cover: /business income|interruption/i, start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
-    { id: "hack", label: "Customer data is stolen online", line: [(p) => /cyber/i.test(p.line || ""), listing(business, /cyber|data breach/i)], cover: [/cyber|breach/i, /./], deductible: [/./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
+    { id: "hack", label: "Customer data is stolen online", line: [(p) => /cyber/i.test(p.line || ""), listing(business, /cyber|data breach/i)], cover: [/cyber|breach/i, /./], deductible: [/cyber|breach/i, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
 EVENTS["commercial-auto"] = EVENTS.auto;
@@ -97,19 +97,16 @@ export function firstAmount(text) {
 // is of the building's limit, as property policies state it, even when wind has a
 // limit of its own; "of the loss" is of the loss.
 function deductibleFor(policy, patterns, limit, loss) {
+  // The event's own deductible stands even when it is unclear: the general one is
+  // not what applies.
+  const row = (patterns || []).map((re) => (policy.deductibles || []).find(([label]) => re.test(label || ""))).find(Boolean);
+  if (!row) return null;
+  const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
+  if (dollars != null) return { amount: dollars, text };
+  if (NOT_COVERED.test(text)) return { amount: 0, text };
   const building = (policy.coverages || []).find((c) => /dwelling|building/i.test(c.label || "") && firstAmount(c.limit));
-  let unclear = null;
-  for (const re of patterns || []) {
-    const row = (policy.deductibles || []).find(([label]) => re.test(label || ""));
-    if (!row) continue;
-    const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
-    if (dollars != null) return { amount: dollars, text };
-    if (NOT_COVERED.test(text)) return { amount: 0, text };
-    const base = /\bloss|claim/i.test(text) ? loss : building ? firstAmount(building.limit) : limit;
-    if (pct && base != null) return { amount: Math.round((base * Number(pct[1])) / 100), text };
-    unclear = unclear || { amount: null, text };
-  }
-  return unclear;
+  const base = /\bloss|claim/i.test(text) ? loss : building ? firstAmount(building.limit) : limit;
+  return { amount: pct && base != null ? Math.round((base * Number(pct[1])) / 100) : null, text };
 }
 
 // The policy's row for this event, in the order the event asks. One that carries

@@ -179,3 +179,16 @@ test("workers' compensation filed under another asset of the same owner pays, pr
   assert.deepEqual([at("worker").policy.id, at("worker").you], ["p", 0]);
   assert.equal(at("fire").policy, null);
 });
+
+test("the event's own deductible comes first, and an unclear one is not replaced by the general one", () => {
+  const at = (id, deductibles) => {
+    const a = { type: "home", policies: [active({ line: "Home", coverages: [{ label: "Dwelling", limit: "$500,000" }, { label: "Personal property", limit: "$100,000" }], deductibles })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss: 20000 });
+  };
+  const other = ["All other perils", "$1,000"];
+  assert.equal(at("fire", [other, ["Fire", "$5,000"]]).pays, 15000);
+  assert.equal(at("theft", [other, ["Theft", "$2,500"]]).pays, 17500);
+  assert.equal(at("fire", [other]).pays, 19000);
+  const wind = at("storm", [other, ["Wind / hail", "See policy"]]);
+  assert.deepEqual([wind.pays, wind.deductible.text], [null, "See policy"]);
+});
