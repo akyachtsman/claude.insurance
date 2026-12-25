@@ -18,7 +18,7 @@
     route goes through the route guard, which sends an unauthenticated visitor to login.
   - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/underwriters`,
     `/underwriter/:id`, `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
-    `/outreach`, `/settings`. `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
+    `/outreach` (with `/draft?asset=&about=`, `/messages`, `/standard`, `/updates`), `/settings`. `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
     `#/desk`; `mayOpen` (`js/desk/views/shell.js`) holds which pages each staff role has.
   - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` / `body.in-desk` to swap site chrome.
 
@@ -82,9 +82,12 @@ The staff portal: its own frame, menu and pages, sharing no screen with the Keep
 components (`styles/components.css`, `window.House`); `css/desk.css` only places them (`d-` prefixed).
 - `js/desk/views/`: `shell.js` (frame, `DESK_NAV`, `mayOpen`, one back control, remembered filters, table and
   field helpers), `coverage.js` (board, asset file, clients), `pipeline.js`, `underwriters.js` (list, profile,
-  market finder), `outreach.js` (placeholder), `settings.js` (profile, Help desk model tier).
+  market finder), `outreach.js` (who to contact, the draft, message library, minimum standard,
+  insurance updates; it copies text and sends nothing), `settings.js` (profile, Help desk model tier).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
-  `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons).
+  `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons),
+  `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
+  message and lists the blanks left).
 - The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS. Staff can read no
   client records yet, so it says "not shared with the desk yet" rather than showing zeros.
 - `content/markets.json` is an invented sample list (`sample: true` shows the banner). Never put a real
@@ -108,6 +111,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `rule-defaults.json` (seed thresholds mirroring `rule_settings`).
 - `content/briefings.json` — the insurance updates; a new issue is a new entry in `issues`, and every
   item needs a source.
+- `content/outreach-messages.json` — the broker's message library; a blank is `{name}` and must be in
+  `EXAMPLE` (`js/desk/logic/messages.js`).
 - `content/help-guide.json` — the Help desk's 17-topic corpus, read by both halves: the browser
   (suggestion chips, credited-source titles) and `help-ask` (the prompt, fetched from the served
   Pages copy at `${APP_URL}/content/help-guide.json`). Every topic's `route` must resolve to a real

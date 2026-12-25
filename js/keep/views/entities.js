@@ -6,45 +6,52 @@
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { assetStatus, entityPolicies, entitySummary } from "../logic/analysis.js";
+import { assetMeta } from "../logic/asset-meta.js";
+import { reviewEntities } from "../logic/standards.js";
 import { parsePct } from "../logic/ownership.js";
-import { entityCategory, entitySubtype, entityColorSuffix as colorSuffix, entityIndustry, isIndividual } from "../logic/entity-display.js";
+import { entityCategory, entitySubtype, entityIndustry, isIndividual } from "../logic/entity-display.js";
 import { relationshipMap, relToolbar } from "./relmap-view.js";
 import { fetchRules, getEntities, getEntity, getMapData, getOwners } from "../../supabase.js";
 import { entityActions } from "./dialogs.js";
 import { canHaveOwners, editOwners } from "./owners.js";
 import {
   renderGuard,
-  money, cic, page, backLink, originBackRow, sortableTable, statTile,
+  money, page, backLink, originBackRow, sortableTable, statTile,
   entityAvatar, primaryEntity, saveCardOrder, loadCardOrder,
 } from "./shell.js";
 
-// Segmented switch across the three views of the same entities: a compact Rows
-// list, a Cards grid, and the Relationships map. `active` is "rows" | "cards" |
-// "map"; each segment deep-links to its route.
+// Segmented switch across the three views of the same entities: a Rows list, a
+// Cards grid and the relationships Map. Each is a route, so these are links.
 function entitiesToggle(active) {
-  const seg = (label, iconName, href, key, title) => el("a", {
+  const seg = (label, iconName, href, key) => el("a", {
     class: `k-seg__btn${active === key ? " is-on" : ""}`,
-    attrs: Object.assign({ href, role: "tab", "aria-selected": String(active === key) }, title ? { title, "aria-label": title } : {}),
+    attrs: active === key ? { href, "aria-current": "page" } : { href },
   }, [icon(iconName, { size: 16 }), el("span", { text: label })]);
-  return el("div", { class: "k-seg", attrs: { role: "tablist", "aria-label": "Entities view" } }, [
+  return el("nav", { class: "k-seg", attrs: { "aria-label": "Entities view" } }, [
     seg("Rows", "clipboard", "#/keep/list", "rows"),
     seg("Cards", "book", "#/keep/grid", "cards"),
-    seg("Relationships", "swap", "#/keep/entities", "map"),
-    // Fourth: jump to the account's own (logged-in) entity — the ultimate beneficial owner.
-    seg("UBO", "user", "#/keep/entity", "owner", "Ultimate beneficial owner"),
+    seg("Map", "swap", "#/keep/entities", "map"),
   ]);
 }
 
-// The top of every Entities view (Rows, Cards, Relationships): back row,
-// heading, the view switcher and the privacy row, so the three cannot drift.
+// The top of every Entities view (Rows, Cards, Map): back row, heading with the
+// Add button, and the view switcher, so the three cannot drift.
 function entitiesHead(active) {
   return [
     originBackRow(),
-    el("h1", { class: "k-h1", text: "Entities" }),
-    el("p", { class: "k-sub", text: "You, your businesses, and your trusts — the owners of the assets in your account." }),
+    el("div", { class: "k-reqhead" }, [
+      el("div", {}, [
+        el("h1", { class: "k-h1", text: "Entities" }),
+        el("p", { class: "k-sub", text: "You, your businesses, and your trusts — the owners of the assets in your account." }),
+      ]),
+      addEntityLink(),
+    ]),
     entitiesToggle(active),
-    entitiesPrivacyRow(),
   ];
+}
+
+function addEntityLink() {
+  return el("a", { class: "btn btn-primary", attrs: { href: "#/keep/add-entity" } }, [icon("plus", { size: 18 }), el("span", { text: "Add entity" })]);
 }
 
 // Total insured/estimated value across an entity's assets.
@@ -71,23 +78,19 @@ function entityTable(entities, settings) {
   }).wrap]);
 }
 
-// Option B — a uniform tile per entity in a responsive grid.
+// Option B — a uniform tile per entity in a responsive grid: who it is on top,
+// its three figures below, so a long name has the tile's whole width.
 function entityTile(entity, settings) {
   const sum = entitySummary(entity, settings);
   const val = entityValue(entity);
-  const suffix = colorSuffix(entity);
   const subtype = entitySubtype(entity);
   const stat = (v, l) => el("div", { class: "k-etile__stat" }, [el("b", { text: String(v) }), el("span", { text: l })]);
-  // Landscape tile: colour bar + avatar on the left, name/type in the middle,
-  // stats on the right — wider and shorter than a stacked card.
-  return el("a", { class: `k-etile k-etile--${suffix}`, attrs: { href: `#/keep/entity/${entity.id}`, draggable: "true", "data-id": entity.id } }, [
-    el("span", { class: "k-etile__bar" }),
-    entityAvatar(entity),
-    el("div", { class: "k-etile__body" }, [
-      el("div", { class: "k-etile__name", text: entity.name }),
-      el("div", { class: "k-etile__meta" }, [
-        el("span", { class: "k-et", text: entityCategory(entity) }),
-        subtype !== "—" ? el("span", { class: "k-etile__sub", text: subtype }) : null,
+  return el("a", { class: "k-etile", attrs: { href: `#/keep/entity/${entity.id}`, draggable: "true", "data-id": entity.id } }, [
+    el("div", { class: "k-etile__who" }, [
+      entityAvatar(entity),
+      el("div", { class: "k-etile__body" }, [
+        el("div", { class: "k-etile__name", text: entity.name }),
+        el("div", { class: "k-etile__sub", text: [entityCategory(entity), subtype !== "—" ? subtype : null].filter(Boolean).join(" · ") }),
       ]),
     ]),
     el("div", { class: "k-etile__stats" }, [
@@ -95,26 +98,6 @@ function entityTile(entity, settings) {
       stat(sum.gaps, sum.gaps === 1 ? "Gap" : "Gaps"),
       stat(val ? money(val) : "—", "Value"),
     ]),
-  ]);
-}
-
-// Shared Entities collection: the Rows and Cards layouts share the header,
-// privacy row and "New entity" button; only the body markup differs.
-// Shared privacy line + "New entity" button, shown across all Entities views.
-function entitiesPrivacyRow() {
-  return el("div", { class: "k-privacyrow" }, [
-    el("div", { class: "k-privacy" }, [
-      icon("lock", { size: 16 }),
-      // ⚠️ "only you and your broker" was true until feature 003 made Anthropic a
-      // sub-processor. This row renders on the list, the cards AND the map, and it
-      // links to the Security page that this feature rewrote to disclose the
-      // digest — so the old wording contradicted its own link. keep.js's security
-      // card says in terms that such a disclosure "is not optional"; a card that
-      // overstates protection is worse than one that says nothing.
-      el("span", { text: "Encrypted · only you and your broker — plus the Help desk's AI when you ask it a question." }),
-      el("a", { attrs: { href: "#/keep/security" }, text: "How we protect you" }),
-    ]),
-    el("button", { class: "btn btn-primary", attrs: { type: "button", "data-go": "/keep/add-entity" } }, [icon("plus", { size: 16 }), el("span", { text: "New entity" })]),
   ]);
 }
 
@@ -253,7 +236,7 @@ async function renderEntityCollection(layout) {
       ]));
     }
     body = el("div", {}, [
-      el("p", { class: "k-relcaption k-relcaption--top", text: "Grouped by type. Drag cards to rearrange — your order is saved on this device." }),
+      el("p", { class: "k-relcaption k-relcaption--top", text: "Drag cards to rearrange them. Your order is saved on this device." }),
       groupsWrap,
     ]);
   } else {
@@ -264,14 +247,13 @@ async function renderEntityCollection(layout) {
   const businesses = entities.filter((e) => entityCategory(e) === "Business").length;
   const individuals = entities.filter((e) => entityCategory(e) === "Individual").length;
   const trusts = entities.filter((e) => entityCategory(e) === "Trust").length;
-  const ubos = entities.filter((e) => entityCategory(e) === "UBO").length; // the account holder(s)
   const totalAssets = entities.reduce((s, e) => s + e.assets.length, 0);
   const totalGaps = entities.reduce((s, e) => s + entitySummary(e, settings).gaps, 0);
   const totalValue = entities.reduce((s, e) => s + entityValue(e), 0);
-  const mix = [businesses ? `${businesses} ${businesses === 1 ? "business" : "businesses"}` : null,
+  const mix = [entities.some((e) => e.kind === "personal") ? "you" : null,
+    businesses ? `${businesses} ${businesses === 1 ? "business" : "businesses"}` : null,
     individuals ? `${individuals} individual${individuals === 1 ? "" : "s"}` : null,
-    trusts ? `${trusts} trust${trusts === 1 ? "" : "s"}` : null,
-    ubos ? `${ubos} UBO` : null].filter(Boolean).join(" · ");
+    trusts ? `${trusts} trust${trusts === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
   const stats = el("div", { class: "k-astats" }, [
     statTile("Entities", String(entities.length), mix || "in your account"),
     statTile("Assets", String(totalAssets), "across your entities"),
@@ -281,7 +263,7 @@ async function renderEntityCollection(layout) {
 
   const view = page("list", [
     ...entitiesHead(layout),
-    entities.length ? el("div", {}, [stats, body]) : el("div", { class: "k-empty", text: "No entities yet — use New entity to add one." }),
+    entities.length ? el("div", {}, [stats, body]) : el("div", { class: "k-empty", text: "No entities yet. Add the person, business or trust you want to protect." }),
   ]);
   mount(view);
 }
@@ -301,7 +283,7 @@ export function renderKeepEntities() {
     ...entitiesHead("map"),
     tools,
     host,
-    el("p", { class: "k-relcaption", text: "Each arrow points from an owner to what it owns; the bar on an entity shows its ownership split, coloured by owner type (blue people, red businesses, amber trusts). Use the controls above to re-orient, regroup, focus on one entity, declutter, or mark each entity's coverage gaps or next renewal. Drag anywhere to move the map; tap an entity you manage to open it." }),
+    el("p", { class: "k-relcaption", text: "Each arrow points from an owner to what it owns; the bar on an entity shows its ownership split, coloured by owner type (blue people, red businesses, grey trusts). Use the controls above to re-orient, regroup, focus on one entity, declutter, or mark each entity's coverage gaps or next renewal. Drag anywhere to move the map; tap an entity you manage to open it." }),
   ]);
   mount(view);
 }
@@ -313,7 +295,6 @@ export async function renderKeepEntity(params, id) {
   const current = renderGuard();
   const settings = await fetchRules();
   if (!current()) return;
-  const suffix = colorSuffix(entity);
   const sum = entitySummary(entity, settings);
   const value = entityValue(entity);
   const subtype = entitySubtype(entity);
@@ -334,7 +315,6 @@ export async function renderKeepEntity(params, id) {
   const band = el("div", { class: "k-eband" }, [
     bandAvatar,
     el("div", { class: "k-eband__who" }, [
-      el("div", { class: "k-eband__eyebrow", text: "Entity" }),
       el("div", { class: "k-eband__name" }, [
         el("h1", { text: entity.name }),
         el("span", { class: "k-et", text: entityCategory(entity) }),
@@ -358,33 +338,14 @@ export async function renderKeepEntity(params, id) {
   const metrics = el("div", { class: "k-emetrics" }, [
     metric("Assets", String(sum.assets)),
     metric("Coverage in place", String(sum.inPlace)),
-    metric("Open gaps", String(sum.gaps), sum.gaps > 0),
+    metric("Coverage gaps", String(sum.gaps), sum.gaps > 0),
     metric("Entities owned", String(owned.length)),
   ]);
-
-  // Coverage allocation bar: how much of what this entity needs is in place vs open —
-  // so the open-gap risk reads at a glance. Only shown once needs are analysed.
-  const covTotal = sum.inPlace + sum.gaps;
-  const coveredPct = covTotal ? (sum.inPlace / covTotal) * 100 : 0;
-  const alloc = covTotal ? el("div", { class: "k-ealloc" }, [
-    el("div", { class: "k-ealloc__lbl" }, [
-      el("span", { text: "Coverage across needs" }),
-      el("span", { class: "k-ealloc__sum", text: `${sum.inPlace} in place · ${sum.gaps} open` }),
-    ]),
-    el("div", { class: "k-etrack" }, [
-      el("span", { class: "k-eseg k-eseg--ok", attrs: { style: `width:${coveredPct}%` } }),
-      el("span", { class: "k-eseg k-eseg--gap", attrs: { style: `width:${100 - coveredPct}%` } }),
-    ]),
-    el("div", { class: "k-ekey" }, [
-      el("span", { class: "k-ekey__i" }, [el("i", { class: "k-edot k-edot--ok" }), el("span", { text: "In place" })]),
-      el("span", { class: "k-ekey__i" }, [el("i", { class: "k-edot k-edot--gap" }), el("span", { text: "Open gap" })]),
-    ]),
-  ]) : null;
 
   // Entities owned — kept nested INSIDE the entity frame (divided by a rule), so the
   // entity and what it owns stay one connected card, exactly as before.
   const ownedBlock = owned.length ? el("div", { class: "k-eowned" }, [
-    el("div", { class: "k-lbl", text: "Entities owned" }),
+    el("h2", { class: "k-lbl", text: "Entities owned" }),
     el("div", { class: "k-owned" }, owned.map((o) => {
       const e = o.ent, managed = e && e._managed;
       const kids = [
@@ -402,7 +363,7 @@ export async function renderKeepEntity(params, id) {
   if (editOwnersButton) editOwnersButton.addEventListener("click", () => editOwners({ entityId: entity.id, opener: editOwnersButton }));
   const owners = canHaveOwners(entity) ? getOwners(entity.id).map((r) => ({ ...r, ent: getEntity(r.from) })).filter((r) => r.ent) : [];
   const ownersBlock = canHaveOwners(entity) ? el("div", { class: "k-eowned k-eowners" }, [
-    el("div", { class: "k-eowners__head" }, [el("div", { class: "k-lbl", text: "Owned by" }), editOwnersButton]),
+    el("div", { class: "k-eowners__head" }, [el("h2", { class: "k-lbl", text: "Owned by" }), editOwnersButton]),
     owners.length
       ? el("div", { class: "k-owned" }, owners.map((r) => el("a", { class: "k-ownrow k-ilink", attrs: { href: `#/keep/entity/${r.ent.id}` } }, [
         entityAvatar(r.ent), el("span", { class: "k-ownrow__name", text: r.ent.name }),
@@ -410,49 +371,43 @@ export async function renderKeepEntity(params, id) {
       ])))
       : el("p", { class: "k-eowners__none", text: "No owners recorded yet." }),
   ]) : null;
-  // The whole entity frame: identity, metrics, coverage bar, entities owned.
-  const entityFrame = el("section", { class: `k-epanel k-eoverview k-panel--${suffix}` }, [band, metrics, alloc, ownersBlock, ownedBlock]);
+  // The whole entity frame: identity, metrics, owners, entities owned.
+  const entityFrame = el("section", { class: "k-epanel" }, [band, metrics, ownersBlock, ownedBlock]);
 
-  // The assets frame — Option B, grouped by protection — placed NEXT TO the entity
-  // frame. Needs attention (gaps / uninsured, tinted) first, then protected.
-  const held = entityPolicies(entity);
-  const rated = entity.assets.map((a) => ({ a, st: assetStatus(a, settings, held) }));
-  const attention = rated.filter((x) => x.st.cls !== "ok");
-  const covered = rated.filter((x) => x.st.cls === "ok");
-  const assetRow = ({ a, st }) => el("a", { class: `k-arow k-arow--${st.cls === "ok" ? "ok" : "attn"}`, attrs: { href: `#/keep/asset/${a.id}` } }, [
-    cic(a),
-    el("div", { class: "k-arow__main" }, [
-      el("div", { class: "k-arow__name", text: a.name }),
+  // The assets frame, beside the entity frame: what needs attention first, each
+  // row's status in the same colours the home page gives it.
+  const rank = (st) => (st.label === "Not insured" ? 0 : ["gap", "rec", "ok"].indexOf(st.cls) + 1);
+  const TONE = { rec: "", ok: " k-exp--ok" };
+  const { items } = reviewEntities([entity], settings);
+  const statusOf = (a) => {
+    const st = assetStatus(a, settings, entityPolicies(entity));
+    const fixes = items.find((i) => i.asset === a).findings.filter((f) => f.group === "fix").length;
+    // Cover that is in place but ending, or too low, is not "Protected".
+    return fixes && st.cls !== "gap" ? { cls: "gap", icon: "alert", label: `${fixes} to fix` } : st;
+  };
+  const assets = entity.assets.map((a) => ({ a, st: statusOf(a) })).sort((x, y) => rank(x.st) - rank(y.st));
+  const assetRow = ({ a, st }) => el("a", { class: "k-att", attrs: { href: `#/keep/asset/${a.id}` } }, [
+    el("span", { class: "k-att__ic" }, [icon(assetMeta(a.type).icon, { size: 20 })]),
+    el("span", { class: "k-att__main" }, [
+      el("span", { class: "k-att__t", text: a.name }),
       // addAsset writes value: null when the optional estimated-value field is
       // left blank, which rendered "Home · " with a separator and nothing after.
-      el("div", { class: "k-arow__meta", text: a.value != null ? `${a.meta} · ${money(a.value)}` : a.meta }),
+      el("span", { class: "k-att__s", text: a.value != null ? `${a.meta} · ${money(a.value)}` : a.meta }),
     ]),
-    el("span", { class: `k-arow__st k-arow__st--${st.cls}`, text: st.label }),
+    el("span", { class: `k-exp${st.cls === "gap" ? (st.label === "Not insured" ? " k-exp--exp" : " k-exp--warn") : TONE[st.cls]}` }, [
+      icon(st.icon, { size: 14 }), el("span", { text: st.label }),
+    ]),
   ]);
-  // A single assets frame beside the entity frame: the two protection groups
-  // (Needs attention, then Protected) stacked in one column, so the entity
-  // information keeps the majority of the width.
-  const group = (title, items, tone) => items.length ? el("div", { class: "k-agroup" }, [
-    el("div", { class: "k-agroup__h" }, [
-      // Protected is marked by a blue shield; needs-attention keeps the status dot.
-      tone === "ok" ? icon("shield", { size: 15, class: "k-agroup__shield" }) : el("i", { class: `k-agroup__dot k-agroup__dot--${tone}` }),
-      el("span", { text: title }),
-      el("span", { class: "k-agroup__c", text: String(items.length) }),
-    ]),
-    el("div", { class: "k-agroup__list" }, items.map(assetRow)),
-  ]) : null;
   const assetsFrame = el("section", { class: "k-ecol k-eassetframe" }, [
     el("div", { class: "k-ecol__h" }, [
-      el("div", { class: "k-ecol__ht" }, [el("div", { class: "k-lbl", text: "Assets in this entity" }), entity.assets.length ? el("span", { class: "k-ecol__cnt", text: String(entity.assets.length) }) : null]),
-      el("a", { class: "btn btn-primary", attrs: { href: `#/keep/add-asset/${entity.id}` } }, [el("span", { text: "Add asset" })]),
+      el("div", { class: "k-ecol__ht" }, [el("h2", { class: "k-lbl", text: "Assets in this entity" }), entity.assets.length ? el("span", { class: "k-ecol__cnt", text: String(entity.assets.length) }) : null]),
+      el("a", { class: "btn btn-primary", attrs: { href: `#/keep/add-asset/${entity.id}` } }, [icon("plus", { size: 18 }), el("span", { text: "Add asset" })]),
     ]),
     entity.assets.length
-      ? el("div", { class: "k-agroups" }, [group("Needs attention", attention, "gap"), group("Protected", covered, "ok")].filter(Boolean))
-      : el("p", { class: "k-setnote", text: "No assets yet — use Add asset above." }),
+      ? el("div", { class: "k-report__list" }, assets.map(assetRow))
+      : el("p", { class: "k-setnote", text: "No assets yet. Add a home, vehicle or valuable to check its cover." }),
   ]);
 
-  // Reached from the Owner tab / a drill-in, so it carries an origin-aware back;
-  // a plain breadcrumb, no in-page view switch.
   const view = page("list", [
     el("div", { class: "k-rechead" }, [backLink("#/keep/list", "entities"), entityActions(entity)]),
     el("div", { class: "k-esplit" }, [entityFrame, assetsFrame]),

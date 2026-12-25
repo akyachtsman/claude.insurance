@@ -15,7 +15,7 @@ import { entitySummary } from "../logic/analysis.js";
 import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
 import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
-import { statusDisplay, stageInfo, isPending } from "../logic/requests.js";
+import { stageInfo, isPending } from "../logic/requests.js";
 import { docName } from "../logic/docfile.js";
 import { validateOwnership, stakeLabel } from "../logic/ownership.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
@@ -123,12 +123,8 @@ function pendingRequestsReport(requests) {
   const rows = pending.length
     ? pending.slice(0, 4).map((r) => {
         const info = stageInfo(r.status);
-        const stt = statusDisplay(r.status);
         return el("a", { class: "k-prq", attrs: { href: "#/keep/requests" } }, [
-          el("div", { class: "k-prq__top" }, [
-            el("div", { class: "k-prq__subj", text: r.subject }),
-            el("span", { class: `k-pill ${stt.cls}` }, [icon(stt.icon, { size: 14 }), el("span", { text: stt.label })]),
-          ]),
+          el("div", { class: "k-prq__subj", text: r.subject }),
           requestStepper(r.status),
           el("div", { class: "k-prq__wait", text: info.wait }),
         ]);

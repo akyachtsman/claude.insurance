@@ -11,7 +11,7 @@ import { policyKind, policyStatusLabel, formatPremium } from "../logic/policies.
 import { awaitingRenewal } from "../logic/analysis.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { renews } from "../logic/renewals.js";
-import { validateRequest, statusDisplay, defaultSubject, stageInfo } from "../logic/requests.js";
+import { validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
 import { fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
 import { cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
 import { downloadRenewals } from "./browse.js";
@@ -212,18 +212,12 @@ export async function renderKeepRequests() {
   const when = (days) => days == null ? "" : (days === 0 ? "Today" : days === -1 ? "Yesterday" : `${Math.abs(days)} days ago`);
 
   function card(r) {
-    const st = statusDisplay(r.status);
     const info = stageInfo(r.status);
     return el("div", { class: "k-reqcard" }, [
-      el("div", { class: "k-reqcard__top" }, [
-        el("div", { class: "k-reqcard__main" }, [
-          el("div", { class: "k-reqcard__subj", text: r.subject }),
-          r.context ? el("div", { class: "k-reqcard__ctx", text: r.context }) : null,
-        ]),
-        el("span", { class: `k-pill ${st.cls}` }, [icon(st.icon, { size: 15 }), el("span", { text: st.label })]),
-      ]),
+      el("h2", { class: "k-reqcard__subj", text: r.subject }),
+      r.context ? el("div", { class: "k-reqcard__ctx", text: r.context }) : null,
       requestStepper(r.status),
-      el("div", { class: "k-reqcard__stage" }, [icon(info.declined ? "alert" : "spark", { size: 14 }), el("span", { text: info.wait })]),
+      el("div", { class: "k-reqcard__stage" }, [icon(info.declined ? "alert" : info.terminal ? "check" : "spark", { size: 14 }), el("span", { text: info.wait })]),
       el("p", { class: "k-reqcard__msg", text: r.message }),
       el("div", { class: "k-reqcard__foot" }, [
         el("span", { class: "k-reqcard__when", text: when(r.createdInDays) }),

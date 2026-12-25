@@ -261,7 +261,7 @@ const ASSET_GROUPS = [
     { type: "valuables", label: "Electronics & equipment", sub: "High-value gear", icon: "gem" },
     { type: "commercial-space", label: "Commercial equipment", sub: "Tools, machinery, inventory", icon: "briefcase" },
   ] },
-  { title: "Business", items: [
+  { title: "Business", folded: true, items: [
     { type: "business", label: "Restaurant", sub: "Full-service or fast casual", icon: "briefcase" },
     { type: "business", label: "Café / coffee shop", sub: "Coffee, bakery, quick-serve", icon: "briefcase" },
     { type: "business", label: "Bar / nightclub", sub: "Tavern, brewery, lounge", icon: "briefcase" },
@@ -326,22 +326,54 @@ export async function renderKeepAddAsset(preselectEntityId) {
     const btn = el("button", { class: "k-choice", attrs: { type: "button" } }, [
       el("span", { class: "k-cic" }, [icon(c.icon, { size: 26 })]),
       el("span", { class: "k-choice__label" }, [el("span", { text: c.label }), el("small", { text: c.sub })]),
-      icon("arrow-right", { size: 22, class: "k-choice__arrow" }),
     ]);
     btn.addEventListener("click", () => chooseType(c));
     return btn;
   }
 
+  // A group of types. `folded` groups start as one button: Business alone has 22
+  // types, more than all the others together. Searching looks inside it.
+  function choiceGroup(g) {
+    const choices = g.items.map((c) => ({ btn: choiceBtn(c), hay: `${g.title} ${c.label} ${c.sub}`.toLowerCase() }));
+    const list = el("div", { class: "k-choices" }, choices.map((c) => c.btn));
+    const opener = g.folded ? el("button", { class: "btn btn--block k-choicegroup__open", attrs: { type: "button", "aria-expanded": "false" } }, [
+      el("span", { text: `Choose from ${g.items.length} kinds of ${g.title.toLowerCase()}` }), icon("arrow-right", { size: 18, class: "k-chev" }),
+    ]) : null;
+    let open = !g.folded;
+    const box = el("section", { class: "k-choicegroup" }, [el("h2", { text: g.title }), opener, list]);
+    function show(q) {
+      let hits = 0;
+      for (const c of choices) { c.btn.hidden = !!q && !c.hay.includes(q); if (!c.btn.hidden) hits += 1; }
+      box.hidden = !hits;
+      list.hidden = !q && !open;
+      if (opener) {
+        opener.hidden = !!q;
+        opener.classList.toggle("is-open", open);
+        opener.setAttribute("aria-expanded", String(open));
+      }
+      return hits;
+    }
+    if (opener) opener.addEventListener("click", () => { open = !open; show(""); });
+    show("");
+    return { box, show };
+  }
+
   function stepOne() {
-    const groups = ASSET_GROUPS.flatMap((g) => [
-      el("div", { class: "k-choicegroup", text: g.title }),
-      el("div", { class: "k-choices" }, g.items.map(choiceBtn)),
-    ]);
+    const groups = ASSET_GROUPS.map(choiceGroup);
+    const none = el("p", { class: "k-docs-empty", attrs: { role: "status" } });
+    const search = el("input", { class: "k-docsearch", attrs: { type: "search", placeholder: "Search, for example “condo” or “bakery”", "aria-label": "Search asset types" } });
+    search.addEventListener("input", () => {
+      const q = search.value.trim().toLowerCase();
+      const hits = groups.reduce((n, g) => n + g.show(q), 0);
+      none.textContent = hits ? "" : "Nothing matches. Try another word, or choose “Other asset”.";
+      if (!hits) groups[groups.length - 1].show("");
+    });
     return page("assets", [
       kProgress(1, 2, () => go(originHref("#/keep"))),
       el("h1", { class: "k-h1", text: "What would you like to add?" }),
       el("p", { class: "k-sub", text: "Pick a type and we'll ask only what's needed, then analyze the coverage it should carry." }),
-      ...groups,
+      search, none,
+      ...groups.map((g) => g.box),
       // A business/LLC is the legal entity that holds assets; the operating
       // business itself (restaurant, shop…) is one of those assets.
       el("p", { class: "k-choicenote" }, [
