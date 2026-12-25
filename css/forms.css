@@ -121,9 +121,28 @@ label.legacy-field > .field-label { display: block; font-weight: 600; margin-bot
 .tag-high { background: var(--color-accent-light); color: var(--color-accent-hover); }
 .tag-medium { background: var(--color-bg); color: var(--color-text-secondary); }
 
-.submit-state { margin-top: var(--space-5); }
 .submit-ok { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-success); font-weight: 600; }
-.summary-next { margin-top: var(--space-8); }
+.summary-back { margin: var(--space-8) 0 var(--space-12); font-weight: 600; }
+
+/* ── Send to a broker (summary) ──────────────────────────────────────────── */
+.share { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-8); box-shadow: var(--shadow-sm); scroll-margin-top: 96px; }
+.share__h { font-size: var(--font-3xl); font-weight: 600; line-height: 1.2; outline: none; }
+.share__sub { color: var(--color-text-secondary); margin-top: var(--space-2); }
+.share__body { max-width: 520px; margin-top: var(--space-5); }
+
+/* ── The list so far (beside the questions; under them on a phone) ───────── */
+.sofar { margin-top: var(--space-10); padding: var(--space-5) var(--space-6); background: var(--color-accent-light); border-radius: var(--radius-lg); }
+.sofar__h { font-size: var(--font-lg); font-weight: 600; margin-bottom: var(--space-3); }
+.sofar__none { color: var(--color-text-secondary); }
+.sofar__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.sofar__list li { display: flex; align-items: center; gap: var(--space-3); font-weight: 500; }
+.sofar__list .icon { flex: none; color: var(--color-accent); }
+.sofar__list .is-new { animation: sofar-in 0.4s ease; }
+@keyframes sofar-in { from { opacity: 0; transform: translateX(-8px); } }
+@media (min-width: 961px) {
+  .qualify--split { max-width: 1000px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-12); align-items: start; }
+  .qualify--split .sofar { margin-top: 0; position: sticky; top: 96px; }
+}
 
 /* ── Error ───────────────────────────────────────────────────────────────── */
 .error { color: var(--color-danger); font-size: var(--font-sm); font-weight: 600; }
@@ -131,4 +150,5 @@ label.legacy-field > .field-label { display: block; font-weight: 600; margin-bot
 @media (prefers-reduced-motion: reduce) {
   .assembling__bar-fill { animation: none; width: 100%; }
   .progress-fill { transition: none; }
+  .sofar__list .is-new { animation: none; }
 }

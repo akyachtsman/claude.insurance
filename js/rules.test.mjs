@@ -225,3 +225,33 @@ test("the speculative flood need is marked advisory; established ones are not", 
   const yes = computeNeeds({ domain: "residential", answers: { flood_risk: { value: "yes" } } }, {});
   assert.equal(yes.find((n) => n.id === "flood").advisory, undefined);
 });
+
+test("a visit for home and business holds both lists, sorted together", () => {
+  const answers = { home_status: { value: "own" }, quake_risk: { value: "yes" }, employee_count: { value: "1_5", amount: 3 }, serves_alcohol: { value: "yes" } };
+  const ids = (domain) => computeNeeds({ domain, answers }, SETTINGS).map((n) => n.id);
+  const both = ids("both");
+  assert.deepEqual([...both].sort(), [...ids("residential"), ...ids("commercial")].sort());
+  assert.deepEqual(computeNeeds({ domain: "both", answers }, SETTINGS).map((n) => n.priority), both.map((_, i) => (i < 4 ? "high" : "medium")));
+  assert.deepEqual(ids("elsewhere"), []);
+});
+
+test("alcohol, a board, employees and earthquakes each raise their own need", () => {
+  const has = (domain, answers, id) => computeNeeds({ domain, answers }, SETTINGS).find((n) => n.id === id);
+  assert.equal(has("commercial", { serves_alcohol: { value: "yes" } }, "liquor-liability").priority, "high");
+  assert.equal(has("commercial", { serves_alcohol: { value: "no" } }, "liquor-liability"), undefined);
+  assert.ok(has("commercial", { has_board: { value: "yes" } }, "directors-officers"));
+  assert.ok(has("commercial", { employee_count: { amount: 3 } }, "employment-practices"));
+  assert.equal(has("commercial", { employee_count: { amount: 0 } }, "employment-practices"), undefined);
+  assert.equal(has("residential", { quake_risk: { value: "yes" } }, "earthquake").advisory, undefined);
+  assert.equal(has("residential", { quake_risk: { value: "unsure" } }, "earthquake").advisory, true);
+});
+
+test("every need the rules can raise has a guide, and every related guide exists", async () => {
+  const { readFileSync } = await import("node:fs");
+  const topics = JSON.parse(readFileSync(new URL("../content/coverage.json", import.meta.url), "utf8")).sections.flatMap((s) => s.topics);
+  const ids = new Set(topics.map((t) => t.id));
+  const raised = [...readFileSync(new URL("./rules.js", import.meta.url), "utf8").matchAll(/need\("([a-z-]+)"/g)].map((m) => m[1]);
+  assert.ok(raised.length > 14);
+  for (const id of raised) assert.ok(ids.has(id), `no guide for ${id}`);
+  for (const t of topics) for (const r of t.related) assert.ok(ids.has(r), `${t.id} relates to ${r}`);
+});

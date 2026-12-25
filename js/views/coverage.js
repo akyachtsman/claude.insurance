@@ -1,5 +1,5 @@
 // coverage.js — data-driven explainer for a single coverage. One template renders
-// all 14 (the mockup showcases this with the residential "home" topic).
+// all of them (the mockup showcases this with the residential "home" topic).
 
 import { el, mount } from "../dom.js";
 import { iconBadge, coverageIcon } from "../icons.js";

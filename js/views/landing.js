@@ -13,8 +13,8 @@ const STEPS = [
 ];
 
 const SECTIONS = [
-  { id: "residential", icon: "home", title: "Residential", blurb: "Protect your home, vehicles, belongings, income, and personal liability.", items: ["Homeowners", "Auto", "Renters", "Umbrella", "Life", "Flood"] },
-  { id: "commercial", icon: "briefcase", title: "Commercial", blurb: "Protect your business — its property, people, data, and liability.", items: ["BOP", "General liability", "Property", "Professional liability", "Workers' comp", "Cyber", "Commercial auto", "Umbrella"] },
+  { id: "residential", icon: "home", title: "Residential", blurb: "Protect your home, vehicles, belongings, income, and personal liability.", items: ["Homeowners", "Auto", "Renters", "Umbrella", "Life", "Flood", "Earthquake"] },
+  { id: "commercial", icon: "briefcase", title: "Commercial", blurb: "Protect your business — its property, people, data, and liability.", items: ["BOP", "General liability", "Property", "Professional liability", "Workers' comp", "Cyber", "Commercial auto", "Umbrella", "Liquor liability", "Employment practices", "Directors & officers"] },
 ];
 
 export function renderLanding() {
@@ -26,7 +26,7 @@ export function renderLanding() {
     trustBand(),
     ctaBand({
       title: "Find the coverage that fits you",
-      body: "A few minutes, fully anonymous. You'll leave with a clear picture of what to protect.",
+      body: "A few minutes. You see your list before anyone asks who you are.",
       cta: "Find what coverage I need",
       href: "#/qualify",
     }),
@@ -53,9 +53,9 @@ function hero() {
           ctaLink("Explore coverage", "#/residential", { variant: "legacy-btn-secondary", noArrow: true }),
         ]),
         el("div", { class: "hero__assure" }, [
-          el("span", {}, [icon("lock", { size: 16 }), el("span", { text: "100% anonymous" })]),
-          el("span", {}, [icon("check", { size: 16 }), el("span", { text: "No sales calls" })]),
-          el("span", {}, [icon("check", { size: 16 }), el("span", { text: "A lead summary, not a quote" })]),
+          el("span", {}, [icon("lock", { size: 16 }), el("span", { text: "Your list without giving your name" })]),
+          el("span", {}, [icon("check", { size: 16 }), el("span", { text: "A broker calls only if you ask" })]),
+          el("span", {}, [icon("check", { size: 16 }), el("span", { text: "A summary, not a quote" })]),
         ]),
       ]),
       el("div", { class: "hero__art reveal" }, [heroArt()]),
@@ -110,7 +110,7 @@ function stats() {
   const items = [
     { to: 14, suffix: "", label: "Coverage types explained, plainly" },
     { to: 2, suffix: " min", label: "To a personalized needs summary" },
-    { to: 0, suffix: "", label: "Logins, sales calls, or data sold" },
+    { to: 0, suffix: "", label: "Logins needed, or details sold" },
   ];
   return el("section", { class: "band band--deep" }, [
     el("div", { class: "container" }, [

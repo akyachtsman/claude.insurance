@@ -2202,6 +2202,17 @@ async function captureLeads(page, { failFirst = false } = {}) {
   return leads;
 }
 
+// Click the first option of every question until the summary opens.
+async function answerToSummary(page) {
+  for (let i = 0; i < 24; i++) {
+    if (/#\/summary/.test(page.url())) return;
+    const first = page.locator('.choices .choice').first();
+    if (await first.isVisible().catch(() => false)) await first.click({ timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(150);
+  }
+  await page.waitForURL(/#\/summary/, { timeout: 5000 });
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 5 — Residential qualification flow ends in a broker lead, not a quote
 // Source: CLAUDE.md § Project-Specific Test Scenarios (S5)
@@ -2221,29 +2232,34 @@ test('S5: residential flow reaches a summary framed as a lead, not a quote', asy
   // Enter the questionnaire from the hub.
   await page.getByRole('button', { name: /find what coverage i need/i }).click();
 
-  // Choose the residential branch, then answer each single-choice step by
-  // clicking the first option until the contact step (the only step with inputs).
+  // Answer every question with its first option. The list beside the questions
+  // grows as they are answered.
   await page.getByRole('button', { name: /for my household/i }).click();
-  for (let i = 0; i < 10; i++) {
-    if (await page.locator('#contact-name').isVisible().catch(() => false)) break;
-    await page.locator('.choices .choice').first().click();
-    await page.waitForTimeout(150);
-  }
+  await expect(page.locator('.sofar')).toContainText('fills in as you answer');
+  await page.locator('.choices .choice').first().click();
+  await expect(page.locator('.sofar li')).toHaveText(['Homeowners insurance']);
+  await answerToSummary(page);
 
-  // Deferred PII: contact step appears last. Provide name + one contact method.
-  await page.locator('#contact-name').fill('Test Person');
-  await page.locator('#contact-email').fill('test@example.com');
-  await page.getByRole('button', { name: /see my coverage needs/i }).click();
-
-  // Summary: at least one need, and the explicit "not a quote" framing.
+  // The result comes first: at least one need, "not a quote", nothing sent and
+  // no name asked for before it.
   await expect(page.locator('.need').first()).toBeVisible();
   await expect(page.locator('.disclaimer')).toContainText(/not a quote/i);
+  expect(leads, 'nothing is sent until the visitor sends it').toHaveLength(0);
+
+  // Changing an answer keeps the others.
+  await page.getByRole('link', { name: 'Change my answers' }).click();
+  await expect(page.locator('.choice.selected')).toHaveText(/I own it/);
+  await answerToSummary(page);
+
+  await page.locator('#contact-name').fill('Test Person');
+  await page.locator('#contact-email').fill('test@example.com');
+  await page.locator('.share').getByRole('button', { name: 'Send to a broker' }).click();
 
   // The lead reaches the broker: one row, in the table's own columns.
-  await expect(page.locator('.submit-ok')).toContainText(/shared with your broker/i);
+  await expect(page.locator('.submit-ok')).toContainText(/sent to a broker/i);
   expect(leads).toHaveLength(1);
   expect(leads[0]).toMatchObject({ domain: 'residential', contact_name: 'Test Person', contact_email: 'test@example.com', contact_phone: null });
-  expect(Object.keys(leads[0].profile.answers).length, 'the answers travel with the lead').toBeGreaterThan(0);
+  expect(Object.keys(leads[0].profile.answers).length, 'the answers travel with the lead').toBeGreaterThan(1);
   expect(leads[0].needs.length, 'the needs travel with the lead').toBeGreaterThan(0);
 
   expect(errors, `JS errors during flow: ${errors.join('; ')}`).toHaveLength(0);
@@ -2266,25 +2282,21 @@ test('S6: commercial flow reaches a summary framed as a lead, not a quote', asyn
 
   await page.getByRole('button', { name: /find what coverage i need/i }).click();
   await page.getByRole('button', { name: /for my business/i }).click();
-  for (let i = 0; i < 12; i++) {
-    if (await page.locator('#contact-name').isVisible().catch(() => false)) break;
-    await page.locator('.choices .choice').first().click();
-    await page.waitForTimeout(150);
-  }
-
-  await page.locator('#contact-name').fill('Test Business');
-  await page.locator('#contact-phone').fill('5551234567'); // phone-only contact path
-  await page.getByRole('button', { name: /see my coverage needs/i }).click();
-
+  await answerToSummary(page);
   await expect(page.locator('.need').first()).toBeVisible();
   await expect(page.locator('.disclaimer')).toContainText(/not a quote/i);
 
-  // The first send is refused: the page says so and offers a retry that works.
-  await expect(page.locator('.submit-state .error')).toBeVisible();
+  await page.locator('#contact-name').fill('Test Business');
+  await page.locator('#contact-phone').fill('5551234567'); // phone-only contact path
+  await page.locator('.share').getByRole('button', { name: 'Send to a broker' }).click();
+
+  // The first send is refused: the page says so, keeps what was typed, and
+  // offers a retry that works.
+  await expect(page.locator('.share .error')).toContainText("couldn't send");
   await expect(page.locator('.submit-ok')).toHaveCount(0);
+  await expect(page.locator('#contact-name')).toHaveValue('Test Business');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.locator('.submit-ok')).toContainText(/shared with your broker/i);
-  await expect(page.locator('.submit-state .error')).toHaveCount(0);
+  await expect(page.locator('.submit-ok')).toContainText(/sent to a broker/i);
   expect(leads).toHaveLength(1);
   expect(leads[0]).toMatchObject({ domain: 'commercial', contact_name: 'Test Business', contact_email: null, contact_phone: '5551234567' });
   expect(errors, `JS errors during flow: ${errors.join('; ')}`).toHaveLength(0);
@@ -2309,33 +2321,32 @@ test('S7: summary deep-link with no answers shows an empty state, not an error',
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 8 — Contact step validation (deferred-PII guardrails)
+// SCENARIO 8 — Contact validation when sending the list to a broker
 // Source: CLAUDE.md § Project-Specific Test Scenarios (S8)
 // A usable lead needs a name + at least one contact method; the step enforces it.
 // ─────────────────────────────────────────────────────────────────────────────
-test('S8: contact step requires a name and a contact method', async ({ page, renderWitness }) => {
+test('S8: sending to a broker requires a name and a contact method', async ({ page, renderWitness }) => {
   renderWitness();
   test.setTimeout(60_000);
   await page.goto('./');
   await page.waitForLoadState('networkidle').catch(() => {});
 
   await page.getByRole('button', { name: /find what coverage i need/i }).click();
+  const leads = await captureLeads(page);
   await page.getByRole('button', { name: /for my household/i }).click();
-  for (let i = 0; i < 8; i++) {
-    if (await page.locator('#contact-name').isVisible().catch(() => false)) break;
-    await page.locator('.choices .choice').first().click();
-    await page.waitForTimeout(150);
-  }
+  await answerToSummary(page);
+  const send = page.locator('.share').getByRole('button', { name: 'Send to a broker' });
 
-  // Submit empty → an error is shown and we stay on the contact step.
-  await page.getByRole('button', { name: /see my coverage needs/i }).click();
-  await expect(page.locator('.error')).toBeVisible();
+  // Sent empty → an error is shown and nothing leaves the page.
+  await send.click();
+  await expect(page.locator('.share .error')).toContainText(/add your name/i);
 
   // Name but no contact method → a contact-method error.
   await page.locator('#contact-name').fill('No Contact');
-  await page.getByRole('button', { name: /see my coverage needs/i }).click();
-  await expect(page.locator('.error')).toContainText(/email or phone/i);
-  await expect(page.locator('#contact-name')).toBeVisible(); // still on the step
+  await send.click();
+  await expect(page.locator('.share .error')).toContainText(/email or phone/i);
+  await expect(page.locator('#contact-name')).toBeVisible(); // still on the form
+  expect(leads).toHaveLength(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -5564,4 +5575,44 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
   await expect(card.locator('h1')).toHaveText('This link has expired');
   await expect(card.getByRole('button', { name: 'Email me a link' })).toBeVisible();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 45 — One visit can cover a household and a business (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S45)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S45: choosing home and business asks both sets of questions and gives one list and one lead', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const leads = await captureLeads(page);
+  const pick = (label) => page.locator('.choice', { hasText: label }).first().click();
+
+  await page.goto('./#/qualify');
+  await pick('Both my household and my business');
+  await expect(page.locator('.qualify .eyebrow')).toHaveText('Your household');
+  for (const a of ['I rent it', 'Under $250K', 'None', 'No', 'No, low risk']) await pick(a);
+  await expect(page.locator('.qualify__q')).toContainText('earthquakes');
+  await pick('Yes');
+  await expect(page.locator('.qualify .eyebrow')).toHaveText('Your business');
+  await expect(page.locator('.sofar')).toContainText('Renters insurance');
+  for (const a of ['Food & beverage', '1 – 5', 'Under $250K', 'Yes', 'No, very little', 'No', 'Yes', 'No', 'No']) await pick(a);
+
+  await page.waitForURL(/#\/summary/);
+  for (const title of ['Renters insurance', 'Earthquake insurance', "Workers' compensation", 'Liquor liability', 'Employment practices liability']) {
+    await expect(page.locator('.need', { hasText: title }).first()).toBeVisible();
+  }
+  await page.locator('#contact-name').fill('Test Person');
+  await page.locator('#contact-phone').fill('5551234567');
+  await page.locator('.share').getByRole('button', { name: 'Send to a broker' }).click();
+  await expect(page.locator('.submit-ok')).toBeVisible();
+  expect(leads).toHaveLength(1);
+  expect(leads[0].domain).toBe('commercial');
+  expect(leads[0].profile.domains).toEqual(['residential', 'commercial']);
+
+  // The guide each one links to opens.
+  await page.locator('.need', { hasText: 'Liquor liability' }).getByRole('link').click();
+  await expect(page.locator('h1')).toHaveText('Liquor liability');
+  expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
 });

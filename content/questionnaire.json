@@ -8,6 +8,7 @@
     "replacement cost": "Pays to replace property with new equivalent items, without subtracting for age or wear.",
     "dependents": "People who rely on your income or care, such as a partner, children, or relatives."
   },
+  "bothLabel": "Both my household and my business",
   "branches": {
     "residential": {
       "label": "For my household",
@@ -62,6 +63,17 @@
             { "value": "yes", "label": "Yes, higher risk" },
             { "value": "unsure", "label": "I'm not sure" },
             { "value": "no", "label": "No, low risk" }
+          ]
+        },
+        {
+          "id": "quake_risk",
+          "question": "Do you live somewhere that gets earthquakes?",
+          "hint": "Earthquake damage is excluded from standard home and renters policies too.",
+          "type": "single",
+          "options": [
+            { "value": "yes", "label": "Yes" },
+            { "value": "unsure", "label": "I'm not sure" },
+            { "value": "no", "label": "No" }
           ]
         }
       ]
@@ -137,6 +149,25 @@
           ]
         },
         {
+          "id": "serves_alcohol",
+          "question": "Does the business make, sell or serve alcohol?",
+          "type": "single",
+          "options": [
+            { "value": "yes", "label": "Yes" },
+            { "value": "no", "label": "No" }
+          ]
+        },
+        {
+          "id": "has_board",
+          "question": "Does it have investors, a board or several owners?",
+          "hint": "The people who make decisions for a business can be sued over them personally.",
+          "type": "single",
+          "options": [
+            { "value": "yes", "label": "Yes" },
+            { "value": "no", "label": "No" }
+          ]
+        },
+        {
           "id": "handles_data",
           "question": "Do you store customer data or rely on online systems?",
           "hint": "For example payment details, customer records, or software your business depends on.",
@@ -151,8 +182,8 @@
   },
   "contactStep": {
     "id": "contact",
-    "question": "Where should your broker reach you?",
-    "hint": "We only need a name and one way to reach you. This is shared with a broker — it is not a quote.",
+    "question": "Want a broker to go through this with you?",
+    "hint": "Optional. Your answers stay on this page until you send them. Give a name and one way to reach you, an email or a phone number. Your details go to a licensed broker and are never sold.",
     "fields": [
       { "id": "name", "label": "Name", "type": "text", "required": true },
       { "id": "email", "label": "Email", "type": "email", "required": false },
