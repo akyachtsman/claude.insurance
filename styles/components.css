@@ -47,8 +47,10 @@ a { color: var(--color-accent); }
 a:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
 /* The page's content box: the inset the body's margin: 0 removed, 16px on a
    phone, 24px from a tablet up, centred and capped on a wide screen. A banner
-   (full width) sits outside it. */
-.page { max-width: 1440px; margin: 0 auto; padding: var(--space-4); }
+   (full width) sits outside it. width: 100% keeps it full width as a grid or
+   flex item, which would otherwise shrink to its content (design.md -> A frame
+   keeps its size). */
+.page { width: 100%; max-width: 1440px; margin: 0 auto; padding: var(--space-4); }
 @media (min-width: 700px) { .page { padding: var(--space-6); } }
 /* An iPhone on its side puts the notch over the left or right edge. The inset is
    0 everywhere else, and on an iPhone too unless the page's viewport meta says
