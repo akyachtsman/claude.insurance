@@ -150,8 +150,10 @@ function deductibleFor(policy, event, limit, loss) {
   const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
   const least = /minimum|\bmin\b|at least|greater|higher|not less/i.test(text), most = /maximum|\bmax\b|at most|up to|lesser|lower|not more/i.test(text);
   const ofAmount = /%\s*of\s*\$/.test(text), either = /\bor\b/i.test(text);
-  // Parts that add up, "2% plus $1,000", are not worked out here.
-  if (/\bplus\b|\+|\band\b|in addition|%.*%/i.test(text)) return { amount: null, text };
+  // Read only in simple forms: one percentage and one amount at most, not added up.
+  // "2% ($10,000), minimum $15,000" and "2% plus $1,000" are not worked out here.
+  const count = (re) => (text.match(re) || []).length;
+  if (count(/\$/g) > 1 || count(/%/g) > 1 || (pct && /\bplus\b|\+|\band\b|in addition/i.test(text))) return { amount: null, text };
   // Beside a percentage, an amount counts only where it is written as what that works
   // out to, "2% ($18,400)", or as one of the bounds below.
   const worksOut = /%[^$%]*[(=:]\s*\$|\$[^$%]*\([^$%]*%/.test(text);
@@ -244,7 +246,7 @@ function umbrellaReaches(policy, asset) {
 
 // The umbrella's limit for this kind of asset, or else its general one. Not the part
 // of each loss it leaves to the client, the most for a year, or another kind's limit.
-const GENERAL = anyOf([whole(["umbrella", "excess", "liability"], ["personal", "commercial", "general", "bodily", "injury", "property", "combined", "single"]), ...liabilityFor("personal", "commercial", "general", "umbrella", "excess")]);
+const GENERAL = anyOf([whole(["umbrella", "excess"], ["personal", "commercial", "general", "liability", "combined", "single"]), ...liabilityFor("personal", "commercial", "general", "umbrella", "excess")]);
 function umbrellaLimit(policy, asset) {
   const rows = policy.coverages || [];
   const own = rows.filter((c) => ofKind(asset.type).test(c.label || "") && carried(c) && !included(c));

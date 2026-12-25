@@ -235,7 +235,8 @@ test("a percentage deductible keeps to its minimum or maximum", () => {
   assert.equal(amount("2% of $400,000"), 8000);
   assert.equal(amount("2%, minimum $1,000, maximum $5,000"), null);
   assert.equal(amount("$10,000 (2% of dwelling)"), 10000);
-  for (const unclear of ["2% or $1,000", "2% maximum", "2% of dwelling limit plus $1,000", "$1,000 + 2%", "2% and $1,000", "2%, $1,000 per claim"]) assert.equal(amount(unclear), null);
+  for (const unclear of ["2% or $1,000", "2% maximum", "2% of dwelling limit plus $1,000", "$1,000 + 2%", "2% and $1,000", "2%, $1,000 per claim",
+    "2% of dwelling limit ($10,000), minimum $15,000", "2% wind, 5% hurricane", "$1,000 / $5,000 hurricane"]) assert.equal(amount(unclear), null);
   assert.equal(amount("$1,000 minimum"), 1000);
 });
 
@@ -283,6 +284,8 @@ test("an umbrella pays only for what it covers", () => {
   assert.equal(boat("Personal umbrella", [limit], ["Watercraft racing exclusion"]).you, 0);
   assert.equal(boat("Personal umbrella", [limit], ["Aircraft and watercraft exclusion"]).you, 450000);
   assert.equal(boat("Commercial umbrella", [limit]).you, 450000);
+  assert.equal(boat("Personal umbrella", [["Property damage liability", "$50,000"], limit]).you, 0);
+  for (const label of ["Umbrella", "Excess liability", "Combined single limit", "Bodily injury and property damage"]) assert.equal(boat("Personal umbrella", [[label, "$1,000,000"]]).you, 0, label);
   assert.equal(boat("Personal umbrella", [["Self-insured retention", "$10,000"], limit]).you, 0);
   for (const row of [["Watercraft racing liability", "Not covered"], ["Watercraft racing liability", "$50,000"]]) assert.equal(boat("Personal umbrella", [limit, row]).you, 0);
   // Its own limit for boats comes first, and another kind's limit never counts.
