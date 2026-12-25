@@ -8,6 +8,7 @@ import { icon, iconBadge } from "../icons.js";
 import { enhance, prefersReduced } from "../motion.js";
 import { getQuestionnaire } from "../content.js";
 import { setProfile } from "../store.js";
+import { CONTACT_LIMITS } from "../lead.js";
 import { progress } from "../components/progress.js";
 import { withGlossary } from "../components/glossary.js";
 import { eyebrow } from "../components/ui.js";
@@ -129,6 +130,7 @@ export async function renderQualify(params) {
             attrs: {
               id: `contact-${f.id}`, name: f.id, type: f.type,
               autocomplete: f.id === "name" ? "name" : f.id,
+              ...(CONTACT_LIMITS[f.id] ? { maxlength: String(CONTACT_LIMITS[f.id]) } : {}),
               ...(f.required ? { required: "required" } : {}),
             },
           });
