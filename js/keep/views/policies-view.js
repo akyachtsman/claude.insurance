@@ -132,7 +132,7 @@ export async function renderKeepRequest(policyId, params) {
     ? { policyId: found.policy.id, assetId: found.asset.id, entityId: found.entity.id,
         label: `${found.policy.line} · ${found.asset.name}`, line: found.policy.line }
     : about
-    ? { policyId: draft ? draft.policyId : null, assetId: about.asset.id, entityId: about.entity ? about.entity.id : null, label: about.asset.name, line: "" }
+    ? { policyId: draft ? draft.policyId : null, assetId: about.asset.id, entityId: about.entity ? about.entity.id : null, label: draft ? draft.context : about.asset.name, line: "" }
     : { policyId: null, assetId: null, entityId: null, label: "", line: "" };
 
   const subjectInput = el("input", { attrs: { type: "text", value: draft ? draft.subject : defaultSubject(ctx.line), maxlength: "200" } });
@@ -189,7 +189,9 @@ export async function renderKeepRequest(policyId, params) {
 // The client's enhancement requests, newest first, with live status. Brokers
 // additionally see an Approve control on pending requests.
 export async function renderKeepRequests() {
+  const current = renderGuard();
   const requests = await loadEnhancementRequests();
+  if (!current()) return;
   const role = (getUser() && getUser().role) || "client";
   const isStaff = role === "broker" || role === "underwriter";
 

@@ -6,8 +6,8 @@
 //   missing   a cover this asset should carry is not in place (analyzeAsset gaps)
 //   fix       cover exists, but it has ended, ends soon, or is below the standard
 //   consider  worth asking about; not a shortfall
-import { analyzeAsset, entityPolicies, hasEnded, inForce, mustHaveFor } from "./analysis.js";
-import { policyPresentation } from "./policies.js";
+import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, mustHaveFor } from "./analysis.js";
+import { policyKind, policyPresentation } from "./policies.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
 // `rule_settings.settings.standards.<key>`.
@@ -82,12 +82,12 @@ function below(found, min) {
   const [first, second] = found.amounts;
   if (!min.person) return first < min.single;
   if (second != null) return first < min.person || second < min.accident;
-  return first < (/csl|combined|single/i.test(found.label) ? min.single : min.person);
+  return first < (/csl|combined|single/i.test(`${found.label} ${found.limit}`) ? min.single : min.person);
 }
 
 const LIABILITY = {
-  home: { lines: ["home", "condo", "renters"], label: /personal liability|^liability/i, what: "Personal liability" },
-  auto: { lines: ["auto"], label: /bodily injury|liability \(csl\)|combined single|^liability/i, what: "Auto liability" },
+  home: { lines: ["home", "dwelling", "condo", "renters"], label: /personal liability|^liability/i, what: "Personal liability" },
+  auto: { lines: ["auto"], label: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i, what: "Auto liability" },
   watercraft: { lines: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i, what: "Boat liability" },
 };
 
@@ -100,10 +100,14 @@ function liabilityMinimum(type, s, underUmbrella) {
 }
 const minimumText = (m) => m.person ? `${dollars(m.person)} per person and ${dollars(m.accident)} per accident` : dollars(m.single);
 
+// Lines that cover the person or company, whichever asset they are filed under.
+const FOLLOWS_ENTITY = new Set(["umbrella", "workers"]);
+
 const finding = (group, id, title, why, policy) => ({ group, id, title, why, policyId: policy ? policy.id : null });
 
 const WHY_NOT = {
   ended: (c) => `The ${c.policy.line} policy that covered this has ended.`,
+  pending: (c) => `The ${c.policy.line} policy that covers this starts in ${c.policy.effectiveInDays} day${c.policy.effectiveInDays === 1 ? "" : "s"}.`,
   unclear: (c) => `The records don't say whether the ${c.policy.line} policy is in force.`,
 };
 
@@ -123,15 +127,20 @@ export function reviewAsset(asset, settings, around = []) {
   // An ended policy nothing replaced, unless a missing cover already says so.
   const live = policies.filter(inForce);
   const told = new Set(out.map((f) => f.policyId).filter(Boolean));
+  const replaces = (p) => (q) => key(q) === key(p) && (inForce(q) || policyKind(q) === "pending");
   for (const p of policies.filter(hasEnded)) {
-    if (told.has(p.id) || live.some((q) => key(q) === key(p))) continue;
+    const pool = FOLLOWS_ENTITY.has(key(p)) ? [...policies, ...around] : policies;
+    if (told.has(p.id) || pool.some(replaces(p))) continue;
     out.push(finding("fix", `ended-${p.id}`, `${p.line} has ended`,
       "It is no longer in force and no other policy on file replaces it. Renew it, or confirm you no longer need it.", p));
   }
   for (const p of live) {
-    if (!p.autoRenew && p.renewalInDays <= s.renewalNoticeDays) {
-      out.push(finding("fix", `renew-${p.id}`, `${p.line} ends in ${p.renewalInDays} day${p.renewalInDays === 1 ? "" : "s"}`,
-        "It is not set to renew automatically, so the cover stops unless it is renewed.", p));
+    if (awaitingRenewal(p)) {
+      out.push(finding("fix", `renew-${p.id}`, `Confirm that ${p.line} renewed`,
+        "It is set to renew automatically and its renewal date has passed, but the new dates are not on file.", p));
+    } else if (!p.autoRenew && p.renewalInDays <= s.renewalNoticeDays) {
+      out.push(finding("fix", `renew-${p.id}`, `${p.line} ends soon`,
+        `It ends in ${p.renewalInDays} day${p.renewalInDays === 1 ? "" : "s"} and is not set to renew automatically, so the cover stops unless it is renewed.`, p));
     }
   }
 
@@ -220,8 +229,8 @@ function liabilityFindings(asset, live, around, s) {
   }
   for (const p of live) {
     rows(p).forEach((c, i) => {
-      const want = limitAmounts(c.recommended)[0], have = limitAmounts(c.limit)[0];
-      if (!want || !have || have >= want || seen.has(`${p.id}|${c.label}`)) return;
+      const want = limitAmounts(c.recommended), have = limitAmounts(c.limit);
+      if (!want.length || !have.length || !want.some((w, k) => have[k] != null && have[k] < w) || seen.has(`${p.id}|${c.label}`)) return;
       out.push(finding("fix", `recommended-${p.id}-${i}`, `${c.label} is below the recommended limit`,
         `The policy covers ${c.limit}. Your broker recommends ${c.recommended}.`, p));
     });
@@ -267,19 +276,27 @@ function householdFindings(entity, asset, around, findings, settings) {
 }
 
 // The request a client sends about one finding, looked up again by its id so the
-// link carries ids only.
+// link carries ids only. `context` names the finding, and stays the same when the
+// client rewrites the subject or a day count moves, so an open request can be
+// matched to it (askedAbout).
 export function requestFor(item, findingId) {
   const { asset } = item;
   const f = findingId ? item.findings.find((x) => x.id === findingId) : null;
-  if (!f) return { subject: `Review cover for ${asset.name}`.slice(0, 200), message: "", policyId: null };
+  if (!f) return { subject: `Review cover for ${asset.name}`.slice(0, 200), message: "", context: asset.name, policyId: null };
   const ask = f.group === "missing" ? "I'd like to add this cover."
     : f.group === "fix" ? "Please help me put this right."
       : "I'd like to know whether this makes sense for me, and what it would cost.";
   return {
     subject: `${f.title}: ${asset.name}`.slice(0, 200),
     message: `From my coverage review of ${asset.name}:\n\n${f.title}. ${f.why}\n\n${ask}`,
+    context: `${asset.name} · ${f.title}`,
     policyId: f.policyId,
   };
+}
+
+export function askedAbout(item, findingId, openRequests) {
+  const { context } = requestFor(item, findingId);
+  return (openRequests || []).some((r) => r.assetId === item.asset.id && r.context === context);
 }
 
 // The standard in words, one row per asset type, for the "How we check" table.

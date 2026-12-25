@@ -14,8 +14,8 @@ import { policyKind, policyPresentation } from "./policies.js";
 // a policy on another asset of the same entity counts too.
 const PROOF = {
   dwelling: { keys: ["home", "dwelling", "condo"] },
-  "home-liability": { keys: ["home", "condo", "renters"], label: /liabil/i },
-  "home-contents": { keys: ["home", "condo", "renters"], label: /personal property|contents|belongings/i },
+  "home-liability": { keys: ["home", "dwelling", "condo", "renters"], label: /liabil/i },
+  "home-contents": { keys: ["home", "dwelling", "condo", "renters"], label: /personal property|contents|belongings/i },
   flood: { keys: ["flood"] },
   umbrella: { keys: ["umbrella"], wide: true },
   "commercial-umbrella": { keys: ["umbrella"], wide: true },
@@ -33,32 +33,43 @@ const PROOF = {
   cyber: { keys: ["liability", "business", "other"], line: /cyber/i, label: /cyber/i, wide: true },
 };
 
-// A cover listed only to say it was turned down is not cover.
-const NOT_COVERED = /^\s*(none|no|excluded|not covered|not included|declined|rejected|\$?0)\s*$/i;
+// A cover listed only to say it was turned down is not cover, and an endorsement
+// can take a cover away as well as add one.
+const NOT_COVERED = /^\s*(-+|—|no|none|n\/?a|no cover|no coverage|excluded|not applicable|not carried|not covered|not included|not purchased|declined|rejected|waived|\$?0+(\.0+)?)\s*$/i;
+const TAKES_AWAY = /exclu|declin|reject|waive|not cover/i;
 
 function shows(policy, rule) {
   if (!rule.line && !rule.label) return true;
   if (rule.line && rule.line.test(policy.line || "")) return true;
   if (!rule.label) return false;
   return (policy.coverages || []).some((c) => c && rule.label.test(c.label || "") && !NOT_COVERED.test(c.limit || ""))
-    || (policy.endorsements || []).some((e) => typeof e === "string" && rule.label.test(e));
+    || (policy.endorsements || []).some((e) => typeof e === "string" && rule.label.test(e) && !TAKES_AWAY.test(e));
+}
+
+// An automatic renewal usually happens before anyone records the new dates, so
+// for a month past its date such a policy still counts, and the review asks the
+// client to confirm it (standards.js).
+const RENEWAL_GRACE_DAYS = 30;
+export function awaitingRenewal(policy) {
+  return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
 }
 
 export function inForce(policy) {
   const k = policyKind(policy);
-  return k === "ok" || k === "warn";
+  return k === "ok" || k === "warn" || awaitingRenewal(policy);
 }
 
 export function hasEnded(policy) {
   const k = policyKind(policy);
-  return k === "exp" || k === "ended";
+  return (k === "exp" || k === "ended") && !awaitingRenewal(policy);
 }
 
 // Is this cover in place, and on whose word? The policies on file decide; the
 // hand-kept `held` list only fills in where they are silent.
 //   policy  an in-force policy shows it          → in place
 //   marked  only the `held` list says so         → in place
-//   ended   every policy that could carry it has ended → not in place
+//   pending the policy that shows it has not started   → not in place
+//   ended   the policy that carried it has ended       → not in place
 //   unclear a policy shows it, but the records do not say it is in force → not in place
 //   missing nothing on file                      → not in place
 function coverBasis(id, asset, around) {
@@ -70,11 +81,20 @@ function coverBasis(id, asset, around) {
   const showing = related.filter((p) => shows(p, rule));
   const live = showing.find(inForce);
   if (live) return { basis: "policy", policy: live };
-  const ended = showing.find(hasEnded) || (held ? related.find(hasEnded) : null);
-  if (ended && related.every(hasEnded)) return { basis: "ended", policy: ended };
-  if (held) return { basis: "marked" };
+  // For a held cover, an ended policy of the right line is enough to doubt the
+  // list even if it never spelled the cover out, unless that line is shared
+  // between covers (`line`): an ended cyber policy says nothing about general
+  // liability.
+  const ended = showing.find(hasEnded) || (held && !rule.line ? related.find(hasEnded) : null);
+  const kind = (p) => policyKind(p);
+  // A policy that may well be running: in force without showing this cover, or
+  // with its status or renewal date not on file.
+  const maybeLive = related.some((p) => inForce(p) || kind(p) === null || kind(p) === "nostatus");
+  const pending = showing.find((p) => kind(p) === "pending");
+  if (held && !(ended && !maybeLive)) return { basis: "marked" };
+  if (pending) return { basis: "pending", policy: pending };
   const unclear = showing.find((p) => !hasEnded(p));
-  if (unclear) return { basis: "unclear", policy: unclear };
+  if (unclear && !ended) return { basis: "unclear", policy: unclear };
   return ended ? { basis: "ended", policy: ended } : { basis: "missing" };
 }
 

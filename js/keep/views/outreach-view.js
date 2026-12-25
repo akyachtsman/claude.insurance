@@ -5,11 +5,11 @@
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getBriefings } from "../../content.js";
-import { fetchRules, getEntities, loadEnhancementRequests } from "../../supabase.js";
+import { fetchRules, getEntities, loadEnhancementRequests, recordsFailed } from "../../supabase.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { issueDate, issuesFor } from "../logic/briefings.js";
 import { isPending } from "../logic/requests.js";
-import { requestFor, reviewEntities, standardRows } from "../logic/standards.js";
+import { askedAbout, reviewEntities, standardRows } from "../logic/standards.js";
 import { BROKER_NAME, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, statTile } from "./shell.js";
 
 const GROUPS = {
@@ -37,8 +37,7 @@ function disclosure(label, panel) {
 // One finding, with the button that starts a request about it, or the request
 // already open about it.
 function findingRow(item, f, openRequests) {
-  const subject = requestFor(item, f.id).subject;
-  const asked = openRequests.some((r) => r.assetId === item.asset.id && r.subject === subject);
+  const asked = askedAbout(item, f.id, openRequests);
   return el("li", { class: "k-find" }, [
     el("div", { class: "k-find__main" }, [
       pill(GROUPS[f.group].pill, GROUPS[f.group].label),
@@ -80,7 +79,12 @@ function section(title, sub, children) {
   ]) : null;
 }
 
+const FAILED = "Your records couldn't be loaded, so your cover can't be checked. Please reload the page.";
+
 export async function renderKeepReview() {
+  if (recordsFailed()) {
+    return mount(page("review", [originBackRow(), el("h1", { class: "k-h1", text: "Coverage review" }), el("div", { class: "k-empty", text: FAILED })].filter(Boolean), { mid: true }));
+  }
   const current = renderGuard();
   const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
   if (!current()) return;
@@ -159,21 +163,26 @@ export async function renderKeepUpdates() {
   ].filter(Boolean), { narrow: true }));
 }
 
-// The home page's notice: how many things to review, and the latest update.
-export async function outreachNotice(settings) {
-  const { totals } = reviewEntities(getEntities(), settings);
-  const data = await getBriefings().catch(() => null);
-  const [latest] = issuesFor(data, getEntities().flatMap((e) => e.assets));
-  const n = totals.missing + totals.fix;
+// The home page's notice: how many things to review, then the latest update. The
+// update row is added when its file arrives, so the page never waits for it.
+export function outreachNotice(settings) {
   const row = (href, ic, cls, line, sub) => el("a", { class: `k-rb ${cls}`, attrs: { href } }, [
     el("span", { class: "k-rb__ic" }, [icon(ic, { size: 18 })]),
     el("div", { class: "k-rb__main" }, [el("div", { class: "k-rb__line", text: line }), el("div", { class: "k-rb__sub", text: sub })]),
     icon("arrow-right", { size: 18 }),
   ]);
-  return el("section", { class: "k-outreach", attrs: { "aria-label": "From your coverage review" } }, [
-    totals.assets ? row("#/keep/review", "clipboard", n ? "k-rb--med" : "k-rb--low",
-      n ? `${n} thing${n === 1 ? "" : "s"} to review in your coverage` : "No gaps found in your coverage",
-      n ? "See what is missing or needs fixing" : "See your coverage review") : null,
-    latest ? row("#/keep/updates", "book", "k-rb--low", latest.title, latest.mine.length ? latest.mine[0].title : "What is changing in insurance") : null,
+  const { totals } = reviewEntities(getEntities(), settings);
+  const n = totals.missing + totals.fix;
+  const [cls, line, sub] = recordsFailed() ? ["k-rb--med", "Your cover couldn't be checked", "Your records didn't load. Please reload the page."]
+    : n ? ["k-rb--med", `${n} thing${n === 1 ? "" : "s"} to review in your coverage`, "See what is missing or needs fixing"]
+      : totals.met < totals.assets ? ["k-rb--low", "Nothing to fix in the assets we checked", "Some assets have no standard to check against"]
+        : ["k-rb--low", "No gaps found in your coverage", "See your coverage review"];
+  const box = el("section", { class: "k-outreach", attrs: { "aria-label": "Coverage review and updates" } }, [
+    totals.assets || recordsFailed() ? row("#/keep/review", "clipboard", cls, line, sub) : null,
   ]);
+  getBriefings().then((data) => {
+    const [latest] = issuesFor(data, getEntities().flatMap((e) => e.assets));
+    if (latest) box.appendChild(row("#/keep/updates", "book", "k-rb--low", latest.title, latest.mine.length ? latest.mine[0].title : "What is changing in insurance"));
+  }).catch((e) => console.warn("updates failed to load —", e.message));
+  return box;
 }

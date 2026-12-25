@@ -151,3 +151,34 @@ test("workers' compensation is a gap once staff are recorded, and is listed once
   const ids = analyzeAsset(shop({ employees: 6 }), SETTINGS).recommended.map((c) => c.id);
   assert.equal(ids.filter((id) => id === "workers-comp").length, 1);
 });
+
+test("an ended policy of a shared line does not take away a different held cover", () => {
+  const shop = { type: "business", held: ["general-liability"], policies: [ended("Cyber liability")] };
+  assert.equal(statusOf(shop, "general-liability").status, "in-place");
+  assert.equal(statusOf({ ...shop, policies: [ended("General liability")] }, "general-liability").status, "gap");
+});
+
+test("a quoted or not-yet-started policy does not keep an ended one alive", () => {
+  const home = (extra) => ({ type: "home", value: 1, attrs: { floodZone: true }, held: ["flood"], policies: [ended("Flood (NFIP)"), live("Flood (NFIP)", { id: "n", ...extra })] });
+  assert.equal(statusOf(home({ status: "quoted" }), "flood").basis, "ended");
+  const next = statusOf(home({ effectiveInDays: 5 }), "flood");
+  assert.equal(next.status, "gap");
+  assert.equal(next.basis, "pending");
+});
+
+test("words that say a cover is not carried do not prove it", () => {
+  for (const limit of ["N/A", "Not carried", "No coverage", "Waived", "$0.00", "Declined"]) {
+    const car = { type: "auto", held: [], policies: [live("Personal auto", { coverages: [{ label: "Collision", limit }] })] };
+    assert.equal(statusOf(car, "auto-physical").status, "gap", limit);
+  }
+  const home = (e) => ({ type: "home", value: 1, held: [], policies: [live("Homeowners (HO-3)", { endorsements: [e] })] });
+  assert.equal(statusOf(home("Water backup excluded"), "water-backup").status, "suggested");
+  assert.equal(statusOf(home("Water backup $10K"), "water-backup").status, "in-place");
+});
+
+test("a landlord policy, a business auto policy and an inland marine floater are recognised", () => {
+  const rental = { type: "home", value: 1, held: [], policies: [live("Dwelling", { coverages: [{ label: "Personal liability", limit: "$300,000" }] })] };
+  assert.equal(statusOf(rental, "home-liability").status, "in-place");
+  assert.equal(statusOf({ type: "commercial-auto", held: [], policies: [live("Business auto")] }, "commercial-auto").status, "in-place");
+  assert.equal(statusOf({ type: "valuables", held: [], policies: [live("Inland marine")] }, "valuables-floater").status, "in-place");
+});

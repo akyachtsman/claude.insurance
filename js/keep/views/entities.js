@@ -11,6 +11,7 @@ import { entityCategory, entitySubtype, entityColorSuffix as colorSuffix, entity
 import { relationshipMap, relToolbar } from "./relmap-view.js";
 import { fetchRules, getEntities, getEntity, getMapData } from "../../supabase.js";
 import {
+  renderGuard,
   money, cic, page, backLink, originBackRow, sortableTable, statTile, crumbs,
   entityAvatar, primaryEntity, saveCardOrder, loadCardOrder,
 } from "./shell.js";
@@ -231,7 +232,9 @@ const CARD_GROUPS = [
 ];
 
 async function renderEntityCollection(layout) {
+  const current = renderGuard();
   const settings = await fetchRules();
+  if (!current()) return;
   const entities = getEntities();
   let body;
   if (layout === "cards") {
@@ -303,7 +306,9 @@ export async function renderKeepEntity(params, id) {
   // No id (the Entities tab lands here) → open the client's own "Me" entity.
   const entity = getEntity(id) || primaryEntity();
   if (!entity) return renderKeepEntityList();
+  const current = renderGuard();
   const settings = await fetchRules();
+  if (!current()) return;
   const suffix = colorSuffix(entity);
   const sum = entitySummary(entity, settings);
   const value = entityValue(entity);

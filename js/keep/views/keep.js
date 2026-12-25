@@ -146,8 +146,7 @@ export async function renderKeepLanding() {
   const first = user.name.split(" ")[0];
   const role = user.role || "client";
   // Staff see their own queue here, not a client's coverage review.
-  const notice = role === "client" ? await outreachNotice(settings) : null;
-  if (!current()) return;
+  const notice = role === "client" ? outreachNotice(settings) : null;
   const entities = getEntities();
   const rows = collectPolicies();
 

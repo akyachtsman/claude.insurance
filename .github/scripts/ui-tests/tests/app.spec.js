@@ -5340,15 +5340,23 @@ test('S38: the coverage review reads the policies, and a gap becomes a request',
   await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep/review');
   await expect(page.getByLabel('Subject')).toHaveValue('Flood insurance: Harbour House');
   await expect(page.getByLabel('What would you like to change?')).toHaveValue(/Flood insurance\./);
+  // Rewritten by the client: the review must still know it was asked.
+  await page.getByLabel('Subject').fill('My flood cover');
   const sent = page.waitForRequest((q) => /enhancement_requests/.test(q.url()) && q.method() === 'POST');
   await page.getByRole('button', { name: /send request/i }).click();
   const body = JSON.parse((await sent).postData());
-  expect(body).toMatchObject({ asset_id: 'a1', entity_id: 'e1', policy_id: 'p-fl' });
-  await expect(page.locator('.k-reqcard__subj')).toHaveText('Flood insurance: Harbour House', { timeout: 15_000 });
+  expect(body).toMatchObject({ asset_id: 'a1', entity_id: 'e1', policy_id: 'p-fl', subject: 'My flood cover' });
+  await expect(page.locator('.k-reqcard__subj')).toHaveText('My flood cover', { timeout: 15_000 });
 
   await page.goto('./#/keep/review');
   await expect(find('Flood insurance').getByRole('link')).toHaveText(/Asked/, { timeout: 15_000 });
   await expect(find('Personal liability is below').getByRole('link')).toHaveText(/Ask my broker/);
+
+  // A failed policies read must not be judged as having no cover.
+  await page.route(/\/rest\/v1\/policies/, (r) => r.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
+  await page.reload();
+  await expect(page.locator('.k-empty')).toHaveText(/couldn't be loaded/, { timeout: 15_000 });
+  await expect(page.locator('.k-find')).toHaveCount(0);
 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/standards.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STANDARD_DEFAULTS, limitAmounts, requestFor, reviewAsset, reviewEntities, standardRows, standardsFrom } from "./standards.js";
+import { STANDARD_DEFAULTS, askedAbout, limitAmounts, requestFor, reviewAsset, reviewEntities, standardRows, standardsFrom } from "./standards.js";
 import { CATALOG, entitySummary } from "./analysis.js";
 import { validateRequest } from "./requests.js";
 import { SAMPLE } from "../fixtures/sample.mjs";
@@ -47,13 +47,13 @@ test("worst first, and an asset with nothing to fix meets the standard", () => {
 });
 
 test("an ended policy that was replaced is not reported", () => {
-  const old = policy("Windstorm", [], { id: "old", renewalInDays: -10 });
+  const old = policy("Windstorm", [], { id: "old", renewalInDays: -10, autoRenew: false });
   assert.ok(ids({ type: "home", held: [], policies: [old] }).includes("ended-old"));
   assert.ok(!ids({ type: "home", held: [], policies: [old, policy("Windstorm")] }).includes("ended-old"));
 });
 
 test("an ended policy already behind a missing cover is said once", () => {
-  const f = ids({ type: "auto", held: [], policies: [policy("Personal auto", [cov("Collision", "ACV")], { renewalInDays: -5 })] });
+  const f = ids({ type: "auto", held: [], policies: [policy("Personal auto", [cov("Collision", "ACV")], { renewalInDays: -5, autoRenew: false })] });
   assert.deepEqual(f, ["auto-liability", "auto-physical"]);
 });
 
@@ -77,7 +77,7 @@ test("auto liability: split, single and per-person limits each meet their own mi
 test("an umbrella asks for more underneath it", () => {
   const car = { type: "auto", held: [], policies: [policy("Personal auto", [cov("Bodily injury liability", "$100K / $300K"), cov("Collision", "ACV")])] };
   assert.deepEqual(ids(car, "fix", [policy("Umbrella")]), ["limit-liability"]);
-  assert.deepEqual(ids(car, "fix", [policy("Umbrella", [], { renewalInDays: -3 })]), [], "an ended umbrella asks for nothing");
+  assert.deepEqual(ids(car, "fix", [policy("Umbrella", [], { renewalInDays: -3, autoRenew: false })]), [], "an ended umbrella asks for nothing");
 });
 
 test("a dwelling limit far below the value is a fix, a little below is a question", () => {
@@ -136,4 +136,45 @@ test("finding ids are unique within an asset, so a link names exactly one", () =
 
 test("the written standard covers every asset type the check knows", () => {
   assert.deepEqual(standardRows(SETTINGS).map((r) => r.type).sort(), Object.keys(CATALOG).sort());
+});
+
+test("an umbrella refiled under another asset, or a renewal not yet started, replaces the old one", () => {
+  const old = policy("Umbrella", [], { id: "old", renewalInDays: -90, autoRenew: false });
+  const home = { type: "home", value: 100000, held: [], policies: [old] };
+  assert.ok(ids(home, "fix").includes("ended-old"));
+  assert.ok(!ids(home, "fix", [policy("Umbrella")]).includes("ended-old"));
+  const wind = policy("Windstorm", [], { id: "old", renewalInDays: -5, autoRenew: false });
+  const next = policy("Windstorm", [], { effectiveInDays: 4 });
+  assert.ok(!ids({ type: "home", held: [], policies: [wind, next] }).includes("ended-old"));
+});
+
+test("an uninsured-motorist limit is not read as the auto liability limit", () => {
+  const car = (limit) => ({ type: "auto", held: [], policies: [policy("Personal auto", [cov("Uninsured motorist bodily injury", "$25K / $50K"), cov("Bodily injury liability", limit), cov("Collision", "ACV")])] });
+  assert.deepEqual(ids(car("$250K / $500K"), "fix"), []);
+  assert.deepEqual(ids(car("$150,000 CSL"), "fix"), ["limit-liability"], "a single limit named in the limit itself");
+});
+
+test("a recommendation is compared part by part", () => {
+  const car = { type: "auto", held: [], policies: [policy("Personal auto", [cov("Bodily injury liability", "$250K / $300K", "$250K / $500K"), cov("Collision", "ACV")])] };
+  assert.deepEqual(ids(car, "fix"), ["recommended-Personal auto-0"]);
+});
+
+test("an automatic renewal just past its date is confirmed, not called missing", () => {
+  const car = (renewalInDays) => ({ type: "auto", held: [], policies: [policy("Personal auto", [cov("Collision", "ACV")], { renewalInDays })] });
+  assert.deepEqual(ids(car(-3)), ["renew-Personal auto"]);
+  assert.deepEqual(ids(car(-30), "missing"), ["auto-liability", "auto-physical"]);
+});
+
+test("a policy that has not started is said to start later", () => {
+  const car = { type: "auto", held: [], policies: [policy("Personal auto", [], { effectiveInDays: 3 })] };
+  assert.match(reviewAsset(car, SETTINGS).findings[0].why, /starts in 3 days/);
+});
+
+test("an open request is matched to its finding though the subject and the day count change", () => {
+  const item = (days) => reviewEntities([{ assets: [{ id: "h", name: "House", type: "home", held: [], policies: [policy("Flood (NFIP)", [], { id: "f", renewalInDays: days, autoRenew: false })] }] }], SETTINGS).items[0];
+  const { context } = requestFor(item(12), "renew-f");
+  const open = [{ assetId: "h", subject: "my own words", context }];
+  assert.equal(askedAbout(item(11), "renew-f", open), true);
+  assert.equal(askedAbout(item(11), "dwelling", open), false);
+  assert.equal(askedAbout(item(11), "renew-f", [{ assetId: "other", context }]), false);
 });
