@@ -142,8 +142,3 @@ button.k-year__tile[aria-pressed="true"] { border-color: var(--color-accent); ba
 .k-preview { margin-top: var(--space-8); }
 .k-preview h2 { margin: 0; font: 700 var(--font-xl) var(--font-display); }
 .k-preview .k-sub { margin: var(--space-1) 0 var(--space-4); }
-@media (max-width: 520px) {
-  .k-preview .k-crow { flex-wrap: wrap; }
-  .k-preview .k-crow__main { flex: 1 1 60%; }
-  .k-preview .k-crow__r { flex: 1 0 100%; text-align: left; }
-}

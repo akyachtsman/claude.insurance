@@ -7,12 +7,13 @@ import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
-import { formatPremium, policyStatusLabel } from "../logic/policies.js";
+import { policyKind, policyStatusLabel, formatPremium } from "../logic/policies.js";
+import { awaitingRenewal } from "../logic/analysis.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { renews } from "../logic/renewals.js";
 import { validateRequest, statusDisplay, defaultSubject, stageInfo } from "../logic/requests.js";
 import { fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink } from "./shell.js";
+import { cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
 import { downloadRenewals } from "./browse.js";
 import { explainPolicyQuestion } from "../logic/help.js";
 
@@ -31,6 +32,7 @@ export function renderKeepPolicy(params, id) {
   // miss threw a ReferenceError and degraded to the generic error page.
   if (!found) return go("#/keep/insurance");
   const { entity, asset, policy } = found;
+  const kind = policyKind(policy);
   const statusLabel = policyStatusLabel(policy);
 
   const chips = (items) => el("div", { class: "k-pcard__chips" }, items.map((c) => el("span", { class: "legacy-pill", text: c })));
@@ -45,7 +47,62 @@ export function renderKeepPolicy(params, id) {
     ]);
   }));
 
-  const sections = [
+  const ask = (label) => el("a", { class: "btn", attrs: { href: `#/keep/request/${policy.id}` }, text: label });
+  const subhead = (iconName, text) => el("h3", { class: "k-grp__h mt" }, [icon(iconName, { size: 15 }), el("span", { text })]);
+
+  // What is wrong with this policy, before the record of it.
+  const low = policy.coverages.filter((c) => c.recommended);
+  const notices = [];
+  if (awaitingRenewal(policy)) {
+    notices.push(noticePanel("gap", "Confirm that this policy renewed",
+      "It is set to renew automatically and its renewal date has come, but the new dates are not on file.",
+      [el("div", { class: "k-notice__act" }, [ask("Ask my broker")])]));
+  } else if (kind === "exp" || kind === "ended") {
+    const today = kind === "exp" && Number(policy.renewalInDays) === 0;
+    notices.push(noticePanel("out", today ? "This policy is due today" : "This policy is no longer in force",
+      today ? "Ask your broker to confirm the renewal." : `It doesn't protect ${asset.name} until it is renewed or replaced.`,
+      [el("div", { class: "k-notice__act" }, [ask("Ask to renew")])]));
+  }
+  if (low.length) {
+    notices.push(noticePanel("gap", `${low.length} limit${low.length === 1 ? " is" : "s are"} lower than recommended`,
+      "A claim above the limit is yours to pay.", low.map((c) => el("div", { class: "k-crow" }, [
+        el("div", { class: "k-crow__main" }, [
+          el("h3", { class: "k-crow__name", text: c.label }),
+          el("p", { class: "k-crow__why", text: `${c.limit} on this policy, ${c.recommended} recommended` }),
+        ]),
+        ask("Request a higher limit"),
+      ]))));
+  }
+
+  const main = [];
+  const covInner = el("div", {}, [covt]);
+  if (policy.endorsements && policy.endorsements.length) covInner.append(subhead("spark", "Endorsements / riders"), chips(policy.endorsements));
+  main.push(grp("shield", "Coverages & limits", covInner));
+  if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));
+
+  main.push(grp("doc", "Documents & history", el("div", {}, [
+    el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, null, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
+    el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
+    el("div", { class: "k-headacts" }, [
+      el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
+      renews(policy) ? calendarButton(found) : null,
+    ]),
+  ])));
+
+  const facts = [grp("clipboard", "Policy", pg([
+    ["Policy number", policy.number], ["Policy form", policy.form], ["Status", statusLabel],
+    ["Effective", dateFromDays(policy.effectiveInDays)], ["Expires / renews", dateFromDays(policy.renewalInDays)], ["Auto-renew", policy.autoRenew ? "On" : "Off"],
+    ["Named insured", policy.namedInsured], ["Agent of record", policy.agent], ["Agent contact", policy.agentContact],
+  ]))];
+  const billInner = el("div", {}, [pg([["Annual premium", formatPremium(policy)], ["Payment plan", policy.paymentPlan], ["Billing status", policy.billingStatus]])]);
+  if (policy.discounts && policy.discounts.length) billInner.append(subhead("spark", "Discounts applied"), chips(policy.discounts));
+  facts.push(grp("briefcase", "Premium & billing", billInner));
+  if (policy.details && policy.details.length) {
+    facts.push(grp(ASSET_META[asset.type] ? ASSET_META[asset.type].icon : "home", "Insured item", pg(policy.details)));
+  }
+  if (policy.interests && policy.interests.length) facts.push(grp("handshake", "Mortgagee & interests", pg(policy.interests)));
+
+  mount(page("insurance", [
     backLink("#/keep/insurance", "policies"),
     el("div", { class: "k-phead" }, [
       el("span", { class: `k-cic k-cic--${policy.cic}` }, [icon(policy.icon, { size: 30 })]),
@@ -60,56 +117,12 @@ export function renderKeepPolicy(params, id) {
         ]),
       ]),
       expiryBadge(policy),
-    ]),
-    el("p", { class: "k-maint" }, [icon("lock", { size: 16 }), el("span", { text: `Maintained by your broker (${policy.agent}) · encrypted & private` })]),
-    el("div", { class: "k-pactions" }, [
       el("a", { class: "btn btn-primary", attrs: { href: `#/keep/request/${policy.id}` } }, [icon("spark", { size: 18 }), el("span", { text: "Request enhancement" })]),
-      el("span", { class: "k-pactions__hint", text: "Ask your broker to add or change coverage on this policy." }),
     ]),
-    grp("clipboard", "Policy", pg([
-      ["Policy number", policy.number], ["Policy form", policy.form], ["Status", statusLabel],
-      ["Effective", dateFromDays(policy.effectiveInDays)], ["Expires / renews", dateFromDays(policy.renewalInDays)], ["Auto-renew", policy.autoRenew ? "On" : "Off"],
-      ["Named insured", policy.namedInsured], ["Agent of record", policy.agent], ["Agent contact", policy.agentContact],
-    ])),
-  ];
-
-  if (policy.details && policy.details.length) {
-    sections.push(grp(ASSET_META[asset.type] ? ASSET_META[asset.type].icon : "home", "Insured item", pg(policy.details)));
-  }
-
-  const covInner = el("div", {}, [covt]);
-  if (policy.endorsements && policy.endorsements.length) {
-    covInner.appendChild(el("div", { class: "k-grp__h mt" }, [icon("spark", { size: 15 }), el("span", { text: "Endorsements / riders" })]));
-    covInner.appendChild(chips(policy.endorsements));
-  }
-  sections.push(grp("shield", "Coverages & limits", covInner));
-
-  if (policy.deductibles && policy.deductibles.length) {
-    sections.push(grp("flood", "Deductibles", pg(policy.deductibles)));
-  }
-
-  const billInner = el("div", {}, [pg([["Annual premium", formatPremium(policy)], ["Payment plan", policy.paymentPlan], ["Billing status", policy.billingStatus]])]);
-  if (policy.discounts && policy.discounts.length) {
-    billInner.appendChild(el("div", { class: "k-grp__h mt" }, [icon("spark", { size: 15 }), el("span", { text: "Discounts applied" })]));
-    billInner.appendChild(chips(policy.discounts));
-  }
-  sections.push(grp("briefcase", "Premium & billing", billInner));
-
-  if (policy.interests && policy.interests.length) {
-    sections.push(grp("handshake", "Mortgagee & interests", pg(policy.interests)));
-  }
-
-  const docs = el("div", {}, [
-    el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, null, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
-    el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
-    el("div", { class: "k-headacts" }, [
-      el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
-      renews(policy) ? calendarButton(found) : null,
-    ]),
-  ]);
-  sections.push(grp("doc", "Documents & history", docs));
-
-  mount(page("insurance", sections, { read: true }));
+    ...notices,
+    el("div", { class: "k-two" }, [el("div", {}, main), el("div", {}, facts)]),
+    el("p", { class: "k-maint" }, [icon("lock", { size: 16 }), el("span", { text: `Maintained by your broker (${policy.agent}) · encrypted & private` })]),
+  ]));
 }
 
 // Request a policy enhancement. Optional policyId pre-fills the context from a

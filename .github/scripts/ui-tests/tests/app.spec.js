@@ -2762,7 +2762,7 @@ const keepRows = (u, policies, assets, requests) => ({
   // never appeared.
   profiles: [{ id: u.uid, full_name: u.name, role: u.role, reminder_email: true, reminder_schedule: [60, 30, 14, 7, 1] }],
   entities: [{ id: 'e1', owner: u.uid, kind: 'personal', name: 'Me', label: 'UBO', created_at: '2026-01-01T00:00:00Z' }],
-  assets: assets || [{ id: 'a1', entity_id: 'e1', kind: 'home', name: 'Harbour House', value: 900000, created_at: '2026-01-01T00:00:00Z' }],
+  assets: assets || [{ id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', value: 900000, created_at: '2026-01-01T00:00:00Z' }],
   policies: policies || [{ id: 'p1', asset_id: 'a1', line: 'Home', carrier: 'Acme', policy_number: 'HO-1', status: 'active', renewal_date: '2027-03-12' }],
   entity_relationships: [],
   enhancement_requests: requests || [],
@@ -5424,13 +5424,14 @@ test('S47: the coverage review reads the policies, and a gap becomes a request',
   page.on('pageerror', e => pageErrors.push(e.message));
   await seedKeepSession(page, 'a', { assets: S47_ASSETS, policies: s47Policies(), requests: [] });
 
-  // From home: the notice counts what needs doing, and the tile the gaps alone.
+  // From home: the list has a row for each problem, the tile counts the gaps alone,
+  // and its heading opens the review.
   await page.goto('./#/keep');
   await expect(page.locator('.k-welcome__h')).toBeVisible({ timeout: 15_000 });
-  const notice = page.locator('.k-outreach a[href="#/keep/review"]');
-  await expect(notice).toHaveText(/3 things to review/);
+  await expect(page.locator('.k-att[href="#/keep/policy/p-fl"]')).toHaveText(/Flood.*Lapsed/);
+  await expect(page.locator('.k-att[href="#/keep/asset/a1"]').filter({ hasText: 'Personal liability is below' })).toHaveText(/Needs fixing/);
   await expect(page.locator('.k-stat').filter({ hasText: 'Coverage gaps' }).locator('.k-stat__v')).toHaveText('2');
-  await notice.click();
+  await page.getByRole('link', { name: 'Coverage review →' }).click();
   await expect(page.locator('.k-h1')).toHaveText('Coverage review', { timeout: 15_000 });
   await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep');
 
@@ -5495,7 +5496,7 @@ test('S39: insurance updates are chosen by the assets held', async ({ page, rend
   await seedKeepSession(page, 'a', { assets: [{ id: 'a2', entity_id: 'e1', type: 'auto', name: 'Blue Wagon', attrs: {}, held: [] }], policies: [] });
 
   await page.goto('./#/keep');
-  await page.locator('.k-outreach a[href="#/keep/updates"]').click({ timeout: 15_000 });
+  await page.locator('.k-latest .k-att').click({ timeout: 15_000 });
   await expect(page.locator('.k-h1')).toHaveText('Insurance updates', { timeout: 15_000 });
   await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep');
 
@@ -6248,6 +6249,56 @@ test('S56: adding an asset shows the cover it should carry as its value and owne
   await page.getByRole('button', { name: 'Add home' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Lake cabin');
   expect(writes[0].body).toMatchObject({ name: 'Lake cabin', entity_id: 'e2', value: 900000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S51 — Home, asset and policy pages open with what is wrong
+// ─────────────────────────────────────────────────────────────────────────────
+test('S51: home, asset and policy pages lead with what needs the client', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  const soon = { ...S28_POLICIES[0], id: 'p-soon', line: 'Yacht', number: 'YT-2', renewal_date: dayOffset(10) };
+  await seedKeepSession(page, 'a', { policies: [...S28_POLICIES, soon], requests: S40_REQUESTS });
+  const above = async (a, b) => (await a.boundingBox()).y < (await b.boundingBox()).y;
+
+  // Home: ended cover first, then what is about to end, then what is missing.
+  await page.goto('./#/keep');
+  const items = page.locator('.k-att');
+  await expect(items.first(), 'ended cover is not the first thing on the page').toContainText('Windstorm', { timeout: 15_000 });
+  await expect(items.first()).toContainText('Cancelled');
+  await expect(items.nth(1)).toContainText('Yacht');
+  await expect(items.nth(2)).toContainText('Missing');
+  await expect(items.filter({ hasText: 'HO-1' }), 'a policy in good order is listed').toHaveCount(0);
+  expect(await above(items.first(), page.locator('.k-stats')), 'the totals come before what needs attention').toBe(true);
+  // Every total opens the list it counts.
+  await expect(page.locator('.k-stats > .k-stat:not([href])'), 'a total that opens nothing').toHaveCount(0);
+  await page.locator('.k-stat').filter({ hasText: 'Lapsed' }).click();
+  await expect(page.locator('.k-ptable')).toBeVisible();
+
+  // An asset we have no standard for is said to be unchecked, never all clear.
+  await seedKeepSession(page, 'a', { assets: [{ id: 'a9', entity_id: 'e1', type: 'other', name: 'Vacant lot', value: 90000 }], policies: [], requests: [] });
+  await page.goto('./#/keep');
+  await page.reload();
+  await expect(page.locator('.k-report').first()).toContainText('1 asset has no standard to check against', { timeout: 15_000 });
+  await expect(page.locator('.k-report').first()).not.toContainText('no gaps');
+  await seedKeepSession(page, 'a', { policies: [...S28_POLICIES, soon], requests: S40_REQUESTS });
+  await page.reload();
+  await expect(items.first()).toContainText('Windstorm', { timeout: 15_000 });
+
+  // Asset: the missing cover, each with a way to ask for it, above the policies.
+  await page.goto('./#/keep/asset/a1');
+  const missing = page.locator('.k-notice');
+  await expect(missing.getByRole('link', { name: /^Request this cover: / }).first()).toHaveAttribute('href', /^#\/keep\/request\?asset=a1&cover=./, { timeout: 15_000 });
+  expect(await above(missing, page.locator('.k-pcard').first()), 'the policies come before what is missing').toBe(true);
+
+  // Policy: one that has ended says so before its details; one in force does not.
+  await page.goto('./#/keep/policy/p-cx');
+  await expect(page.locator('.k-notice h2')).toHaveText('This policy is no longer in force', { timeout: 15_000 });
+  await page.goto('./#/keep/policy/p-ok');
+  await expect(page.locator('.k-phead h1')).toHaveText('Home', { timeout: 15_000 });
+  await expect(page.locator('.k-notice')).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
