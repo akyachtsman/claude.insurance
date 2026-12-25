@@ -49,3 +49,9 @@ export function attentionItems(entities, settings) {
   const due = (i) => (i.policy && i.policy.renewalInDays != null ? i.policy.renewalInDays : 0);
   return out.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || due(a) - due(b));
 }
+
+// Assets of a kind the review has no standard for. They can't be on the list, so
+// whoever shows the list must say they were not checked.
+export function uncheckedAssets(entities, settings) {
+  return reviewEntities(entities, settings).items.filter((i) => !i.analyzed).length;
+}

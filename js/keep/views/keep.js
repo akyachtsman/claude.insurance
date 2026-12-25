@@ -13,7 +13,7 @@ import {
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
 import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
-import { attentionItems } from "../logic/attention.js";
+import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { statusDisplay, stageInfo, isPending } from "../logic/requests.js";
 import { docName } from "../logic/docfile.js";
@@ -183,9 +183,13 @@ function attentionReport(entities, settings, role) {
       ]),
     ]);
   }
+  const unchecked = uncheckedAssets(entities, settings);
+  const caveat = unchecked
+    ? `${unchecked} asset${unchecked === 1 ? " has" : "s have"} no standard to check against. Ask ${BROKER_NAME} what ${unchecked === 1 ? "it needs" : "they need"}.` : "";
   if (!items.length) {
     return reportCard("check", "Needs your attention", review,
-      [el("div", { class: "k-report__empty", text: "Nothing right now. No lapsed cover, no gaps, and no renewals in the next 60 days." })]);
+      [el("div", { class: "k-report__empty", text: unchecked ? `Nothing to fix in the assets we checked. ${caveat}`
+        : "Nothing right now. No lapsed cover, no gaps, and no renewals in the next 60 days." })]);
   }
   const rows = items.map(attentionRow);
   const rest = rows.slice(ATTENTION_SHOWN);
@@ -199,6 +203,7 @@ function attentionReport(entities, settings, role) {
     });
     rows.push(more);
   }
+  if (caveat) rows.push(el("p", { class: "k-att__s", text: caveat }));
   return reportCard("bell", "Needs your attention",
     review || el("span", { class: "k-report__count", text: `${items.length} item${items.length === 1 ? "" : "s"}` }), rows);
 }

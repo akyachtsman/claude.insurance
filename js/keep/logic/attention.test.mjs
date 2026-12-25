@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/attention.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attentionItems } from "./attention.js";
+import { attentionItems, uncheckedAssets } from "./attention.js";
 import { reviewEntities } from "./standards.js";
 import { SETTINGS } from "../../test-settings.mjs";
 
@@ -60,4 +60,11 @@ test("nothing to act on is an empty list, including unknown dates", () => {
   assert.deepEqual(run(car("x", [pol("fine", 200), pol("undated", null)])), []);
   assert.deepEqual(attentionItems([], SETTINGS), []);
   assert.deepEqual(attentionItems(null, SETTINGS), []);
+});
+
+test("an asset with no standard is counted as unchecked, not as fine", () => {
+  const assets = [car("ok", [pol("p", 200)]), { id: "lot", name: "lot", type: "other", policies: [] }];
+  assert.deepEqual(run(...assets), []);
+  assert.equal(uncheckedAssets([{ assets }], SETTINGS), 1);
+  assert.equal(uncheckedAssets(null, SETTINGS), 0);
 });

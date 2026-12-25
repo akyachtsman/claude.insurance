@@ -5779,6 +5779,16 @@ test('S51: home, asset and policy pages lead with what needs the client', async 
   await page.locator('.k-stat').filter({ hasText: 'Lapsed' }).click();
   await expect(page.locator('.k-ptable')).toBeVisible();
 
+  // An asset we have no standard for is said to be unchecked, never all clear.
+  await seedKeepSession(page, 'a', { assets: [{ id: 'a9', entity_id: 'e1', type: 'other', name: 'Vacant lot', value: 90000 }], policies: [], requests: [] });
+  await page.goto('./#/keep');
+  await page.reload();
+  await expect(page.locator('.k-report').first()).toContainText('1 asset has no standard to check against', { timeout: 15_000 });
+  await expect(page.locator('.k-report').first()).not.toContainText('no gaps');
+  await seedKeepSession(page, 'a', { policies: [...S28_POLICIES, soon], requests: S40_REQUESTS });
+  await page.reload();
+  await expect(items.first()).toContainText('Windstorm', { timeout: 15_000 });
+
   // Asset: the missing cover, each with a way to ask for it, above the policies.
   await page.goto('./#/keep/asset/a1');
   const missing = page.locator('.k-notice');
