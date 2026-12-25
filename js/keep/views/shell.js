@@ -26,19 +26,6 @@ import "../../../styles/components.js";
 // policy-level agent comes from the policy record itself.
 const BROKER_NAME = "Rosa Alvarez";
 
-// Breadcrumb separator node (kept as one helper so the glyph isn't duplicated).
-function sep() { return el("span", { text: "  ·  " }); }
-
-// A breadcrumb trail from [label, href] pairs; the last (current page) has no href.
-function crumbs(trail) {
-  const out = [];
-  trail.forEach(([text, href], i) => {
-    if (i) out.push(sep());
-    out.push(href ? el("a", { attrs: { href }, text }) : el("span", { text }));
-  });
-  return el("nav", { class: "k-crumbs" }, out);
-}
-
 // The Relationships map is fully auto-laid-out — the user never drags boxes, so
 // there are no per-browser saved positions to persist. Every render places nodes
 // purely from the orchestrated layout (see keep/relmap.js orchestrate).
@@ -208,7 +195,7 @@ function downloadDocument(name, context) {
 
 function downloadButton(doc, context) {
   const name = docName(doc); // accepts a string or a { name, kind } record
-  const b = el("button", { class: "k-dl", attrs: { type: "button", title: `Download ${name}`, "aria-label": `Download ${name}` } }, [icon("download", { size: 15 })]);
+  const b = el("button", { class: "btn btn-icon", attrs: { type: "button", title: `Download ${name}`, "aria-label": `Download ${name}` } }, [icon("download", { size: 15 })]);
   b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); downloadDocument(name, context); });
   return b;
 }
@@ -234,7 +221,7 @@ function docDownloadMenu(policy, asset, entity) {
   const context = [policy.line, asset.name, entity.name];
   const caret = el("span", { class: "k-dd__caret" }, [icon("chevron-down", { size: 14 })]);
   const trigger = el("button", {
-    class: "k-dd__btn",
+    class: "btn",
     attrs: { type: "button", "aria-haspopup": "menu", "aria-expanded": "false", title: "Download a document" },
   }, [icon("download", { size: 15 }), el("span", { text: `${docs.length} document${docs.length === 1 ? "" : "s"}` }), caret]);
 
@@ -509,7 +496,7 @@ function landingCommand() {
   const chips = LANDING_SUGGESTIONS
     .map((id) => KEEP_ACTIONS.find((a) => a.id === id))
     .filter(Boolean)
-    .map((a) => el("a", { class: "k-cmd__chip", attrs: { href: a.href } }, [icon(a.icon, { size: 15 }), el("span", { text: a.label })]));
+    .map((a) => el("a", { class: "btn", attrs: { href: a.href } }, [icon(a.icon, { size: 15 }), el("span", { text: a.label })]));
 
   return el("div", { class: "k-cmd-wrap" }, [wrap, el("div", { class: "k-cmd__chips" }, chips)]);
 }
@@ -648,8 +635,10 @@ function appBar(active) {
   ]);
 }
 
+// `active` is the KEEP_NAV key to light. `read: true` is a reading page or a
+// form: same frame and left edge, with its content capped at a readable width.
 function page(active, contentChildren, opts = {}) {
-  const wrapClass = `k-wrap${opts.narrow ? " k-wrap--narrow" : opts.mid ? " k-wrap--mid" : opts.split ? " k-wrap--split" : ""}`;
+  const wrapClass = `k-wrap${opts.read ? " k-wrap--read" : ""}`;
   const bar = appBar(active);
   // The search's house list is `position: fixed` and placed in viewport
   // coordinates by House.fit, but `.k-bar` carries `backdrop-filter`, which
@@ -818,15 +807,15 @@ function backLink(fallbackHref, fallbackLabel) {
 // The one markup for a back control, shared by `backLink` and `originBackRow`.
 function backRow(href, label) {
   return el("div", { class: "k-backrow" }, [
-    el("a", { class: "k-back", attrs: { href } }, [
+    el("a", { class: "link-action k-back", attrs: { href, "aria-label": label ? `Back to ${label}` : "Back" } }, [
       icon("arrow-right", { size: 18, class: "icon-flip" }),
-      el("span", { text: label ? `Back to ${label}` : "Back" }),
+      el("span", { text: label ? label.charAt(0).toUpperCase() + label.slice(1) : "Back" }),
     ]),
   ]);
 }
 
 // Friendly label for a route, resolving a dynamic entity route to its name so a
-// back control reads "Back to Jordan Mercer" rather than a bare "Back".
+// back control reads "← Jordan Mercer" rather than a bare "Back".
 function routeLabel(hash) {
   if (KEEP_LABELS[hash]) return KEEP_LABELS[hash];
   const m = hash.match(/^#\/keep\/entity(?:\/([^/]+))?$/);
@@ -837,17 +826,13 @@ function routeLabel(hash) {
 // entity detail via its Relationships / All entities control, or a Help-desk
 // credit) — so a deep link or a fresh load doesn't get a spurious back control.
 //
-// ⚠️ "Another in-app Keep page" includes a LATERAL app-bar tab switch, not only
-// a drill-down: click Policies while on Entities and Policies renders "Back to
-// entities". That is pre-existing behaviour — `#/keep/list` and `#/keep/grid`
-// have always worked this way — and it is deliberate, since the coding standard
-// is that a back control points where the user came from, not at a fixed
-// parent. It is written down here because the change that extended this helper
-// to home / assets / insurance described it as invisible "unless you actually
-// arrived from somewhere", which reads narrower than it is.
+// A switch from one app-bar tab to another is not a drill-down, so it draws none:
+// the bar already shows both places (owner, 2026-12-25). Arriving on a tab from
+// anywhere else, such as a Help credit or a request, still does.
+const isTab = (hash) => ["", "list", "grid", "entities", "assets", "insurance", "documents"].includes(keepSubRoute(hash));
 function originBackRow() {
   const prev = originRoute();
-  if (!prev) return null;
+  if (!prev || (isTab(prev) && isTab(location.hash))) return null;
   return backRow(prev, routeLabel(prev));
 }
 
@@ -1027,13 +1012,13 @@ function sortableTable(columns, rows, opts = {}) {
   const ths = columns.map((c, i) => {
     if (!c.get) return el("th", { text: c.label });
     const caret = el("span", { class: "k-th__caret" });
-    const th = el("th", { class: "k-th--sort", attrs: { role: "button", tabindex: "0", title: `Sort by ${c.label}` } }, [el("span", { text: c.label }), caret]);
+    const btn = el("button", { class: "th-sort", attrs: { type: "button", title: `Sort by ${c.label}` } }, [el("span", { text: c.label }), caret]);
+    const th = el("th", {}, [btn]);
     const activate = () => {
       if (state.idx === i) state.dir = -state.dir; else { state.idx = i; state.dir = 1; }
       apply();
     };
-    th.addEventListener("click", activate);
-    th.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); activate(); } });
+    btn.addEventListener("click", activate);
     th._caret = caret; th._colIdx = i;
     return th;
   });
@@ -1112,5 +1097,5 @@ export {
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, dateShort, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, requestStepper,
-  setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection, crumbs,
+  setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection,
 };

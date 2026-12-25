@@ -67,9 +67,13 @@ export async function submitLead(lead) {
 }
 
 // ── Auth ────────────────────────────────────────────────────────────────────
+// A login that has ended here never comes back. Another tab's sign-out reaches
+// this one by message, which can arrive before the browser has shared the removed
+// session (measured in Chromium): storage then still answers with the old one,
+// and the page would draw itself signed in again.
 export async function getSession() {
   const { data } = await supabase.auth.getSession();
-  return data.session;
+  return data.session && loginKeyOf(data.session) === endedLogin ? null : data.session;
 }
 
 // ── Login generation ────────────────────────────────────────────────────────
@@ -151,8 +155,10 @@ function loginKeyOf(session) {
 }
 let loginKey = null;
 let seenLogin = false;
+let endedLogin = null; // the key of the last login that ended (getSession)
 
 function announceLogin(key) {
+  if (!key && loginKey) endedLogin = loginKey;
   loginKey = key;
   if (key) seenLogin = true;
   loginEpoch += 1;
@@ -328,9 +334,10 @@ export async function ensureData(user) {
 
 // Load the tree again once it is older than `maxAge`. The Keep changes only by
 // its own client's hand and needs none of this; the desk watches other people's
-// records. A failed reload keeps the rows on screen and says so.
+// records. A failed reload keeps the rows on screen and says so, and a tree that
+// failed to load is never fresh: "Try again" must read it again.
 export async function refreshData(maxAge = 60_000) {
-  if (!cache || Date.now() - cachedAt < maxAge) return { ok: !recordsFailed() };
+  if (!cache || (!cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
   const gen = cacheGen;
   let tree;
   try { tree = await loadTree(); } catch { return { ok: false }; }

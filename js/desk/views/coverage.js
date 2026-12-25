@@ -98,9 +98,11 @@ function boardTable(rows, { withClient = true } = {}) {
   ], rows, "Client assets");
 }
 
+let drawingAsset = 0; // two quick moves on its requests: only the later read lands
 export async function renderAssetFile(id, alive) {
+  const turn = ++drawingAsset;
   const d = await loadDesk();
-  if (!alive()) return;
+  if (!alive() || turn !== drawingAsset) return;
   const back = { href: "#/desk", label: "Coverage" };
   if (!d.ok) { failedPage({ active: "", title: "Asset", back }, () => renderAssetFile(id, alive)); return; }
   const row = d.rows.find((r) => r.asset.id === id);

@@ -23,7 +23,7 @@ const pill = (cls, text) => el("span", { class: `pill ${cls}`, text });
 // A button that shows or hides the panel after it.
 function disclosure(label, panel) {
   panel.hidden = true;
-  const btn = el("button", { class: "k-btn k-btn--ghost k-btn--sm", attrs: { type: "button", "aria-expanded": "false" } }, [
+  const btn = el("button", { class: "btn", attrs: { type: "button", "aria-expanded": "false" } }, [
     el("span", { text: label }), icon("arrow-right", { size: 16, class: "k-chev" }),
   ]);
   btn.addEventListener("click", () => {
@@ -45,9 +45,9 @@ function findingRow(item, f, openRequests) {
       el("p", { class: "k-find__why", text: f.why }),
     ]),
     asked
-      ? el("a", { class: "k-btn k-btn--ghost k-btn--sm", attrs: { href: "#/keep/requests" } }, [icon("check", { size: 16 }), el("span", { text: "Asked · see request" })])
+      ? el("a", { class: "btn", attrs: { href: "#/keep/requests" } }, [icon("check", { size: 16 }), el("span", { text: "Asked · see request" })])
       : el("a", {
-        class: "k-btn k-btn--ghost k-btn--sm",
+        class: "btn",
         attrs: {
           href: `#/keep/request?asset=${encodeURIComponent(item.asset.id)}&cover=${encodeURIComponent(f.id)}`,
           "aria-label": `Ask my broker about ${f.title}, ${item.asset.name}`,
@@ -83,7 +83,7 @@ const FAILED = "Your records couldn't be loaded, so your cover can't be checked.
 
 export async function renderKeepReview() {
   if (recordsFailed()) {
-    return mount(page("review", [originBackRow(), el("h1", { class: "k-h1", text: "Coverage review" }), el("div", { class: "k-empty", text: FAILED })].filter(Boolean), { mid: true }));
+    return mount(page("review", [originBackRow(), el("h1", { class: "k-h1", text: "Coverage review" }), el("div", { class: "k-empty", text: FAILED })].filter(Boolean)));
   }
   const current = renderGuard();
   const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
@@ -122,7 +122,7 @@ export async function renderKeepReview() {
       el("span", { text: "This is educational guidance, " }), el("b", { text: "not a quote, price or bound policy" }),
       el("span", { text: `. ${BROKER_NAME} confirms what's available and what it costs.` }),
     ]),
-  ].filter(Boolean), { mid: true }));
+  ].filter(Boolean)));
 }
 
 function updateItem(item) {
@@ -160,7 +160,7 @@ export async function renderKeepUpdates() {
         : []),
     ])),
     el("div", { class: "k-disc", text: "General information from the sources named. It is not advice about your own policy." }),
-  ].filter(Boolean), { narrow: true }));
+  ].filter(Boolean), { read: true }));
 }
 
 // The home page's notice: how many things to review, then the latest update. The

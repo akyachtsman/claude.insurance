@@ -2,7 +2,7 @@
 // one thing this person can do to it next. The broker gathers and sends; the
 // underwriter decides.
 import { el } from "../../dom.js";
-import { advanceRequest, approveEnhancement, findAsset, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
+import { advanceRequest, approveEnhancement, authEpoch, findAsset, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
 import { DECIDED, ageText, pipelineColumns, stageActions, stageTitle } from "../logic/pipeline.js";
 import { deskPage, emptyState, loadFailed, pill } from "./shell.js";
 
@@ -17,6 +17,7 @@ export const stagePill = (status) => pill(stageTitle(status), DECIDED[status] ? 
 // `showStage` is for a page with no stage columns around the card.
 export function requestCard(r, { role, clientName, onMoved, showStage = false }) {
   const found = r.assetId ? findAsset(r.assetId) : null;
+  const login = authEpoch();
   const card = el("article", { class: "card d-req", attrs: { "data-request": r.id } }, [
     showStage ? stagePill(r.status) : null,
     el("h3", { class: "card-title", text: r.subject }),
@@ -29,6 +30,8 @@ export function requestCard(r, { role, clientName, onMoved, showStage = false })
     btn.addEventListener("click", async () => {
       window.House.message(btn, "");
       if (CONFIRM[to] && !(await window.House.confirm({ ...CONFIRM[to], opener: btn }))) return;
+      // Asked by one login, never done as another.
+      if (authEpoch() !== login) return;
       const done = window.House.busy(btn, "Saving…");
       const res = await (to === "approved" ? approveEnhancement(r.id, r.status) : advanceRequest(r.id, to, r.status));
       if (res.stale) {
@@ -51,10 +54,13 @@ export function requestCard(r, { role, clientName, onMoved, showStage = false })
   return card;
 }
 
+// Two quick moves redraw the page twice; only the later read may land.
+let drawing = 0;
 export async function renderPipeline(alive) {
+  const turn = ++drawing;
   const role = getUser().role;
   const [{ ok, requests }, { clients }] = await Promise.all([loadRequests(), loadClients(), refreshData()]);
-  if (!alive()) return;
+  if (!alive() || turn !== drawing) return;
   if (!ok) { deskPage({ active: "pipeline", title: "Pipeline" }, [loadFailed(() => renderPipeline(alive))]); return; }
   const names = new Map(clients.map((c) => [c.id, c.name]));
   const { open, decided } = pipelineColumns(requests);

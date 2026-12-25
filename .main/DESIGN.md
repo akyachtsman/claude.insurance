@@ -25,11 +25,22 @@
 3. Delete `styles/legacy.css` (three pins holding the house page base back on unmoved screens,
    scoped under `.legacy-screen`).
 
+## Text, frame and buttons in the Keep (owner, 2026-12-25)
+- Five text sizes, by token: `--font-xs` 12, `--font-sm` 14, `--font-base` 16, `--font-xl` 20,
+  `--font-3xl` 30 (26 on a phone). Reading text is weight 400; names, figures and labels 700. Small
+  caps only in table headers.
+- One frame and one left edge: `.k-wrap`. `page(…, { read: true })` caps a reading page's content at
+  880px without moving its left edge.
+- One Back per page (`.link-action`, "← Parent"), no breadcrumb. A policy and an asset name their
+  owner as links in the header instead. Switching between app-bar tabs draws no Back.
+- The lit tab is the section the page belongs to: an asset lights Assets, a policy Policies.
+- Buttons are the house `.btn`, `.btn-primary`, `.btn-danger`; sort headers are `.th-sort`.
+
 ## House page script
 - `styles/components.js` (`window.House`) is verbatim; `js/keep/views/shell.js` imports it for its
   side effect, so it is on the module graph and in `index.html`'s `MODULES`. Only `House.typeahead`
   is used; `House.init` binds nothing today (no `aria-disabled`, `.menu-btn`, `.segmented`,
-  `[data-icon]` or `.th-sort` in the app).
+  `[data-icon]` in the app; `sortableTable()` sorts its own `.th-sort` headers, so never call `init` on it).
 - The app bar search is `House.typeahead`. Its list hangs from `.k-page`, never inside `.k-bar`:
   the bar's `backdrop-filter` makes it the containing block for the fixed list. The page stops a
   Ctrl/Cmd-click on an option in the capture phase so it does not move the current tab. The list

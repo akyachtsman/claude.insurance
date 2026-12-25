@@ -5877,6 +5877,19 @@ test('S42: the coverage board shows each asset\'s cover, gaps, renewal and stage
   await down.getByRole('button', { name: 'Try again' }).click();
   await expect(deskH1(down)).toHaveText('Delivery van');
 
+  // Records that failed on the first load are read again at once by Try again.
+  const cold = await page.context().newPage();
+  cold.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedDesk(cold);
+  let broken = true;
+  await cold.route(/\/rest\/v1\/assets/, (route) => (broken
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  await cold.goto('./#/desk');
+  await expect(cold.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });
+  broken = false;
+  await cold.getByRole('button', { name: 'Try again' }).click();
+  await expect(cold.locator('.d-results tbody tr')).toHaveCount(3);
+
   // With no client records readable, the board says so; it never shows zeros.
   const blank = await page.context().newPage();
   blank.on('pageerror', (e) => pageErrors.push(e.message));
@@ -5922,12 +5935,51 @@ test('S43: a broker moves a request through underwriting, and a refused move is 
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   expect(sent).toHaveLength(1);
 
+  // The question goes with its page and its login: signing out in another tab
+  // takes it away, so the next person cannot answer it.
+  const tab = await page.context().newPage();
+  await seedDesk(tab, 'k', { tables });
+  await tab.goto('./#/desk/pipeline');
+  await expect(deskH1(tab)).toHaveText('Pipeline', { timeout: 15_000 });
+  await tab.route(/\/auth\/v1\/logout/, (route) => route.fulfill({ status: 204, headers: CORS }));
+  await col('Gathering details').getByRole('button', { name: 'Decline' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await tab.goto('./#/desk/settings');
+  const menu = tab.getByRole('button', { name: 'Menu' });
+  if (await menu.isVisible()) await menu.click();
+  await tab.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+  await tab.close();
+
+  // Two quick moves: the first redraw is held until the second has landed, and
+  // must not put the second request back in its old column.
+  tables.enhancement_requests.push({ id: 'r-two', owner: KEEP_USERS.a.uid, subject: 'Second one', message: 'x', status: 'requested', created_at: `${dayOffset(-1)}T00:00:00Z` },
+    { id: 'r-one', owner: KEEP_USERS.a.uid, subject: 'First one', message: 'x', status: 'requested', created_at: `${dayOffset(-1)}T00:00:00Z` });
+  await page.reload();
+  await expect(col('New').locator('.d-req')).toHaveCount(2, { timeout: 15_000 });
+  let reads = 0, free;
+  const held = new Promise((r) => { free = r; });
+  await page.route(/\/rest\/v1\/profiles\?.*role=eq\.client/, async (route) => { if (++reads === 1) await held; await route.fallback(); });
+  await page.locator('[data-request="r-one"]').getByRole('button', { name: 'Start work' }).click();
+  await expect.poll(() => reads).toBe(1);
+  await page.locator('[data-request="r-two"]').getByRole('button', { name: 'Start work' }).click();
+  await expect(col('New').locator('.d-req')).toHaveCount(0);
+  const late1 = page.waitForResponse(/role=eq\.client/);
+  free();
+  await late1;
+  await page.waitForTimeout(300);
+  await expect(col('New').locator('.d-req')).toHaveCount(0);
+  await expect(col('Gathering details').locator('.d-req')).toHaveCount(3);
+
   await page.route(REST_RE, (route) => (route.request().method() === 'PATCH'
     ? route.fulfill({ status: 403, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"42501","message":"denied"}' })
     : route.fallback()));
-  await col('Gathering details').getByRole('button', { name: 'Send to underwriters' }).click();
-  await expect(col('Gathering details').getByRole('alert')).toBeVisible();
-  await expect(col('Gathering details').getByRole('button', { name: 'Send to underwriters' })).toBeEnabled();
+  const refused = page.locator('[data-request="r-one"]');
+  await refused.getByRole('button', { name: 'Send to underwriters' }).click();
+  await expect(refused.getByRole('alert')).toBeVisible();
+  await expect(refused.getByRole('button', { name: 'Send to underwriters' })).toBeEnabled();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

@@ -10,7 +10,7 @@ import { assetMeta } from "../logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../logic/analysis.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
 import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities } from "../../supabase.js";
-import { BROKER_NAME, crumbs, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection } from "./shell.js";
+import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection } from "./shell.js";
 
 // Assets — every asset across all entities in one table, sorted by clicking the
 // column headers (defaults to Entity). Assets whose entity didn't load (true
@@ -58,7 +58,7 @@ export function renderKeepAssets() {
         el("h1", { class: "k-h1", text: "Assets" }),
         el("p", { class: "k-sub", text: `Every asset across your entities — ${rows.length} on file${orphanCount ? ` · ${orphanCount} orphan${orphanCount === 1 ? "" : "s"}` : ""}.` }),
       ]),
-      el("a", { class: "k-btn", attrs: { href: "#/keep/add-asset" } }, [icon("plus", { size: 18 }), el("span", { text: "Add asset" })]),
+      el("a", { class: "btn btn-primary", attrs: { href: "#/keep/add-asset" } }, [icon("plus", { size: 18 }), el("span", { text: "Add asset" })]),
     ]),
     el("div", { class: "k-astats" }, [
       statTile("Assets", String(rows.length), `across ${insuredEntities} ${insuredEntities === 1 ? "entity" : "entities"}`),
@@ -131,15 +131,12 @@ export async function renderKeepAsset(params, id) {
   ]);
 
   const sections = [
-    // An orphan asset (entity didn't load) falls back to the Assets list.
-    backLink(entity ? `#/keep/entity/${entity.id}` : "#/keep/assets", entity ? entity.name : "assets"),
-    crumbs(entity
-      ? [["Entities", "#/keep/list"], [entity.name, `#/keep/entity/${entity.id}`], [asset.name]]
-      : [["Assets", "#/keep/assets"], [asset.name]]),
+    backLink("#/keep/assets", "assets"),
     el("div", { class: "k-ahero" }, [
       el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 34 })]),
       el("div", {}, [
         el("h1", { text: asset.name }),
+        entity ? el("div", { class: "k-facts" }, [el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name)])]) : null,
         el("div", { class: "k-facts" }, asset.facts.map((f) => el("span", { text: f })).concat(asset.value ? [el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })])] : [])),
       ]),
     ]),
@@ -176,7 +173,7 @@ export async function renderKeepAsset(params, id) {
     el("span", { text: ". Your licensed broker confirms what's available and what it costs." }),
   ]));
 
-  mount(page("list", sections, { narrow: true }));
+  mount(page("assets", sections, { read: true }));
 }
 
 // Asset choices grouped by section. `type` is the underlying category that
@@ -241,7 +238,7 @@ const ASSET_GROUPS = [
 
 // Progress header with a working Back control (onBack is a callback).
 function kProgress(stepNum, totalSteps, onBack) {
-  const back = el("button", { class: "k-back", attrs: { type: "button" } }, [icon("arrow-right", { size: 18, class: "icon-flip" }), el("span", { text: "Back" })]);
+  const back = el("button", { class: "link-action", attrs: { type: "button" } }, [icon("arrow-right", { size: 18, class: "icon-flip" }), el("span", { text: "Back" })]);
   back.addEventListener("click", onBack);
   return el("div", { class: "k-progress" }, [
     el("div", { class: "k-progress__top" }, [back, el("span", { class: "k-progress__text", text: `Step ${stepNum} of ${totalSteps}` })]),
@@ -283,7 +280,7 @@ export function renderKeepAddAsset(preselectEntityId) {
       el("div", { class: "k-choicegroup", text: g.title }),
       el("div", { class: "k-choices" }, g.items.map(choiceBtn)),
     ]);
-    return page("list", [
+    return page("assets", [
       kProgress(1, 2, () => go(originHref("#/keep"))),
       el("h1", { class: "k-h1", text: "What would you like to add?" }),
       el("p", { class: "k-sub", text: "Pick a type and we'll ask only what's needed, then analyze the coverage it should carry." }),
@@ -312,7 +309,7 @@ export function renderKeepAddAsset(preselectEntityId) {
     ].filter(Boolean));
     if (preselect) entSelect.value = preselect;
     const error = formError();
-    const submit = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: `Add ${lower}` }), icon("arrow-right", { size: 20 })]);
+    const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: `Add ${lower}` }), icon("arrow-right", { size: 20 })]);
 
     async function create() {
       const name = nameInput.value.trim();
@@ -341,7 +338,7 @@ export function renderKeepAddAsset(preselectEntityId) {
       submit, error,
     ]);
     form.addEventListener("submit", (e) => { e.preventDefault(); create(); });
-    return page("list", [kProgress(2, 2, () => { state.step = 1; render(); }), form], { narrow: true });
+    return page("assets", [kProgress(2, 2, () => { state.step = 1; render(); }), form], { read: true });
   }
 
   function render() { mount(state.step === 1 ? stepOne() : stepTwo()); }

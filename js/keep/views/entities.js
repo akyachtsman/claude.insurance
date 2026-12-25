@@ -12,7 +12,7 @@ import { relationshipMap, relToolbar } from "./relmap-view.js";
 import { fetchRules, getEntities, getEntity, getMapData } from "../../supabase.js";
 import {
   renderGuard,
-  money, cic, page, backLink, originBackRow, sortableTable, statTile, crumbs,
+  money, cic, page, backLink, originBackRow, sortableTable, statTile,
   entityAvatar, primaryEntity, saveCardOrder, loadCardOrder,
 } from "./shell.js";
 
@@ -112,7 +112,7 @@ function entitiesPrivacyRow() {
       el("span", { text: "Encrypted · only you and your broker — plus the Help desk's AI when you ask it a question." }),
       el("a", { attrs: { href: "#/keep/security" }, text: "How we protect you" }),
     ]),
-    el("button", { class: "k-btn k-btn--sm", attrs: { type: "button", "data-go": "/keep/add-entity" } }, [icon("plus", { size: 16 }), el("span", { text: "New entity" })]),
+    el("button", { class: "btn btn-primary", attrs: { type: "button", "data-go": "/keep/add-entity" } }, [icon("plus", { size: 16 }), el("span", { text: "New entity" })]),
   ]);
 }
 
@@ -298,7 +298,7 @@ export function renderKeepEntities() {
     tools,
     host,
     el("p", { class: "k-relcaption", text: "Each arrow points from an owner to what it owns; the bar on an entity shows its ownership split, coloured by owner type (blue people, red businesses, amber trusts). Use the controls above to re-orient, regroup, focus on one entity, or declutter. Drag anywhere to move the map; tap an entity you manage to open it." }),
-  ], { split: true });   // wide canvas so a large graph fits and zooms up, centred
+  ]);
   mount(view);
 }
 
@@ -427,7 +427,7 @@ export async function renderKeepEntity(params, id) {
   const assetsFrame = el("section", { class: "k-ecol k-eassetframe" }, [
     el("div", { class: "k-ecol__h" }, [
       el("div", { class: "k-ecol__ht" }, [el("div", { class: "k-lbl", text: "Assets in this entity" }), entity.assets.length ? el("span", { class: "k-ecol__cnt", text: String(entity.assets.length) }) : null]),
-      el("a", { class: "k-btn k-btn--sm", attrs: { href: `#/keep/add-asset/${entity.id}` } }, [el("span", { text: "Add asset" })]),
+      el("a", { class: "btn btn-primary", attrs: { href: `#/keep/add-asset/${entity.id}` } }, [el("span", { text: "Add asset" })]),
     ]),
     entity.assets.length
       ? el("div", { class: "k-agroups" }, [group("Needs attention", attention, "gap"), group("Protected", covered, "ok")].filter(Boolean))
@@ -438,8 +438,7 @@ export async function renderKeepEntity(params, id) {
   // a plain breadcrumb, no in-page view switch.
   const view = page("list", [
     backLink("#/keep/list", "entities"),
-    crumbs([["Entities", "#/keep/list"], [entity.name]]),
     el("div", { class: "k-esplit" }, [entityFrame, assetsFrame]),
-  ], { split: true });
+  ]);
   mount(view);
 }

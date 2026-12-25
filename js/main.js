@@ -92,6 +92,9 @@ async function route() {
 
   const gen = ++dispatchGen;
   try {
+    // A dialog hangs off <body>, so drawing a page does not remove it. It belongs
+    // to the page, and the login, that opened it.
+    for (const d of document.querySelectorAll("dialog[open]")) window.House.dialog.close(d);
     await dispatch(parts, params, gen);
   } catch (err) {
     console.error("route error:", err);
