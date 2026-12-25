@@ -1,4 +1,4 @@
--- Checks for 20261225130000_keep_assets_with_policies.sql. Run on a LOCAL copy of the
+-- Checks for 20261225140000_keep_assets_with_policies.sql. Run on a LOCAL copy of the
 -- schema only: it writes rows. Every line of output must start with "ok".
 \t on
 begin;

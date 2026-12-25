@@ -109,6 +109,15 @@ body.in-desk .site-footer { display: none; }
 .d-form { display: flex; flex-direction: column; gap: var(--space-4); }
 .d-traits { border: 0; margin: 0; padding: 0; min-width: 0; }
 .d-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
+.d-editform { display: flex; flex-direction: column; gap: var(--space-4); max-width: 960px; }
+.d-formgrid { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.d-checks { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: var(--space-2); }
+.d-formacts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.d-formacts .btn-danger { margin-left: auto; }
+@media (max-width: 620px) {
+  .d-formgrid, .d-checks { grid-template-columns: minmax(0, 1fr); }
+  .d-formacts .btn { flex: 1 1 100%; margin-left: 0; }
+}
 .d-matches { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-3); }
 .card.d-match { padding: var(--space-4); }
 .d-match__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); font-weight: 600; }

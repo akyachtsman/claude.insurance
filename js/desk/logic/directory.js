@@ -1,0 +1,92 @@
+// desk/logic/directory.js — the brokerage's own underwriter list: database rows
+// ↔ the shape markets.js reads, and what a broker typed → rows to save.
+// Pure (directory.test.mjs).
+import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES, TRAITS, US_STATES, traitsFor } from "./markets.js";
+
+// `seen` goes back with a change, so an entry changed since is not overwritten.
+export function companyFrom(row) {
+  return { id: row.id, name: row.name, kind: row.kind, market: row.market, network: row.network, since: row.since, partner: row.partner, states: row.states || [], strength: row.strength, seen: row.updated_at };
+}
+export function underwriterFrom(row) {
+  const n = (v) => (v == null ? null : Number(v));
+  return {
+    id: row.id, company: row.company_id, name: row.name, title: row.title, email: row.email, phone: row.phone,
+    about: row.about, submit: row.submit, needs: row.needs || [], writes: row.writes || [], welcomes: row.welcomes || [],
+    declines: row.declines || [], min: n(row.min_value), max: n(row.max_value), days: row.days, seen: row.updated_at,
+  };
+}
+
+// The questions about difficulties for the asset types chosen, once each.
+export function traitsForTypes(types) { return [...new Set((types || []).flatMap((t) => traitsFor(t)))]; }
+// How an underwriter can answer one; a side with no words is not a choice.
+export function traitChoices(key) {
+  const t = TRAITS[key];
+  return [["", "Not known"], ...(t.good ? [["welcomes", t.good]] : []), ...(t.out ? [["declines", t.out]] : [])];
+}
+
+const line = (v) => String(v || "").trim().replace(/\s+/g, " ");
+const text = (v) => String(v || "").trim();
+
+export function readStates(typed) {
+  const parts = String(typed || "").split(/[,;\n]+/).map((s) => line(s)).filter(Boolean);
+  const states = [], unknown = [];
+  for (const p of parts) {
+    const hit = US_STATES.find(([code, name]) => code === p.toUpperCase() || name.toLowerCase() === p.toLowerCase());
+    if (!hit) unknown.push(p);
+    else if (!states.includes(hit[0])) states.push(hit[0]);
+  }
+  return { states, unknown };
+}
+
+function money(typed) {
+  const digits = String(typed || "").replace(/[$,\s]/g, "");
+  if (!digits) return { value: null };
+  return /^\d{1,12}(\.\d{1,2})?$/.test(digits) ? { value: Number(digits) } : { error: "Use numbers only, such as 850,000." };
+}
+
+const tooLong = (value, max) => (value.length > max ? `Keep this under ${max.toLocaleString("en-US")} characters.` : "");
+function finish(row, errors) {
+  const wrong = Object.fromEntries(Object.entries(errors).filter(([, v]) => v));
+  return Object.keys(wrong).length ? { ok: false, errors: wrong } : { ok: true, row };
+}
+
+// { ok, row } or { ok: false, errors: { field: message } }. `others` are the
+// companies already on the list, without the one being edited.
+export function companyRow(form, others = []) {
+  const { states, unknown } = readStates(form.states);
+  const name = line(form.name), partner = form.network === "partner" ? line(form.partner) : "";
+  return finish({
+    name, partner, states, kind: form.kind, market: form.market, network: form.network,
+    since: form.network === "none" ? "" : line(form.since), strength: line(form.strength),
+  }, {
+    name: !name ? "Enter the company's name." : tooLong(name, 120)
+      || (others.some((c) => line(c.name).toLowerCase() === name.toLowerCase()) ? "This company is already on the list. Choose it above." : ""),
+    kind: Object.hasOwn(COMPANY_KINDS, form.kind) ? "" : "Choose a type.", market: Object.hasOwn(MARKET_NAMES, form.market) ? "" : "Choose a market.",
+    network: Object.hasOwn(NETWORK, form.network) ? "" : "Choose an answer.",
+    partner: form.network === "partner" && !partner ? "Name the partner you submit through." : tooLong(partner, 120),
+    since: tooLong(line(form.since), 20), strength: tooLong(line(form.strength), 20),
+    states: unknown.length ? `Not a US state: ${unknown.join(", ")}. Use codes such as CA, NV.` : states.length ? "" : "Enter at least one state. The finder needs it.",
+  });
+}
+
+export function underwriterRow(form) {
+  const name = line(form.name), title = line(form.title), email = text(form.email), phone = line(form.phone);
+  const about = text(form.about), submit = text(form.submit);
+  const needs = String(form.needs || "").split("\n").map(line).filter(Boolean);
+  const writes = RISK_TYPES.filter((t) => (form.writes || []).includes(t));
+  const asked = traitsForTypes(writes);
+  const side = (which) => asked.filter((k) => (form.traits || {})[k] === which);
+  const min = money(form.min), max = money(form.max), days = text(form.days);
+  return finish({
+    name, title, email, phone, about, submit, needs, writes, welcomes: side("welcomes"), declines: side("declines"),
+    min_value: min.value ?? null, max_value: max.value ?? null, days: days === "" ? null : Number(days),
+  }, {
+    name: name ? tooLong(name, 120) : "Enter the underwriter's name.", title: tooLong(title, 120), phone: tooLong(phone, 40),
+    email: email && !/^[^\s@<>"?&]+@[^\s@<>"?&]+\.[^\s@<>"?&]+$/.test(email) ? "Enter an email address, such as name@company.com." : tooLong(email, 254),
+    writes: writes.length ? "" : "Choose at least one kind of asset.",
+    min: min.error || "", max: max.error || (min.value != null && max.value != null && max.value < min.value ? "The highest value is below the lowest." : ""),
+    days: days === "" || (/^\d{1,3}$/.test(days) && Number(days) <= 365) ? "" : "Enter a number of days, such as 3.",
+    about: tooLong(about, 1000), submit: tooLong(submit, 500),
+    needs: needs.length > 20 ? "Keep this to 20 lines." : tooLong(needs.join(","), 2000),
+  });
+}

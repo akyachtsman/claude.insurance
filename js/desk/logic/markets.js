@@ -75,6 +75,12 @@ export function dollars(v) {
   return `$${Math.round(Number(v)).toLocaleString("en-US")}`;
 }
 
+// The size of risk an underwriter takes; either end may not be known.
+export function valueRange({ min, max }) {
+  if (min == null && max == null) return "";
+  return min == null ? `Up to ${dollars(max)}` : max == null ? `From ${dollars(min)}` : `${dollars(min)} to ${dollars(max)}`;
+}
+
 // One underwriter against one risk. `outs` are reasons they would pass; `goods`
 // are reasons to call them. Unknowns (no state, no value) are reported in
 // `unchecked`, never counted as a pass: a match that skipped a question says so.
@@ -91,7 +97,7 @@ export function assess({ underwriter: u, company: c }, risk = {}) {
   if (value == null || !Number.isFinite(value)) unchecked.push("insured value");
   else if (u.min != null && value < u.min) outs.push(`Starts at ${dollars(u.min)}`);
   else if (u.max != null && value > u.max) outs.push(`Stops at ${dollars(u.max)}`);
-  else goods.push(`Writes ${dollars(u.min)} to ${dollars(u.max)}`);
+  else if (valueRange(u)) goods.push(`Insured value they take: ${valueRange(u)}`);
 
   // Only the questions this asset type asks: a trait left over from another
   // type must not rule anyone out.

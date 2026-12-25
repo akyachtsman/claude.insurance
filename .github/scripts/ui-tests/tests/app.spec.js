@@ -6508,6 +6508,26 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       return shared ? answer(tables.policies) : missing(table);
     }
     if (['entities', 'assets'].includes(table)) return answer(shared ? tables[table] : []);
+    // The brokerage's own underwriter list, kept as the database keeps it: a
+    // change must name the version it was made from.
+    if (['desk_companies', 'desk_underwriters'].includes(table)) {
+      const list = tables[table];
+      if (!list) return missing(table);
+      const url = new URL(req.url());
+      const by = (k) => (url.searchParams.get(k) || '').replace(/^eq\./, '');
+      const method = req.method();
+      if (method === 'GET') return answer(list);
+      const body = method === 'DELETE' ? null : JSON.parse(req.postData());
+      sent.push({ table, method, body });
+      if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+      const stamp = `2026-12-25T00:00:${String(sent.length).padStart(2, '0')}Z`;
+      if (method === 'POST') { const row = { id: `${table}-${sent.length}`, updated_at: stamp, ...body }; list.push(row); return answer([row]); }
+      const at = list.findIndex((r) => r.id === by('id') && (method === 'DELETE' || r.updated_at === by('updated_at')));
+      if (at < 0) return answer([]);
+      if (method === 'DELETE') return answer(list.splice(at, 1));
+      Object.assign(list[at], body, { updated_at: stamp });
+      return answer([list[at]]);
+    }
     return route.fallback();
   });
   return sent;
@@ -6793,7 +6813,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   const width = page.viewportSize().width;
   const pages = { '': 0, '/pipeline': 0, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
     '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
-    '/asset/home1': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
+    '/asset/home1': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
   const problems = [];
   for (const [path, backs] of Object.entries(pages)) {
     await page.goto(`./#/desk${path}`);
@@ -7128,5 +7148,123 @@ test('S48: outreach lists who to contact and writes the message, and sends nothi
   await expect(blank.locator('.empty-state')).toContainText('not shared with the desk yet', { timeout: 15_000 });
   await expect(blank.getByRole('link', { name: 'Message library' })).toBeVisible();
   await blank.close();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 54 — A brokerage keeps its own underwriter list (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S54)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S54: a broker adds, changes and removes underwriters on their own list', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = { ...deskTables(), desk_companies: [], desk_underwriters: [] };
+  const sent = await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk/underwriters');
+  await expect(page.locator('.d-banner')).toContainText('the first underwriter you add replaces them', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Add an underwriter' }).click();
+  await expect(deskH1(page)).toHaveText('Add an underwriter');
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const save = page.getByRole('button', { name: /^(Add underwriter|Save changes)$/ });
+
+  // Mistakes are named beside their fields, and nothing is sent.
+  await save.click();
+  await expect(field('Company name')).toBeFocused();
+  await expect(page.locator('.d-editform')).toContainText('Enter at least one state');
+  await expect(page.locator('.d-editform')).toContainText('Choose at least one kind of asset');
+  await expect(field('In network?'), 'the network status is answered, never assumed').toHaveAttribute('aria-invalid', 'true');
+  expect(sent).toHaveLength(0);
+
+  await field('Company name').fill('Alder Mutual');
+  await field('In network?').selectOption('partner');
+  await field('Partner you submit through').fill('Birch Wholesale');
+  await field('States').fill('ca, Nevada');
+  await field('Name').fill('Una Reed');
+  await field('Email').fill('una.reed@example.com');
+  await page.getByLabel('Home', { exact: true }).check();
+  await page.getByLabel('In a wildfire area').selectOption({ label: 'Takes wildfire areas' });
+  await field('Lowest insured value (US dollars)').fill('$100,000');
+  await field('What to send them').fill('Photos\nLoss history');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // The person fails after the company saved: trying again adds no second company.
+  await page.route(/desk_underwriters/, (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()), { times: 2 });
+  await save.click();
+  await expect(page.locator('.d-editform')).toContainText('The underwriter was not saved');
+  await expect(field('Name')).toHaveValue('Una Reed');
+  await page.unroute(/desk_underwriters/);
+  await save.click();
+  const rows = page.locator('.d-results tbody tr');
+  await expect(rows).toHaveCount(1, { timeout: 15_000 });
+  await expect(rows).toContainText(/Una Reed.*Alder Mutual.*Through a partner.*From \$100,000/);
+  await expect(page.locator('.d-banner'), 'the sample is gone').toHaveCount(0);
+  expect(tables.desk_companies).toHaveLength(1);
+  expect(tables.desk_companies[0]).toMatchObject({ states: ['CA', 'NV'], network: 'partner', partner: 'Birch Wholesale' });
+  expect(tables.desk_underwriters[0]).toMatchObject({ company_id: tables.desk_companies[0].id, writes: ['home'], welcomes: ['wildfire'], min_value: 100000, max_value: null, needs: ['Photos', 'Loss history'] });
+  expect(sent.some((x) => x.body && 'brokerage_id' in x.body), 'the brokerage comes from the login, never the page').toBe(false);
+
+  // The finder uses the list.
+  await page.goto('./#/desk/asset/home1');
+  await page.getByRole('link', { name: 'Find an underwriter' }).click();
+  await field('State').selectOption('NV');
+  await expect(page.locator('.d-match')).toContainText('Una Reed');
+
+  // A second person at the same company: said to be shared, and the company is
+  // only written when it changed.
+  await page.goto('./#/desk/underwriters');
+  await page.getByRole('link', { name: 'Add an underwriter' }).click();
+  await field('Company').selectOption({ label: 'Alder Mutual' });
+  await expect(page.locator('.d-editform')).toContainText('also applies to Una Reed');
+  await expect(field('States')).toHaveValue('CA, NV');
+  await field('Name').fill('Bo Lark');
+  await page.getByLabel('Vehicle', { exact: true }).check();
+  sent.length = 0;
+  await save.click();
+  await expect(rows).toHaveCount(2, { timeout: 15_000 });
+  expect(sent.map((x) => `${x.method} ${x.table}`)).toEqual(['POST desk_underwriters']);
+
+  // An edit, and Back from the profile goes to the list, not the finished form.
+  await rows.filter({ hasText: 'Una Reed' }).getByRole('link').click();
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('In a wildfire area')).toHaveValue('welcomes');
+  await field('Job title').fill('Property underwriter');
+  await save.click();
+  await expect(page.locator('.d-sub')).toHaveText('Property underwriter, Alder Mutual', { timeout: 15_000 });
+  await page.locator('.d-back').click();
+  await expect(deskH1(page)).toHaveText('Underwriters');
+
+  // Changed by someone else meanwhile: nothing of theirs is overwritten.
+  await rows.filter({ hasText: 'Una Reed' }).getByRole('link').click();
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await field('Phone').fill('(555) 010-0199');
+  Object.assign(tables.desk_underwriters[0], { title: 'Chief underwriter', updated_at: 'later' });
+  await save.click();
+  await expect(page.locator('.d-editform')).toContainText('Someone changed this underwriter');
+  expect(tables.desk_underwriters[0]).toMatchObject({ title: 'Chief underwriter', phone: '' });
+
+  // Removing asks first; the company goes only with its last person.
+  await page.reload();
+  const remove = page.getByRole('button', { name: 'Remove from the list' });
+  await remove.click({ timeout: 15_000 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  expect(tables.desk_underwriters).toHaveLength(2);
+  await remove.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(rows).toHaveCount(1, { timeout: 15_000 });
+  expect(tables.desk_companies).toHaveLength(1);
+  await rows.getByRole('link').click();
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await remove.click();
+  await expect(page.getByRole('dialog')).toContainText('Alder Mutual goes too');
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('.d-banner')).toContainText('Sample list', { timeout: 15_000 });
+  expect(tables.desk_companies).toHaveLength(0);
+
+  // A list that cannot be read is said, never replaced by the sample.
+  await page.route(/desk_companies/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
+  await page.reload();
+  await expect(page.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
