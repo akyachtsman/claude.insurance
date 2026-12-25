@@ -212,8 +212,9 @@ async function dispatchKeep(rest, params, gen) {
 }
 
 // The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,
-// /underwriters, /underwriter/:id, /finder, /clients, /client/:id, /outreach,
-// /settings. Same guard as the Keep, then the role: a client goes to the Keep,
+// /underwriters, /underwriter/:id, /finder, /clients, /client/:id,
+// /outreach (with /draft, /messages, /standard, /updates), /settings. Same guard
+// as the Keep, then the role: a client goes to the Keep,
 // and a route this role does not have goes to where the role starts. This picks
 // screens; the row policies decide what any of them can read.
 async function dispatchDesk(rest, params, gen) {
@@ -242,7 +243,7 @@ async function dispatchDesk(rest, params, gen) {
     case "finder": return renderFinder(params, alive);
     case "clients": return renderClients(alive);
     case "client": return renderClient(id, alive);
-    case "outreach": return renderOutreach();
+    case "outreach": return renderOutreach(id, params, alive);
     case "settings": return renderSettings();
   }
 }

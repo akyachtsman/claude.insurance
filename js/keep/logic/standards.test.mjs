@@ -250,3 +250,18 @@ test("an excess flood policy adds to the first, and a deductible is not read as 
   assert.deepEqual(flood(home(policy("Excess flood", [cov("Building", "$650,000")]))), []);
   assert.match(reviewAsset(home(policy("Excess flood", [cov("Building", "$100,000")])), SETTINGS).findings.find((f) => f.id === "excess-flood").why, /policies cover \$350,000/);
 });
+
+test("a cover the client has bought is not suggested as if nothing were on file", () => {
+  const flood = policy("Flood", [cov("Building", "$250,000")], { effectiveInDays: 5 });
+  const home = { id: "h", name: "House", type: "home", held: [], value: 400000, attrs: {}, policies: [flood] };
+  const f = reviewAsset(home, SETTINGS).findings.find((x) => x.id === "flood");
+  assert.deepEqual([f.group, f.basis, f.policyId], ["consider", "pending", "Flood"]);
+  assert.match(f.why, /^The Flood policy that covers this starts in 5 days\. /);
+
+  const cars = (n, policies = []) => Array.from({ length: n }, (_, i) => ({ id: `a${i}`, name: `Car ${i}`, type: "auto", held: ["auto-liability", "auto-physical"], policies: i ? [] : policies }));
+  const tip = (policies) => reviewEntities([{ id: "e", name: "E", assets: cars(SETTINGS.residential.umbrellaVehicleCount, policies) }], SETTINGS)
+    .items.some((i) => i.findings.some((x) => x.id === "umbrella"));
+  assert.equal(tip([]), true);
+  assert.equal(tip([policy("Umbrella", [], { effectiveInDays: 5 })]), false, "bought, and not started yet");
+  assert.equal(tip([policy("Umbrella", [], { renewalInDays: -60, autoRenew: false })]), true, "ended");
+});

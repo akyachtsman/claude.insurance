@@ -23,6 +23,11 @@ export function getQuestionnaire() {
   return load("questionnaire");
 }
 
+// The broker's outreach message library (js/desk/).
+export function getOutreachMessages() {
+  return load("outreach-messages");
+}
+
 // The industry updates shown at #/keep/updates.
 export function getBriefings() {
   return load("briefings");

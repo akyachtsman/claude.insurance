@@ -521,7 +521,7 @@ export async function loadClients() {
   const { data, error } = await allRows(() => supabase.from("desk_clients").select("id, full_name").order("full_name").order("id"));
   if (notShared(error)) return { ok: true, clients: [] };
   if (error) { console.warn("loadClients failed —", error.message); return { ok: false, clients: [] }; }
-  return { ok: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client" })) };
+  return { ok: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client", named: Boolean(c.full_name) })) };
 }
 
 // True when the entities, assets or policies could not be read, so a view that
