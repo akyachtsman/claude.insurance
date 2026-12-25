@@ -81,17 +81,24 @@ export function firstAmount(text) {
   return Math.round(n * (unit === "k" ? 1e3 : unit ? 1e6 : 1));
 }
 
-// The deductible an event meets: { amount, text }. A percentage with no amount
-// beside it is of the limit, which is how property policies state it.
-function deductibleFor(policy, patterns, limit) {
+// The deductible an event meets: { amount, text }, null with none on file. `amount` is
+// null when the one on file can't be worked out. A percentage with no amount beside it
+// is of the building's limit, as property policies state it, even when wind has a
+// limit of its own; "of the loss" is of the loss.
+function deductibleFor(policy, patterns, limit, loss) {
+  const building = (policy.coverages || []).find((c) => /dwelling|building/i.test(c.label || "") && firstAmount(c.limit));
+  let unclear = null;
   for (const re of patterns || []) {
     const row = (policy.deductibles || []).find(([label]) => re.test(label || ""));
     if (!row) continue;
     const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
     if (dollars != null) return { amount: dollars, text };
-    if (pct && limit != null) return { amount: Math.round((limit * Number(pct[1])) / 100), text };
+    if (NOT_COVERED.test(text)) return { amount: 0, text };
+    const base = /\bloss|claim/i.test(text) ? loss : building ? firstAmount(building.limit) : limit;
+    if (pct && base != null) return { amount: Math.round((base * Number(pct[1])) / 100), text };
+    unclear = unclear || { amount: null, text };
   }
-  return null;
+  return unclear;
 }
 
 // The policy's row for this event, in the order the event asks. One that carries
@@ -176,7 +183,10 @@ export function whatIf({ asset, entity, event, loss }) {
         : `The limit on file is "${limitText}", not an amount. Your broker can tell you what it would pay.` };
   }
 
-  const deductible = deductibleFor(policy, event.deductible, limit);
+  const deductible = deductibleFor(policy, event.deductible, limit, loss);
+  if (deductible && deductible.amount == null) {
+    return { ...none, policy, limit, limitText, deductible, pays: null, you: null, note: `The deductible on file is "${deductible.text}", not an amount. Your broker can tell you what is left to pay.` };
+  }
   const after = Math.max(0, loss - (deductible ? deductible.amount : 0));
   const pays = event.statutory ? after : Math.min(after, limit);
   let you = loss - pays, umbrellaPays = 0, umbrella = null;

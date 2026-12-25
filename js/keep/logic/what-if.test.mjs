@@ -99,6 +99,16 @@ test("an event the policy turns down by name is not paid from its building limit
   assert.equal(sublimit.pays, 50000);
 });
 
+test("a percentage deductible is of the building limit, of the loss when it says so, or not known", () => {
+  const storm = (text, coverages = [building, row("Wind/hail", "$50,000")]) => run("home-marina", "storm", 20000, { policies: [on("Homeowners (HO-3)", coverages, { deductibles: [["Wind / hail", text]] })] });
+  assert.deepEqual([storm("2% of dwelling limit").deductible.amount, storm("2% of dwelling limit").pays], [10000, 10000]);
+  assert.equal(storm("2%").deductible.amount, 10000);
+  assert.equal(storm("10% of the loss").deductible.amount, 2000);
+  assert.equal(storm("None").pays, 20000);
+  assert.deepEqual([storm("See policy").pays, storm("See policy").you], [null, null]);
+  assert.match(storm("See policy").note, /"See policy", not an amount/);
+});
+
 test("the policy that lists the cover is found behind one that says nothing about it", () => {
   const policies = [on("Commercial property", [row("Building", "$2,000,000")]), on("Cyber liability", [row("Liability limit", "$250,000")]), on("General liability", [row("Each occurrence", "$1,000,000")])];
   const hurt = run("harbor-dr", "injury", 750000, { policies });
