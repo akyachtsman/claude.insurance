@@ -824,7 +824,7 @@ test("the provider request carries the intended model, budget and boundary rule"
   let args = null;
   const { d } = deps({ anthropic: { messages: { create: async (a) => { args = a; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } } });
   await ask(d);
-  assert.equal(args.model, "claude-opus-5-5");
+  assert.equal(args.model, "claude-opus-5-6");
   assert.ok(args.max_tokens >= 4096, `max_tokens ${args.max_tokens} shares its budget with thinking that cannot be disabled`);
   assert.match(args.system, /may NOT make a COVERAGE DETERMINATION/,
     "the system prompt no longer carries the rule the whole feature turns on");
@@ -1154,7 +1154,7 @@ test("resolveModel: every allow-listed model is accepted as itself", () => {
 });
 
 test("resolveModel: case and surrounding space are forgiven", () => {
-  assert.deepEqual(resolveModel("  Claude-Opus-5-5 "), { model: "claude-opus-5-5", rejected: null });
+  assert.deepEqual(resolveModel("  Claude-Opus-5-6 "), { model: "claude-opus-5-6", rejected: null });
   assert.deepEqual(resolveModel("CLAUDE-HAIKU-5-5"), { model: "claude-haiku-5-5", rejected: null });
 });
 
@@ -1162,7 +1162,7 @@ test("resolveModel: an unknown id falls back to the default AND reports itself",
   // Falling back rather than refusing is the deliberate direction — FR-17 renders
   // a refusal as the same quiet notice as an outage, so a typo would read as one.
   // `rejected` is what stops the fallback being silent.
-  for (const bad of ["claude-opus-5-5-20260401", "gpt-4", "opus", "claude-opus-9", "claude-sonnet-5-5 "  + "\u200b"]) {
+  for (const bad of ["claude-opus-5-6-20260401", "claude-opus-5-5", "gpt-4", "opus", "claude-opus-9", "claude-sonnet-5-5 "  + "\u200b"]) {
     const got = resolveModel(bad);
     assert.equal(got.model, DEFAULT_HELP_MODEL, bad);
     assert.equal(got.rejected, bad.trim(), bad);
@@ -1227,7 +1227,7 @@ test("the model is never taken from the request body", async () => {
     anthropic: { messages: { create: async (a) => { sent = a; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } },
     d: { helpModel: "claude-haiku-5-5" },
   });
-  await ask(d, { question: "hi", model: "claude-opus-5-5", helpModel: "claude-opus-5-5" });
+  await ask(d, { question: "hi", model: "claude-opus-5-6", helpModel: "claude-opus-5-6" });
   assert.equal(sent?.model, "claude-haiku-5-5", "the request body chose the model");
 });
 
@@ -1265,14 +1265,14 @@ test("the STORED tier WINS over the HELP_MODEL secret, and the ignored one is na
   // change nothing — which FR-17 renders as indistinguishable from working.
   const [got, lines] = await capturingConsoleError(() => sentModel({
     tables: seed({ help_settings: [{ id: true, model: "claude-haiku-5-5" }] }),
-    d: { helpModel: "claude-opus-5-5" },
+    d: { helpModel: "claude-opus-5-6" },
   }));
   assert.equal(got.model, "claude-haiku-5-5", "the secret overrode the stored tier");
 
   const hit = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } })
                    .find((o) => o && o.where === "model" && o.ignoredSecret);
   assert.ok(hit, "a secret that is not taking effect was not logged");
-  assert.equal(hit.ignoredSecret, "claude-opus-5-5");
+  assert.equal(hit.ignoredSecret, "claude-opus-5-6");
   assert.equal(hit.using, "claude-haiku-5-5");
 });
 
@@ -1362,9 +1362,9 @@ test("the stored tier is read FRESH on every ask, never cached in the isolate", 
   // A cached tier would take effect whenever the isolate happened to recycle, so
   // a broker who moved the switch and then asked would get the old one with
   // nothing saying so. One backing store, mutated between two asks.
-  const tables = seed({ help_settings: [{ id: true, model: "claude-opus-5-5" }] });
+  const tables = seed({ help_settings: [{ id: true, model: "claude-opus-5-6" }] });
   const first = await sentModel({ tables });
-  assert.equal(first.model, "claude-opus-5-5");
+  assert.equal(first.model, "claude-opus-5-6");
 
   tables.help_settings[0].model = "claude-haiku-5-5";
   const second = await sentModel({ tables });

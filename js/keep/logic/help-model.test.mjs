@@ -3,7 +3,7 @@
 //
 //   1. js/keep/logic/help-model.js                       what a broker may pick
 //   2. supabase/functions/help-ask/handler.ts            what may reach Anthropic
-//   3. supabase/migrations/…_help_settings.sql           what may be stored
+//   3. the help_settings migrations, last statement wins  what may be stored
 //
 // ⚠️ EVERY SOURCE IS COMMENT-STRIPPED AND THEN SCOPED TO THE DECLARATION THAT
 // OWNS THE PROPERTY, and both halves of that are load-bearing. CLAUDE.md records
@@ -14,7 +14,7 @@
 // REFUSED value as an allowed one.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   HELP_MODEL_CHOICES, DEFAULT_HELP_MODEL, isHelpModel, helpModelLabel,
   normaliseHelpModel, priceLine, PRICES_AS_AT,
@@ -92,22 +92,41 @@ function handlerIds() {
   return idsIn(r);
 }
 
-// ── 3. the column CHECK, scoped to the `model` column ─────────────────────────
-// `id boolean … check (id)` is a different constraint on the same table, so the
-// region is the create-table body and the match is anchored on `model in`.
+// ── 3. the column CHECK and default, as the migrations leave them ─────────────
+// The table is created by MIGRATION and changed by later files, so the LAST
+// statement wins: `migrations/` (applied, in version order), then `proposed/`
+// (not applied yet, so it runs after all of them).
+//
+// In the create-table file `id boolean … check (id)` is a different constraint on
+// the same table, so the region is the create-table body and the match is
+// anchored on `model in`. Later files are read only through the two ALTER
+// statements that can move the value, with whole-line comments removed first:
+// their headers spell out the inverse, which names the ids being replaced.
 function migrationTable() {
   return stripIn(region(read(MIGRATION), "create table if not exists public.help_settings", "(", "\n);", "migration"),
     ["--"], "migration");
 }
+function laterMigrations() {
+  const dir = (d) => readdirSync(new URL(d, import.meta.url)).filter((f) => f.endsWith(".sql")).sort().map((f) => d + f);
+  const files = [...dir("../../../supabase/migrations/"), ...dir("../../../supabase/proposed/")];
+  const at = files.indexOf(MIGRATION);
+  assert.notEqual(at, -1, "the migration that creates help_settings is gone");
+  return files.slice(at + 1).map((f) => read(f).replace(/^[ \t]*--.*$/gm, ""));
+}
+/** The last match of `re`'s first group across the later files, else `created`. */
+function lastOf(re, created) {
+  return laterMigrations().flatMap((sql) => [...sql.matchAll(re)].map((m) => m[1])).at(-1) ?? created;
+}
 function migrationIds() {
   const m = /check\s*\(\s*model\s+in\s*\(([^)]*)\)/i.exec(migrationTable());
   assert.ok(m, "the model CHECK constraint was not found in the create-table body");
-  return idsIn(m[1]);
+  return idsIn(lastOf(
+    /alter\s+table\s+public\.help_settings\s+add\s+constraint\s+\w+\s+check\s*\(\s*model\s+in\s*\(([^)]*)\)/gi, m[1]));
 }
 function migrationDefault() {
   const m = /model\s+text\s+not\s+null\s+default\s+'([^']+)'/i.exec(migrationTable());
   assert.ok(m, "the model column default was not found in the create-table body");
-  return m[1];
+  return lastOf(/alter\s+table\s+public\.help_settings\s+alter\s+column\s+model\s+set\s+default\s+'([^']+)'/gi, m[1]);
 }
 
 test("all three sources allow exactly the same ids, in the same order", () => {
@@ -161,7 +180,7 @@ test("isHelpModel accepts only the three, forgiving case and space", () => {
   // A DATE-SUFFIXED id is refused, for the reason handler.ts gives: it is the
   // most likely wrong value a human types and it is wrong in a way that looks
   // right.
-  for (const bad of ["", "   ", "claude-opus-5-5-20260101", "claude-opus-5", "opus", null, undefined, 5, {}, ["claude-opus-5-5"]]) {
+  for (const bad of ["", "   ", "claude-opus-5-6-20260101", "claude-opus-5-5", "claude-opus-5", "opus", null, undefined, 5, {}, ["claude-opus-5-6"]]) {
     assert.equal(isHelpModel(bad), false, `accepted ${JSON.stringify(bad)}`);
   }
 });
