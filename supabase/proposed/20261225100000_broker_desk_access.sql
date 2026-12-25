@@ -13,10 +13,12 @@
 --      them (SQL editor); no signed-in account can write either.
 --   2. private.broker_for(client) / private.underwriter_for(client): may the
 --      signed-in person act for this client? The one place that is decided.
---   3. A broker may READ the entities, assets and names of their brokerage's
---      clients, and their policies through public.desk_policies, which leaves
---      out the mortgagee and loan number (policies.interests) and shows only
---      the last four characters of the policy number.
+--   3. A broker may READ the entities and assets of their brokerage's clients.
+--      Names come through public.desk_clients (id and name, nothing else of the
+--      profile; an underwriter gets only the clients whose request was sent to
+--      them), and policies through public.desk_policies, which leaves out the
+--      mortgagee and loan number (policies.interests) and shows only the last
+--      four characters of the policy number.
 --   4. Requests, which any broker or underwriter could read and change by role
 --      alone, narrow to the brokerage. A request that has been decided can no
 --      longer be moved, and an underwriter sees one only once it is sent on.
@@ -49,8 +51,7 @@ create policy "brokerages select own" on public.brokerages for select to authent
 
 -- ── 2. Who may act for whom ──────────────────────────────────────────────────
 -- `private` is not an exposed schema, so these are not callable over the API.
--- SECURITY DEFINER because they read two profiles rows the caller cannot, and
--- because a policy on profiles that read profiles directly would recurse.
+-- SECURITY DEFINER because they read two profiles rows the caller cannot.
 create schema if not exists private;
 revoke all on schema private from public, anon;
 grant usage on schema private to authenticated;
@@ -80,8 +81,24 @@ grant execute on function private.broker_for(uuid) to authenticated;
 grant execute on function private.underwriter_for(uuid) to authenticated;
 
 -- ── 3. What a broker may read ────────────────────────────────────────────────
-create policy "profiles select clients" on public.profiles for select to authenticated
-  using (role = 'client' and (private.broker_for(id) or private.underwriter_for(id)));
+-- public.profiles gets no staff policy: a row policy cannot hide a column, and
+-- the row also holds the client's reminder settings and brokerage.
+create function private.desk_client_rows() returns table (id uuid, full_name text)
+language sql stable security definer set search_path = ''
+as $$
+  select c.id, c.full_name from public.profiles c
+  where private.broker_for(c.id)
+     or (private.underwriter_for(c.id) and exists (
+       select 1 from public.enhancement_requests r
+       where r.owner = c.id and r.status in ('underwriting', 'approved', 'declined')))
+$$;
+revoke all on function private.desk_client_rows() from public, anon;
+grant execute on function private.desk_client_rows() to authenticated;
+
+create view public.desk_clients with (security_invoker = true) as
+  select * from private.desk_client_rows();
+revoke all on public.desk_clients from anon, authenticated, service_role;
+grant select on public.desk_clients to authenticated;
 
 create policy "entities select broker" on public.entities for select to authenticated
   using (private.broker_for(owner));
@@ -144,8 +161,10 @@ commit;
 -- and request.jwt.claims set to each demo account in turn:
 --   broker       public.policies 0 rows; public.desk_policies = the demo client's
 --                policies, no `interests` column; assets = the demo client's
---   underwriter  assets 0 rows; requests only at underwriting, approved, declined
---   client       own rows unchanged; public.desk_policies 0 rows
+--   broker and underwriter  public.profiles = their own row only
+--   underwriter  assets 0 rows; requests only at underwriting, approved, declined;
+--                public.desk_clients only the clients of those requests
+--   client       own rows unchanged; public.desk_policies and desk_clients 0 rows
 -- Then get_advisors (security): no new WARN.
 -- Every client and staff account created later needs brokerage_id set with its
 -- profiles row (.main/SECURITY.md, Invite runbook). A profile with none sees and

@@ -388,7 +388,7 @@ async function loadTree(knownUser) {
   // (supabase/proposed/), it is simply not there: nothing shared, not a failure.
   if (STAFF.includes(profile.role)) {
     polRes = await allRows(() => supabase.from("desk_policies").select("*").order("renewal_date").order("id"));
-    if (polRes.error && ["PGRST205", "42P01"].includes(polRes.error.code)) polRes = { data: [], error: null };
+    if (notShared(polRes.error)) polRes = { data: [], error: null };
     if (polRes.error) console.warn("loadTree: desk_policies query failed —", polRes.error.message);
   }
   const entityRows = entRes.data || [];
@@ -512,10 +512,14 @@ export function getUser() { return cache ? cache.user : null; }
 const STAFF = ["broker", "underwriter"];
 export function isStaff() { return STAFF.includes(getUser()?.role); }
 
-// The clients this login may see, by name. Row policies decide who they are:
-// until brokers are given read access, the answer is an empty list.
+// A view a staff login reads through that supabase/proposed/ has not created
+// yet: nothing is shared, which is not a failure.
+const notShared = (error) => Boolean(error) && ["PGRST205", "42P01"].includes(error.code);
+
+// The clients this login may see, by name. The view decides who they are.
 export async function loadClients() {
-  const { data, error } = await allRows(() => supabase.from("profiles").select("id, full_name").eq("role", "client").order("full_name").order("id"));
+  const { data, error } = await allRows(() => supabase.from("desk_clients").select("id, full_name").order("full_name").order("id"));
+  if (notShared(error)) return { ok: true, clients: [] };
   if (error) { console.warn("loadClients failed —", error.message); return { ok: false, clients: [] }; }
   return { ok: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client", named: Boolean(c.full_name) })) };
 }
@@ -702,6 +706,28 @@ export async function addAsset({ entityId, type, name, meta, value }) {
   return { ok: true, id: data.id };
 }
 
+// Replace an asset's `attrs`. `change` builds the new value from the row as it is
+// now, not from the copy this page loaded, which can be hours old: the whole
+// column is written, so building on an old copy would undo what was saved since.
+// The update also names the value it was built from: when another tab saved in
+// between it matches no row, and the change is built again on the newer one.
+// Still no match after three tries is a failure, not a save.
+export async function saveAssetAttrs(assetId, change) {
+  for (let tries = 0; tries < 3; tries += 1) {
+    const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
+    if (read.error || !read.data) {
+      if (read.error) console.warn("saveAssetAttrs read failed —", read.error.message);
+      return { ok: false };
+    }
+    const attrs = change(read.data.attrs);
+    const { data, error } = await supabase.from("assets").update({ attrs })
+      .eq("id", assetId).eq("attrs", JSON.stringify(read.data.attrs)).select("id");
+    if (error) { console.warn("saveAssetAttrs failed —", error.message); return { ok: false }; }
+    if ((data || []).length) { invalidate(); return { ok: true, attrs }; }
+  }
+  return { ok: false };
+}
+
 // ── Policy enhancement requests ──────────────────────────────────────────────
 // A client asks the broker to add/increase coverage; the broker gives final
 // approval. Emails (to broker + client) fire at both steps via the
@@ -723,9 +749,18 @@ function adaptRequest(row) {
   };
 }
 
-export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context }) {
+//
+// `epoch` is `authEpoch()` from when the form was drawn. What it holds belongs to
+// that login, and the insert is made as whoever is signed in by now, so a login
+// that has changed sends nothing. The user is compared as well because another
+// tab's new session can be in storage before this tab hears of it. After this
+// check the row names the user, and the insert rule refuses any other login.
+export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context, epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
+  if (epoch !== loginEpoch || !loginKey || !loginKey.startsWith(`${user.id}:`)) {
+    return { ok: false, error: "Your sign-in changed, so this was not sent. Reload the page and try again." };
+  }
   const { data, error } = await supabase.from("enhancement_requests")
     .insert({
       owner: user.id, subject, message,

@@ -154,6 +154,7 @@ export async function renderKeepAsset(params, id) {
         entity ? el("div", { class: "k-facts" }, [el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name)])]) : null,
         el("div", { class: "k-facts" }, asset.facts.map((f) => el("span", { text: f })).concat(asset.value ? [el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })])] : [])),
       ]),
+      el("a", { class: "btn k-shop__cta", attrs: { href: `#/keep/shop/${asset.id}` } }, [icon("search", { size: 18 }), el("span", { text: "Shop this asset" })]),
     ]),
   ];
 

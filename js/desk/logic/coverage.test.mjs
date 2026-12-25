@@ -38,10 +38,11 @@ test("the next renewal is the soonest one still in force; an ended policy is cou
 });
 
 test("the stage is the furthest open request, and a decided one is not work", () => {
-  const req = (id, status, assetId = "a") => ({ id, status, assetId });
-  const [r] = board([car("a")], [req("1", "requested"), req("2", "underwriting"), req("3", "approved"), req("4", "underwriting", "other")]);
+  const req = (id, status, assetId = "a", owner = "c1") => ({ id, status, assetId, owner });
+  const [r] = board([car("a")], [req("1", "requested"), req("2", "broker_review"), req("3", "approved"), req("4", "underwriting", "other"),
+    req("5", "underwriting", "a", "another client")]);
   assert.equal(r.work.id, "2");
-  assert.equal(r.stage, "With underwriters");
+  assert.equal(r.stage, "Gathering details");
   const [none] = board([car("a")], [req("3", "declined")]);
   assert.equal(none.work, null);
   assert.equal(none.stage, "");
@@ -49,7 +50,7 @@ test("the stage is the furthest open request, and a decided one is not work", ()
 
 test("each count's filter returns exactly the rows it counted", () => {
   const rows = board([car("fine"), car("soon", { policies: [policy({ renewalInDays: 60 })] }), car("later", { policies: [policy({ renewalInDays: 61 })] }), car("gap", { held: [] })],
-    [{ id: "1", status: "requested", assetId: "fine" }]);
+    [{ id: "1", status: "requested", assetId: "fine", owner: "c1" }]);
   for (const f of BOARD_FILTERS) assert.equal(filterBoard(rows, { filter: f.key }).length, rows.filter(f.test).length, f.key);
   assert.deepEqual(order(filterBoard(rows, { filter: "renewals" })), ["soon"]);
   assert.deepEqual(order(filterBoard(rows, { filter: "working" })), ["fine"]);

@@ -6,6 +6,8 @@
 // appointment with it); the relationship is with a PERSON. So the network
 // status lives on the company and everything about appetite on the underwriter.
 
+import { RISK_TYPES, US_STATES, traitsFor } from "../../keep/logic/underwriting.js";
+
 const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
 
 // `rank` orders matches: someone the broker can bind with today comes first.
@@ -22,49 +24,27 @@ export function companyKind(company) { return own(COMPANY_KINDS, company && comp
 export const MARKET_NAMES = { standard: "Standard", surplus: "Surplus lines" };
 export function marketName(company) { return own(MARKET_NAMES, company && company.market) || ""; }
 
-// What makes a risk easier or harder to place, asked per asset type. The text
-// is the question's label; `out` and `good` complete a reason in the results.
+// What makes a risk easier or harder to place. The client answers the same
+// questions about their asset (TRAIT_ASKS, keep/logic/underwriting.js); `out`
+// and `good` complete a reason in the results.
 export const TRAITS = {
-  wildfire: { ask: "In a wildfire area", out: "Does not write wildfire areas", good: "Takes wildfire areas" },
-  coastal: { ask: "Near the coast", out: "Does not write near the coast", good: "Takes coastal property" },
-  vacant: { ask: "Empty for over 60 days", out: "Does not write empty buildings", good: "Takes empty buildings" },
-  "prior-losses": { ask: "Claims in the last 5 years", out: "Does not take past claims", good: "Works with past claims" },
-  bundle: { ask: "Home and car placed together", out: "Does not combine lines", good: "Prefers home and car together" },
-  sprinklered: { ask: "Has sprinklers", out: "", good: "Favours sprinklered buildings" },
-  cooking: { ask: "Commercial cooking on site", out: "Does not write commercial cooking", good: "Takes commercial cooking" },
-  "long-haul": { ask: "Drives over 200 miles from base", out: "Does not write long routes", good: "Takes long routes" },
-  "hired-drivers": { ask: "Uses hired drivers", out: "Does not take hired drivers", good: "Takes hired drivers" },
-  telematics: { ask: "Vehicles have driving trackers", out: "", good: "Favours tracked vehicles" },
-  charter: { ask: "Rented or chartered out", out: "Does not write charter use", good: "Takes charter use" },
-  "older-hull": { ask: "Hull over 20 years old", out: "Does not write older hulls", good: "Takes older hulls" },
-  "no-appraisal": { ask: "No recent appraisal", out: "Needs an appraisal first", good: "" },
-  safe: { ask: "Kept in a safe", out: "", good: "Favours items kept in a safe" },
+  wildfire: { out: "Does not write wildfire areas", good: "Takes wildfire areas" },
+  coastal: { out: "Does not write near the coast", good: "Takes coastal property" },
+  vacant: { out: "Does not write empty buildings", good: "Takes empty buildings" },
+  "prior-losses": { out: "Does not take past claims", good: "Works with past claims" },
+  bundle: { out: "Does not combine lines", good: "Prefers home and car together" },
+  sprinklered: { out: "", good: "Favours sprinklered buildings" },
+  cooking: { out: "Does not write commercial cooking", good: "Takes commercial cooking" },
+  "long-haul": { out: "Does not write long routes", good: "Takes long routes" },
+  "hired-drivers": { out: "Does not take hired drivers", good: "Takes hired drivers" },
+  telematics: { out: "", good: "Favours tracked vehicles" },
+  charter: { out: "Does not write charter use", good: "Takes charter use" },
+  "older-hull": { out: "Does not write older hulls", good: "Takes older hulls" },
+  "no-appraisal": { out: "Needs an appraisal first", good: "" },
+  safe: { out: "", good: "Favours items kept in a safe" },
 };
 
-const TRAITS_BY_TYPE = {
-  home: ["wildfire", "coastal", "vacant", "prior-losses", "bundle"],
-  auto: ["bundle", "prior-losses"],
-  watercraft: ["charter", "older-hull", "prior-losses"],
-  valuables: ["no-appraisal", "safe", "prior-losses"],
-  "commercial-space": ["cooking", "coastal", "wildfire", "vacant", "sprinklered", "prior-losses"],
-  "commercial-auto": ["long-haul", "hired-drivers", "telematics", "prior-losses"],
-  business: ["cooking", "sprinklered", "prior-losses"],
-  other: ["wildfire", "coastal", "vacant", "prior-losses"],
-};
-export const RISK_TYPES = Object.keys(TRAITS_BY_TYPE);
-export function traitsFor(type) { return own(TRAITS_BY_TYPE, type) || TRAITS_BY_TYPE.other; }
-
-export const US_STATES = [
-  ["AL", "Alabama"], ["AK", "Alaska"], ["AZ", "Arizona"], ["AR", "Arkansas"], ["CA", "California"], ["CO", "Colorado"],
-  ["CT", "Connecticut"], ["DE", "Delaware"], ["DC", "District of Columbia"], ["FL", "Florida"], ["GA", "Georgia"],
-  ["HI", "Hawaii"], ["ID", "Idaho"], ["IL", "Illinois"], ["IN", "Indiana"], ["IA", "Iowa"], ["KS", "Kansas"],
-  ["KY", "Kentucky"], ["LA", "Louisiana"], ["ME", "Maine"], ["MD", "Maryland"], ["MA", "Massachusetts"], ["MI", "Michigan"],
-  ["MN", "Minnesota"], ["MS", "Mississippi"], ["MO", "Missouri"], ["MT", "Montana"], ["NE", "Nebraska"], ["NV", "Nevada"],
-  ["NH", "New Hampshire"], ["NJ", "New Jersey"], ["NM", "New Mexico"], ["NY", "New York"], ["NC", "North Carolina"],
-  ["ND", "North Dakota"], ["OH", "Ohio"], ["OK", "Oklahoma"], ["OR", "Oregon"], ["PA", "Pennsylvania"], ["RI", "Rhode Island"],
-  ["SC", "South Carolina"], ["SD", "South Dakota"], ["TN", "Tennessee"], ["TX", "Texas"], ["UT", "Utah"], ["VT", "Vermont"],
-  ["VA", "Virginia"], ["WA", "Washington"], ["WV", "West Virginia"], ["WI", "Wisconsin"], ["WY", "Wyoming"],
-];
+export { RISK_TYPES, traitsFor, US_STATES };
 
 // Pair each underwriter with their company. One whose company is missing is
 // dropped: without it nobody can say whether they are in network.

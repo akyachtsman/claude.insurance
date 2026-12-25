@@ -7,3 +7,17 @@
 .k-check input { width: 20px; height: 20px; accent-color: var(--color-accent); }
 .k-sent { display: flex; gap: var(--space-3); padding: var(--space-4); background: var(--color-accent-light); border-radius: var(--radius-md); font: 600 15px/1.5 var(--font-sans); overflow-wrap: anywhere; }
 .k-sent .icon { flex: none; color: var(--color-accent); margin-top: 2px; }
+
+/* ── Shop this asset (views/shop-view.js) ─────────────────────────────────── */
+.k-shop__cta { flex: none; margin-left: auto; text-decoration: none; }
+@media (max-width: 760px) { .k-shop__cta { flex: 1 1 100%; margin-left: 0; justify-content: center; } }
+.k-shop__head { display: flex; align-items: flex-start; gap: var(--space-4); margin: var(--space-4) 0; }
+.k-shop__asked { border-radius: var(--radius-md); margin-bottom: var(--space-4); }
+.card.k-shop { display: grid; gap: var(--space-6); }
+.k-shop__fields { display: grid; gap: var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+/* The app bar is sticky; a field focused for its error must clear it. */
+.k-shop .input { scroll-margin-top: 160px; }
+@media (max-width: 620px) { .k-shop__fields { grid-template-columns: minmax(0, 1fr); } }
+.k-shop__set { border: 0; margin: 0; padding: 0; min-width: 0; }
+.k-shop__check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
+.k-shop__acts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
