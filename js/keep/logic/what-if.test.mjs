@@ -359,3 +359,39 @@ test("a policy whose endorsement excludes its own cover pays nothing", () => {
     assert.equal(pays(type, id, line, cover, part), 10000, part);
   }
 });
+
+test("a label with a word nobody knows is not used, and the amount is said to be unknown", () => {
+  const you = (type, id, line, coverages) => {
+    const a = { type, value: 500000, policies: [active({ line, coverages: coverages.map(([label, limit]) => ({ label, limit })) })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss: 100000 }).you;
+  };
+  const bop = "Business owner's policy (BOP)";
+  for (const [type, id, line, known, other] of [
+    ["home", "injury", "Homeowners (HO-3)", "Personal liability", "Dog liability"],
+    ["home", "fire", "Homeowners (HO-3)", "Dwelling", "Building ordinance or law"],
+    ["home", "theft", "Homeowners (HO-3)", "Personal property", "Personal property of others"],
+    ["home", "flood", "Flood (NFIP)", "Flood", "Flood debris removal"],
+    ["auto", "crash", "Personal auto", "Bodily injury liability", "Rideshare liability"],
+    ["auto", "damage", "Personal auto", "Collision", "Collision with animals"],
+    ["watercraft", "damage", "Watercraft", "Hull", "Boat trailer"],
+    ["watercraft", "injury", "Watercraft", "Watercraft liability", "Fuel spill liability"],
+    ["business", "injury", "General liability", "General liability", "Garage liability"],
+    ["business", "closed", bop, "Business income", "Dependent business income"],
+    ["business", "hack", bop, "Data breach", "Cyber extortion"],
+  ]) {
+    assert.equal(you(type, id, line, [[known, "Included"], [other, "$50,000"]]), null, `${other} beside ${known}: Included`);
+    assert.equal(you(type, id, line, [[other, "$50,000"], [known, "$100,000"]]), 0, `${known} after ${other}`);
+  }
+});
+
+test("actual cash value keeps the most it pays", () => {
+  const car = (limit, value) => {
+    const a = { type: "auto", value, policies: [active({ line: "Personal auto", coverages: [{ label: "Collision", limit }], deductibles: [["Collision", "$500"]] })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === "damage"), loss: 35000 });
+  };
+  const capped = car("Actual cash value, maximum $25,000", 40000);
+  assert.deepEqual([capped.pays, capped.you, capped.limitText], [25000, 10000, "Actual cash value, maximum $25,000"]);
+  assert.equal(car("ACV up to $60,000", 30000).pays, 30000);
+  assert.equal(car("ACV", 40000).pays, 34500);
+  assert.equal(car("ACV up to $25,000", null).pays, null);
+});

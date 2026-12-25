@@ -20,51 +20,63 @@ const carried = (c) => !NOT_COVERED.test(c.limit || "");
 // earthquake limit.
 const listing = (line, re) => (p) => line(p) && (p.coverages || []).some((c) => re.test(c.label || "") && carried(c));
 
-// The cover for hurting someone else, best row first. Uninsured motorist cover is
-// for the client's own injuries, and property damage is not an injury.
-const OTHERS_HURT = [/^(?!.*(insured motorist|\bUI?M\b)).*bodily.*(per|each) person/i, /^(?!.*(insured motorist|\bUI?M\b)).*bodily/i, /\bcsl\b|combined single/i, /^(?!.*(property damage|insured motorist)).*liability/i];
-// An aggregate is the most for the whole year, not for one claim.
-const NOT_PREMISES = "aggregate|cyber|breach|professional|errors|employ|pollution|liquor|auto|product|medical|fire|rented|umbrella|property damage";
-const PREMISES = [/^(?!.*aggregate).*(general liab|bodily)/i, new RegExp(`^(?!.*(${NOT_PREMISES})).*(each|per) occurrence`, "i"), new RegExp(`^(?!.*(${NOT_PREMISES})).*liab`, "i")];
-
-// Rows that share a word with the cover but are something else, such as "Building
-// ordinance", "Boat trailer" or "Bodily injury and property damage", are left out.
-const HOME_LIABILITY = [/personal liab|premises liab/i, /liab/i];
-const DWELLING = /^(?!.*(ordinance|extended|increased|liab)).*(dwelling|building)/i;
-const BELONGINGS = /personal property|contents|belongings/i;
-const HULL = [/^(?!.*liab).*hull/i, /^(?!.*(liab|trailer|tow|assist|boater)).*(physical|agreed|boat|vessel)/i];
-const BOAT_LIABILITY = [/^(?!.*(insured boat|pollution|spill)).*liab/i, /protection.{1,5}indemnity/i];
-// The deductible for a business's own liability, which often names property damage too.
-const PREMISES_DEDUCTIBLE = [/^(?!.*(professional|employ|pollution|liquor|auto)).*(general liab|bodily)/i, /^(?!.*(cyber|professional|employ|pollution|liquor|auto|property)).*liab/i];
 const cyberPolicy = (p) => /cyber/i.test(p.line || "");
-const PREMISES_PROPERTY = /^(?!.*(liab|property damage|bodily|rented|of others|ordinance)).*(property|contents|building)/i;
-const LOST_INCOME = /^(?!.*(contingent|dependent)).*(business income|interruption|loss of income)/i;
-
 const WIND = /wind|hail|hurricane/i;
-// Words that only frame an event's name: "Theft exclusion endorsement" is still about
-// all theft, and "Theft of jewelry" or "Cosmetic hail exclusion" about a part of it.
+
+// ── Reading labels ──────────────────────────────────────────────────────────
+// Labels are free text, and many share a word with a cover they are not: "Building
+// ordinance", "Dog liability", "Theft of jewelry". So a label counts only when EVERY
+// word in it is known: one of `names`, `also`, or a word that only frames a label. One
+// with any other word is not used, and the page says the amount isn't on file.
 const FRAME = "a declined rejected waived all and any by claim coverage cover covered damage each endorsement excluded excludes exclusion for from limit loss losses no not occurrence of on or per peril policy sub sublimit the to waiver".split(" ");
-// Does a cover, deductible or endorsement name the whole event: one of `names`,
-// and nothing beside it but `also` and the words above?
 const whole = (names, also = []) => ({
   test: (text) => {
     const words = String(text).toLowerCase().match(/[a-z]+/g) || [];
     return words.some((w) => names.includes(w)) && words.every((w) => names.includes(w) || also.includes(w) || FRAME.includes(w));
   },
 });
+const not = (re, label) => ({ test: (text) => !re.test(text) && label.test(text) });
+
 const FIRE = whole(["fire"], ["lightning"]);
 // On a business policy "Fire damage" is the liability for premises it rents, so only
 // a plain fire limit is the property's.
-const BUSINESS_FIRE = { test: (text) => FIRE.test(text) && !/damage/i.test(text) };
+const BUSINESS_FIRE = not(/damage/i, FIRE);
 const THEFT = whole(["theft", "burglary", "stolen"], ["personal", "property", "belongings", "contents"]);
 const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes"], ["hail", "hailstorm", "named", "storm", "tropical"]);
-const FLOOD = whole(["flood", "floods", "flooding"]);
-const QUAKE = whole(["earthquake", "earthquakes", "quake"], ["earth", "movement"]);
-const CYBER = whole(["cyber", "breach"], ["data", "liability", "security"]);
-const liabilityFor = (...kind) => whole(["liability", "bodily"], ["injury", "third", "party", ...kind]);
-const COLLISION = /^(?!.*(other than collision|insured motorist)).*collision/i;
-const NOT_COLLISION = /\bcomp\b|comprehensive|other than collision/i;
-const VEHICLE_DAMAGE = /^(?!.*(hired|liab)).*physical damage/i;
+const BUILDING_WORDS = ["dwelling", "building", "buildings", "structure"];
+const FLOOD = whole(["flood", "floods", "flooding"], BUILDING_WORDS);
+const QUAKE = whole(["earthquake", "earthquakes", "quake"], ["earth", "movement", ...BUILDING_WORDS]);
+const CYBER = whole(["cyber", "breach"], ["data", "liability", "security", "privacy", "network", "response", "incident"]);
+
+const DWELLING = whole(["dwelling", "building", "buildings"], ["home", "house", "main", "structure", "replacement", "cost", "value"]);
+const BELONGINGS = whole(["personal", "contents", "belongings"], ["property", "household", "replacement", "cost", "value"]);
+const PREMISES_PROPERTY = not(/property damage/i, whole(["building", "buildings", "property", "contents"], ["business", "commercial", "personal", "replacement", "cost", "value"]));
+const LOST_INCOME = whole(["income", "interruption"], ["business", "extra", "expense", "expenses"]);
+const HULL = [whole(["hull"], ["physical", "boat", "vessel", "watercraft", "agreed", "value", "machinery", "equipment", "motor", "engine"]),
+  whole(["physical", "agreed", "boat", "vessel", "watercraft"], ["value"])];
+const VEHICLE = ["auto", "automobile", "vehicle", "car"];
+const COLLISION = whole(["collision"], ["comprehensive", "comp", ...VEHICLE]);
+const NOT_COLLISION = whole(["comprehensive", "comp", "other"], ["than", "collision", "theft", ...VEHICLE]);
+const VEHICLE_DAMAGE = whole(["physical"], VEHICLE);
+
+// The cover for hurting someone else, best row first: for one person, then for bodily
+// injury, then liability of the `kind`. Property damage alone is not an injury, and an
+// aggregate is the most for the whole year, not for one claim.
+const liabilityFor = (...kind) => {
+  const also = ["injury", "third", "party", ...kind];
+  return [
+    not(/^(?!.*person)/i, whole(["bodily"], [...also, "liability", "person"])),
+    whole(["bodily"], [...also, "liability", "property", "person", "accident"]),
+    whole(["liability"], [...also, "accident", "csl", "combined", "single"]),
+    whole(["csl", "combined"], [...also, "single"]),
+    whole(["occurrence"], [...also, "aggregate"]),
+  ];
+};
+const anyOf = (labels) => ({ test: (text) => labels.some((l) => l.test(text)) });
+const HOME_LIABILITY = liabilityFor("personal", "premises", "home", "homeowners", "family");
+const OTHERS_HURT = liabilityFor("commercial", ...VEHICLE);
+const BOAT_LIABILITY = [...liabilityFor("watercraft", "boat", "vessel", "marine", "personal"), whole(["indemnity"], ["protection"])];
+const PREMISES = liabilityFor("general", "premises", "commercial", "public", "business");
 const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 
 // Per event: `line` picks the policies that respond, best first; `cover` finds
@@ -80,29 +92,29 @@ const EVENTS = {
   home: [
     { id: "fire", label: "A fire", line: [property], named: FIRE, cover: [FIRE, DWELLING], deductible: [FIRE, ALL_PERIL], share: 0.35 },
     { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: STORM, cover: [STORM, DWELLING], deductible: [/hurricane|wind|hail/i, ALL_PERIL], share: 0.25, wind: true },
-    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], named: FLOOD, cover: [/^(?!.*content).*flood/i, DWELLING], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
+    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, FLOOD)], named: FLOOD, cover: [FLOOD, DWELLING], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
     { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT, BELONGINGS], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
-    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], named: QUAKE, cover: [/quake/i, DWELLING], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
-    { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], named: liabilityFor("personal", "premises", "home"), cover: HOME_LIABILITY, deductible: HOME_LIABILITY, liability: true, start: 750000, max: 3000000 },
+    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, QUAKE)], named: QUAKE, cover: [QUAKE, DWELLING], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
+    { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], named: anyOf(HOME_LIABILITY), cover: HOME_LIABILITY, deductible: HOME_LIABILITY, liability: true, start: 750000, max: 3000000 },
   ],
   auto: [
-    { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], named: liabilityFor("auto", "automobile", "vehicle", "commercial"), cover: OTHERS_HURT, deductible: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
-    { id: "damage", label: "It is damaged in a crash", line: [vehicle], named: whole(["collision"], ["auto", "vehicle"]), cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 0.4, start: 15000, max: 80000 },
-    { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], named: whole(["comprehensive", "comp", "theft"], ["auto", "vehicle"]), cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 1, start: 30000, max: 80000 },
+    { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], named: anyOf(OTHERS_HURT), cover: OTHERS_HURT, deductible: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
+    { id: "damage", label: "It is damaged in a crash", line: [vehicle], named: COLLISION, cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 0.4, start: 15000, max: 80000 },
+    { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], named: whole(["comprehensive", "comp", "theft"], VEHICLE), cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 1, start: 30000, max: 80000 },
   ],
   watercraft: [
-    { id: "damage", label: "It is damaged or sinks", line: [isLine("watercraft")], named: whole(["hull"], ["physical", "boat", "vessel"]), cover: HULL, deductible: [/hull|physical/i, ALL_PERIL], share: 0.5, start: 40000, max: 200000, why: "Most home policies cover a boat for very little, if at all." },
-    { id: "injury", label: "Someone is hurt on the water", line: [isLine("watercraft")], named: liabilityFor("watercraft", "boat", "vessel", "marine", "personal"), cover: BOAT_LIABILITY, deductible: BOAT_LIABILITY, liability: true, start: 500000, max: 3000000 },
+    { id: "damage", label: "It is damaged or sinks", line: [isLine("watercraft")], named: HULL[0], cover: HULL, deductible: [/hull|physical/i, ALL_PERIL], share: 0.5, start: 40000, max: 200000, why: "Most home policies cover a boat for very little, if at all." },
+    { id: "injury", label: "Someone is hurt on the water", line: [isLine("watercraft")], named: anyOf(BOAT_LIABILITY), cover: BOAT_LIABILITY, deductible: BOAT_LIABILITY, liability: true, start: 500000, max: 3000000 },
   ],
   valuables: [
     { id: "stolen", label: "They are lost or stolen", line: [isLine("valuables")], named: THEFT, every: true, deductible: [THEFT, ALL_PERIL], share: 1, start: 10000, max: 100000, why: "Home policies often stop at a few thousand dollars for jewelry and collectibles." },
   ],
   business: [
     { id: "fire", label: "A fire damages the premises", line: [business], named: BUSINESS_FIRE, cover: [BUSINESS_FIRE, PREMISES_PROPERTY], deductible: [BUSINESS_FIRE, ALL_PERIL], start: 150000, max: 1000000 },
-    { id: "injury", label: "A customer is hurt and sues", line: [business], named: liabilityFor("general", "premises", "commercial", "public"), cover: PREMISES, deductible: PREMISES_DEDUCTIBLE, plain: [isLine("liability"), /^(deductible|self.insured|retention|(per|each|any one) (claim|occurrence))/i], liability: true, start: 750000, max: 4000000 },
-    { id: "closed", label: "The business has to close for months", line: [business], named: whole(["income", "interruption"], ["business"]), cover: LOST_INCOME, deductible: [LOST_INCOME, /waiting/i], start: 60000, max: 500000 },
+    { id: "injury", label: "A customer is hurt and sues", line: [business], named: anyOf(PREMISES), cover: PREMISES, deductible: PREMISES, plain: [isLine("liability"), /^(deductible|self.insured|retention|(per|each|any one) (claim|occurrence))/i], liability: true, start: 750000, max: 4000000 },
+    { id: "closed", label: "The business has to close for months", line: [business], named: LOST_INCOME, cover: LOST_INCOME, deductible: [LOST_INCOME, /waiting/i], start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
-    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, /cyber|data breach/i)], named: CYBER, cover: /cyber|breach/i, any: cyberPolicy, deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
+    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, CYBER)], named: CYBER, cover: CYBER, any: cyberPolicy, deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
 EVENTS["commercial-auto"] = EVENTS.auto;
@@ -227,11 +239,11 @@ function umbrellaReaches(policy, asset) {
 
 // The umbrella's limit for this kind of asset, or else its general one. Not the part
 // of each loss it leaves to the client, the most for a year, or another kind's limit.
-const ONE_KIND = /home|residen|rental|auto|vehicle|motor|watercraft|boat|vessel|marine|employ|professional/i;
+const GENERAL = anyOf([whole(["umbrella", "excess", "liability"], ["personal", "commercial", "general", "bodily", "injury", "property", "combined", "single"]), ...liabilityFor("personal", "commercial", "general", "umbrella", "excess")]);
 function umbrellaLimit(policy, asset) {
-  const rows = (policy.coverages || []).filter((c) => !/retention|retained|deductible|motorist/i.test(c.label || "") && !/^(?!.*occurrence).*aggregate/i.test(c.label || ""));
+  const rows = policy.coverages || [];
   const own = rows.filter((c) => ofKind(asset.type).test(c.label || "") && carried(c) && !included(c));
-  const general = rows.filter((c) => !ONE_KIND.test(c.label || ""));
+  const general = rows.filter((c) => GENERAL.test(c.label || ""));
   const row = own.length ? own.find((c) => firstAmount(c.limit)) : general.find((c) => firstAmount(c.limit));
   return row ? firstAmount(row.limit) : null;
 }
@@ -258,8 +270,9 @@ export function whatIf({ asset, entity, event, loss }) {
       limitText = String(row.limit || "");
       limit = firstAmount(limitText);
       if (/acv|actual cash/i.test(limitText)) {
-        limitText = "Actual cash value";
-        limit = asset.value > 0 ? asset.value : null;
+        // An amount beside it is the most it pays, however much the asset is worth.
+        if (limit == null) limitText = "Actual cash value";
+        limit = asset.value > 0 ? Math.min(asset.value, limit == null ? Infinity : limit) : null;
         note = "This pays what the vehicle is worth on the day, after wear and age.";
       }
     }
