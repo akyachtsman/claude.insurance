@@ -270,7 +270,7 @@ export function analyzeAsset(asset, settings, around = []) {
         // An ADVISORY need is not a gap. rules.js flags the flood need raised
         // from "unsure" flood risk as advisory ("It's worth checking your flood
         // risk"); scoring it "gap" put it in the red alert treatment, the
-        // k-banner--gap banner, the landing "Coverage gaps" tile and the
+        // asset page's missing-cover panel, the landing "Coverage gaps" tile and the
         // per-entity "Open gaps" metric, identical to a genuinely missing core
         // coverage. The home profile has no "no" path for flood risk (an asset
         // with attrs:{} yields "unsure") and `held` is broker-written only, so

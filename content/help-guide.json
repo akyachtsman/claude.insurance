@@ -5,7 +5,7 @@
       "title": "Your home screen",
       "route": "#/keep",
       "nav": "The Keep \u2192 home",
-      "body": "The first screen after you sign in. It shows renewals coming up in the next 60 days, at-a-glance totals for your entities, assets and policies, and the status of any requests you have open.",
+      "body": "The first screen after you sign in. It opens with what needs your attention: cover that has lapsed or expires soon, assets with no cover or with gaps, limits that are too low, and renewals in the next 60 days. Below that are the status of any requests you have open and totals for your entities, assets and policies. Tap any of them to open it.",
       "ask": "What's on my home screen?"
     },
     {
@@ -53,7 +53,7 @@
       "title": "An asset's detail",
       "route": "#/keep/assets",
       "nav": "Assets \u2192 open one",
-      "body": "Everything about one asset: its value and depreciation schedule, the policies covering it, and a coverage analysis showing gaps against what we would expect for that asset type.",
+      "body": "Everything about one asset. It opens with any cover that is missing, each with a button to request it, then shows the policies on file, a check of the cover in place, and the value and depreciation schedule.",
       "ask": "How do I check one asset?"
     },
     {
