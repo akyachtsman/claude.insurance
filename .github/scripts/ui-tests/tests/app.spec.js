@@ -5302,24 +5302,24 @@ test('S35: the app bar search is the house type-ahead list: roles, keys, pick', 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// S36 — the Keep on a phone: nothing sideways, tables become cards, icons draw
+// S40 — the Keep on a phone: nothing sideways, tables become cards, icons draw
 // ─────────────────────────────────────────────────────────────────────────────
 // The home page scrolled 78px sideways at 390px, but only for a client with a
 // request in progress, which no fixture had. The icon half is a computed-style
 // check on purpose: an icon with no stroke of its own renders as a black shape,
 // or as nothing, and raises no error anywhere.
-const S36_REQUESTS = [
+const S40_REQUESTS = [
   { id: 'r1', owner: KEEP_USERS.a.uid, policy_id: null, asset_id: null, entity_id: null, status: 'underwriting',
     subject: 'Increase the general liability limit on the harbour cafe and add the landlord',
     message: 'The landlord asks for a higher aggregate.', context: 'Harbour House', created_at: dayOffset(-3), approved_at: null },
 ];
 
-test('S36: on a phone nothing scrolls sideways, tables are cards, and icons draw', async ({ page, renderWitness }) => {
+test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
   await page.setViewportSize({ width: 390, height: 844 });
-  await seedKeepSession(page, 'a', { policies: S28_POLICIES, requests: S36_REQUESTS });
+  await seedKeepSession(page, 'a', { policies: S28_POLICIES, requests: S40_REQUESTS });
 
   const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   for (const [route, ready] of [
