@@ -21,7 +21,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 ## Model
 - **Auth:** Supabase Auth, broker invite + password. RLS keys on `auth.uid()`. The password form opens
   only from an emailed link (`setupFlag` in `js/supabase.js`), never for a session alone; the reset form
-  gives one reply whether or not the account exists.
+  gives one reply whether or not the account exists (a repeat within Supabase's per-address wait can still answer differently).
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
   read-only to clients (broker-written, the system of record).
 - **Keys:** the publishable key ships in the browser (RLS is the guard). The `service_role` key is

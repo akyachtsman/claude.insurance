@@ -179,11 +179,12 @@ function announceLogin(key) {
 // called them; the client broadcasts auth changes to the others over a
 // BroadcastChannel. Without this, signing out and back into the shared account in
 // a second tab left the first tab holding a stale epoch AND still displaying the
-// previous person's answer. `TOKEN_REFRESHED` and `INITIAL_SESSION` are excluded
-// outright; everything else is compared, so a refocus announcing the same login
-// is a no-op.
+// previous person's answer. A `TOKEN_REFRESHED` for the same person is skipped;
+// for a different one it is compared like the rest, because an emailed link with
+// an aged access token signs in through a refresh. A refocus announcing the same
+// login is a no-op.
 supabase.auth.onAuthStateChange((event, session) => {
-  if (event === "TOKEN_REFRESHED") return;
+  if (event === "TOKEN_REFRESHED" && (!loginKey || (session && loginKey.startsWith(`${session.user.id}:`)))) return;
   const next = loginKeyOf(session);
   if (next === loginKey) return;
 
