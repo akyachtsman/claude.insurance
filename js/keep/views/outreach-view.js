@@ -1,6 +1,6 @@
 // keep/views/outreach-view.js — what the broker's outreach shows a client: the
 // Coverage review (#/keep/review), the industry Updates (#/keep/updates), and
-// the notice about both on the home page. The rules live in logic/standards.js
+// the latest update on the home page. The rules live in logic/standards.js
 // and logic/briefings.js.
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
@@ -10,7 +10,7 @@ import { assetMeta } from "../logic/asset-meta.js";
 import { issueDate, issuesFor } from "../logic/briefings.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities, standardRows } from "../logic/standards.js";
-import { BROKER_NAME, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, statTile } from "./shell.js";
+import { BROKER_NAME, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, statTile } from "./shell.js";
 
 const GROUPS = {
   missing: { pill: "pill-danger", label: "Missing cover" },
@@ -163,26 +163,23 @@ export async function renderKeepUpdates() {
   ].filter(Boolean), { read: true }));
 }
 
-// The home page's notice: how many things to review, then the latest update. The
-// update row is added when its file arrives, so the page never waits for it.
-export function outreachNotice(settings) {
-  const row = (href, ic, cls, line, sub) => el("a", { class: `k-rb ${cls}`, attrs: { href } }, [
-    el("span", { class: "k-rb__ic" }, [icon(ic, { size: 18 })]),
-    el("div", { class: "k-rb__main" }, [el("div", { class: "k-rb__line", text: line }), el("div", { class: "k-rb__sub", text: sub })]),
-    icon("arrow-right", { size: 18 }),
-  ]);
-  const { totals } = reviewEntities(getEntities(), settings);
-  const n = totals.missing + totals.fix;
-  const [cls, line, sub] = recordsFailed() ? ["k-rb--med", "Your cover couldn't be checked", "Your records didn't load. Please reload the page."]
-    : n ? ["k-rb--med", `${n} thing${n === 1 ? "" : "s"} to review in your coverage`, "See what is missing or needs fixing"]
-      : totals.met < totals.assets ? ["k-rb--low", "Nothing to fix in the assets we checked", "Some assets have no standard to check against"]
-        : ["k-rb--low", "No gaps found in your coverage", "See your coverage review"];
-  const box = el("section", { class: "k-outreach", attrs: { "aria-label": "Coverage review and updates" } }, [
-    totals.assets || recordsFailed() ? row("#/keep/review", "clipboard", cls, line, sub) : null,
-  ]);
+// The home page's latest update. Hidden until its file arrives, so the page never
+// waits for it, and last on the page, so nothing moves when it does.
+export function latestUpdate() {
+  const box = el("div", { class: "k-latest" });
+  box.hidden = true;
   getBriefings().then((data) => {
     const [latest] = issuesFor(data, getEntities().flatMap((e) => e.assets));
-    if (latest) box.appendChild(row("#/keep/updates", "book", "k-rb--low", latest.title, latest.mine.length ? latest.mine[0].title : "What is changing in insurance"));
+    if (!latest) return;
+    box.append(reportCard("book", "Insurance updates", el("a", { class: "k-report__count", attrs: { href: "#/keep/updates" }, text: "Read all →" }), [
+      el("a", { class: "k-att", attrs: { href: "#/keep/updates" } }, [
+        el("span", { class: "k-att__main" }, [
+          el("span", { class: "k-att__t", text: latest.mine.length ? latest.mine[0].title : "What is changing in insurance" }),
+          el("span", { class: "k-att__s", text: latest.title }),
+        ]),
+      ]),
+    ]));
+    box.hidden = false;
   }).catch((e) => console.warn("updates failed to load —", e.message));
   return box;
 }

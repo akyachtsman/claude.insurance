@@ -37,7 +37,7 @@ coverage analysis. Reads and writes live Supabase under RLS through `js/supabase
 Auth login gate. Reachable by URL, unlinked from the public nav. A demo ribbon marks the seeded
 demo account. Styles: `css/keep.css` (`k-` prefixed).
 - `js/keep/views/` (rendering):
-  - `keep.js` — entry: login, landing/home (renewals report + at-a-glance boxes), documents,
+  - `keep.js` — entry: login, landing/home (`logic/attention.js` decides "Needs your attention"), documents,
     account, security (incl. the broker model-tier card), add-entity.
   - `entities.js` — My Entities list/cards/map, entity detail, card drag-reorder.
   - `assets.js` — assets table, asset detail, add-asset.
@@ -45,7 +45,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
   - `shell.js` — shared chrome: app frame, header menus, search, back-nav, doc download,
     formatters, `KEEP_NAV`, `originRoute()`, `BACK_ELIGIBLE`.
   - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.
-  - `outreach-view.js` — Coverage review, insurance updates, and the home page's notice of both
+  - `outreach-view.js` — Coverage review, insurance updates, and the home page's latest update
     (clients only).
   - `access.js` — password reset by email and "Choose your password"; both render before the guard.
     `supabase.js` takes an emailed link's tokens out of the hash before `main.js` runs and signs in with them.

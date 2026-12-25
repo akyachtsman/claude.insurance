@@ -9,10 +9,12 @@ import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
   ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests,
-  getHelpModel, setHelpModel,
+  getHelpModel, setHelpModel, recordsFailed,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
-import { renewalBand, renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
+import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
+import { attentionItems } from "../logic/attention.js";
+import { assetMeta } from "../logic/asset-meta.js";
 import { statusDisplay, stageInfo, isPending } from "../logic/requests.js";
 import { docName } from "../logic/docfile.js";
 import { OWNERSHIP_ROLES, totalStake, validateOwnership, stakeLabel } from "../logic/ownership.js";
@@ -22,8 +24,8 @@ import { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderK
 export { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity };
 export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.js";
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
-import { outreachNotice } from "./outreach-view.js";
-import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, dateShort, expiryBadge, signOutButton, sortableTable, statTile, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
+import { latestUpdate } from "./outreach-view.js";
+import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
 
@@ -100,14 +102,6 @@ export function renderKeepLogin(audience) {
 }
 
 // Renewal urgency band → display treatment (colour escalates as the date nears).
-const RENEWAL_STYLE = {
-  lapsed:   { cls: "k-rb--crit", word: "Lapsed" },
-  urgent:   { cls: "k-rb--crit", word: "Due now" },
-  week:     { cls: "k-rb--high", word: "This week" },
-  soon:     { cls: "k-rb--med",  word: "This month" },
-  upcoming: { cls: "k-rb--low",  word: "Upcoming" },
-};
-
 // Every policy across the user's entities, with its asset/entity context.
 function collectPolicies() {
   return policyRows(getEntities());
@@ -121,10 +115,7 @@ const POLICY_COLUMN = { label: "Policy", get: (r) => r.policy.line, cell: (r) =>
   el("div", { class: "k-imuted", text: r.policy.number || "" }),
 ] };
 
-// Landing — welcome + "what would you like to do?" + a renewals report and
-// at-a-glance boxes. The home of the Keep (#/keep).
-// Compact "Request status" window for the landing page — pending requests with
-// their live stage. Links through to the full My requests list.
+// Requests in progress, with their live stage. Links through to the full list.
 function pendingRequestsReport(requests, role) {
   const pending = requests.filter((r) => isPending(r.status));
   const HEAD = { broker: "Requests to action", underwriter: "Underwriting queue", client: "Request status" };
@@ -153,18 +144,66 @@ function pendingRequestsReport(requests, role) {
     rows);
 }
 
-// One of the home page's two report panels: an icon and heading, a count (a
-// link or a plain label), and its rows.
-function reportCard(iconName, title, count, rows) {
-  return el("section", { class: "k-report" }, [
-    el("div", { class: "k-report__h" }, [
-      el("h2", {}, [icon(iconName, { size: 18 }), el("span", { text: title })]),
-      count,
+// One row of "Needs your attention": what it is, what it covers or is missing,
+// and one status, linking to the page where it can be dealt with.
+function attentionRow({ policy, asset, gaps, title, kind }) {
+  const tag = (cls, text) => el("span", { class: `k-exp ${cls}` }, [icon("alert", { size: 14 }), el("span", { text })]);
+  const status = kind === "confirm" ? tag("k-exp--warn", "Confirm renewal")
+    : policy ? expiryBadge(policy)
+    : kind === "uninsured" ? tag("k-exp--exp", "Not insured")
+    : kind === "limit" ? tag("k-exp--warn", "Needs fixing")
+    : tag("k-exp--warn", `${gaps.length} gap${gaps.length === 1 ? "" : "s"}`);
+  return el("a", { class: "k-att", attrs: { href: policy ? `#/keep/policy/${policy.id}` : `#/keep/asset/${asset.id}` } }, [
+    el("span", { class: "k-att__ic" }, [icon(policy ? policy.icon : assetMeta(asset.type).icon, { size: 20 })]),
+    el("span", { class: "k-att__main" }, [
+      el("span", { class: "k-att__t", text: policy ? policy.line : asset.name }),
+      el("span", { class: "k-att__s", text: policy ? asset.name : title || `Missing ${gaps.join(", ")}` }),
     ]),
-    el("div", { class: "k-report__list" }, rows),
+    status,
   ]);
 }
 
+const ATTENTION_SHOWN = 6;
+
+// The home page's first list. Past ATTENTION_SHOWN rows the rest wait behind a
+// button, so a long list can't push the client's requests off the screen.
+function attentionReport(entities, settings, role) {
+  // A failed read is not an empty portfolio, and must not read as all clear.
+  if (recordsFailed()) {
+    return reportCard("bell", "Needs your attention", null,
+      [el("div", { class: "k-report__empty", text: "Your records couldn't be loaded, so your cover can't be checked. Please reload the page." })]);
+  }
+  const items = attentionItems(entities, settings);
+  const review = role === "client" ? el("a", { class: "k-report__count", attrs: { href: "#/keep/review" }, text: "Coverage review →" }) : null;
+  if (!entities.length) {
+    return reportCard("bell", "Needs your attention", null, [
+      el("div", { class: "k-report__empty" }, [
+        el("p", { text: "Nothing is on file yet. Start with the person, business or trust you want to protect." }),
+        el("a", { class: "btn btn-primary", attrs: { href: "#/keep/add-entity" } }, [icon("plus", { size: 18 }), el("span", { text: "Add entity" })]),
+      ]),
+    ]);
+  }
+  if (!items.length) {
+    return reportCard("check", "Needs your attention", review,
+      [el("div", { class: "k-report__empty", text: "Nothing right now. No lapsed cover, no gaps, and no renewals in the next 60 days." })]);
+  }
+  const rows = items.map(attentionRow);
+  const rest = rows.slice(ATTENTION_SHOWN);
+  rest.forEach((r) => { r.hidden = true; });
+  if (rest.length) {
+    const more = el("button", { class: "btn btn--block", attrs: { type: "button" }, text: `Show ${rest.length} more` });
+    more.addEventListener("click", () => {
+      rest.forEach((r) => { r.hidden = false; });
+      more.remove();
+      rest[0].focus();
+    });
+    rows.push(more);
+  }
+  return reportCard("bell", "Needs your attention",
+    review || el("span", { class: "k-report__count", text: `${items.length} item${items.length === 1 ? "" : "s"}` }), rows);
+}
+
+// Home (#/keep): what needs the client, then their requests, then the totals.
 export async function renderKeepLanding() {
   const current = renderGuard();
   // Independent reads, so they go out together rather than one after the other.
@@ -173,87 +212,44 @@ export async function renderKeepLanding() {
   const user = getUser();
   const first = user.name.split(" ")[0];
   const role = user.role || "client";
-  // Staff see their own queue here, not a client's coverage review.
-  const notice = role === "client" ? outreachNotice(settings) : null;
   const entities = getEntities();
-  const rows = collectPolicies();
 
-  // Aggregate at-a-glance numbers.
   let assets = 0, gaps = 0, insured = 0;
   for (const e of entities) {
     const sum = entitySummary(e, settings);
     assets += sum.assets; gaps += sum.gaps;
     for (const a of e.assets) insured += a.value || 0;
   }
-  // ⚠️ "Active policies" and "Lapsed" read `renewalCounts`, the same counts the
-  // Policies page shows. They were the fifth and sixth readers of this fact, and
-  // the 2026-10-14 badge fix missed both: a cancelled policy read "Cancelled" on
-  // the Policies, policy and asset pages while still counted as active here, and
-  // `lapsed` tested `renewalInDays < 0` without ever consulting `status`. Both
-  // then went through `policyKind` inline; they now share the one count.
-  const counts = renewalCounts(rows.map((r) => r.policy));
-  const policies = counts.active, lapsed = counts.lapsed;
-
-  // Renewals inside the 60-day window, soonest first.
-  const renewals = rows
-    .map((r) => ({ ...r, band: renewalBand(r.policy.renewalInDays) }))
-    .filter((r) => r.band)
-    .sort((a, b) => a.policy.renewalInDays - b.policy.renewalInDays);
-
-  const renewalRows = renewals.length
-    ? renewals.map(({ policy, asset, band }) => {
-        const st = RENEWAL_STYLE[band];
-        const d = policy.renewalInDays;
-        const when = d < 0 ? `Lapsed ${dateShort(d)}`
-          : d === 0 ? "Due today"
-          : `${d} day${d === 1 ? "" : "s"} · ${dateShort(d)}`;
-        return el("a", { class: `k-rb ${st.cls}`, attrs: { href: `#/keep/policy/${policy.id}` } }, [
-          el("span", { class: "k-rb__ic" }, [icon(policy.icon, { size: 18 })]),
-          el("div", { class: "k-rb__main" }, [
-            el("div", { class: "k-rb__line", text: policy.line }),
-            el("div", { class: "k-rb__sub", text: asset.name }),
-          ]),
-          el("div", { class: "k-rb__r" }, [
-            el("span", { class: "k-rb__tag", text: st.word }),
-            el("span", { class: "k-rb__when", text: when }),
-          ]),
-        ]);
-      })
-    : [el("div", { class: "k-report__empty", text: "No renewals in the next 60 days — you're all set." })];
+  // "Active policies" and "Lapsed" read `renewalCounts`, the counts the Policies
+  // page shows. Never test a renewal date here: a cancelled policy has one too.
+  const counts = renewalCounts(collectPolicies().map((r) => r.policy));
 
   const view = page("home", [
-    // Home carries one too, and it is the debatable one: this is the Keep's root,
-    // so "back" here is not a step up a hierarchy. It is in because `home` is a
-    // CREDITED HELP TOPIC — a client who asks "what's on my home screen?", follows
-    // the credit and wants to return to the answer had no in-app route back.
-    // `originBackRow()` renders nothing on a fresh load or a deep link. It DOES
-    // render after a lateral app-bar tab switch, which is what the origin-aware
-    // standard asks for and is how `#/keep/list` has always behaved — see
-    // `originRoute()` in shell.js for the routes it refuses to point at.
+    // Help credits this page as a topic, so a reader who follows the credit needs
+    // the way back. Draws nothing otherwise: see `originRoute()` in shell.js.
     originBackRow(),
     el("section", { class: "k-welcome" }, [
       el("h1", { class: "k-welcome__h", text: `Welcome back, ${first}` }),
       el("p", { class: "k-welcome__p", text: "What would you like to accomplish today?" }),
       landingCommand(),
     ]),
-    notice,
-    el("section", {}, [
-      el("div", { class: "k-lbl", text: "At a glance" }),
-      el("div", { class: "k-stats" }, [
-        statTile("Entities", entities.length),
-        statTile("Assets", assets),
-        statTile("Active policies", policies),
-        statTile("Coverage gaps", gaps, gaps ? "review recommended" : "none open"),
-        statTile("Total asset value", money(insured) || "$0"),
-        statTile("Lapsed", lapsed, lapsed ? "action needed" : "none"),
-      ]),
-    ]),
     el("div", { class: "k-home-cols" }, [
-      reportCard("bell", "Renewals coming up",
-        el("span", { class: "k-report__count", text: renewals.length ? `${renewals.length} within 60 days` : "All clear" }),
-        renewalRows),
+      attentionReport(entities, settings, role),
       pendingRequestsReport(requests, role),
     ]),
+    el("section", {}, [
+      el("h2", { class: "k-lbl", text: "At a glance" }),
+      el("div", { class: "k-stats" }, [
+        statTile("Entities", entities.length, null, "#/keep/list"),
+        statTile("Assets", assets, null, "#/keep/assets"),
+        statTile("Total asset value", money(insured) || "$0", null, "#/keep/assets"),
+        statTile("Active policies", counts.active, null, "#/keep/insurance"),
+        statTile("Lapsed", counts.lapsed, counts.lapsed ? "action needed" : "none", "#/keep/insurance"),
+        statTile("Coverage gaps", gaps, gaps ? "review recommended" : "none open", role === "client" ? "#/keep/review" : "#/keep/assets"),
+      ]),
+    ]),
+    // Staff see their own queue here, not a client's updates.
+    role === "client" ? latestUpdate() : null,
   ]);
   mount(view);
 }

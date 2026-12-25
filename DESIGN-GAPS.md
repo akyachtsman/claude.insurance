@@ -29,7 +29,7 @@ the house colours.
 
 - App chrome (app bar, compact nav and account menus, search, back links, demo ribbon): `js/keep/views/shell.js`, `css/keep.css`
 - Login: `js/keep/views/keep.js`, `css/keep.css`
-- Home (welcome, command box, at a glance, renewals, request status): `js/keep/views/keep.js`, `css/keep.css`
+- Home (welcome, command box, needs your attention, request status, at a glance): `js/keep/views/keep.js`, `css/keep.css`
 - Entities (list, cards, relationships map) and entity detail: `js/keep/views/entities.js`, `js/keep/views/relmap-view.js`, `css/keep.css`
 - Add entity: `js/keep/views/keep.js`, `css/keep.css`
 - Assets table, asset detail and add asset: `js/keep/views/assets.js`, `css/keep.css`
