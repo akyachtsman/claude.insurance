@@ -51,13 +51,16 @@ Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `not
 - Dedup: `public.claim_notification(uuid, text)` (SECURITY DEFINER, `search_path` pinned, EXECUTE
   `service_role` only) runs `insert … select … where <status matches> on conflict do nothing
   returning` into `enhancement_notifications`, keyed `(request_id, event)`: one statement, no race.
-- Order: return before claiming when `RESEND_API_KEY` is unset; take the claim before any
+- Email goes over SMTP on port 465 (Edge Functions cannot use 25 or 587) from the mailbox in
+  `SMTP_USER` / `SMTP_PASS`, to `BROKER_EMAIL` and the client. Optional: `SMTP_HOST` (default Gmail)
+  and `FROM_EMAIL`. A move to a verified domain is a change of these secrets, not of code.
+- Order: return before claiming when the mailbox is unset; take the claim before any
   `sendEmail`. A configured-but-erroring provider leaves the claim taken with nothing delivered
   (logged `where: "requested_send"`); there is no un-stamp, because one reopens unbounded resends.
 - The `row.status` pre-check is for the error message only; the claim is the gate. The vestigial
   `requested_notified_at`/`approved_notified_at` are never selected.
 - The `requested` email must not be sent once the request has moved on (`bad_stage` refusal).
-- Whether `RESEND_API_KEY`, `BROKER_EMAIL` and `FROM_EMAIL` are set is unknown; with no key the
+- A session cannot read whether these secrets are set; with no mailbox the
   function answers 200 `{sent:false, reason:"no_provider_key"}`, so a 200 is not proof of mail.
 
 ## The deploy header and `privilege.test.mjs`

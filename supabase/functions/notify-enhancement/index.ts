@@ -74,13 +74,15 @@
 // an email was attempted, let alone delivered (a configured-but-erroring
 // provider leaves a claim with nothing sent, logged as `*_send`).
 //
-// Email is sent via Resend. Secrets (set in the Supabase dashboard):
-//   RESEND_API_KEY  — provider API key (required for email to actually send)
-//   BROKER_EMAIL    — where broker notifications go
-//   FROM_EMAIL      — verified sender, e.g. "The Keep <keep@yourdomain>"
+// Email is sent over SMTP from a mailbox. Secrets (set in the Supabase dashboard):
+//   SMTP_USER     — the mailbox (required for email to actually send)
+//   SMTP_PASS     — its password; for Gmail, an app password (required, as above)
+//   BROKER_EMAIL  — where broker notifications go
+//   SMTP_HOST     — optional, default smtp.gmail.com
+//   FROM_EMAIL    — optional, default "The Keep <SMTP_USER>"
 // SUPABASE_URL and both generations of the API keys (SUPABASE_SECRET_KEYS /
 // SUPABASE_PUBLISHABLE_KEYS, then the legacy SUPABASE_SERVICE_ROLE_KEY /
-// SUPABASE_ANON_KEY) are injected by the platform. If RESEND_API_KEY is unset
+// SUPABASE_ANON_KEY) are injected by the platform. If SMTP_USER or SMTP_PASS is unset
 // the function still returns 200 with
 // {sent:false, reason:"no_provider_key"} so the UI degrades gracefully — and as
 // of this rewrite that is the state nobody has confirmed either way, so a green
@@ -314,7 +316,7 @@
 //      silent dead endpoint rather than a wrong email — which is exactly the
 //      failure mode that let this function read ACTIVE while sending nothing for
 //      its whole life. Confirm, do not assume.
-//   Also confirm RESEND_API_KEY / BROKER_EMAIL / FROM_EMAIL are set (unknowable
+//   Also confirm SMTP_USER / SMTP_PASS / BROKER_EMAIL are set (unknowable
 //   from a session, see above) and that verify_jwt is ON for the deploy.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 // ⚠️ PINNED EXACTLY, AND IT WAS `@2` — A FLOATING MAJOR — UNTIL 2026-10-14.
@@ -340,6 +342,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 // types-only import that Deno strips, so it contributes nothing to the runtime
 // bundle, and both functions carry it identically. Pinning it would be noise.
 import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
+import nodemailer from "npm:nodemailer@10.6.7";
 // Shared with help-ask, which owns and tests it. It stays in help-ask/ because
 // functions-deploy.yml watches that directory, so a change to it redeploys this
 // function too; a new shared directory would not be watched.
@@ -374,9 +377,20 @@ for (const [which, r] of [["secret", SECRET], ["publishable", PUBLISHABLE]] as c
 }
 const SERVICE_KEY = SECRET.key;
 const ANON_KEY = PUBLISHABLE.key;
-const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
+const SMTP_HOST = Deno.env.get("SMTP_HOST") || "smtp.gmail.com";
+const SMTP_USER = Deno.env.get("SMTP_USER") || "";
+const SMTP_PASS = Deno.env.get("SMTP_PASS") || "";
 const BROKER_EMAIL = Deno.env.get("BROKER_EMAIL") || "";
-const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || "The Keep <onboarding@resend.dev>";
+const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || `The Keep <${SMTP_USER}>`;
+// Port 465 is fixed: Edge Functions cannot connect out on 25 or 587.
+const mailer = SMTP_USER && SMTP_PASS
+  ? nodemailer.createTransport({
+      host: SMTP_HOST, port: 465, secure: true,
+      auth: { user: SMTP_USER, pass: SMTP_PASS },
+      connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
+      disableFileAccess: true, disableUrlAccess: true,
+    })
+  : null;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -460,18 +474,16 @@ async function claimNotification(requestId: string, event: "requested" | "approv
 }
 
 async function sendEmail(to: string, subject: string, html: string) {
-  if (!RESEND_API_KEY) return { sent: false, reason: "no_provider_key" };
+  if (!mailer) return { sent: false, reason: "no_provider_key" };
   if (!to) return { sent: false, reason: "no_recipient" };
   try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: FROM_EMAIL, to: [to], subject, html }),
-    });
-    if (!res.ok) return { sent: false, reason: `provider_${res.status}`, detail: (await res.text()).slice(0, 300) };
+    // `to` as an object is used as given, never parsed as an address list.
+    await mailer.sendMail({ from: FROM_EMAIL, to: { name: "", address: to }, subject, html });
     return { sent: true };
   } catch (e) {
-    return { sent: false, reason: "provider_error", detail: String(e).slice(0, 300) };
+    // The code only: the caller reads this, and a server's text can name the mailbox.
+    const { responseCode, code } = e as { responseCode?: number; code?: string };
+    return { sent: false, reason: `provider_${responseCode ?? code ?? "error"}` };
   }
 }
 
@@ -559,9 +571,9 @@ Deno.serve(async (req: Request) => {
     // now produced twice.
     //
     // 1. NO PROVIDER KEY -> RETURN BEFORE CLAIMING, TO PRESERVE RETRYABILITY.
-    //    With RESEND_API_KEY unset nothing can be sent and nothing ever will be
+    //    With no mailbox set nothing can be sent and nothing ever will be
     //    on this invocation, so claiming would burn the one claim the row has:
-    //    the request would be unclaimable afterwards, and once the key IS set
+    //    the request would be unclaimable afterwards, and once one IS set
     //    the notification could never be sent, by design. Returning first keeps
     //    the row claimable for the invocation that can actually do something.
     //    ⚠️ Deliberately NOT justified as "only stamp when something went out",
@@ -572,7 +584,7 @@ Deno.serve(async (req: Request) => {
     //    retryability, not bookkeeping about mail. (Codex #256 round 8.)
     //    This is also the state the repo cannot currently verify, so it is the
     //    likely one.
-    if (!RESEND_API_KEY) {
+    if (!mailer) {
       return json({ ok: true, event, broker: { sent: false, reason: "no_provider_key" },
                     client: { sent: false, reason: "no_provider_key" }, stamped: null });
     }
@@ -721,7 +733,7 @@ Deno.serve(async (req: Request) => {
   //
   // 1. No provider key -> return before claiming, for the same reason as the
   //    requested branch: claiming what cannot be sent makes the column lie.
-  if (!RESEND_API_KEY) {
+  if (!mailer) {
     return json({ ok: true, event, broker: { sent: false, reason: "no_provider_key" },
                   client: { sent: false, reason: "no_provider_key" } });
   }
