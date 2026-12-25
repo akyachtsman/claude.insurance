@@ -5972,6 +5972,11 @@ test('S59: the summary of insurance lists every policy, for one entity or all, o
   await expect(sheet).toBeVisible();
   await expect(page.locator('.k-bar')).toBeHidden();
   await expect(page.locator('.k-sched__bar')).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  // Saved the next day from the page left open, it holds the same dates.
+  await page.clock.setFixedTime(new Date(Date.now() + 86400000));
+  const later = await savedFile(page, () => page.getByRole('button', { name: 'Download spreadsheet' }).click());
+  expect(later.text).toBe(csv.text);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -6023,6 +6028,8 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   await expect(owners).toContainText('Owner · 60%');
   await expect(owners).toContainText('Member · 40%');
   expect(writes.map((w) => w.method)).toEqual(['PATCH', 'POST']);
+  // Filed under the entity's own owner, whoever is signed in by then.
+  expect(writes[1].body).toMatchObject({ owner: u.uid, from_entity: 'e4', to_entity: 'e2' });
 
   // On the map the dialog asks which entity; removing an owner deletes one record.
   await page.goto('./#/keep/entities');

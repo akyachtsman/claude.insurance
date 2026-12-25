@@ -277,6 +277,7 @@ test("an umbrella pays only for what it covers", () => {
   assert.equal(boat("Personal umbrella", [limit], ["Aircraft and watercraft exclusion"]).you, 450000);
   assert.equal(boat("Commercial umbrella", [limit]).you, 450000);
   assert.equal(boat("Personal umbrella", [["Self-insured retention", "$10,000"], limit]).you, 0);
+  for (const row of [["Watercraft racing liability", "Not covered"], ["Watercraft racing liability", "$50,000"]]) assert.equal(boat("Personal umbrella", [limit, row]).you, 0);
   // Its own limit for boats comes first, and another kind's limit never counts.
   assert.equal(boat("Personal umbrella", [limit, ["Watercraft liability", "$50,000"]]).you, 400000);
   assert.equal(boat("Personal umbrella", [["Auto liability", "$50,000"], limit]).you, 0);

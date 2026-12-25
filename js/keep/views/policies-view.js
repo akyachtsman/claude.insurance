@@ -13,7 +13,7 @@ import { requestFor, reviewEntities } from "../logic/standards.js";
 import { renews } from "../logic/renewals.js";
 import { validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
 import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
 import { downloadRenewals } from "./browse.js";
 import { explainPolicyQuestion } from "../logic/help.js";
 
@@ -91,7 +91,7 @@ export function renderKeepPolicy(params, id) {
 
   const facts = [grp("clipboard", "Policy", pg([
     ["Policy number", policy.number], ["Policy form", policy.form], ["Status", statusLabel],
-    ["Effective", dateFromDays(policy.effectiveInDays)], ["Expires / renews", dateFromDays(policy.renewalInDays)], ["Auto-renew", policy.autoRenew ? "On" : "Off"],
+    ["Effective", startDate(policy)], ["Expires / renews", endDate(policy)], ["Auto-renew", policy.autoRenew ? "On" : "Off"],
     ["Named insured", policy.namedInsured], ["Agent of record", policy.agent], ["Agent contact", policy.agentContact],
   ]))];
   const billInner = el("div", {}, [pg([["Annual premium", formatPremium(policy)], ["Payment plan", policy.paymentPlan], ["Billing status", policy.billingStatus]])]);

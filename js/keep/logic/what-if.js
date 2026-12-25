@@ -207,26 +207,22 @@ export function lossRange(asset, event) {
   return { step, start: round(start), max: round(max) };
 }
 
-// What an umbrella policy may call the thing each kind of asset can be sued over.
-const SUED_OVER = {
-  home: /home|premises|residen|rental/i, auto: /^(?!.*motorist).*(auto|vehicle|motor)/i, "commercial-auto": /^(?!.*motorist).*(auto|vehicle|motor)/i,
-  watercraft: /watercraft|boat|vessel|marine/i, business: /general|premises|business/i, "commercial-space": /general|premises|business/i,
-};
+// What an umbrella policy may call the kind of asset someone can be sued over.
+const AUTO = ["auto", "autos", "automobile", "vehicle", "vehicles", "motor"], PREMISES_WORDS = ["general", "premises", "business"];
 const KIND_WORDS = {
-  home: ["home", "premises", "residence", "rental"], auto: ["auto", "automobile", "vehicle", "motor"], "commercial-auto": ["auto", "automobile", "vehicle", "motor"],
-  watercraft: ["watercraft", "boat", "vessel", "marine"], business: ["general", "premises", "business"], "commercial-space": ["general", "premises", "business"],
+  home: ["home", "homeowners", "premises", "residence", "residential", "rental"], auto: AUTO, "commercial-auto": AUTO,
+  watercraft: ["watercraft", "boat", "boats", "vessel", "marine"], business: PREMISES_WORDS, "commercial-space": PREMISES_WORDS,
 };
+// All of that kind, and not a part of it such as "Watercraft racing liability".
+const ofKind = (type) => whole(KIND_WORDS[type], ["liability", "aircraft", "personal", "commercial", "owned"]);
 const isCommercial = (type) => /^(business|commercial)/.test(type);
 
 // An umbrella is for the household or for the business, and it may turn down one
 // kind of asset in a row or an endorsement while covering the rest.
 function umbrellaReaches(policy, asset) {
   if (isCommercial(asset.type) ? /personal/i.test(policy.line) : /commercial|business/i.test(policy.line)) return false;
-  const kind = SUED_OVER[asset.type];
-  const rows = (policy.coverages || []).filter((c) => kind.test(c.label || ""));
-  if (rows.length && !rows.some(carried)) return false;
-  // Only an endorsement about all of it takes it away.
-  return !takenAway(policy, whole(KIND_WORDS[asset.type], ["liability", "aircraft", "personal", "commercial", "owned"]));
+  const kind = ofKind(asset.type), rows = (policy.coverages || []).filter((c) => kind.test(c.label || ""));
+  return (!rows.length || rows.some(carried)) && !takenAway(policy, kind);
 }
 
 // The umbrella's limit for this kind of asset, or else its general one. Not the part
@@ -234,7 +230,7 @@ function umbrellaReaches(policy, asset) {
 const ONE_KIND = /home|residen|rental|auto|vehicle|motor|watercraft|boat|vessel|marine|employ|professional/i;
 function umbrellaLimit(policy, asset) {
   const rows = (policy.coverages || []).filter((c) => !/retention|retained|deductible|motorist/i.test(c.label || "") && !/^(?!.*occurrence).*aggregate/i.test(c.label || ""));
-  const own = rows.filter((c) => SUED_OVER[asset.type].test(c.label || "") && carried(c) && !included(c));
+  const own = rows.filter((c) => ofKind(asset.type).test(c.label || "") && carried(c) && !included(c));
   const general = rows.filter((c) => !ONE_KIND.test(c.label || ""));
   const row = own.length ? own.find((c) => firstAmount(c.limit)) : general.find((c) => firstAmount(c.limit));
   return row ? firstAmount(row.limit) : null;

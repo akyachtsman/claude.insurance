@@ -898,12 +898,20 @@ function dateAt(days) {
   const d = new Date(); d.setDate(d.getDate() + Number(days));
   return d;
 }
-function dateFromDays(days) {
-  const d = dateAt(days);
-  return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : "—";
-}
-function dateShort(days) {
-  const d = dateAt(days);
+const dateText = (d) => (d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : "—");
+const dateFromDays = (days) => dateText(dateAt(days));
+// A policy's own dates come from the date on file: its count of days belongs to the
+// day it was read, and goes stale on a page left open overnight.
+const onFile = (iso, days) => {
+  if (!iso) return dateAt(days);
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const renewsOn = (policy) => onFile(policy.renewalDate, policy.renewalInDays);
+const startDate = (policy) => dateText(onFile(policy.effectiveDate, policy.effectiveInDays));
+const endDate = (policy) => dateText(renewsOn(policy));
+function endDateShort(policy) {
+  const d = renewsOn(policy);
   return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : "—";
 }
 // ⚠️ TAKES THE POLICY, NOT A NUMBER (2026-10-14) — see policyKind. The badge is
@@ -925,16 +933,15 @@ function expiryBadge(policy) {
   // while the line above claimed it owned no vocabulary. Found by review.
   if (kind === "ended") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: statusText(policy.status) })]);
   if (kind === "unknown") return el("span", { class: "k-exp" }, [el("span", { text: statusText(policy.status) })]);
-  if (kind === "pending") return el("span", { class: "k-exp" }, [el("span", { text: `Cover starts ${dateFromDays(policy.effectiveInDays)}` })]);
-  // No renewal date on file. Must come before the Active fallthrough: dateShort
-  // (null) would render "Expired <today>" and the plain fallthrough claims the
-  // policy renews on a date nobody recorded.
+  if (kind === "pending") return el("span", { class: "k-exp" }, [el("span", { text: `Cover starts ${startDate(policy)}` })]);
+  // No renewal date on file. Must come before the Active fallthrough, which would
+  // claim the policy renews on a date nobody recorded.
   if (kind == null) return el("span", { class: "k-exp" }, [el("span", { text: "Renewal date not on file" })]);
   if (kind === "exp" && Number(renewalInDays) === 0) return el("span", { class: "k-exp k-exp--exp" }, [icon("alert", { size: 14 }), el("span", { text: "Due today" })]);
-  if (kind === "exp") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: `Lapsed ${dateShort(renewalInDays)}` })]);
-  if (kind === "warn") return el("span", { class: "k-exp k-exp--warn" }, [icon("alert", { size: 14 }), el("span", { text: `Expires in ${renewalInDays} day${renewalInDays === 1 ? "" : "s"} · ${dateShort(renewalInDays)}` })]);
+  if (kind === "exp") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: `Lapsed ${endDateShort(policy)}` })]);
+  if (kind === "warn") return el("span", { class: "k-exp k-exp--warn" }, [icon("alert", { size: 14 }), el("span", { text: `Expires in ${renewalInDays} day${renewalInDays === 1 ? "" : "s"} · ${endDateShort(policy)}` })]);
   // Active: no check icon — the subtle green text alone conveys the state.
-  return el("span", { class: "k-exp k-exp--ok" }, [el("span", { text: `Active · renews ${dateFromDays(renewalInDays)}` })]);
+  return el("span", { class: "k-exp k-exp--ok" }, [el("span", { text: `Active · renews ${endDate(policy)}` })]);
 }
 
 function policySummaryCard(policy) {
@@ -1109,7 +1116,7 @@ export {
   BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
   money, saveFile, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
-  coveragePill, dateFromDays, dateShort, expiryBadge, policiesSection, primaryEntity,
+  coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,
   setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection, noticePanel,
 };

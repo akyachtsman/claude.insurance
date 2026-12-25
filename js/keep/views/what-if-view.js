@@ -6,7 +6,7 @@ import { el, mount } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
 import { getAllAssets } from "../../supabase.js";
 import { eventsFor, lossRange, whatIf } from "../logic/what-if.js";
-import { backLink, dateFromDays, page } from "./shell.js";
+import { backLink, endDate, page } from "./shell.js";
 
 const usd = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
 const ROUTE = "#/keep/what-if";
@@ -147,7 +147,7 @@ function outcome({ asset, entity, event, loss }) {
       ]))),
     ]),
     facts.length ? el("dl", { class: "k-wi__facts" }, facts.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", {}, [typeof v === "string" ? el("span", { text: v }) : v])])) : null,
-    !r.policy && r.ended ? el("p", {}, [el("span", { text: "Your " }), link(r.ended), el("span", { text: ` policy is no longer in force (${dateFromDays(r.ended.renewalInDays)}).` })]) : null,
+    !r.policy && r.ended ? el("p", {}, [el("span", { text: "Your " }), link(r.ended), el("span", { text: ` policy is no longer in force (${endDate(r.ended)}).` })]) : null,
     !r.policy && r.refused ? el("p", {}, [el("span", { text: "Your " }), link(r.refused), el("span", { text: " policy lists this cover as not carried." })]) : null,
     r.note ? el("p", { text: r.note }) : null,
     r.you > 0 && !onlyDeductible ? askLink : null,

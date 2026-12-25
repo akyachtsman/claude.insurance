@@ -491,6 +491,7 @@ function adaptPolicy(row) {
     autoRenew: row.auto_renew,
     renewalDate: row.renewal_date,
     renewalInDays: daysFromToday(row.renewal_date),
+    effectiveDate: row.effective_date,
     effectiveInDays: daysFromToday(row.effective_date),
     namedInsured: row.named_insured,
     agent: row.agent,
@@ -718,16 +719,16 @@ export async function addEntity({ kind, name, typeLabel }) {
     .select().single();
   if (error) return { ok: false, error: error.message };
   invalidate();
-  return { ok: true, id: data.id };
+  return { ok: true, id: data.id, owner: user.id };
 }
 
 // Create a directed ownership/relationship edge: `fromEntity` (owner) holds
-// `toEntity`, with a role and optional stake ("60%"). RLS keys owner=auth.uid().
-export async function addRelationship({ fromEntity, toEntity, role, stake }) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in" };
+// `toEntity`, with a role and optional stake ("60%"). `owner` is whoever owns the
+// entity, never whoever is signed in by now: RLS keys owner=auth.uid(), so when another
+// tab changed the login the row is refused, not filed under the new one.
+export async function addRelationship({ owner, fromEntity, toEntity, role, stake }) {
   const { error } = await supabase.from("entity_relationships")
-    .insert({ owner: user.id, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null });
+    .insert({ owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null });
   if (error) return { ok: false, error: error.message };
   invalidate();
   return { ok: true };
@@ -748,10 +749,12 @@ export function getRelationships() { return cache ? cache.relationships : []; }
 // Apply `ownershipChanges` (logic/ownership.js). Removals go last, so a failure
 // part-way leaves an owner too many to see and correct, never one missing.
 export async function saveOwners(entityId, { add, update, remove }) {
+  const entity = getEntity(entityId);
+  if (!entity) return { ok: false };
   const table = () => supabase.from("entity_relationships");
   const steps = [
     ...update.map((u) => () => table().update({ from_entity: u.from, role: u.role, stake: u.stake }).eq("id", u.id).select("id")),
-    ...add.map((a) => () => addRelationship({ fromEntity: a.from, toEntity: entityId, role: a.role, stake: a.stake })),
+    ...add.map((a) => () => addRelationship({ owner: entity.owner, fromEntity: a.from, toEntity: entityId, role: a.role, stake: a.stake })),
     ...remove.map((id) => () => table().delete().eq("id", id).select("id")),
   ];
   let ok = true;

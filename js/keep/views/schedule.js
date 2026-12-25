@@ -6,7 +6,7 @@ import { replaceRoute } from "../../main.js";
 import { getEntities, getUser } from "../../supabase.js";
 import { formatPremium, policyRows, policyStatusLabel } from "../logic/policies.js";
 import { scheduleGroups, scheduleCsv, limitLines } from "../logic/schedule.js";
-import { BROKER_NAME, backLink, dateFromDays, page, saveFile } from "./shell.js";
+import { BROKER_NAME, backLink, dateFromDays, endDate, page, saveFile, startDate } from "./shell.js";
 
 const COLUMNS = ["Insured item", "Coverage", "Carrier and number", "Term", "Limits", "Premium"];
 const usd = (n) => `$${n.toLocaleString("en-US")}`;
@@ -16,7 +16,7 @@ function policyRow({ policy, asset }, premiums) {
     [asset.name],
     [policy.line, policyStatusLabel(policy)],
     [policy.carrier || "Carrier not on file", policy.number ? `No. ${policy.number}` : "Number not on file"],
-    [`${dateFromDays(policy.effectiveInDays)} to`, dateFromDays(policy.renewalInDays)],
+    [`${startDate(policy)} to`, endDate(policy)],
     limitLines(policy).map((l) => `${l.label}: ${l.limit}`),
     ...(premiums ? [[formatPremium(policy)]] : []),
   ];
@@ -54,7 +54,7 @@ export function renderKeepSummary(params) {
   const csv = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Download spreadsheet" })]);
   csv.addEventListener("click", () => saveFile("summary-of-insurance.csv", "text/csv", scheduleCsv(scheduleGroups(rows, entity.value), {
     premiums: premiums.checked,
-    text: (p) => ({ status: policyStatusLabel(p), from: p.effectiveInDays == null ? "" : dateFromDays(p.effectiveInDays), to: p.renewalInDays == null ? "" : dateFromDays(p.renewalInDays) }),
+    text: (p) => ({ status: policyStatusLabel(p), from: p.effectiveInDays == null ? "" : startDate(p), to: p.renewalInDays == null ? "" : endDate(p) }),
   })));
 
   const sheet = el("div", { class: "k-sched__sheet" });

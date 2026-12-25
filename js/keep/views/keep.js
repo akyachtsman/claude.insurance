@@ -366,7 +366,7 @@ export function renderKeepAddEntity() {
     }
     // Record ownership edges (best-effort; the entity is already created).
     for (const r of rows) {
-      await addRelationship({ fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
     }
     await ensureData();
     go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
