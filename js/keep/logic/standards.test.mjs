@@ -204,3 +204,23 @@ test("an ended policy is replaced only by one that carries the same cover", () =
   assert.ok(told(shop(old("Liquor liability"), policy("General liability"))));
   assert.ok(!told(shop(old("Liquor liability"), policy("Liquor liability", [], { id: "new" }))));
 });
+
+test("a broker's higher recommendation is kept when the limit is also below our minimum", () => {
+  const why = (coverages, line = "Homeowners (HO-3)", type = "home") => reviewAsset({ type, held: [], policies: [policy(line, coverages)] }, SETTINGS)
+    .findings.filter((f) => f.id === "limit-liability" || f.id.startsWith("recommended-")).map((f) => f.why);
+  const [home, ...more] = why([cov("Personal liability", "$100,000", "$1,000,000")]);
+  assert.match(home, /at least \$300,000\. Your broker recommends \$1,000,000\.$/);
+  assert.equal(more.length, 0, "still one finding");
+  assert.doesNotMatch(why([cov("Personal liability", "$100,000", "$200,000")])[0], /recommends/, "a lower figure would only confuse");
+  const [car] = why([cov("Bodily injury (each person)", "$50,000", "$250,000"), cov("Bodily injury (each accident)", "$100,000", "$500,000")], "Personal auto", "auto");
+  assert.match(car, /recommends \$250,000 for Bodily injury \(each person\) and \$500,000 for Bodily injury \(each accident\)\.$/);
+});
+
+test("asking about one of two policies of the same line leaves the other open", () => {
+  const ending = (id) => policy("Umbrella", [], { id, renewalInDays: 9, autoRenew: false });
+  const [item] = reviewEntities([{ assets: [{ id: "h", name: "House", type: "home", held: [], policies: [ending("u1"), ending("u2")] }] }], SETTINGS).items;
+  const { context, policyId } = requestFor(item, "renew-u1");
+  const open = [{ assetId: "h", context, policyId }];
+  assert.equal(askedAbout(item, "renew-u1", open), true);
+  assert.equal(askedAbout(item, "renew-u2", open), false);
+});

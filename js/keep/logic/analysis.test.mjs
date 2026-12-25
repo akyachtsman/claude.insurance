@@ -193,3 +193,17 @@ test("a policy that has not started outweighs the held list, unless another may 
   assert.equal(statusOf(car(next, live("Personal auto")), "auto-liability").status, "in-place", "the current policy still runs");
   assert.equal(statusOf(car(next, live("Personal auto", { status: null })), "auto-physical").basis, "marked");
 });
+
+test("a policy that says it does not carry a cover never proves it, held list or not", () => {
+  const row = (label, limit) => ({ label, limit });
+  const car = (held, ...coverages) => ({ type: "auto", held, policies: [live("Personal auto", { coverages: [row("Collision", "ACV"), ...coverages] })] });
+  for (const held of [[], ["auto-liability"]]) {
+    assert.equal(statusOf(car(held, row("Bodily injury liability", "Not carried")), "auto-liability").status, "gap");
+  }
+  assert.equal(statusOf(car([], row("Uninsured motorist bodily injury", "Rejected")), "auto-liability").status, "in-place", "a different cover was turned down");
+  assert.equal(statusOf(car([], row("Bodily injury liability", "$100K / $300K"), row("Liability, rented cars", "None")), "auto-liability").status, "in-place");
+  const contentsOnly = { type: "home", value: 1, attrs: { floodZone: true }, held: [], policies: [live("Flood (NFIP)", { coverages: [row("Building", "Not covered"), row("Contents", "$50,000")] })] };
+  assert.equal(statusOf(contentsOnly, "flood").status, "gap");
+  const bop = { type: "business", held: [], policies: [live("Business owner's policy (BOP)", { coverages: [row("General liability", "Excluded")] })] };
+  assert.equal(statusOf(bop, "general-liability").status, "gap");
+});

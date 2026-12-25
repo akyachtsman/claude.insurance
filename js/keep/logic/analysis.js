@@ -10,17 +10,19 @@ import { policyKind, policyPresentation } from "./policies.js";
 // How a policy on file proves a cover. `keys` are policy lines
 // (policyPresentation's key) that can carry it. Where the line alone does not
 // say so (an auto policy may be liability only), `line` or `label` must also
-// match the policy's own words. `wide` covers follow the person or company, so
-// a policy on another asset of the same entity counts too.
+// match the policy's own words. `denied` names the row that, marked not carried,
+// takes the cover off a line that would otherwise prove it (default: `label`).
+// `wide` covers follow the person or company, so a policy on another asset of the
+// same entity counts too.
 const PROOF = {
-  dwelling: { keys: ["home", "dwelling", "condo"] },
+  dwelling: { keys: ["home", "dwelling", "condo"], denied: /dwelling|^building/i },
   "home-liability": { keys: ["home", "dwelling", "condo", "renters"], label: /liabil/i },
   "home-contents": { keys: ["home", "dwelling", "condo", "renters"], label: /personal property|contents|belongings/i },
-  flood: { keys: ["flood"] },
+  flood: { keys: ["flood"], denied: /building|dwelling|^flood/i },
   umbrella: { keys: ["umbrella"], wide: true },
   "commercial-umbrella": { keys: ["umbrella"], wide: true },
   "water-backup": { keys: ["home", "condo"], label: /water back|sewer|sump/i },
-  "auto-liability": { keys: ["auto"] },
+  "auto-liability": { keys: ["auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i },
   "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i },
   "watercraft-hull": { keys: ["watercraft"], label: /hull|physical|agreed value/i },
   "watercraft-liability": { keys: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i },
@@ -28,7 +30,7 @@ const PROOF = {
   "general-liability": { keys: ["business", "liability"], line: /general liab|business ?owner|\bbop\b/i, label: /general liab/i },
   "commercial-property": { keys: ["business"], line: /commercial property|business ?owner|\bbop\b/i, label: /business personal property|commercial property|building|contents/i },
   "business-income": { keys: ["business"], line: /business income|business interruption/i, label: /business income|business interruption|loss of income/i },
-  "commercial-auto": { keys: ["commercial-auto"] },
+  "commercial-auto": { keys: ["commercial-auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability|auto liability/i },
   "workers-comp": { keys: ["workers"], wide: true },
   cyber: { keys: ["liability", "business", "other"], line: /cyber/i, label: /cyber/i, wide: true },
 };
@@ -38,7 +40,16 @@ const PROOF = {
 const NOT_COVERED = /^\s*(-+|—|no|none|n\/?a|no cover|no coverage|excluded|not applicable|not carried|not covered|not included|not purchased|declined|rejected|waived|\$?0+(\.0+)?)\s*$/i;
 const TAKES_AWAY = /exclu|declin|reject|waive|not cover/i;
 
+// Does the policy say, in so many words, that it does not carry this cover? A row
+// that does carry it wins over one that does not.
+function denies(policy, rule) {
+  const words = rule.denied || rule.label;
+  const about = words ? (policy.coverages || []).filter((c) => c && words.test(c.label || "")) : [];
+  return about.length > 0 && about.every((c) => NOT_COVERED.test(c.limit || ""));
+}
+
 function shows(policy, rule) {
+  if (denies(policy, rule)) return false;
   if (!rule.line && !rule.label) return true;
   if (rule.line && rule.line.test(policy.line || "")) return true;
   if (!rule.label) return false;
@@ -73,14 +84,16 @@ export function hasEnded(policy) {
 //   unclear a policy shows it, but the records do not say it is in force → not in place
 //   missing nothing on file                      → not in place
 function coverBasis(id, asset, around) {
-  const held = (asset.held || []).includes(id);
+  const listed = (asset.held || []).includes(id);
   const rule = Object.prototype.hasOwnProperty.call(PROOF, id) ? PROOF[id] : null;
-  if (!rule) return { basis: held ? "marked" : "missing" };
+  if (!rule) return { basis: listed ? "marked" : "missing" };
   const pool = rule.wide ? [...new Set([...(asset.policies || []), ...around])] : asset.policies || [];
   const related = pool.filter((p) => rule.keys.includes(policyPresentation(p).key));
   const showing = related.filter((p) => shows(p, rule));
   const live = showing.find(inForce);
   if (live) return { basis: "policy", policy: live };
+  // A policy in force that says it does not carry the cover is not silent.
+  const held = listed && !related.some((p) => inForce(p) && denies(p, rule));
   // For a held cover, an ended policy of the right line is enough to doubt the
   // list even if it never spelled the cover out, unless that line is shared
   // between covers (`line`): an ended cyber policy says nothing about general

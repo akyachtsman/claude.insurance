@@ -79,29 +79,38 @@ function findLimit(policies, lines, label) {
   for (const policy of policies) {
     if (!inForce(policy) || !lines.includes(key(policy))) continue;
     const matches = rows(policy).filter((c) => label.test(c.label))
-      .map((c) => ({ label: c.label, limit: c.limit, amounts: limitAmounts(c.limit) })).filter((c) => c.amounts.length);
+      .map((c) => ({ label: c.label, limit: c.limit, recommended: c.recommended, amounts: limitAmounts(c.limit) })).filter((c) => c.amounts.length);
     if (!matches.length) continue;
     const person = matches.find((c) => part(c) === "person"), accident = matches.find((c) => part(c) === "accident");
     if (part(matches[0]) && person && accident) {
       const [a, b] = [person.amounts[0], accident.amounts[0]];
-      return { policy, labels: [person.label, accident.label], limit: `${dollars(a)} per person and ${dollars(b)} per accident`, amounts: [a, b] };
+      return { policy, rows: [person, accident], limit: `${dollars(a)} per person and ${dollars(b)} per accident`, amounts: [a, b] };
     }
-    const { label: name, limit, amounts } = matches[0];
-    return { policy, labels: [name], limit, amounts, part: part(matches[0]) };
+    const { limit, amounts } = matches[0];
+    return { policy, rows: [matches[0]], limit, amounts, part: part(matches[0]) };
   }
   return null;
 }
 
-// Is a liability limit below its minimum? A split auto limit ("$100K / $300K")
+// The minimum for each of a liability limit's amounts. A split auto limit ("$100K / $300K")
 // is compared part by part. One auto amount is the single limit only where the
 // label says so; otherwise it is read as the per-person part, the lower bar,
 // unless it is labelled as the per-accident one.
-function below(found, min) {
-  const [first, second] = found.amounts;
-  if (!min.person) return first < min.single;
-  if (second != null) return first < min.person || second < min.accident;
-  if (/csl|combined|single/i.test(`${found.labels[0]} ${found.limit}`)) return first < min.single;
-  return first < (found.part === "accident" ? min.accident : min.person);
+function minimums(found, min) {
+  if (!min.person) return [min.single];
+  if (found.amounts.length > 1) return [min.person, min.accident];
+  if (/csl|combined|single/i.test(`${found.rows[0].label} ${found.limit}`)) return [min.single];
+  return [found.part === "accident" ? min.accident : min.person];
+}
+const below = (found, min) => minimums(found, min).some((m, i) => found.amounts[i] < m);
+
+// What the broker wrote on those rows, where it asks for more than the minimum:
+// one finding must not hide the higher figure.
+function higherAdvice(found, min) {
+  const mins = minimums(found, min);
+  const higher = found.rows.filter((c, i) => limitAmounts(c.recommended).some((w, k) => w > mins[i + k]));
+  if (!higher.length) return "";
+  return ` Your broker recommends ${higher.map((c) => higher.length > 1 ? `${c.recommended} for ${c.label}` : c.recommended).join(" and ")}.`;
 }
 
 const LIABILITY = {
@@ -234,12 +243,12 @@ function liabilityFindings(asset, live, around, s) {
     const under = liabilityMinimum(asset.type, s, true);
     if (below(found, min)) {
       out.push(finding("fix", "limit-liability", `${rule.what} is below our minimum`,
-        `The policy covers ${found.limit}. We look for at least ${minimumText(min)}.`, found.policy));
+        `The policy covers ${found.limit}. We look for at least ${minimumText(min)}.${higherAdvice(found, min)}`, found.policy));
     } else if (umbrella && below(found, under)) {
       out.push(finding("fix", "limit-liability", `${rule.what} is too low for the umbrella`,
-        `The policy covers ${found.limit}. Umbrella insurers usually ask for ${minimumText(under)} underneath, and you would pay the difference yourself.`, found.policy));
+        `The policy covers ${found.limit}. Umbrella insurers usually ask for ${minimumText(under)} underneath, and you would pay the difference yourself.${higherAdvice(found, under)}`, found.policy));
     }
-    if (out.length) found.labels.forEach((l) => seen.add(`${found.policy.id}|${l}`));
+    if (out.length) found.rows.forEach((c) => seen.add(`${found.policy.id}|${c.label}`));
   }
   for (const p of live) {
     rows(p).forEach((c, i) => {
@@ -309,9 +318,12 @@ export function requestFor(item, findingId) {
   };
 }
 
+// Two policies of one line give findings with the same words, so where both the
+// finding and the request name a policy, it must be the same one.
 export function askedAbout(item, findingId, openRequests) {
-  const { context } = requestFor(item, findingId);
-  return (openRequests || []).some((r) => r.assetId === item.asset.id && r.context === context);
+  const { context, policyId } = requestFor(item, findingId);
+  return (openRequests || []).some((r) => r.assetId === item.asset.id && r.context === context
+    && (!policyId || !r.policyId || r.policyId === policyId));
 }
 
 // The standard in words, one row per asset type, for the "How we check" table.
