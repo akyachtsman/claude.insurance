@@ -279,17 +279,18 @@ function householdFindings(entity, asset, around, findings, settings) {
 // link carries ids only. `context` names the finding, and stays the same when the
 // client rewrites the subject or a day count moves, so an open request can be
 // matched to it (askedAbout).
+const CONTEXT_MAX = 300; // the enhancement_requests.context check
 export function requestFor(item, findingId) {
   const { asset } = item;
   const f = findingId ? item.findings.find((x) => x.id === findingId) : null;
-  if (!f) return { subject: `Review cover for ${asset.name}`.slice(0, 200), message: "", context: asset.name, policyId: null };
+  if (!f) return { subject: `Review cover for ${asset.name}`.slice(0, 200), message: "", context: asset.name.slice(0, CONTEXT_MAX), policyId: null };
   const ask = f.group === "missing" ? "I'd like to add this cover."
     : f.group === "fix" ? "Please help me put this right."
       : "I'd like to know whether this makes sense for me, and what it would cost.";
   return {
     subject: `${f.title}: ${asset.name}`.slice(0, 200),
     message: `From my coverage review of ${asset.name}:\n\n${f.title}. ${f.why}\n\n${ask}`,
-    context: `${asset.name} · ${f.title}`,
+    context: `${f.title} · ${asset.name}`.slice(0, CONTEXT_MAX),
     policyId: f.policyId,
   };
 }

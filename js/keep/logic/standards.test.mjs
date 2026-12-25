@@ -125,6 +125,8 @@ test("requestFor fills a request the form accepts, and an unknown id leaves the 
       assert.ok(r.message.includes(f.title));
     }
   }
+  const long = { ...sampleItem("home-marina"), asset: { name: "x".repeat(400) } };
+  for (const id of ["umbrella", undefined]) assert.ok(requestFor(long, id).context.length <= 300, "the database refuses a longer context");
   assert.equal(requestFor(sampleItem("tesla-my"), "nope").message, "");
 });
 
