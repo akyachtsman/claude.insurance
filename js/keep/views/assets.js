@@ -7,10 +7,10 @@ import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { assetMeta } from "../logic/asset-meta.js";
-import { analyzeAsset } from "../logic/analysis.js";
+import { analyzeAsset, entityPolicies } from "../logic/analysis.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
 import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities } from "../../supabase.js";
-import { BROKER_NAME, page, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection } from "./shell.js";
+import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection } from "./shell.js";
 
 // Assets — every asset across all entities in one table, sorted by clicking the
 // column headers (defaults to Entity). Assets whose entity didn't load (true
@@ -111,8 +111,10 @@ export async function renderKeepAsset(params, id) {
   const found = findAsset(id);
   if (!found) return renderKeepAssets(); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
+  const current = renderGuard();
   const settings = await fetchRules();
-  const { mustHave, recommended, gaps } = analyzeAsset(asset, settings);
+  if (!current()) return;
+  const { mustHave, recommended, gaps } = analyzeAsset(asset, settings, entityPolicies(entity));
   // Falls back to the neutral `other` marker for any asset type not in
   // ASSET_META, so the detail page never blanks out.
   const meta = assetMeta(asset.type);

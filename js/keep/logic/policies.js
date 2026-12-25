@@ -191,7 +191,9 @@ const POLICY_LINE_FALLBACK = [
   // Auto lines are more specific than bare "liability" — a "commercial auto
   // liability" policy must match auto, not the general-liability catch-all
   // below. commercial-auto stays ahead of plain auto (it contains "auto").
-  [/commercial auto/, FACET.commercialAuto],
+  [/commercial auto|business auto/, FACET.commercialAuto],
+  // Named for how it began, not for boats: it insures movable valuables.
+  [/inland marine|personal articles/, FACET.valuables],
   [/\bauto\b|vehicle|motor/, FACET.auto],
   [/liability/, FACET.liability],
   [/renter/, FACET.renters],

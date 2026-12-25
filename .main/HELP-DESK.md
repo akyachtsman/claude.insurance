@@ -107,11 +107,12 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
 - Switch the secret in the dashboard (Project Settings → Edge Functions → Secrets), no redeploy.
 
 ## Supabase keys inside the function
-- `resolveSupabaseKey(keySetRaw, legacyRaw, keyName)` in `handler.ts`, called twice from
-  `index.ts`. The new key set wins: `SUPABASE_SECRET_KEYS` / `SUPABASE_PUBLISHABLE_KEYS` (plural, a
-  JSON dictionary `{"default":"sb_…"}`); a malformed or absent set falls back to
-  `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_ANON_KEY`. Legacy keys work until the end of 2026 and are
-  deactivated, not deleted, so legacy-first would never hand over.
+- `resolveSupabaseKey(keySetRaw, legacyRaw, keyName)` in `handler.ts`, called twice from each
+  function's `index.ts`. The new key set wins: `SUPABASE_SECRET_KEYS` / `SUPABASE_PUBLISHABLE_KEYS`
+  (plural, a JSON dictionary `{"default":"sb_…"}`); a malformed or absent set falls back to
+  `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_ANON_KEY`. Supabase gives no fixed day for the legacy
+  keys' end (docs: early 2027; its announcement: late 2026, to be confirmed). They are deactivated,
+  not deleted, so legacy-first would never hand over.
 - The boot log `where: "keys"` carries `{which, source, keySetProblem}` (`absent`: create a key;
   `unreadable`: fix it), never a key value, and is gated on `source !== "keyset"`.
 - Read new names off Supabase's docs, never recall; grep full names (the singular is a substring).

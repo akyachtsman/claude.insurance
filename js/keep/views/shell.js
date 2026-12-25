@@ -14,7 +14,7 @@ import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { buildPdf, docLines, docName } from "../logic/docfile.js";
 import { REQUEST_STAGES, stageInfo } from "../logic/requests.js";
 import { entityColorSuffix as colorSuffix, entityAvatarIcon, isIndividual } from "../logic/entity-display.js";
-import { getUser, getEntities, getEntity, getPrefs, savePrefs, signOut } from "../../supabase.js";
+import { authEpoch, getUser, getEntities, getEntity, getPrefs, savePrefs, signOut } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -559,7 +559,9 @@ function accountMenu() {
         el("div", { class: "k-menu__email", text: user.email }),
       ]),
     ]),
+    el("a", { attrs: { href: "#/keep/review" } }, [icon("clipboard", { size: 18 }), el("span", { text: "Coverage review" })]),
     el("a", { attrs: { href: "#/keep/requests" } }, [icon("spark", { size: 18 }), el("span", { text: "My requests" })]),
+    el("a", { attrs: { href: "#/keep/updates" } }, [icon("book", { size: 18 }), el("span", { text: "Insurance updates" })]),
     el("a", { attrs: { href: "#/keep/account" } }, [icon("user", { size: 18 }), el("span", { text: "Account settings" })]),
     el("a", { attrs: { href: "#/keep/security" } }, [icon("shield", { size: 18 }), el("span", { text: "Security & privacy" })]),
     el("a", { attrs: { href: "#/keep/documents" } }, [icon("doc", { size: 18 }), el("span", { text: "Documents" })]),
@@ -647,6 +649,15 @@ function page(active, contentChildren, opts = {}) {
   return el("div", { class: `k-page k-page--${active}` }, [ribbon(), bar, el("div", { class: wrapClass }, contentChildren), list]);
 }
 
+// For a view that awaits before it mounts: call at the start, then mount only if
+// the returned function still says so. False once a newer guarded render began,
+// the address changed, or the login did (a sign-out changes neither of the others).
+let renders = 0;
+function renderGuard() {
+  const mine = ++renders, hash = location.hash, epoch = authEpoch();
+  return () => mine === renders && location.hash === hash && authEpoch() === epoch;
+}
+
 // Friendly labels for the Keep's static routes (dynamic entity/asset routes
 // fall through to a plain "Back").
 const KEEP_LABELS = {
@@ -664,6 +675,8 @@ const KEEP_LABELS = {
   "#/keep/documents": "documents",
   "#/keep/requests": "my requests",
   "#/keep/help": "help",
+  "#/keep/review": "coverage review",
+  "#/keep/updates": "updates",
   "#/keep/account": "account",
   "#/keep/security": "security",
 };
@@ -742,6 +755,8 @@ const BACK_ELIGIBLE = {
   account: true,
   security: true,
   help: true,
+  review: true,
+  updates: true,
 };
 
 // The Keep sub-route of a hash: "#/keep/entity/22?x=1" -> "entity", "#/keep" ->
@@ -1078,7 +1093,7 @@ function requestStepper(status) {
 
 export {
   BROKER_NAME, loadCardOrder, saveCardOrder, activeSchedule, buildReminderSettings,
-  money, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page,
+  money, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, dateShort, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, requestStepper,

@@ -1,0 +1,82 @@
+{
+  "issues": [
+    {
+      "id": "2026-12",
+      "date": "2026-12-25",
+      "title": "Insurance update, December 2026",
+      "items": [
+        {
+          "id": "home-prices",
+          "types": ["home"],
+          "title": "Home insurance prices are rising more slowly",
+          "body": "One national forecast put the 2026 rise at about 4%, after 12% in 2025. Florida remains the most expensive state, at close to $8,500 a year. The rating agency AM Best also moved its view of home insurers from negative to stable.",
+          "action": "Before your next renewal, ask your broker to compare insurers again.",
+          "sources": [
+            { "name": "Claims Journal, March 2026", "url": "https://www.claimsjournal.com/news/national/2026/03/18/336336.htm" },
+            { "name": "Insurance Journal, December 2025", "url": "https://www.insurancejournal.com/news/national/2025/12/01/849471.htm" }
+          ]
+        },
+        {
+          "id": "home-protection",
+          "types": ["home"],
+          "title": "Insurers want proof of how a home is protected",
+          "body": "More insurers ask for the age of the roof, a water shut-off device and other protection. A home without them may face a higher price or a higher deductible.",
+          "action": "Keep the receipt for any roof or plumbing work, and tell your broker about it.",
+          "sources": [
+            { "name": "Brown & Brown, 2026 market trends", "url": "https://insights.bbrown.com/markettrends/personal-insurance/home-property" }
+          ]
+        },
+        {
+          "id": "home-mortgage-roof",
+          "types": ["home"],
+          "title": "A mortgage rule on roofs changed",
+          "body": "Fannie Mae, which backs many home loans, now accepts a roof insured for its depreciated value instead of its full replacement cost. A policy like that can cost less and pays less after a storm. Each deductible still may not be more than 5% of the cover.",
+          "action": "Check whether your policy pays replacement cost or depreciated value for the roof.",
+          "sources": [
+            { "name": "Fannie Mae Selling Guide, August 2026", "url": "https://selling-guide.fanniemae.com/sel/b7-3-02/property-insurance-requirements-one-four-unit-properties" }
+          ]
+        },
+        {
+          "id": "boat-market",
+          "types": ["watercraft"],
+          "title": "Boat and yacht prices are steady",
+          "body": "Yacht rates are flat or slightly down, and wind cover is returning to South Florida. In exchange, insurers want a stronger plan for where the boat goes before a hurricane.",
+          "action": "Write down your storm plan and send it to your broker before the season starts.",
+          "sources": [
+            { "name": "Insurance Journal, March 2026", "url": "https://amp.insurancejournal.com/magazines/mag-features/2026/03/23/862412.htm" }
+          ]
+        },
+        {
+          "id": "auto-florida-minimum",
+          "types": ["auto"],
+          "title": "Florida's minimum car insurance leaves out injuries you cause",
+          "body": "Florida asks most drivers for $10,000 of injury protection for themselves and $10,000 for damage to property. It does not ask most drivers for bodily injury liability, which pays when you hurt someone else.",
+          "action": "Look for bodily injury liability on your auto policy, and ask your broker if it is missing or low.",
+          "sources": [
+            { "name": "Florida Highway Safety and Motor Vehicles", "url": "https://www.flhsmv.gov/insurance/" }
+          ]
+        },
+        {
+          "id": "business-workers-comp",
+          "types": ["business", "commercial-space", "commercial-auto"],
+          "title": "When Florida businesses must carry workers' compensation",
+          "body": "Most Florida businesses need it once they have four employees. A construction business needs it from the first one.",
+          "action": "Tell your broker when your number of employees changes.",
+          "sources": [
+            { "name": "Florida Division of Workers' Compensation", "url": "https://www.myfloridacfo.com/division/wc/employer/coverage-requirements" }
+          ]
+        },
+        {
+          "id": "umbrella-underlying",
+          "types": [],
+          "title": "An umbrella needs enough cover underneath it",
+          "body": "An umbrella policy pays only after your home, car or boat policy has paid its share. One insurer asks for $250,000 per person and $500,000 per accident on cars before the umbrella starts. If your limit is lower, you pay the difference.",
+          "action": "Open your coverage review. It checks the limits under an umbrella for you.",
+          "sources": [
+            { "name": "NYCM Insurance", "url": "https://www.nycm.com/Umbrella" }
+          ]
+        }
+      ]
+    }
+  ]
+}

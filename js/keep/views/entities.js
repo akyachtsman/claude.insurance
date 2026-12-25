@@ -5,12 +5,13 @@
 // chrome from shell.js. Public: renderKeepEntityList/Grid/Entities/Entity.
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { assetStatus, entitySummary } from "../logic/analysis.js";
+import { assetStatus, entityPolicies, entitySummary } from "../logic/analysis.js";
 import { parsePct } from "../logic/ownership.js";
 import { entityCategory, entitySubtype, entityColorSuffix as colorSuffix, entityIndustry, isIndividual } from "../logic/entity-display.js";
 import { relationshipMap, relToolbar } from "./relmap-view.js";
 import { fetchRules, getEntities, getEntity, getMapData } from "../../supabase.js";
 import {
+  renderGuard,
   money, cic, page, backLink, originBackRow, sortableTable, statTile,
   entityAvatar, primaryEntity, saveCardOrder, loadCardOrder,
 } from "./shell.js";
@@ -231,7 +232,9 @@ const CARD_GROUPS = [
 ];
 
 async function renderEntityCollection(layout) {
+  const current = renderGuard();
   const settings = await fetchRules();
+  if (!current()) return;
   const entities = getEntities();
   let body;
   if (layout === "cards") {
@@ -303,7 +306,9 @@ export async function renderKeepEntity(params, id) {
   // No id (the Entities tab lands here) → open the client's own "Me" entity.
   const entity = getEntity(id) || primaryEntity();
   if (!entity) return renderKeepEntityList();
+  const current = renderGuard();
   const settings = await fetchRules();
+  if (!current()) return;
   const suffix = colorSuffix(entity);
   const sum = entitySummary(entity, settings);
   const value = entityValue(entity);
@@ -393,7 +398,8 @@ export async function renderKeepEntity(params, id) {
 
   // The assets frame — Option B, grouped by protection — placed NEXT TO the entity
   // frame. Needs attention (gaps / uninsured, tinted) first, then protected.
-  const rated = entity.assets.map((a) => ({ a, st: assetStatus(a, settings) }));
+  const held = entityPolicies(entity);
+  const rated = entity.assets.map((a) => ({ a, st: assetStatus(a, settings, held) }));
   const attention = rated.filter((x) => x.st.cls !== "ok");
   const covered = rated.filter((x) => x.st.cls === "ok");
   const assetRow = ({ a, st }) => el("a", { class: `k-arow k-arow--${st.cls === "ok" ? "ok" : "attn"}`, attrs: { href: `#/keep/asset/${a.id}` } }, [

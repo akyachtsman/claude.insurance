@@ -78,8 +78,10 @@
 //   RESEND_API_KEY  — provider API key (required for email to actually send)
 //   BROKER_EMAIL    — where broker notifications go
 //   FROM_EMAIL      — verified sender, e.g. "The Keep <keep@yourdomain>"
-// SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY are injected by
-// the platform. If RESEND_API_KEY is unset the function still returns 200 with
+// SUPABASE_URL and both generations of the API keys (SUPABASE_SECRET_KEYS /
+// SUPABASE_PUBLISHABLE_KEYS, then the legacy SUPABASE_SERVICE_ROLE_KEY /
+// SUPABASE_ANON_KEY) are injected by the platform. If RESEND_API_KEY is unset
+// the function still returns 200 with
 // {sent:false, reason:"no_provider_key"} so the UI degrades gracefully — and as
 // of this rewrite that is the state nobody has confirmed either way, so a green
 // response from here is not evidence that mail left the building.
@@ -338,6 +340,10 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 // types-only import that Deno strips, so it contributes nothing to the runtime
 // bundle, and both functions carry it identically. Pinning it would be noise.
 import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
+// Shared with help-ask, which owns and tests it. It stays in help-ask/ because
+// functions-deploy.yml watches that directory, so a change to it redeploys this
+// function too; a new shared directory would not be watched.
+import { resolveSupabaseKey } from "../help-ask/handler.ts";
 
 // Validated at module load, not asserted away with `!`. With a missing value the
 // `!` deferred the failure to createClient(undefined, ...) inside the request
@@ -348,8 +354,26 @@ function required(name: string): string {
   return v;
 }
 const SUPABASE_URL = required("SUPABASE_URL");
-const SERVICE_KEY = required("SUPABASE_SERVICE_ROLE_KEY");
-const ANON_KEY = required("SUPABASE_ANON_KEY");
+// New key set FIRST, legacy variable as the fallback, as in help-ask/index.ts.
+const SECRET = resolveSupabaseKey(
+  Deno.env.get("SUPABASE_SECRET_KEYS"),
+  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+);
+const PUBLISHABLE = resolveSupabaseKey(
+  Deno.env.get("SUPABASE_PUBLISHABLE_KEYS"),
+  Deno.env.get("SUPABASE_ANON_KEY"),
+);
+// Silent once both keys come from the new set. Never the key value.
+for (const [which, r] of [["secret", SECRET], ["publishable", PUBLISHABLE]] as const) {
+  if (r.source !== "keyset") {
+    console.error(JSON.stringify({
+      where: "keys", which, source: r.source, keySetProblem: r.keySetProblem,
+    }));
+  }
+  if (r.source === "none") throw new Error(`notify-enhancement: no ${which} API key is set`);
+}
+const SERVICE_KEY = SECRET.key;
+const ANON_KEY = PUBLISHABLE.key;
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
 const BROKER_EMAIL = Deno.env.get("BROKER_EMAIL") || "";
 const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || "The Keep <onboarding@resend.dev>";

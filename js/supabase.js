@@ -360,6 +360,8 @@ async function loadTree(knownUser) {
 
   const name = profile.full_name || (user && user.email) || "Member";
   return {
+    // An empty list from a failed read is not an empty portfolio (recordsFailed).
+    failed: Boolean(entRes.error || assetRes.error || polRes.error),
     user: {
       name,
       initials: initialsOf(name),
@@ -453,6 +455,10 @@ function adaptPolicy(row) {
 
 // ── Accessors over the loaded cache (sync; call ensureData() first) ──────────
 export function getUser() { return cache ? cache.user : null; }
+
+// True when the entities, assets or policies could not be read, so a view that
+// judges cover can say so instead of reporting everything as missing.
+export function recordsFailed() { return Boolean(cache && cache.failed); }
 
 // Dashboard / entity lists show entities you manage (yourself, businesses,
 // trusts); related individuals (e.g. a spouse) live only in the map.
