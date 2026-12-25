@@ -27,7 +27,7 @@ export function messageIdFor(finding) {
   return start ? start[1] : BY_GROUP[finding.group];
 }
 
-// A cover that is missing because of a policy on file (it ended, has not started,
+// A cover that is not in place because of a policy on file (it ended, has not started,
 // or its status is not recorded) is a message about that policy, not an offer to
 // buy what the client already bought. One policy often carries several covers.
 const ABOUT_POLICY = {
@@ -80,7 +80,7 @@ export function outreachJobs({ entities = [], clients = [], requests = [], setti
         const same = findings.filter((x) => x.basis === f.basis && x.policyId === f.policyId);
         const { policy, holder } = policyIn(entity, f.policyId);
         const [title, why] = about(policy.line, same.map((x) => x.title).join(", "));
-        const whole = { id: `${f.basis}-${f.policyId}`, group: "missing", title, why, policyId: f.policyId };
+        const whole = { id: `${f.basis}-${f.policyId}`, group: same.some((x) => x.group === "missing") ? "missing" : f.group, title, why, policyId: f.policyId };
         add(jobFor(whole, { asset: holder, asked: same.some((x) => askedAbout(item, x.id, open)) }), entity.id);
       } else {
         // An id that names its policy ("ended-<id>") may also be raised from another asset.

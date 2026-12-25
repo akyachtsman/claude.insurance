@@ -112,6 +112,13 @@ test("a client who has bought the cover is told when it starts, not offered it a
   assert.match(write(jobs[0]).subject, /Flood policy for House 1 starts on day 5/);
 });
 
+test("an optional cover the client has already bought is not offered either", () => {
+  const flooded = (extra) => jobsOf([entity("c1", home("1", { policies: [homeowners("1"), flood(extra)] }))]).filter((j) => /flood/i.test(j.title));
+  assert.deepEqual(flooded({ effectiveInDays: 5 }).map((j) => [j.messageId, j.group]), [["not-started", "consider"]]);
+  assert.deepEqual(flooded({ status: "" }).map((j) => [j.messageId, j.group]), [["confirm-status", "consider"]]);
+  assert.deepEqual(flooded({ renewalInDays: -40, autoRenew: false }).map((j) => [j.messageId, j.group]), [["ended", "fix"]], "one line, not an ended notice and an offer");
+});
+
 test("a policy whose status is not on file is asked about, not called missing", () => {
   const jobs = jobsOf([entity("c1", home("1", { attrs: { floodZone: true }, policies: [homeowners("1"), flood({ status: "" })] }))]);
   assert.deepEqual(jobs.filter((j) => j.group === "missing").map((j) => j.messageId), ["confirm-status"]);
