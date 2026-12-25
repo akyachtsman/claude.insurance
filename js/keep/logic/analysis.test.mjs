@@ -216,3 +216,16 @@ test("collision without comprehensive, or the reverse, is not both", () => {
   assert.equal(statusOf(car("ACV", "None", "Other than collision"), "auto-physical").status, "gap");
   assert.equal(statusOf(car("ACV", "ACV"), "auto-physical").status, "in-place");
 });
+
+test("a two-part cover is a gap when either part is turned down", () => {
+  const status = (type, line, id, ...rows) => statusOf({ type, held: [id], policies: [live(line, { coverages: rows.map(([label, limit]) => ({ label, limit })) })] }, id).status;
+  const bi = ["Bodily injury liability", "$250K / $500K"];
+  for (const [type, line, id] of [["auto", "Personal auto", "auto-liability"], ["commercial-auto", "Commercial auto", "commercial-auto"]]) {
+    assert.equal(status(type, line, id, bi, ["Property damage liability", "Not carried"]), "gap", id);
+    assert.equal(status(type, line, id, bi, ["Property damage liability", "$100,000"]), "in-place", id);
+    assert.equal(status(type, line, id, bi, ["Uninsured motorist property damage", "Rejected"]), "in-place", "a different cover was turned down");
+  }
+  const bop = "Business owner's policy (BOP)";
+  assert.equal(status("business", bop, "commercial-property", ["Building", "$500,000"], ["Business personal property", "Not covered"]), "gap");
+  assert.equal(status("business", bop, "commercial-property", ["Building", "Not covered"], ["Business personal property", "$80,000"]), "in-place", "a tenant insures no building");
+});

@@ -15,6 +15,7 @@ import { policyKind, policyPresentation } from "./policies.js";
 // `parts` are covers that count only together: turning one down is enough.
 // `wide` covers follow the person or company, so a policy on another asset of the
 // same entity counts too.
+const DAMAGE_LIABILITY = /^(?!.*insured motorist).*property damage/i;
 const PROOF = {
   dwelling: { keys: ["home", "dwelling", "condo"], denied: /dwelling|^building/i },
   "home-liability": { keys: ["home", "dwelling", "condo", "renters"], label: /liabil/i },
@@ -23,15 +24,15 @@ const PROOF = {
   umbrella: { keys: ["umbrella"], wide: true },
   "commercial-umbrella": { keys: ["umbrella"], wide: true },
   "water-backup": { keys: ["home", "condo"], label: /water back|sewer|sump/i },
-  "auto-liability": { keys: ["auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i },
+  "auto-liability": { keys: ["auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i, parts: [DAMAGE_LIABILITY] },
   "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i, parts: [/^(?!.*other than collision).*collision/i, /comprehensive|other than collision/i] },
   "watercraft-hull": { keys: ["watercraft"], label: /hull|physical|agreed value/i },
   "watercraft-liability": { keys: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i },
   "valuables-floater": { keys: ["valuables"] },
   "general-liability": { keys: ["business", "liability"], line: /general liab|business ?owner|\bbop\b/i, label: /general liab/i },
-  "commercial-property": { keys: ["business"], line: /commercial property|business ?owner|\bbop\b/i, label: /business personal property|commercial property|building|contents/i },
+  "commercial-property": { keys: ["business"], line: /commercial property|business ?owner|\bbop\b/i, label: /business personal property|commercial property|building|contents/i, parts: [/business personal property|contents/i] },
   "business-income": { keys: ["business"], line: /business income|business interruption/i, label: /business income|business interruption|loss of income/i },
-  "commercial-auto": { keys: ["commercial-auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability|auto liability/i },
+  "commercial-auto": { keys: ["commercial-auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability|auto liability/i, parts: [DAMAGE_LIABILITY] },
   "workers-comp": { keys: ["workers"], wide: true },
   cyber: { keys: ["liability", "business", "other"], line: /cyber/i, label: /cyber/i, wide: true },
 };
