@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { companyFrom, companyRow, linkParts, readStates, traitChoices, traitsForTypes, underwriterFrom, underwriterRow } from "./directory.js";
+import { approvalScopes, companyFrom, companyRow, linkParts, readStates, sameCompany, traitChoices, traitsForTypes, underwriterFrom, underwriterRow } from "./directory.js";
 import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES, TRAITS, findMarkets, valueRange } from "./markets.js";
 
 const company = { name: " Alpha  Mutual ", kind: "insurer", market: "standard", network: "in", since: "2020", partner: "left over", states: "ca, Nevada; CA", strength: "A" };
@@ -11,6 +11,37 @@ const person = { name: "Una Reed", title: "", email: "", phone: "", about: "", s
 test("a company as typed becomes a row", () => {
   assert.deepEqual(companyRow(company), { ok: true, row: { name: "Alpha Mutual", partner: "", states: ["CA", "NV"], kind: "insurer", market: "standard", network: "in", since: "2020", strength: "A" } });
   assert.equal(companyRow({ ...company, network: "none" }).row.since, "", "no route has no start");
+});
+
+test("approval is asked once for each panel's state, and once for the rest", () => {
+  assert.deepEqual(approvalScopes("CA, FL, NV", true), ["CA", "FL", ""]);
+  assert.deepEqual(approvalScopes("Florida", true), ["FL"]);
+  assert.deepEqual(approvalScopes("", true), []);
+  assert.deepEqual(approvalScopes("CA, FL", false), [""], "one answer for all until the database holds more");
+});
+
+test("an approval by state becomes a row, and only the states typed are kept", () => {
+  const form = { ...company, states: "CA, FL", network: "in", "network:CA": "in", "since:CA": "2024", "network:FL": "partner", "partner:FL": " Birch " };
+  const { ok, row } = companyRow(form, [], true);
+  assert.equal(ok, true);
+  assert.deepEqual(row.by_state, { CA: { network: "in", since: "2024", partner: "" }, FL: { network: "partner", since: "", partner: "Birch" } });
+  assert.equal(row.network, "none", "no other state, so no general answer to keep");
+  assert.deepEqual(companyRow({ ...form, states: "CA" }, [], true).row.by_state, { CA: { network: "in", since: "2024", partner: "" } });
+  assert.equal(companyRow({ ...form, states: "CA, NV" }, [], true).row.network, "in");
+  const errs = (over) => Object.keys(companyRow({ ...form, ...over }, [], true).errors || {});
+  assert.deepEqual(errs({ "network:FL": "" }), ["network:FL"]);
+  assert.deepEqual(errs({ "partner:FL": "" }), ["partner:FL"]);
+  assert.deepEqual(errs({ states: "FL", "network:CA": "" }), [], "a state not typed is not asked about");
+  assert.equal("by_state" in companyRow(form).row, false, "never sent to a database without the column");
+});
+
+test("a company saved unchanged is seen as unchanged, whatever order its answers come back in", () => {
+  const row = companyRow({ ...company, states: "CA, FL", "network:CA": "in", "since:CA": "2024", "network:FL": "none" }, [], true).row;
+  const back = companyFrom({ ...row, by_state: { FL: { since: "", network: "none", partner: "" }, CA: { since: "2024", partner: "", network: "in" } } });
+  assert.equal(sameCompany(row, back), true);
+  assert.equal(sameCompany({ ...row, by_state: { ...row.by_state, FL: { network: "in", since: "", partner: "" } } }, back), false);
+  assert.equal(sameCompany({ ...row, strength: "B" }, back), false);
+  assert.equal(sameCompany(row, null), false);
 });
 
 test("web addresses in a note become links, and nothing else does", () => {

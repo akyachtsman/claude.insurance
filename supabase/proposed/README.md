@@ -114,6 +114,7 @@ same change that applies it.
 | file | why it is waiting |
 |---|---|
 | `20261225140000_keep_assets_with_policies.sql` | Refuses a client's delete of an asset that has a policy, inside the delete itself. The Keep already asks first; this closes the moment between the two. Independent of the other files. Checks: `tests/keep_assets_with_policies.sql`. |
+| `20261225230000_approval_by_state.sql` | Lets a brokerage be approved with a company in California and not in Florida, or the other way round. Adds one column to `desk_companies`; nothing saved changes meaning. The Broker desk asks for each state's answer as soon as the column exists, and keeps asking once for all states until then. Independent of the other files. Checks: `tests/approval_by_state.sql`. |
 | `20261006_profiles_no_client_insert.sql` | **Its security effect is already LIVE** — the `revoke insert` was applied 2026-10-09 as step 2 of `migrations/20261005120100_profiles_role_not_self_assignable.sql`, and verified as a client session (42501). What is left is its `drop policy` line alone: redundant (the policy is now narrower *and* dormant) and unrunnable through the Supabase MCP, which hangs on any DROP. A one-statement tidy-up for the Dashboard SQL editor, not a gate. |
 
 ## ~~20261005_enhancement_request_stage_guard.sql~~ — APPLIED 2026-10-09

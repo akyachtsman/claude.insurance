@@ -6596,6 +6596,10 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       const url = new URL(req.url());
       const by = (k) => (url.searchParams.get(k) || '').replace(/^eq\./, '');
       const method = req.method();
+      // Approval by state is a column a later change adds.
+      if (method === 'GET' && url.searchParams.get('select') === 'by_state' && !tables.perState) {
+        return route.fulfill({ status: 400, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '42703', message: 'column desk_companies.by_state does not exist' }) });
+      }
       if (method === 'GET') return answer(list);
       const body = method === 'DELETE' ? null : JSON.parse(req.postData());
       sent.push({ table, method, body });
@@ -7001,6 +7005,63 @@ test('S73: California and Florida are separate panels on the list and in the fin
   // A link names its panel, over the one last used.
   await page.goto('./#/desk/underwriters?state=FL');
   await expect(tab('Florida')).toHaveAttribute('aria-selected', 'true');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 74 — A company can be approved in one state and not the other (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S74)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S74: a company approved in California is not shown as approved in Florida', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = { ...deskTables(), perState: true, desk_companies: [], desk_underwriters: [] };
+  const sent = await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk/underwriter/new');
+  const field = (name) => page.getByLabel(name, { exact: true });
+  await field('Company name').fill('Alder Mutual', { timeout: 15_000 });
+  // Each state asks as soon as it is typed, and no other.
+  await expect(page.getByLabel(/^In network/).locator('visible=true')).toHaveCount(0);
+  await field('States').fill('CA, FL');
+  await expect(field('In network in California?')).toBeVisible();
+  await expect(field('In network in Florida?')).toBeVisible();
+  await expect(field('In network in other states?')).toBeHidden();
+  await field('In network in California?').selectOption('in');
+  await field('Since, in California').fill('2024');
+  await field('Name').fill('Una Reed');
+  await page.getByLabel('Home', { exact: true }).check();
+  const save = page.getByRole('button', { name: /^(Add underwriter|Save changes)$/ });
+  await save.click();
+  await expect(field('In network in Florida?'), 'a state is never assumed').toBeFocused();
+  expect(sent).toHaveLength(0);
+  await field('In network in Florida?').selectOption('none');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await save.click();
+
+  const group = (key) => page.locator(`.d-group[data-group="${key}"]`);
+  await expect(group('in')).toContainText('Una Reed', { timeout: 15_000 });
+  expect(tables.desk_companies[0].by_state).toEqual({ CA: { network: 'in', since: '2024', partner: '' }, FL: { network: 'none', since: '', partner: '' } });
+  await page.getByRole('tab', { name: 'Florida' }).click();
+  await expect(group('in')).toContainText('Approved (0)');
+  await expect(group('none')).toContainText('Una Reed');
+
+  // The finder and the profile say the same.
+  await page.goto('./#/desk/finder');
+  await expect(page.locator('.d-match')).toContainText('Not approved');
+  await page.getByRole('tab', { name: 'California' }).click();
+  await expect(page.locator('.d-match')).toContainText('In network');
+  await page.locator('.d-match').getByRole('link').click();
+  await expect(page.locator('#network')).toContainText(/California\s*In network.*Since\s*2024\s*Florida\s*Not approved/s);
+
+  // Saving the person alone does not write the company again.
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await expect(field('In network in California?')).toHaveValue('in');
+  await field('Phone').fill('(555) 010-0199');
+  sent.length = 0;
+  await save.click();
+  await expect(deskH1(page)).toHaveText('Una Reed', { timeout: 15_000 });
+  expect(sent.map((x) => `${x.method} ${x.table}`)).toEqual(['PATCH desk_underwriters']);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

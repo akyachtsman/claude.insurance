@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TERRITORY, deskState, inPanel, outside, panelName, panelOf, setDeskState, withState } from "./territory.js";
+import { TERRITORY, approvalIn, approvals, deskState, inPanel, outside, panelName, panelOf, setDeskState, withState } from "./territory.js";
 
 const store = (start = {}) => { const m = new Map(Object.entries(start)); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 const broken = { getItem() { throw new Error("off"); }, setItem() { throw new Error("off"); } };
@@ -45,4 +45,19 @@ test("a company in both states is in both panels, and one in neither is not lost
   assert.deepEqual(names(inPanel(rows, "CA")), ["both", "ca"]);
   assert.deepEqual(names(inPanel(rows, "FL")), ["both", "fl"]);
   assert.deepEqual(names(outside(rows)), ["nv", "unknown"]);
+});
+
+test("each state has its own approval, and one without an answer keeps the general one", () => {
+  const c = { name: "Alder", states: ["CA", "FL", "NV"], network: "none", since: "", partner: "", byState: { CA: { network: "in", since: "2024", partner: "" } } };
+  assert.equal(approvalIn(c, "CA").network, "in");
+  assert.equal(approvalIn(c, "CA").since, "2024");
+  assert.equal(approvalIn(c, "FL").network, "none");
+  assert.equal(approvalIn(c, "constructor"), c);
+  assert.equal(approvalIn({ network: "in" }, "CA").network, "in", "a list saved before this has no answers by state");
+  const [ca] = inPanel([{ company: c }], "CA"), [fl] = inPanel([{ company: c }], "FL");
+  assert.deepEqual([ca.company.network, fl.company.network], ["in", "none"]);
+  assert.equal(c.network, "none", "the company itself is not changed");
+  assert.deepEqual(approvals(c).map((a) => [a.name, a.company.network]), [["California", "in"], ["Florida", "none"], ["Other states", "none"]]);
+  assert.deepEqual(approvals({ ...c, states: ["CA"] }).map((a) => a.name), ["California"]);
+  assert.deepEqual(approvals({ ...c, byState: {} }).map((a) => a.name), [""], "one answer for all is shown once");
 });

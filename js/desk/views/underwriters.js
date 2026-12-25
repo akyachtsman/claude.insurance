@@ -12,7 +12,7 @@ import {
   findUnderwriter, marketName, networkInfo, traitsFor, valueRange,
 } from "../logic/markets.js";
 import { linkParts } from "../logic/directory.js";
-import { TERRITORY, inPanel, outside, panelName } from "../logic/territory.js";
+import { TERRITORY, approvalIn, approvals, inPanel, outside, panelName } from "../logic/territory.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
 import { dataTable, deskPage, emptyState, facts, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
@@ -104,7 +104,6 @@ export async function renderUnderwriter(id, alive) {
     return;
   }
   const { underwriter: u, company: c } = found;
-  const net = networkInfo(c);
   const bullets = (items) => el("ul", { class: "d-bullets" }, items.map((t) => el("li", { text: t })));
   const traitText = (keys, side) => keys.map((k) => TRAITS[k] && TRAITS[k][side]).filter(Boolean);
   const avoids = traitText(u.declines || [], "out"), likes = traitText(u.welcomes || [], "good");
@@ -115,9 +114,14 @@ export async function renderUnderwriter(id, alive) {
     u.about ? el("p", { class: "d-lead" }, [linked(u.about)]) : null,
     el("div", { class: "grid d-two" }, [
       section("In network?", [
-        el("p", {}, [networkPill(c)]),
-        el("p", { text: net.means }),
-        facts([["Since", c.since], ["Partner", c.partner], ["Company type", companyKind(c)], ["Market", marketName(c)],
+        ...approvals(c).flatMap(({ name, company }) => [
+          name ? el("h3", { text: name }) : null,
+          el("p", {}, [networkPill(company)]),
+          el("p", { text: networkInfo(company).means }),
+          facts([["Since", company.since], ["Partner", company.partner]]),
+        ]),
+        approvals(c)[0].name ? el("h3", { text: "The company" }) : null,
+        facts([["Company type", companyKind(c)], ["Market", marketName(c)],
           ["Financial strength", c.strength], ["States", (c.states || []).join(", ")]]),
       ], { id: "network" }),
       section("Contact", ![u.email, u.phone, u.submit].some(Boolean) && u.days == null ? el("p", { text: "No contact details on file." }) : facts([
@@ -175,7 +179,7 @@ export async function renderFinder(params, alive) {
         return;
       }
       // Only who writes there: being ruled out by the state is the other panel's business.
-      const local = { ...directory, companies: directory.companies.filter((c) => (c.states || []).includes(st.state)) };
+      const local = { ...directory, companies: directory.companies.filter((c) => (c.states || []).includes(st.state)).map((c) => approvalIn(c, st.state)) };
       const { matches, ruledOut } = findMarkets(local, st);
       const unsure = matches.length ? matches[0].unchecked : [];
       const place = (US_STATES.find(([k]) => k === st.state) || ["", st.state])[1];
