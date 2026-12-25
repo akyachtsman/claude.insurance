@@ -284,6 +284,10 @@ test("an umbrella pays only for what it covers", () => {
   assert.equal(boat("Personal umbrella", [limit], ["Watercraft racing exclusion"]).you, 0);
   assert.equal(boat("Personal umbrella", [limit], ["Aircraft and watercraft exclusion"]).you, 450000);
   assert.equal(boat("Commercial umbrella", [limit]).you, 450000);
+  // An exclusion of all injuries, or of all liability, needs no kind of asset in it.
+  for (const e of ["Bodily injury exclusion", "Personal liability excluded"]) assert.equal(boat("Personal umbrella", [limit], [e]).you, 450000, e);
+  assert.equal(boat("Personal umbrella", [["Bodily injury", "Not covered"], limit]).you, 450000);
+  for (const e of ["Property damage exclusion", "Personal injury exclusion"]) assert.equal(boat("Personal umbrella", [limit], [e]).you, 0, e);
   assert.equal(boat("Personal umbrella", [["Property damage liability", "$50,000"], limit]).you, 0);
   for (const label of ["Umbrella", "Excess liability", "Combined single limit", "Bodily injury and property damage"]) assert.equal(boat("Personal umbrella", [[label, "$1,000,000"]]).you, 0, label);
   assert.equal(boat("Personal umbrella", [["Self-insured retention", "$10,000"], limit]).you, 0);
@@ -316,6 +320,14 @@ test("a liability deductible is the client's, with or without an umbrella", () =
   // The same for the other events that had no deductible.
   assert.equal(run2("business", "closed", 60000, "Business owner's policy (BOP)", ["Business income", "$200,000"], [["Business income waiting period", "72 hours"]]).you, null);
   assert.equal(run2("business", "worker", 80000, "Workers' compensation", ["Medical", "Statutory"], [["Per claim", "$1,000"]]).you, 1000);
+  const declined = active({ id: "w", line: "Workers' compensation", coverages: [{ label: "Workers' compensation", limit: "Not covered" }, { label: "Employers liability", limit: "$1,000,000" }] });
+  const firm = { type: "business", policies: [declined] };
+  const hurt = () => whatIf({ asset: firm, entity: { assets: [firm] }, event: eventsFor(firm).find((e) => e.id === "worker"), loss: 80000 });
+  assert.deepEqual([hurt().policy, hurt().you], [null, 80000]);
+  Object.assign(declined, { coverages: [], endorsements: ["Workers compensation exclusion"] });
+  assert.equal(hurt().policy, null);
+  declined.endorsements = ["Voluntary compensation excluded", "Officer exclusion"];
+  assert.equal(hurt().you, 0);
   assert.equal(run2("business", "hack", 50000, "Business owner's policy (BOP)", ["Cyber", "$100,000"], [["Property", "$5,000"]]).you, 0);
   assert.equal(run2("business", "hack", 50000, "Cyber", ["Cyber", "$100,000"], [["Each event", "$5,000"]]).you, 5000);
 });

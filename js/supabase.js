@@ -800,22 +800,20 @@ export const updateEntity = (id, patch) => changed(supabase.from("entities").upd
 // live table is asked first: the page may have been open since before one was added.
 // supabase/proposed/20261225140000_keep_assets_with_policies.sql closes the moment
 // between that answer and the delete.
-async function hasPolicies(assetIds) {
-  if (!assetIds.length) return { ok: true, any: false };
-  const { data, error } = await supabase.from("policies").select("id").in("asset_id", assetIds).limit(1);
+async function hasPolicies(query) {
+  const { data, error } = await query.limit(1);
   return error ? { ok: false } : { ok: true, any: data.length > 0 };
 }
 
 export async function deleteAsset(id) {
-  const p = await hasPolicies([id]);
+  const p = await hasPolicies(supabase.from("policies").select("id").eq("asset_id", id));
   if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
   return changed(supabase.from("assets").delete().eq("id", id), "deleteAsset");
 }
 
 export async function deleteEntity(id) {
-  const { data, error } = await supabase.from("assets").select("id").eq("entity_id", id);
-  if (error) return { ok: false };
-  const p = await hasPolicies(data.map((a) => a.id));
+  // Asked by entity, not by a list of its assets, which the API would cut at one page.
+  const p = await hasPolicies(supabase.from("policies").select("id, assets!inner(entity_id)").eq("assets.entity_id", id));
   if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
   return changed(supabase.from("entities").delete().eq("id", id), "deleteEntity");
 }

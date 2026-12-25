@@ -53,6 +53,8 @@ const PREMISES_PROPERTY = not(/property damage/i, whole(["building", "buildings"
 const LOST_INCOME = whole(["income", "interruption"], ["business", "extra", "expense", "expenses"]);
 const HULL = [whole(["hull"], ["physical", "boat", "vessel", "watercraft", "agreed", "value", "machinery", "equipment", "motor", "engine"]),
   whole(["physical", "agreed", "boat", "vessel", "watercraft"], ["value"])];
+// Medical and lost pay: "Workers compensation", "Statutory benefits".
+const WORKERS = whole(["workers", "worker", "workmens", "workmen", "employee", "employees", "compensation", "comp", "statutory"], ["s", "benefits", "injury", "medical", "state", "law"]);
 const VEHICLE = ["auto", "automobile", "vehicle", "car"];
 const COLLISION = whole(["collision"], ["comprehensive", "comp", ...VEHICLE]);
 const NOT_COLLISION = whole(["comprehensive", "comp", "other"], ["than", "collision", "theft", ...VEHICLE]);
@@ -71,6 +73,8 @@ const liabilityFor = (...kind) => {
     whole(["occurrence"], [...also, "aggregate"]),
   ];
 };
+// Injury to someone else as a whole, which every liability event here is.
+const BODILY = whole(["bodily"], ["injury", "liability", "person", "accident"]);
 const anyOf = (labels) => ({ test: (text) => labels.some((l) => l.test(text)) });
 const HOME_LIABILITY = liabilityFor("personal", "premises", "home", "homeowners", "family");
 const OTHERS_HURT = liabilityFor("commercial", ...VEHICLE);
@@ -113,7 +117,7 @@ const EVENTS = {
     { id: "fire", label: "A fire damages the premises", line: [business], named: BUSINESS_FIRE, cover: [BUSINESS_FIRE, PREMISES_PROPERTY], deductible: [BUSINESS_FIRE, ALL_PERIL], start: 150000, max: 1000000 },
     { id: "injury", label: "A customer is hurt and sues", line: [business], named: anyOf(PREMISES), cover: PREMISES, deductible: PREMISES, plain: [isLine("liability"), whole(["deductible", "retention", "claim", "occurrence"], ["self", "insured"])], liability: true, start: 750000, max: 4000000 },
     { id: "closed", label: "The business has to close for months", line: [business], named: LOST_INCOME, cover: LOST_INCOME, deductible: [LOST_INCOME, whole(["waiting"], ["period", "time", "hours", "business", "income", "interruption"])], start: 60000, max: 500000 },
-    { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
+    { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], named: WORKERS, statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
     { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, CYBER)], named: CYBER, cover: CYBER, any: cyberPolicy, deductible: [CYBER], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
@@ -181,15 +185,17 @@ function coverRow(policy, event) {
 
 const takenAway = (policy, re) => (policy.endorsements || []).some((e) => typeof e === "string" && re.test(e) && TAKES_AWAY.test(e));
 
-// Does the policy turn this down: the event by name, in a row or an endorsement, or
-// the cover it would come under?
+// Is everything with this label turned down? An endorsement changes the policy, so it
+// stands over a row that still lists the cover.
+function turnsDown(policy, label) {
+  const rows = (policy.coverages || []).filter((c) => label.test(c.label || ""));
+  return (rows.length > 0 && !rows.some(carried)) || takenAway(policy, label);
+}
+
+// Does the policy turn this down: the event by name, or the cover it would come under?
 function refuses(policy, event) {
-  if (event.named) {
-    const rows = (policy.coverages || []).filter((c) => event.named.test(c.label || ""));
-    if (rows.length && !rows.some(carried)) return true;
-    // An endorsement changes the policy, so it stands over a row that still lists the cover.
-    if (takenAway(policy, event.named)) return true;
-  }
+  if (event.named && turnsDown(policy, event.named)) return true;
+  if (event.liability && turnsDown(policy, BODILY)) return true;
   const row = coverRow(policy, event);
   return Boolean(row) && !carried(row);
 }
@@ -236,17 +242,17 @@ const KIND_WORDS = {
 const ofKind = (type) => whole(KIND_WORDS[type], ["liability", "aircraft", "personal", "commercial", "owned"]);
 const isCommercial = (type) => /^(business|commercial)/.test(type);
 
-// An umbrella is for the household or for the business, and it may turn down one
-// kind of asset in a row or an endorsement while covering the rest.
+const GENERAL = anyOf([whole(["umbrella", "excess"], ["personal", "commercial", "general", "liability", "combined", "single"]), ...liabilityFor("personal", "commercial", "general", "umbrella", "excess")]);
+
+// An umbrella is for the household or for the business, and it may turn down injuries
+// altogether, or one kind of asset while covering the rest.
 function umbrellaReaches(policy, asset) {
   if (isCommercial(asset.type) ? /personal/i.test(policy.line) : /commercial|business/i.test(policy.line)) return false;
-  const kind = ofKind(asset.type), rows = (policy.coverages || []).filter((c) => kind.test(c.label || ""));
-  return (!rows.length || rows.some(carried)) && !takenAway(policy, kind);
+  return ![ofKind(asset.type), GENERAL, BODILY].some((label) => turnsDown(policy, label));
 }
 
 // The umbrella's limit for this kind of asset, or else its general one. Not the part
 // of each loss it leaves to the client, the most for a year, or another kind's limit.
-const GENERAL = anyOf([whole(["umbrella", "excess"], ["personal", "commercial", "general", "liability", "combined", "single"]), ...liabilityFor("personal", "commercial", "general", "umbrella", "excess")]);
 function umbrellaLimit(policy, asset) {
   const rows = policy.coverages || [];
   const own = rows.filter((c) => ofKind(asset.type).test(c.label || "") && carried(c) && !included(c));

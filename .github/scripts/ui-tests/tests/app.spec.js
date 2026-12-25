@@ -5719,8 +5719,10 @@ async function routeTables(page, tables) {
     const table = url.pathname.split('/').pop();
     if (!tables[table]) return route.fallback();
     const filters = [...url.searchParams].filter(([, v]) => /^(eq|in)\./.test(v));
-    const matches = (row) => filters.every(([k, v]) => (v.startsWith('eq.') ? String(row[k]) === v.slice(3)
-      : v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).includes(String(row[k]))));
+    // "assets.entity_id" filters by the row's parent, as an embedded table does.
+    const value = (row, k) => { const [parent, col] = k.split('.'); return String(col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]); };
+    const matches = (row) => filters.every(([k, v]) => (v.startsWith('eq.') ? value(row, k) === v.slice(3)
+      : v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).includes(value(row, k))));
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     let rows = tables[table].filter(matches);
     if (req.method() === 'PATCH') rows.forEach((r) => Object.assign(r, body));
@@ -5813,6 +5815,16 @@ test('S57: an entity and an asset can be edited and deleted, but not one with a 
   await expect(dialog).toContainText('was not deleted');
   await dialog.locator('.dialog-footer').getByRole('button', { name: 'Close' }).click();
   tables.policies.pop();
+  // The same for the entity that holds it.
+  await page.goto('./#/keep/entity/e2');
+  await expect(page.getByRole('button', { name: 'Delete entity' })).toBeVisible();
+  tables.policies.push({ id: 'p3', asset_id: 'a2', line: 'Auto', status: 'active', renewal_date: dayOffset(90) });
+  await page.getByRole('button', { name: 'Delete entity' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog).toContainText('was not deleted');
+  await dialog.locator('.dialog-footer').getByRole('button', { name: 'Close' }).click();
+  tables.policies.pop();
+  await page.goto('./#/keep/asset/a2');
   expect(writes, 'nothing was deleted').toHaveLength(count);
 
   // Delete: focus starts on Cancel, and afterwards the page goes to the entity.
