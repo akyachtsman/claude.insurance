@@ -4,8 +4,9 @@
 //
 // It reads only what is on file: a policy that is not in force pays nothing, and
 // a limit or deductible that is missing or not an amount is said to be so, never
-// guessed. The policy wording decides a real claim, and the page says that too.
+// guessed, and a cover listed as not carried pays nothing. The policy wording decides a real claim, and the page says that too.
 
+import { NOT_COVERED } from "./analysis.js";
 import { policyKind, policyPresentation } from "./policies.js";
 
 const inForce = (p) => ["ok", "warn"].includes(policyKind(p));
@@ -14,10 +15,15 @@ const property = isLine("home", "dwelling", "condo");
 const vehicle = isLine("auto", "commercial-auto");
 const business = isLine("business", "liability", "other");
 
+// The cover for hurting someone else, best row first. Uninsured motorist cover is
+// for the client's own injuries, and property damage is not an injury.
+const OTHERS_HURT = [/^(?!.*(insured motorist|\bUI?M\b)).*bodily/i, /\bcsl\b|combined single/i, /^(?!.*(property damage|insured motorist)).*liability/i];
+const PREMISES = [/general liab|each occurrence/i, /^(?!.*(cyber|professional|employ|pollution|liquor|auto)).*liab/i];
+
 const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 
 // Per event: `line` picks the policies that respond, best first; `cover` finds
-// the limit; `deductible` the deductible, trying each pattern in turn; `loss` is
+// the limit, a pattern or several tried in turn; `deductible` the deductible, trying each pattern in turn; `loss` is
 // what the slider starts at and `max` where it ends, from the asset's value.
 // `liability` events can reach an umbrella. `why` is said when nothing responds.
 const EVENTS = {
@@ -30,7 +36,7 @@ const EVENTS = {
     { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], cover: /liability/i, liability: true, start: 750000, max: 3000000 },
   ],
   auto: [
-    { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], cover: /bodily|liability/i, liability: true, start: 500000, max: 3000000 },
+    { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], cover: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
     { id: "damage", label: "It is damaged in a crash", line: [vehicle], cover: /collision/i, deductible: [/collision/i], share: 0.4, start: 15000, max: 80000 },
     { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], cover: /comprehensive/i, deductible: [/comprehensive/i], share: 1, start: 30000, max: 80000 },
   ],
@@ -43,7 +49,7 @@ const EVENTS = {
   ],
   business: [
     { id: "fire", label: "A fire damages the premises", line: [business], cover: /property|contents|building/i, deductible: [ALL_PERIL], start: 150000, max: 1000000 },
-    { id: "injury", label: "A customer is hurt and sues", line: [business], cover: /general liability|liability/i, liability: true, start: 750000, max: 4000000 },
+    { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, liability: true, start: 750000, max: 4000000 },
     { id: "closed", label: "The business has to close for months", line: [business], cover: /business income|interruption/i, start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
     { id: "hack", label: "Customer data is stolen online", line: [(p) => /cyber/i.test(p.line || "")], cover: /./, deductible: [/./], start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
@@ -79,21 +85,32 @@ function deductibleFor(policy, patterns, limit) {
   return null;
 }
 
-// The policy that responds, and the closest one that would have but has ended.
+// The policy's row for this event. One that carries the cover wins over one that
+// says it doesn't.
+function coverRow(policy, event) {
+  const rows = policy.coverages || [];
+  const matches = [].concat(event.cover || []).flatMap((re) => rows.filter((c) => re.test(c.label || "")));
+  return matches.find((c) => !NOT_COVERED.test(c.limit || "")) || matches[0] || null;
+}
+const refuses = (policy, event) => { const row = coverRow(policy, event); return Boolean(row) && Boolean(row.limit) && NOT_COVERED.test(row.limit); };
+
+// The policy that responds, and the closest one that would have: one that has
+// ended, or one that lists this cover as not carried.
 function responding(asset, event) {
   const all = asset.policies || [];
   const wind = all.some(isLine("windstorm"));
-  let ended = null;
+  let ended = null, refused = null;
   for (const line of event.line) {
     for (const p of all.filter(line)) {
       // With a separate wind policy on file, a home policy covers wind only if
       // it names wind itself.
       if (event.wind && wind && property(p) && !(p.deductibles || []).some(([l]) => /wind|hurricane/i.test(l || ""))) continue;
-      if (inForce(p)) return { policy: p, ended };
-      ended = ended || p;
+      if (!inForce(p)) { ended = ended || p; continue; }
+      if (!refuses(p, event)) return { policy: p, ended, refused };
+      refused = refused || p;
     }
   }
-  return { policy: null, ended };
+  return { policy: null, ended, refused };
 }
 
 // Where the slider starts and ends for this asset.
@@ -106,11 +123,11 @@ export function lossRange(asset, event) {
   return { step, start: round(start), max: round(max) };
 }
 
-// → { policy, ended, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note }
-// `pays` is null when the policy responds but its limit for this isn't on file.
+// → { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note }
+// `pays` is null when the policy responds but what it pays for this isn't an amount on file.
 export function whatIf({ asset, entity, event, loss }) {
-  const { policy, ended } = responding(asset, event);
-  const none = { policy: null, ended, umbrella: null, limit: null, limitText: "", deductible: null, pays: 0, umbrellaPays: 0, you: loss, note: event.why || "" };
+  const { policy, ended, refused } = responding(asset, event);
+  const none = { policy: null, ended, refused, umbrella: null, limit: null, limitText: "", deductible: null, pays: 0, umbrellaPays: 0, you: loss, note: event.why || "" };
   if (!policy) return none;
   const rows = policy.coverages || [];
   let limit = null, limitText = "", note = "";
@@ -120,7 +137,7 @@ export function whatIf({ asset, entity, event, loss }) {
     limit = rows.reduce((s, c) => s + (firstAmount(c.limit) || 0), 0) || null;
     limitText = limit == null ? "" : `$${limit.toLocaleString("en-US")} for everything listed`;
   } else {
-    const row = rows.find((c) => event.cover.test(c.label || ""));
+    const row = coverRow(policy, event);
     if (row) {
       limitText = String(row.limit || "");
       limit = firstAmount(limitText);
@@ -131,11 +148,16 @@ export function whatIf({ asset, entity, event, loss }) {
       }
     }
   }
-  if (!limitText) return { ...none, policy, pays: null, you: null, note: "The amount this policy pays for this isn't on file. Your broker can tell you." };
+  // Words such as "12 months" are not an amount, and never read as "no limit".
+  if (limit == null && !event.statutory) {
+    return { ...none, policy, limitText, pays: null, you: null, note: !limitText ? "The amount this policy pays for this isn't on file. Your broker can tell you."
+      : note ? `${note} Add an estimated value to it to see an amount.`
+        : `The limit on file is "${limitText}", not an amount. Your broker can tell you what it would pay.` };
+  }
 
   const deductible = deductibleFor(policy, event.deductible, limit);
   const after = Math.max(0, loss - (deductible ? deductible.amount : 0));
-  const pays = limit == null ? after : Math.min(after, limit);
+  const pays = event.statutory ? after : Math.min(after, limit);
   let you = loss - pays, umbrellaPays = 0, umbrella = null;
   if (event.liability && you > 0) {
     umbrella = (entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).find((p) => isLine("umbrella")(p) && inForce(p)) || null;
@@ -143,5 +165,5 @@ export function whatIf({ asset, entity, event, loss }) {
     umbrellaPays = Math.min(you, top || 0);
     you -= umbrellaPays;
   }
-  return { policy, ended, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note };
+  return { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note };
 }

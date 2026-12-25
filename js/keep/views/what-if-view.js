@@ -109,7 +109,7 @@ function outcome({ asset, entity, event, loss }) {
     attrs: { href: `#/keep/request${r.policy ? `/${r.policy.id}` : ""}?${new URLSearchParams({ message: ask })}` } });
 
   if (r.policy && r.pays == null) {
-    return [el("h2", { class: "k-wi__h", text: "A policy covers this, but not its limit on file" }), el("p", {}, [link(r.policy)]), el("p", { text: r.note }), askLink];
+    return [el("h2", { class: "k-wi__h", text: "A policy covers this, but the amount isn't on file" }), el("p", {}, [link(r.policy)]), el("p", { text: r.note }), askLink];
   }
 
   const share = (n) => Math.round((n / loss) * 1000) / 10;
@@ -122,7 +122,7 @@ function outcome({ asset, entity, event, loss }) {
   // Owing only the deductible is the policy working, not a shortfall.
   const onlyDeductible = r.pays > 0 && r.deductible && r.you === r.deductible.amount;
   const headline = !r.policy ? "Nothing on file would pay for this"
-    : r.you === 0 ? "Your policies would pay all of it"
+    : r.you === 0 ? (r.deductible || event.liability || event.statutory ? "Your policies would pay all of it" : "Your policies would pay it, less any deductible")
       : onlyDeductible ? `You would pay the ${usd(r.you)} deductible`
         : `You would be left paying ${usd(r.you)}`;
   const facts = [];
@@ -148,6 +148,7 @@ function outcome({ asset, entity, event, loss }) {
     ]),
     facts.length ? el("dl", { class: "k-wi__facts" }, facts.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", {}, [typeof v === "string" ? el("span", { text: v }) : v])])) : null,
     !r.policy && r.ended ? el("p", {}, [el("span", { text: "Your " }), link(r.ended), el("span", { text: ` policy is no longer in force (${dateFromDays(r.ended.renewalInDays)}).` })]) : null,
+    !r.policy && r.refused ? el("p", {}, [el("span", { text: "Your " }), link(r.refused), el("span", { text: " policy lists this cover as not carried." })]) : null,
     r.note ? el("p", { text: r.note }) : null,
     r.you > 0 && !onlyDeductible ? askLink : null,
   ].filter(Boolean);

@@ -60,12 +60,31 @@ test("a lawsuit goes past the policy limit into an umbrella, then to the client"
 
 test("a limit that is not an amount is never turned into one", () => {
   const car = run("tesla-my", "damage", 20000);
-  assert.deepEqual([car.limit, car.limitText, car.pays, car.you], [null, "Actual cash value", 19500, 500]);
+  assert.deepEqual([car.limit, car.limitText, car.pays, car.you], [null, "Actual cash value", null, null]);
+  assert.match(car.note, /Add an estimated value/);
+  assert.equal(run("tesla-my", "damage", 20000, { value: 40000 }).pays, 19500);
   assert.equal(run("tesla-my", "stolen", 60000, { value: 40000 }).pays, 40000);
   const closed = run("harbor-dr", "closed", 60000);
-  assert.deepEqual([closed.limitText, closed.pays], ["12 months", 60000]);
+  assert.deepEqual([closed.limitText, closed.pays], ["12 months", null]);
+  assert.match(closed.note, /"12 months", not an amount/);
   const unknown = run("home-marina", "fire", 100000, { policies: [{ id: "x", line: "Homeowners (HO-3)", status: "active", renewalInDays: 90, coverages: [] }] });
   assert.deepEqual([unknown.pays, unknown.you], [null, null]);
+});
+
+const auto = (coverages) => ({ policies: [{ id: "x", line: "Personal auto", status: "active", renewalInDays: 90, coverages, deductibles: [["Collision", "$500"]] }] });
+test("a cover listed as not carried pays nothing, and the policy that says so is named", () => {
+  for (const limit of ["Not carried", "Declined", "$0"]) {
+    const r = run("tesla-my", "damage", 200000, auto([{ label: "Collision", limit }]));
+    assert.deepEqual([r.policy, r.refused.id, r.pays, r.you], [null, "x", 0, 200000], limit);
+  }
+  assert.equal(run("tesla-my", "damage", 20000, auto([{ label: "Collision", limit: "Included" }])).pays, null);
+});
+
+test("a crash the client causes reads the injury limit, never uninsured motorist or property damage", () => {
+  const um = [{ label: "Uninsured motorist bodily injury", limit: "$25K / $50K" }, { label: "Property damage liability", limit: "$100,000" }];
+  assert.equal(run("tesla-my", "crash", 500000, auto([...um, { label: "Bodily injury", limit: "$250K / $500K" }])).pays, 250000);
+  assert.equal(run("tesla-my", "crash", 500000, auto([...um, { label: "Combined single limit", limit: "$300,000" }])).pays, 300000);
+  assert.equal(run("tesla-my", "crash", 500000, auto(um)).pays, null);
 });
 
 test("scheduled valuables add up, and a percentage deductible is of the limit", () => {

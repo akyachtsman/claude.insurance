@@ -51,7 +51,13 @@ export function replaceRoute(hash) {
 // what is WRITTEN or RESTORED, never what is already on screen. Re-dispatching
 // runs the route guard, which sends an unauthenticated Keep route to the login
 // card and so clears it. Found by Codex, round 19.
-onAuthChange(() => { route(); });
+//
+// A dialog hangs from <body>, outside the page the re-render replaces, so one open
+// over a client's records is closed here too, unsaved.
+onAuthChange(() => {
+  for (const box of document.querySelectorAll("dialog[open]")) window.House.dialog.close(box);
+  route();
+});
 
 // ⚠️ A DISPATCH IN FLIGHT MUST NOT MOUNT AFTER THE LOGIN BEHIND IT HAS CHANGED.
 // `dispatchKeep` awaits `getSession()` and then `ensureData()`, so a COLD Keep

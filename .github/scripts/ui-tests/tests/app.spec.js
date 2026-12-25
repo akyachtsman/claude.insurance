@@ -5743,7 +5743,7 @@ async function routeTables(page, tables) {
 // SCENARIO 57 — A client can correct and remove their own records (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S57)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S57: an entity and an asset can be edited and deleted, but not one with a policy on file', async ({ page, renderWitness }) => {
+test('S57: an entity and an asset can be edited and deleted, but not one with a policy on file', async ({ page, context, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -5824,6 +5824,17 @@ test('S57: an entity and an asset can be edited and deleted, but not one with a 
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
   await expect(page).toHaveURL(/#\/keep\/list$/);
   await expect(page.locator('#app')).not.toContainText('Coastal Cafe');
+
+  // Signing out in another tab closes an open dialog with the page it belongs to.
+  await page.goto('./#/keep/asset/a1');
+  await page.getByRole('button', { name: 'Edit asset' }).click();
+  await expect(dialog).toBeVisible();
+  const other = await context.newPage();
+  await seedKeepSession(other, 'a');
+  await other.goto('./#/keep/account');
+  await other.getByRole('button', { name: /sign out/i }).first().click();
+  await expect(page.locator('.k-authcard')).toBeVisible();
+  await expect(page.locator('dialog'), 'the record stayed on screen after its login ended').toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
