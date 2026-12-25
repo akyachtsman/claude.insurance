@@ -192,3 +192,17 @@ test("the event's own deductible comes first, and an unclear one is not replaced
   const wind = at("storm", [other, ["Wind / hail", "See policy"]]);
   assert.deepEqual([wind.pays, wind.deductible.text], [null, "See policy"]);
 });
+
+test("an exclusion for a part of the event does not refuse all of it", () => {
+  const pays = (id, coverages, endorsements = []) => {
+    const a = { type: "home", policies: [active({ line: "Home", endorsements, coverages: [{ label: "Dwelling", limit: "$500,000" }, { label: "Personal property", limit: "$100,000" }, ...coverages] })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss: 25000 }).pays;
+  };
+  assert.equal(pays("theft", [{ label: "Theft of jewelry", limit: "Not covered" }]), 25000);
+  assert.equal(pays("theft", [], ["Excludes theft of firearms"]), 25000);
+  assert.equal(pays("storm", [], ["Cosmetic hail damage exclusion"]), 25000);
+  assert.equal(pays("storm", [{ label: "Cosmetic hail damage", limit: "$2,000" }]), 25000);
+  assert.equal(pays("theft", [{ label: "Theft of personal property", limit: "Not covered" }]), 0);
+  assert.equal(pays("theft", [], ["Theft exclusion endorsement"]), 0);
+  assert.equal(pays("storm", [], ["Windstorm or hail exclusion"]), 0);
+});

@@ -26,14 +26,20 @@ const OTHERS_HURT = [/^(?!.*(insured motorist|\bUI?M\b)).*bodily/i, /\bcsl\b|com
 const PREMISES = [/general liab|each occurrence/i, /^(?!.*(cyber|professional|employ|pollution|liquor|auto)).*liab/i];
 
 const WIND = /wind|hail|hurricane/i;
-// The event by name, in a cover or an endorsement. "Identity theft" and "fire
-// department charge" are other covers.
-const FIRE = /^(?!.*(legal|liab|department|alarm|extinguish)).*\bfire\b/i;
-const THEFT = /^(?!.*identity).*(theft|stolen)/i;
-// A row for the whole event, whose own limit comes before the building's or the
-// belongings'. "Theft of jewelry" is only a part of it.
-const FIRE_LIMIT = /^fire\s*((and|&) lightning)?\s*((damage|loss|coverage|cover|limit|sub-?limit)\s*)*$/i;
-const THEFT_LIMIT = /^(theft|burglary)( (and|&) (theft|burglary))?( (loss|coverage|cover|limit|sub-?limit))*$/i;
+// Words that only frame an event's name: "Theft exclusion endorsement" is still about
+// all theft, and "Theft of jewelry" or "Cosmetic hail exclusion" about a part of it.
+const FRAME = "a all and any by coverage cover covered damage endorsement excluded excludes exclusion for from limit loss losses no not of on or peril policy sub sublimit the to waiver".split(" ");
+// Does a cover, deductible or endorsement name the whole event: one of `names`,
+// and nothing beside it but `also` and the words above?
+const whole = (names, also = []) => ({
+  test: (text) => {
+    const words = String(text).toLowerCase().match(/[a-z]+/g) || [];
+    return words.some((w) => names.includes(w)) && words.every((w) => names.includes(w) || also.includes(w) || FRAME.includes(w));
+  },
+});
+const FIRE = whole(["fire"], ["lightning"]);
+const THEFT = whole(["theft", "burglary", "stolen"], ["personal", "property", "belongings", "contents"]);
+const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes"], ["hail", "hailstorm", "named", "storm", "tropical"]);
 const COLLISION = /^(?!.*other than collision).*collision/i;
 const NOT_COLLISION = /\bcomp\b|comprehensive|other than collision/i;
 const VEHICLE_DAMAGE = /physical damage/i;
@@ -48,10 +54,10 @@ const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 // asset of the same owner, as in analysis.js. `why` is said when nothing responds.
 const EVENTS = {
   home: [
-    { id: "fire", label: "A fire", line: [property], named: FIRE, cover: [FIRE_LIMIT, /dwelling|building/i], deductible: [FIRE, ALL_PERIL], share: 0.35 },
-    { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: WIND, cover: [WIND, /dwelling|building/i], deductible: [/hurricane|wind|hail/i, ALL_PERIL], share: 0.25, wind: true },
+    { id: "fire", label: "A fire", line: [property], named: FIRE, cover: [FIRE, /dwelling|building/i], deductible: [FIRE, ALL_PERIL], share: 0.35 },
+    { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: STORM, cover: [STORM, /dwelling|building/i], deductible: [/hurricane|wind|hail/i, ALL_PERIL], share: 0.25, wind: true },
     { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], cover: [/^(?!.*content).*flood/i, /building|dwelling/i], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
-    { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT_LIMIT, /personal property|contents|belongings/i], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
+    { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT, /personal property|contents|belongings/i], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
     { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], cover: [/quake/i, /dwelling|building/i], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
     { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], cover: /liability/i, liability: true, start: 750000, max: 3000000 },
   ],
@@ -143,7 +149,7 @@ function responding(asset, entity, event) {
     for (const p of all.filter(line)) {
       // With a separate wind policy on file, a home policy covers wind only if
       // it names wind itself.
-      if (event.wind && wind && property(p) && !(p.deductibles || []).some(([l]) => WIND.test(l || "")) && !listing(property, WIND)(p)) continue;
+      if (event.wind && wind && property(p) && !(p.deductibles || []).some(([l]) => WIND.test(l || "")) && !listing(property, STORM)(p)) continue;
       if (!inForce(p)) ended = ended || p;
       else if (refuses(p, event)) refused = refused || p;
       else if (!event.cover || coverRow(p, event)) return { policy: p, ended, refused };
