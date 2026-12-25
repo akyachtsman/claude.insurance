@@ -1,10 +1,10 @@
 // section.js — a hub section index (Residential / Commercial): intro + coverage grid.
 
 import { el, mount } from "../dom.js";
-import { icon, iconBadge, coverageIcon } from "../icons.js";
+import { coverageIcon } from "../icons.js";
 import { enhance } from "../motion.js";
 import { getCoverage, getSection, firstSentence } from "../content.js";
-import { trustStrip, ctaBand, eyebrow } from "../components/ui.js";
+import { trustStrip, ctaBand, eyebrow, coverageCard } from "../components/ui.js";
 
 export async function renderSection(params, id) {
   const data = await getCoverage();
@@ -27,12 +27,10 @@ export async function renderSection(params, id) {
       el("div", { class: "container" }, [
         el("div", { class: "card-grid card-grid--3 reveal-stagger" },
           section.topics.map((topic) =>
-            el("a", { class: "coverage-card", attrs: { href: `#/coverage/${topic.id}` } }, [
-              iconBadge(coverageIcon(topic.id), { lg: true }),
-              el("h3", { class: "coverage-card__title", text: topic.title }),
-              el("p", { class: "coverage-card__blurb", text: firstSentence(topic.definition) }),
-              el("span", { class: "coverage-card__more" }, [el("span", { text: "Learn more" }), icon("arrow-right", { size: 18 })]),
-            ])
+            coverageCard({
+              href: `#/coverage/${topic.id}`, iconName: coverageIcon(topic.id), large: true,
+              title: topic.title, blurb: firstSentence(topic.definition), more: "Learn more",
+            })
           )
         ),
       ]),

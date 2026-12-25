@@ -298,8 +298,12 @@ export function reminderInfo(renewalInDays, schedule = REMINDER_SCHEDULE) {
 //   unclear   nostatus |      — the records do not say whether this is in force
 //             unknown
 //   pending   pending         — cover has not started yet
+//
+// Plus one bucket that overlaps the five, as `attention` does:
+//   lapsed    exp | ended     — the landing page's "Lapsed" tile: the deadline
+//                               has passed or cover has ended (not `warn`)
 export function renewalCounts(policies) {
-  const out = { active: 0, attention: 0, undated: 0, unclear: 0, pending: 0 };
+  const out = { active: 0, attention: 0, undated: 0, unclear: 0, pending: 0, lapsed: 0 };
   for (const p of policies || []) {
     const k = policyKind(p);
     if (k === "ok" || k === "warn") out.active += 1;
@@ -307,6 +311,7 @@ export function renewalCounts(policies) {
     if (k === null) out.undated += 1;
     if (k === "nostatus" || k === "unknown") out.unclear += 1;
     if (k === "pending") out.pending += 1;
+    if (k === "exp" || k === "ended") out.lapsed += 1;
   }
   return out;
 }

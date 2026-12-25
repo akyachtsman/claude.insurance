@@ -235,10 +235,10 @@ test("renewalCounts puts an undated policy in neither active nor attention", () 
   // (no policy has no status), which is correct and is a different claim. The
   // test was asserting the right number for the wrong input.
   const c = renewalCounts([pol({ renewalInDays: null })]);
-  assert.deepEqual(c, { active: 0, attention: 0, undated: 1, unclear: 0, pending: 0 },
+  assert.deepEqual(c, { active: 0, attention: 0, undated: 1, unclear: 0, pending: 0, lapsed: 0 },
     "an undated policy is neither provably in force nor provably urgent");
   // And a null policy is `unclear`, not `undated` — it says nothing about dates.
-  assert.deepEqual(renewalCounts([null]), { active: 0, attention: 0, undated: 0, unclear: 1, pending: 0 });
+  assert.deepEqual(renewalCounts([null]), { active: 0, attention: 0, undated: 0, unclear: 1, pending: 0, lapsed: 0 });
 });
 
 test("renewalCounts classifies each known state once", () => {
@@ -270,6 +270,18 @@ test("renewalCounts keeps `undated` to mean NO RENEWAL DATE, and nothing else", 
   assert.equal(c.unclear, 2, "no status, and a status we do not recognise");
   assert.equal(c.pending, 1, "cover not started");
   assert.equal(c.attention, 1, "a cancelled policy is something to act on");
+  assert.equal(c.lapsed, 1, "a cancelled policy counts as lapsed on the home page");
+});
+
+test("renewalCounts' lapsed bucket is passed or ended cover, never expiring-soon", () => {
+  const c = renewalCounts([
+    pol({ renewalInDays: -40 }),                       // exp   -> lapsed
+    pol({ renewalInDays: 12 }),                        // warn  -> not lapsed
+    pol({ renewalInDays: 400 }),                       // ok    -> not lapsed
+    pol({ status: "cancelled", renewalInDays: 400 }),  // ended -> lapsed
+    pol({ status: null, renewalInDays: -40 }),         // nostatus -> not lapsed
+  ]);
+  assert.equal(c.lapsed, 2);
 });
 
 test("inForceNote names only the non-zero buckets, and never lies about dates", () => {
@@ -290,7 +302,7 @@ test("renewalCounts given bare numbers fails LOUDLY, not silently", () => {
   // screen — rather than quietly producing a plausible count from `.status`
   // being undefined on a Number. Pinned so the failure mode stays the loud one.
   const c = renewalCounts([400, 12, -40]);
-  assert.deepEqual(c, { active: 0, attention: 0, undated: 0, unclear: 3, pending: 0 });
+  assert.deepEqual(c, { active: 0, attention: 0, undated: 0, unclear: 3, pending: 0, lapsed: 0 });
 });
 
 // ⚠️ ONLY A STATUS WE RECOGNISE AS TERMINAL IS STYLED AS ENDED. Everything else
@@ -326,7 +338,7 @@ test("renewalCounts never counts more rows than it was given", () => {
 });
 
 test("renewalCounts tolerates an empty or absent list", () => {
-  const zero = { active: 0, attention: 0, undated: 0, unclear: 0, pending: 0 };
+  const zero = { active: 0, attention: 0, undated: 0, unclear: 0, pending: 0, lapsed: 0 };
   assert.deepEqual(renewalCounts([]), zero);
   assert.deepEqual(renewalCounts(), zero);
 });

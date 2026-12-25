@@ -66,7 +66,8 @@ owner-scoping cannot fence them apart.
   `ended` (a documented terminal list, loud), `pending`, and `unknown` (neutral, shown verbatim).
   The terminal list may only move a status from neutral to loud, never make a policy read as in force.
 - `renewalCounts` buckets: `undated` means no renewal date only; `unclear` and `pending` are their
-  own. `inForceNote()` builds the subtitle for both views.
+  own. `lapsed` (passed or ended cover) overlaps `attention` and feeds the landing page's tile.
+  `inForceNote()` builds the subtitle.
 - Six readers in three files (`expiryBadge`'s four call sites, the landing page's "Active policies"
   and "Lapsed" counters, the policy detail status) go through these. When changing a shared fact,
   grep for re-implementations (`policies++`, `renewalInDays < 0`), not only for callers.

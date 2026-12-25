@@ -4,7 +4,7 @@
 import { el, mount } from "../dom.js";
 import { icon, iconBadge } from "../icons.js";
 import { enhance } from "../motion.js";
-import { sectionHead, trustStrip, ctaBand, ctaLink, eyebrow, heroArt } from "../components/ui.js";
+import { sectionHead, trustStrip, ctaBand, ctaLink, eyebrow, heroArt, coverageCard } from "../components/ui.js";
 
 const STEPS = [
   { n: "1", icon: "book", title: "Learn in plain language", body: "Browse residential and commercial coverage explained without jargon — what each policy covers, what it doesn't, and who actually needs it." },
@@ -95,15 +95,11 @@ function explore() {
       }),
       el("div", { class: "card-grid card-grid--2 reveal-stagger" },
         SECTIONS.map((sec) =>
-          el("a", { class: "coverage-card", attrs: { href: `#/${sec.id}` } }, [
-            iconBadge(sec.icon, { lg: true }),
-            el("h3", { class: "coverage-card__title", text: sec.title }),
-            el("p", { class: "coverage-card__blurb", text: sec.blurb }),
-            el("div", { class: "pill-row" }, sec.items.map((it) => el("span", { class: "legacy-pill", text: it }))),
-            el("span", { class: "coverage-card__more" }, [
-              el("span", { text: `Explore ${sec.title.toLowerCase()}` }), icon("arrow-right", { size: 18 }),
-            ]),
-          ])
+          coverageCard({
+            href: `#/${sec.id}`, iconName: sec.icon, large: true, title: sec.title, blurb: sec.blurb,
+            extra: el("div", { class: "pill-row" }, sec.items.map((it) => el("span", { class: "legacy-pill", text: it }))),
+            more: `Explore ${sec.title.toLowerCase()}`,
+          })
         )
       ),
     ]),

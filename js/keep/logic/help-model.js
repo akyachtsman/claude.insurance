@@ -59,11 +59,14 @@ export const DEFAULT_HELP_MODEL = HELP_MODEL_CHOICES[0].id;
 // of the ratio, which is the only reason the control exists.
 export const PRICES_AS_AT = "2026-10-13";
 
+// Case and surrounding space forgiven; anything that is not a string is "".
+const normId = (id) => (typeof id === "string" ? id.trim().toLowerCase() : "");
+
 /** True only for an id a broker may actually select. Case and surrounding space
  *  are forgiven for the same reason `resolveModel` forgives them — they cannot
  *  be ambiguous — so a value round-tripped through a form still matches. */
 export function isHelpModel(id) {
-  const want = typeof id === "string" ? id.trim().toLowerCase() : "";
+  const want = normId(id);
   return HELP_MODEL_CHOICES.some((c) => c.id === want);
 }
 
@@ -71,7 +74,7 @@ export function isHelpModel(id) {
  *  "" rather than the raw id: an unrecognised value is not something to put on
  *  screen as though it were a tier, and the caller decides what to say instead. */
 export function helpModelLabel(id) {
-  const want = typeof id === "string" ? id.trim().toLowerCase() : "";
+  const want = normId(id);
   const hit = HELP_MODEL_CHOICES.find((c) => c.id === want);
   return hit ? hit.label : "";
 }
@@ -80,7 +83,7 @@ export function helpModelLabel(id) {
  *  Falls back rather than refusing, matching the function: a bad stored value
  *  should cost a wrong-looking control, not a dead help desk. */
 export function normaliseHelpModel(id) {
-  const want = typeof id === "string" ? id.trim().toLowerCase() : "";
+  const want = normId(id);
   return isHelpModel(want) ? want : DEFAULT_HELP_MODEL;
 }
 

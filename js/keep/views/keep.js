@@ -12,7 +12,7 @@ import {
   getHelpModel, setHelpModel,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
-import { renewalBand, renewalCounts, inForceNote, policyKind, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
+import { renewalBand, renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
 import { statusDisplay, stageInfo, isPending } from "../logic/requests.js";
 import { docName } from "../logic/docfile.js";
 import { OWNERSHIP_ROLES, totalStake, validateOwnership, stakeLabel } from "../logic/ownership.js";
@@ -22,13 +22,13 @@ import { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderK
 export { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity };
 export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.js";
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
-import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, backLink, originBackRow, policyTypeIcon, dateShort, expiryBadge, signOutButton, sortableTable, statTile, requestStepper, setButtonBusy, ilink, detailGroup, defList } from "./shell.js";
+import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, backLink, originBackRow, policyTypeIcon, dateShort, expiryBadge, signOutButton, sortableTable, statTile, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
 export function renderKeepLogin() {
   const emailInput = el("input", { attrs: { type: "text", value: DEMO_CREDENTIAL.email, autocomplete: "username" } });
   const pwInput = el("input", { attrs: { type: "password", value: DEMO_CREDENTIAL.password, autocomplete: "current-password" } });
-  const error = el("p", { class: "k-error", attrs: { role: "alert" } });
+  const error = formError();
   const btn = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: "Log in" }), icon("arrow-right", { size: 20 })]);
 
   async function submit() {
@@ -45,8 +45,8 @@ export function renderKeepLogin() {
     el("div", { class: "k-abrand" }, [el("span", { text: "Harborline" }), el("span", { class: "k-tag", text: "The Keep" })]),
     el("h1", { class: "k-atitle", text: "Welcome back" }),
     el("p", { class: "k-asub", text: "Log in to your Keep." }),
-    el("label", { class: "k-fld" }, [el("span", { text: "Username" }), emailInput]),
-    el("label", { class: "k-fld" }, [el("span", { text: "Password" }), pwInput]),
+    field("Username", emailInput),
+    field("Password", pwInput),
     btn,
     error,
     el("p", { class: "k-ameta" }, [el("b", { text: "Demo logins: " }), el("span", { text: "“user” (client) · “broker” (broker) · “underwriter” (underwriter) — same password (prefilled)." })]),
@@ -98,7 +98,6 @@ const POLICY_COLUMN = { label: "Policy", get: (r) => r.policy.line, cell: (r) =>
 // their live stage. Links through to the full My requests list.
 function pendingRequestsReport(requests, role) {
   const pending = requests.filter((r) => isPending(r.status));
-  const isStaff = role === "broker" || role === "underwriter";
   const HEAD = { broker: "Requests to action", underwriter: "Underwriting queue", client: "Request status" };
   const EMPTY = {
     broker: "No client requests in progress.",
@@ -120,48 +119,50 @@ function pendingRequestsReport(requests, role) {
       })
     : [el("div", { class: "k-report__empty", text: EMPTY[role] || EMPTY.client })];
 
+  return reportCard("spark", HEAD[role] || HEAD.client,
+    el("a", { class: "k-report__count", attrs: { href: "#/keep/requests" }, text: pending.length ? `${pending.length} in progress →` : "View all →" }),
+    rows);
+}
+
+// One of the home page's two report panels: an icon and heading, a count (a
+// link or a plain label), and its rows.
+function reportCard(iconName, title, count, rows) {
   return el("section", { class: "k-report" }, [
     el("div", { class: "k-report__h" }, [
-      el("h2", {}, [icon("spark", { size: 18 }), el("span", { text: HEAD[role] || HEAD.client })]),
-      el("a", { class: "k-report__count", attrs: { href: "#/keep/requests" }, text: pending.length ? `${pending.length} in progress →` : "View all →" }),
+      el("h2", {}, [icon(iconName, { size: 18 }), el("span", { text: title })]),
+      count,
     ]),
     el("div", { class: "k-report__list" }, rows),
   ]);
 }
 
 export async function renderKeepLanding() {
-  const settings = await fetchRules();
-  const first = getUser().name.split(" ")[0];
+  // Independent reads, so they go out together rather than one after the other.
+  const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
+  const user = getUser();
+  const first = user.name.split(" ")[0];
+  const role = user.role || "client";
   const entities = getEntities();
-  const role = (getUser() && getUser().role) || "client";
-  const requests = await loadEnhancementRequests();
+  const rows = collectPolicies();
 
   // Aggregate at-a-glance numbers.
-  let assets = 0, policies = 0, gaps = 0, insured = 0, lapsed = 0;
+  let assets = 0, gaps = 0, insured = 0;
   for (const e of entities) {
     const sum = entitySummary(e, settings);
     assets += sum.assets; gaps += sum.gaps;
-    for (const a of e.assets) {
-      insured += a.value || 0;
-      // ⚠️ THESE TWO COUNTERS WERE THE FIFTH AND SIXTH READERS OF THIS FACT, and
-      // the 2026-10-14 badge fix missed both — so a cancelled policy read
-      // "Cancelled" on the Policies, policy and asset pages while STILL being
-      // counted under "Active policies" here. Found by review on the very commit
-      // that fixed the other four. `lapsed` was worse than missed: it tested
-      // `renewalInDays < 0` directly, so it never consulted `status` at all and
-      // a cancelled policy with a future renewal date was neither active-correct
-      // nor lapsed. Both now route through `policyKind`, which is the only thing
-      // that stops a seventh reader drifting again.
-      for (const p of (a.policies || [])) {
-        const k = policyKind(p);
-        policies += (k === "ok" || k === "warn") ? 1 : 0;
-        lapsed += (k === "exp" || k === "ended") ? 1 : 0;
-      }
-    }
+    for (const a of e.assets) insured += a.value || 0;
   }
+  // ⚠️ "Active policies" and "Lapsed" read `renewalCounts`, the same counts the
+  // Policies page shows. They were the fifth and sixth readers of this fact, and
+  // the 2026-10-14 badge fix missed both: a cancelled policy read "Cancelled" on
+  // the Policies, policy and asset pages while still counted as active here, and
+  // `lapsed` tested `renewalInDays < 0` without ever consulting `status`. Both
+  // then went through `policyKind` inline; they now share the one count.
+  const counts = renewalCounts(rows.map((r) => r.policy));
+  const policies = counts.active, lapsed = counts.lapsed;
 
   // Renewals inside the 60-day window, soonest first.
-  const renewals = collectPolicies()
+  const renewals = rows
     .map((r) => ({ ...r, band: renewalBand(r.policy.renewalInDays) }))
     .filter((r) => r.band)
     .sort((a, b) => a.policy.renewalInDays - b.policy.renewalInDays);
@@ -214,13 +215,9 @@ export async function renderKeepLanding() {
       ]),
     ]),
     el("div", { class: "k-home-cols" }, [
-      el("section", { class: "k-report" }, [
-        el("div", { class: "k-report__h" }, [
-          el("h2", {}, [icon("bell", { size: 18 }), el("span", { text: "Renewals coming up" })]),
-          el("span", { class: "k-report__count", text: renewals.length ? `${renewals.length} within 60 days` : "All clear" }),
-        ]),
-        el("div", { class: "k-report__list" }, renewalRows),
-      ]),
+      reportCard("bell", "Renewals coming up",
+        el("span", { class: "k-report__count", text: renewals.length ? `${renewals.length} within 60 days` : "All clear" }),
+        renewalRows),
       pendingRequestsReport(requests, role),
     ]),
   ]);
@@ -290,7 +287,7 @@ export function renderKeepAddEntity() {
   // Type picker: specific US entity types grouped by colour category.
   const typeSelect = el("select", {}, ENTITY_TYPE_GROUPS.map((g) =>
     el("optgroup", { attrs: { label: g.category } }, g.types.map((t) => el("option", { attrs: { value: t }, text: t })))));
-  const error = el("p", { class: "k-error", attrs: { role: "alert" } });
+  const error = formError();
   const submit = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: "Add entity" }), icon("arrow-right", { size: 20 })]);
 
   // ── Ownership: who owns this new entity, and at what stake ──────────────────
@@ -380,8 +377,8 @@ export function renderKeepAddEntity() {
   const form = el("form", {}, [
     el("h1", { class: "k-h1", text: "Add a business entity" }),
     el("p", { class: "k-sub", text: "Create a business or trust to organize its assets and coverage." }),
-    el("label", { class: "k-fld" }, [el("span", { text: "Name" }), nameInput]),
-    el("label", { class: "k-fld" }, [el("span", { text: "Type" }), typeSelect]),
+    field("Name", nameInput),
+    field("Type", typeSelect),
     ownership,
     submit, error,
   ]);

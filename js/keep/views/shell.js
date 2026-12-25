@@ -29,6 +29,16 @@ const BROKER_NAME = "Rosa Alvarez";
 // Breadcrumb separator node (kept as one helper so the glyph isn't duplicated).
 function sep() { return el("span", { text: "  ·  " }); }
 
+// A breadcrumb trail from [label, href] pairs; the last (current page) has no href.
+function crumbs(trail) {
+  const out = [];
+  trail.forEach(([text, href], i) => {
+    if (i) out.push(sep());
+    out.push(href ? el("a", { attrs: { href }, text }) : el("span", { text }));
+  });
+  return el("nav", { class: "k-crumbs" }, out);
+}
+
 // The Relationships map is fully auto-laid-out — the user never drags boxes, so
 // there are no per-browser saved positions to persist. Every render places nodes
 // purely from the orchestrated layout (see keep/relmap.js orchestrate).
@@ -143,6 +153,25 @@ function ilink(href, text) {
 function detailGroup(iconName, title, children) {
   return el("div", { class: "k-grp" }, [
     el("div", { class: "k-grp__h" }, [icon(iconName, { size: 15 }), el("span", { text: title })]),
+    ...[].concat(children),
+  ]);
+}
+
+// A labelled form field: the label text above its input.
+function field(label, input) {
+  return el("label", { class: "k-fld" }, [el("span", { text: label }), input]);
+}
+
+// The error line under a form, announced when its text is set.
+function formError() {
+  return el("p", { class: "k-error", attrs: { role: "alert" } });
+}
+
+// A titled section on an asset page: heading, one-line subtitle, then content.
+function detailSection(title, sub, children) {
+  return el("section", { class: "k-sec" }, [
+    el("h2", { text: title }),
+    el("p", { class: "k-sub2", text: sub }),
     ...[].concat(children),
   ]);
 }
@@ -919,11 +948,7 @@ function policiesSection(asset) {
   } else {
     asset.policies.forEach((p) => items.push(policySummaryCard(p)));
   }
-  return el("section", { class: "k-sec" }, [
-    el("h2", { text: "Policies on file" }),
-    el("p", { class: "k-sub2", text: "What's on record, with limits and renewal dates" }),
-    ...items,
-  ]);
+  return detailSection("Policies on file", "What's on record, with limits and renewal dates", items);
 }
 
 // The client's own "Me" entity (kind personal) — the default landing for the
@@ -1051,10 +1076,10 @@ function requestStepper(status) {
 
 
 export {
-  BROKER_NAME, sep, loadCardOrder, saveCardOrder, activeSchedule, buildReminderSettings,
+  BROKER_NAME, loadCardOrder, saveCardOrder, activeSchedule, buildReminderSettings,
   money, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, dateShort, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, requestStepper,
-  setButtonBusy, ilink, detailGroup, defList,
+  setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection, crumbs,
 };

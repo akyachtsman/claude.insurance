@@ -10,7 +10,7 @@ import { ASSET_META } from "../logic/asset-meta.js";
 import { policyKind, reminderInfo, formatPremium, statusText } from "../logic/policies.js";
 import { validateRequest, statusDisplay, defaultSubject, stageInfo, nextStage } from "../logic/requests.js";
 import { findPolicy, getUser, getPrefs, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement, approveEnhancement, advanceRequest } from "../../supabase.js";
-import { sep, page, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg } from "./shell.js";
+import { crumbs, page, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError } from "./shell.js";
 
 export function renderKeepPolicy(params, id) {
   const found = findPolicy(id);
@@ -48,12 +48,7 @@ export function renderKeepPolicy(params, id) {
 
   const sections = [
     backLink(`#/keep/asset/${asset.id}`, asset.name),
-    el("nav", { class: "k-crumbs" }, [
-      el("a", { attrs: { href: "#/keep/list" }, text: "Entities" }), sep(),
-      el("a", { attrs: { href: `#/keep/entity/${entity.id}` }, text: entity.name }), sep(),
-      el("a", { attrs: { href: `#/keep/asset/${asset.id}` }, text: asset.name }), sep(),
-      el("span", { text: "Policy" }),
-    ]),
+    crumbs([["Entities", "#/keep/list"], [entity.name, `#/keep/entity/${entity.id}`], [asset.name, `#/keep/asset/${asset.id}`], ["Policy"]]),
     el("div", { class: "k-phead" }, [
       el("span", { class: `k-cic k-cic--${policy.cic}` }, [icon(policy.icon, { size: 30 })]),
       el("div", { class: "k-phead__t" }, [
@@ -128,7 +123,7 @@ export function renderKeepRequest(policyId) {
 
   const subjectInput = el("input", { attrs: { type: "text", value: defaultSubject(ctx.line), maxlength: "200" } });
   const messageInput = el("textarea", { attrs: { rows: "5", placeholder: "Describe the change you'd like — e.g. raise liability to $500K, add flood coverage, schedule a new appraisal…", maxlength: "4000" } });
-  const error = el("p", { class: "k-error", attrs: { role: "alert" } });
+  const error = formError();
   const submit = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
 
   async function create() {
@@ -159,8 +154,8 @@ export function renderKeepRequest(policyId) {
         el("div", { class: "k-reqctx__s", text: `${found.asset.name}${found.policy.carrier ? ` · ${found.policy.carrier}` : ""}` }),
       ]),
     ]) : null,
-    el("label", { class: "k-fld" }, [el("span", { text: "Subject" }), subjectInput]),
-    el("label", { class: "k-fld" }, [el("span", { text: "What would you like to change?" }), messageInput]),
+    field("Subject", subjectInput),
+    field("What would you like to change?", messageInput),
     submit, error,
     el("p", { class: "k-setnote" }, [icon("lock", { size: 14 }), el("span", { text: " This sends a request only — your broker confirms what's available and binds any change." })]),
   ]);
