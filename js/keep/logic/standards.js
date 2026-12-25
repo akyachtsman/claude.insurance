@@ -6,8 +6,8 @@
 //   missing   a cover this asset should carry is not in place (analyzeAsset gaps)
 //   fix       cover exists, but it has ended, ends soon, or is below the standard
 //   consider  worth asking about; not a shortfall
-import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, mustHaveFor } from "./analysis.js";
-import { policyKind, policyPresentation } from "./policies.js";
+import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, mustHaveFor } from "./analysis.js";
+import { policyPresentation } from "./policies.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
 // `rule_settings.settings.standards.<key>`.
@@ -63,26 +63,45 @@ export function dollars(n) {
 const key = (p) => policyPresentation(p).key;
 const rows = (p) => (p.coverages || []).filter((c) => c && typeof c.label === "string");
 
-// The first limit on an in-force policy of one of `lines` whose label matches.
+// Which half of a split limit a row with one amount states, if it says.
+const PER_PERSON = /person/i;
+const PER_ACCIDENT = /accident|occurrence/i;
+const part = (c) => {
+  const words = `${c.label} ${c.limit}`;
+  const person = PER_PERSON.test(words), accident = PER_ACCIDENT.test(words);
+  return c.amounts.length !== 1 || person === accident ? null : person ? "person" : "accident";
+};
+
+// The first limit on an in-force policy of one of `lines` whose label matches. A
+// split limit recorded as two rows comes back as one, in per-person,
+// per-accident order.
 function findLimit(policies, lines, label) {
   for (const policy of policies) {
     if (!inForce(policy) || !lines.includes(key(policy))) continue;
-    for (const c of rows(policy)) {
-      const amounts = label.test(c.label) ? limitAmounts(c.limit) : [];
-      if (amounts.length) return { policy, label: c.label, limit: c.limit, amounts };
+    const matches = rows(policy).filter((c) => label.test(c.label))
+      .map((c) => ({ label: c.label, limit: c.limit, amounts: limitAmounts(c.limit) })).filter((c) => c.amounts.length);
+    if (!matches.length) continue;
+    const person = matches.find((c) => part(c) === "person"), accident = matches.find((c) => part(c) === "accident");
+    if (part(matches[0]) && person && accident) {
+      const [a, b] = [person.amounts[0], accident.amounts[0]];
+      return { policy, labels: [person.label, accident.label], limit: `${dollars(a)} per person and ${dollars(b)} per accident`, amounts: [a, b] };
     }
+    const { label: name, limit, amounts } = matches[0];
+    return { policy, labels: [name], limit, amounts, part: part(matches[0]) };
   }
   return null;
 }
 
 // Is a liability limit below its minimum? A split auto limit ("$100K / $300K")
 // is compared part by part. One auto amount is the single limit only where the
-// label says so; otherwise it is read as the per-person part, the lower bar.
+// label says so; otherwise it is read as the per-person part, the lower bar,
+// unless it is labelled as the per-accident one.
 function below(found, min) {
   const [first, second] = found.amounts;
   if (!min.person) return first < min.single;
   if (second != null) return first < min.person || second < min.accident;
-  return first < (/csl|combined|single/i.test(`${found.label} ${found.limit}`) ? min.single : min.person);
+  if (/csl|combined|single/i.test(`${found.labels[0]} ${found.limit}`)) return first < min.single;
+  return first < (found.part === "accident" ? min.accident : min.person);
 }
 
 const LIABILITY = {
@@ -99,9 +118,6 @@ function liabilityMinimum(type, s, underUmbrella) {
     : { single: s.autoSingleLimit, person: s.autoPerPerson, accident: s.autoPerAccident };
 }
 const minimumText = (m) => m.person ? `${dollars(m.person)} per person and ${dollars(m.accident)} per accident` : dollars(m.single);
-
-// Lines that cover the person or company, whichever asset they are filed under.
-const FOLLOWS_ENTITY = new Set(["umbrella", "workers"]);
 
 const finding = (group, id, title, why, policy) => ({ group, id, title, why, policyId: policy ? policy.id : null });
 
@@ -127,10 +143,8 @@ export function reviewAsset(asset, settings, around = []) {
   // An ended policy nothing replaced, unless a missing cover already says so.
   const live = policies.filter(inForce);
   const told = new Set(out.map((f) => f.policyId).filter(Boolean));
-  const replaces = (p) => (q) => key(q) === key(p) && (inForce(q) || policyKind(q) === "pending");
   for (const p of policies.filter(hasEnded)) {
-    const pool = FOLLOWS_ENTITY.has(key(p)) ? [...policies, ...around] : policies;
-    if (told.has(p.id) || pool.some(replaces(p))) continue;
+    if (told.has(p.id) || isReplaced(p, policies, around)) continue;
     out.push(finding("fix", `ended-${p.id}`, `${p.line} has ended`,
       "It is no longer in force and no other policy on file replaces it. Renew it, or confirm you no longer need it.", p));
   }
@@ -225,7 +239,7 @@ function liabilityFindings(asset, live, around, s) {
       out.push(finding("fix", "limit-liability", `${rule.what} is too low for the umbrella`,
         `The policy covers ${found.limit}. Umbrella insurers usually ask for ${minimumText(under)} underneath, and you would pay the difference yourself.`, found.policy));
     }
-    if (out.length) seen.add(`${found.policy.id}|${found.label}`);
+    if (out.length) found.labels.forEach((l) => seen.add(`${found.policy.id}|${l}`));
   }
   for (const p of live) {
     rows(p).forEach((c, i) => {

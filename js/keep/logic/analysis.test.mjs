@@ -182,3 +182,14 @@ test("a landlord policy, a business auto policy and an inland marine floater are
   assert.equal(statusOf({ type: "commercial-auto", held: [], policies: [live("Business auto")] }, "commercial-auto").status, "in-place");
   assert.equal(statusOf({ type: "valuables", held: [], policies: [live("Inland marine")] }, "valuables-floater").status, "in-place");
 });
+
+test("a policy that has not started outweighs the held list, unless another may be running", () => {
+  const car = (...policies) => ({ type: "auto", held: ["auto-liability", "auto-physical"], policies });
+  const next = live("Personal auto", { id: "n", effectiveInDays: 10 });
+  for (const id of ["auto-liability", "auto-physical"]) {
+    assert.equal(statusOf(car(next), id).basis, "pending", id);
+    assert.equal(statusOf(car(next), id).status, "gap", id);
+  }
+  assert.equal(statusOf(car(next, live("Personal auto")), "auto-liability").status, "in-place", "the current policy still runs");
+  assert.equal(statusOf(car(next, live("Personal auto", { status: null })), "auto-physical").basis, "marked");
+});

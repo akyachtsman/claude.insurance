@@ -84,18 +84,39 @@ function coverBasis(id, asset, around) {
   // For a held cover, an ended policy of the right line is enough to doubt the
   // list even if it never spelled the cover out, unless that line is shared
   // between covers (`line`): an ended cyber policy says nothing about general
-  // liability.
-  const ended = showing.find(hasEnded) || (held && !rule.line ? related.find(hasEnded) : null);
+  // liability. The same goes for a policy that has not started.
   const kind = (p) => policyKind(p);
+  const isPending = (p) => kind(p) === "pending";
+  const doubting = (is) => showing.find(is) || (held && !rule.line ? related.find(is) : null);
+  const ended = doubting(hasEnded);
+  const pending = doubting(isPending);
   // A policy that may well be running: in force without showing this cover, or
   // with its status or renewal date not on file.
   const maybeLive = related.some((p) => inForce(p) || kind(p) === null || kind(p) === "nostatus");
-  const pending = showing.find((p) => kind(p) === "pending");
-  if (held && !(ended && !maybeLive)) return { basis: "marked" };
+  if (held && (maybeLive || !(ended || pending))) return { basis: "marked" };
   if (pending) return { basis: "pending", policy: pending };
   const unclear = showing.find((p) => !hasEnded(p));
   if (unclear && !ended) return { basis: "unclear", policy: unclear };
   return ended ? { basis: "ended", policy: ended } : { basis: "missing" };
+}
+
+// Has something taken over from this ended policy? One line name can hold quite
+// different products ("liability" is both general and cyber), so where the policy
+// proves such a cover, every cover it proves must be carried by another policy.
+// Lines no cover knows are compared by name when they share a catch-all key.
+const FOLLOWS_ENTITY = new Set(["umbrella", "workers"]);
+const CATCH_ALL = new Set(["liability", "business", "other"]);
+export function isReplaced(ended, own, around) {
+  const key = (p) => policyPresentation(p).key;
+  const name = (p) => String(p.line || "").trim().toLowerCase();
+  const proves = (p, rule) => rule.keys.includes(key(p)) && shows(p, rule);
+  const standing = (pool) => pool.filter((p) => p !== ended && (inForce(p) || policyKind(p) === "pending"));
+  const rules = Object.values(PROOF).filter((r) => r.line && proves(ended, r));
+  if (rules.length) {
+    return rules.every((r) => standing(r.wide ? [...own, ...around] : own).some((p) => proves(p, r)));
+  }
+  const pool = standing(FOLLOWS_ENTITY.has(key(ended)) ? [...own, ...around] : own);
+  return pool.some((p) => key(p) === key(ended) && (!CATCH_ALL.has(key(ended)) || name(p) === name(ended)));
 }
 
 const covered = (b) => b.basis === "policy" || b.basis === "marked";

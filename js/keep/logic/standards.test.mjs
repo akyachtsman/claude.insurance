@@ -180,3 +180,27 @@ test("an open request is matched to its finding though the subject and the day c
   assert.equal(askedAbout(item(11), "dwelling", open), false);
   assert.equal(askedAbout(item(11), "renew-f", [{ assetId: "other", context }]), false);
 });
+
+test("a split auto limit recorded as two rows is checked on both parts", () => {
+  const car = (person, accident, extra = []) => ({ type: "auto", held: [], policies: [policy("Personal auto", [
+    cov("Bodily injury (each accident)", accident), cov("Bodily injury (each person)", person), cov("Collision", "ACV")]), ...extra] });
+  const [f] = reviewAsset(car("$100,000", "$100,000"), SETTINGS).findings;
+  assert.equal(f.id, "limit-liability");
+  assert.match(f.why, /covers \$100,000 per person and \$100,000 per accident/);
+  assert.deepEqual(ids(car("$100,000", "$300,000")), []);
+  assert.deepEqual(ids(car("$100,000", "$300,000"), "fix", [policy("Umbrella")]), ["limit-liability"], "too low under an umbrella");
+  const alone = { type: "auto", held: [], policies: [policy("Personal auto", [cov("Bodily injury per accident", "$100,000"), cov("Collision", "ACV")])] };
+  assert.deepEqual(ids(alone), ["limit-liability"], "an accident limit is held to the accident minimum");
+});
+
+test("an ended policy is replaced only by one that carries the same cover", () => {
+  const old = (line) => policy(line, [], { id: "old", renewalInDays: -90, autoRenew: false });
+  const shop = (...policies) => ({ type: "business", held: [], policies });
+  const told = (asset, around) => ids(asset, "fix", around).includes("ended-old");
+  assert.ok(told(shop(old("Cyber liability"), policy("General liability"))), "general liability does not replace cyber");
+  assert.ok(!told(shop(old("Cyber liability"), policy("Cyber insurance"))));
+  assert.ok(!told(shop(old("Cyber liability"), policy("Business owner's policy (BOP)", [cov("Cyber", "$100,000")]))));
+  assert.ok(!told(shop(old("Cyber liability")), [policy("Cyber liability")]), "cyber follows the company");
+  assert.ok(told(shop(old("Liquor liability"), policy("General liability"))));
+  assert.ok(!told(shop(old("Liquor liability"), policy("Liquor liability", [], { id: "new" }))));
+});
