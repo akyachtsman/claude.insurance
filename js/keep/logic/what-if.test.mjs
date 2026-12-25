@@ -234,7 +234,8 @@ test("a percentage deductible keeps to its minimum or maximum", () => {
   assert.equal(amount("2% ($10,000)"), 10000);
   assert.equal(amount("2% of $400,000"), 8000);
   assert.equal(amount("2%, minimum $1,000, maximum $5,000"), null);
-  for (const unclear of ["2% or $1,000", "2% maximum"]) assert.equal(amount(unclear), null);
+  assert.equal(amount("$10,000 (2% of dwelling)"), 10000);
+  for (const unclear of ["2% or $1,000", "2% maximum", "2% of dwelling limit plus $1,000", "$1,000 + 2%", "2% and $1,000", "2%, $1,000 per claim"]) assert.equal(amount(unclear), null);
   assert.equal(amount("$1,000 minimum"), 1000);
 });
 
@@ -255,6 +256,7 @@ test("a row that only shares a word with the cover is not used for it", () => {
     return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss }).pays;
   };
   assert.equal(pays("watercraft", "damage", 60000, "Watercraft", [["Boat liability", "$500,000"], ["Boat trailer", "$3,000"], ["Hull", "$40,000"]], [["Hull", "$1,000"]]), 40000);
+  assert.equal(pays("watercraft", "injury", 100000, "Watercraft liability", [["Watercraft liability", "$500,000"]]), 100000);
   assert.equal(pays("watercraft", "injury", 500000, "Watercraft", [["Uninsured boater liability", "$100,000"], ["Watercraft liability", "$300,000"]]), 300000);
   assert.equal(pays("home", "fire", 200000, "Home", [["Building ordinance or law", "$50,000"], ["Dwelling", "$500,000"]]), 200000);
   assert.equal(pays("home", "injury", 200000, "Home", [["Dog liability", "$25,000"], ["Personal liability", "$300,000"]]), 200000);

@@ -108,6 +108,8 @@ test("policyType falls back to a specific type by keyword (specific wins), then 
   assert.equal(policyType({ line: "Motorcycle physical damage" }).label, "Auto insurance");
   assert.equal(policyType({ line: "Renters (HO-4)" }).label, "Renters insurance");
   assert.equal(policyType({ line: "Yacht hull" }).label, "Watercraft insurance");
+  assert.equal(policyType({ line: "Watercraft liability" }).label, "Watercraft insurance");
+  assert.equal(policyType({ line: "Marine general liability" }).label, "Liability insurance");
   assert.deepEqual(policyType({ line: "Something unheard of" }), { key: "other", label: "Other", icon: "as-box" });
   assert.equal(policyType({}).label, "Other");
 });

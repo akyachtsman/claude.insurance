@@ -150,7 +150,12 @@ function deductibleFor(policy, event, limit, loss) {
   const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
   const least = /minimum|\bmin\b|at least|greater|higher|not less/i.test(text), most = /maximum|\bmax\b|at most|up to|lesser|lower|not more/i.test(text);
   const ofAmount = /%\s*of\s*\$/.test(text), either = /\bor\b/i.test(text);
-  // Beside a percentage, a plain amount is what it works out to: "2% ($18,400)".
+  // Parts that add up, "2% plus $1,000", are not worked out here.
+  if (/\bplus\b|\+|\band\b|in addition|%.*%/i.test(text)) return { amount: null, text };
+  // Beside a percentage, an amount counts only where it is written as what that works
+  // out to, "2% ($18,400)", or as one of the bounds below.
+  const worksOut = /%[^$%]*[(=:]\s*\$|\$[^$%]*\([^$%]*%/.test(text);
+  if (pct && dollars != null && !worksOut && !(least || most || ofAmount || either)) return { amount: null, text };
   if (dollars != null && !(pct && (least || most || ofAmount || either))) return { amount: dollars, text };
   if (NOT_COVERED.test(text)) return { amount: 0, text };
   const building = (policy.coverages || []).find((c) => DWELLING.test(c.label || "") && firstAmount(c.limit));

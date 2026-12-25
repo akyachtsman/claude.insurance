@@ -209,6 +209,8 @@ const POLICY_LINE_FALLBACK = [
   // Named for how it began, not for boats: it insures movable valuables.
   [/inland marine|personal articles/, FACET.valuables],
   [/\bauto\b|vehicle|motor/, FACET.auto],
+  // A boat's own liability policy; "Marine general liability" is a business's.
+  [/^(personal |private )?(watercraft|boat|yacht)( owners?)? liability/, FACET.watercraft],
   [/liability/, FACET.liability],
   [/renter/, FACET.renters],
   [/condo/, FACET.condo],
