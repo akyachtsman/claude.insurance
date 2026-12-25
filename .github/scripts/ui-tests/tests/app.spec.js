@@ -2182,6 +2182,26 @@ function backControlAll(page) {
 // tracks the last page visited instead of an origin-aware nav stack. Skips when
 // the app has no multi-level drill-down or no in-app back control (invariant N/A).
 // ─────────────────────────────────────────────────────────────────────────────
+// S5/S6 answer the lead POST here. They also run against the live site, where a
+// real insert would leave a "Test Person" lead for a broker on every run. The
+// answer is the database's own rule: a key `anon` may not insert is refused.
+const LEAD_COLUMNS = ['contact_email', 'contact_name', 'contact_phone', 'domain', 'needs', 'profile', 'source'];
+async function captureLeads(page, { failFirst = false } = {}) {
+  const leads = [];
+  let failed = !failFirst;
+  await page.route(/\/rest\/v1\/leads/, async (route) => {
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const row = JSON.parse(route.request().postData() || '{}');
+    const refused = !failed || Object.keys(row).some((k) => !LEAD_COLUMNS.includes(k));
+    failed = true;
+    if (refused) return route.fulfill({ status: 400, headers: cors, contentType: 'application/json', body: '{"message":"refused"}' });
+    leads.push(row);
+    return route.fulfill({ status: 201, headers: cors, body: '' });
+  });
+  return leads;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 5 — Residential qualification flow ends in a broker lead, not a quote
 // Source: CLAUDE.md § Project-Specific Test Scenarios (S5)
@@ -2193,6 +2213,7 @@ test('S5: residential flow reaches a summary framed as a lead, not a quote', asy
   test.setTimeout(60_000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  const leads = await captureLeads(page);
 
   await page.goto('./');
   await page.waitForLoadState('networkidle').catch(() => {});
@@ -2218,6 +2239,13 @@ test('S5: residential flow reaches a summary framed as a lead, not a quote', asy
   await expect(page.locator('.need').first()).toBeVisible();
   await expect(page.locator('.disclaimer')).toContainText(/not a quote/i);
 
+  // The lead reaches the broker: one row, in the table's own columns.
+  await expect(page.locator('.submit-ok')).toContainText(/shared with your broker/i);
+  expect(leads).toHaveLength(1);
+  expect(leads[0]).toMatchObject({ domain: 'residential', contact_name: 'Test Person', contact_email: 'test@example.com', contact_phone: null });
+  expect(Object.keys(leads[0].profile.answers).length, 'the answers travel with the lead').toBeGreaterThan(0);
+  expect(leads[0].needs.length, 'the needs travel with the lead').toBeGreaterThan(0);
+
   expect(errors, `JS errors during flow: ${errors.join('; ')}`).toHaveLength(0);
 });
 
@@ -2231,6 +2259,7 @@ test('S6: commercial flow reaches a summary framed as a lead, not a quote', asyn
   test.setTimeout(60_000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  const leads = await captureLeads(page, { failFirst: true });
 
   await page.goto('./');
   await page.waitForLoadState('networkidle').catch(() => {});
@@ -2249,6 +2278,15 @@ test('S6: commercial flow reaches a summary framed as a lead, not a quote', asyn
 
   await expect(page.locator('.need').first()).toBeVisible();
   await expect(page.locator('.disclaimer')).toContainText(/not a quote/i);
+
+  // The first send is refused: the page says so and offers a retry that works.
+  await expect(page.locator('.submit-state .error')).toBeVisible();
+  await expect(page.locator('.submit-ok')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.submit-ok')).toContainText(/shared with your broker/i);
+  await expect(page.locator('.submit-state .error')).toHaveCount(0);
+  expect(leads).toHaveLength(1);
+  expect(leads[0]).toMatchObject({ domain: 'commercial', contact_name: 'Test Business', contact_email: null, contact_phone: '5551234567' });
   expect(errors, `JS errors during flow: ${errors.join('; ')}`).toHaveLength(0);
 });
 

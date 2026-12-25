@@ -41,8 +41,8 @@ requested) plus `page.route` on `/rest/v1/*` and `/functions/v1/help-ask`; the a
 the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file.
 | # | Feature | What to verify | Failure indicator |
 |---|---|---|---|
-| S5 | Residential qualification flow | From the hub, "Find what coverage I need" → "For my household" → answer each step → contact step (name + email/phone) appears last → summary lists ≥1 `.need` and the "not a quote" disclaimer | Flow stalls, contact step before substantive questions, no needs, or disclaimer missing |
-| S6 | Commercial qualification flow | As S5 with "For my business"; industry first; contact by phone only → ≥1 `.need` and the disclaimer | Branch stalls, no needs, or disclaimer missing |
+| S5 | Residential qualification flow | From the hub, "Find what coverage I need" → "For my household" → answer each step → contact step (name + email/phone) appears last → summary lists ≥1 `.need` and the "not a quote" disclaimer; exactly one lead POST in the table's own columns, and `.submit-ok` shows. The POST is answered by the test on every target, so a live run leaves no lead | Flow stalls, contact step before substantive questions, no needs, disclaimer missing, or the lead is refused |
+| S6 | Commercial qualification flow | As S5 with "For my business"; industry first; contact by phone only → ≥1 `.need` and the disclaimer; the first POST is refused → `.error` and **Try again**, which then saves one lead | Branch stalls, no needs, disclaimer missing, or a failed send has no way to retry |
 | S7 | Summary empty state | Deep-link `#/summary` with no answers → a "No summary yet" empty state | Blank page, crash, or JS error |
 | S8 | Contact validation | Submit with no name → `.error`; name without email/phone → "email or phone" error; the step is not left until valid | A lead accepted without a name or contact method |
 | S9 | Keep auth gate | Signed-out `#/keep` → `.k-authcard`; the prefilled credential (asserted prefilled, read back before overwriting) reaches `.k-welcome__h` "Welcome back, …"; a wrong password shows `.k-error`; sign-out returns to login | Dashboard without a session, valid login fails, or invalid login proceeds |
@@ -80,10 +80,9 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 - Webkit and firefox run here after one `playwright install --with-deps webkit` (firefox:
   `install`); decide with `.github/scripts/browser-ladder.js`, never by listing a directory. The
   ladder grades browser startup only.
-- S11–S39 run locally on all four projects. S5, S6 and S9 need a live Supabase read the sandbox
-  browser cannot reach; S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
-- Re-check this record if the sandbox gains browser egress, the proxy changes, S5/S6 stop needing a
-  live read, or the ladder stops reporting LAUNCHES.
+- S5–S8 and S11–S39 run locally on all four projects (S5 and S6 fall back to the bundled rules).
+  S9 needs live Supabase Auth, which the sandbox browser cannot reach; S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
+- Re-check this record if the sandbox gains browser egress, the proxy changes, or the ladder stops reporting LAUNCHES.
 - "curl 200 + browser failure" proves nothing about the environment, and neither does failure
   duration: read the log and name the assertion.
 - `playwright.config.js` sets a 30s per-test timeout; a long wait inside a test cannot exceed it.

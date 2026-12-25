@@ -1,12 +1,13 @@
 // summary.js — the lead summary (rebuilt). Reads the profile produced by qualify,
 // computes prioritized needs from the broker-editable rules, frames them as
-// Essential vs Recommended with the rationale shown, and submits a stub lead.
+// Essential vs Recommended with the rationale shown, and saves the lead.
 // Explicitly a lead summary — never a quote or bound policy.
 
-import { el, mount } from "../dom.js";
+import { clear, el, mount } from "../dom.js";
 import { icon, iconBadge, coverageIcon } from "../icons.js";
 import { enhance } from "../motion.js";
 import { computeNeeds } from "../rules.js";
+import { leadRow } from "../lead.js";
 import { fetchRules, submitLead } from "../supabase.js";
 import { getProfile, getContact, isSubmitted, markSubmitted, hasProfile } from "../store.js";
 import { getCoverage, findTopic } from "../content.js";
@@ -110,21 +111,23 @@ async function doSubmit(profile, contact, needs, host) {
     host.appendChild(submittedNote());
     return;
   }
-  const lead = {
-    domain: profile.domain,
-    answers: profile.answers,
-    needs: needs.map((n) => ({ id: n.id, priority: n.priority })),
-    contact,
-    meta: { submittedAt: new Date().toISOString(), partial: false },
-  };
   try {
-    await submitLead(lead);
+    await submitLead(leadRow({ ...profile, needs, contact }));
     markSubmitted();
+    clear(host);
     host.appendChild(submittedNote());
   } catch (err) {
     console.error("submitLead failed:", err);
+    clear(host);
     host.appendChild(el("p", { class: "error", attrs: { role: "alert" }, text:
-      "We couldn't share your summary just now. Your needs are shown below — please try again shortly." }));
+      "We couldn't share your summary with a broker. Your needs are shown below." }));
+    // The answers live only in this page's memory, so a reload would lose them:
+    // the way to try again has to be here.
+    const retry = el("button", {
+      class: "legacy-btn legacy-btn-secondary u-mt-md", text: "Try again", attrs: { type: "button" },
+      on: { click: () => { retry.disabled = true; retry.textContent = "Sending…"; doSubmit(profile, contact, needs, host); } },
+    });
+    host.appendChild(retry);
   }
 }
 
