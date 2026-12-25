@@ -175,7 +175,7 @@ body.in-keep { background: var(--color-bg); }
 .k-relchk input { width: 24px; height: 24px; accent-color: var(--color-accent); cursor: pointer; }
 .k-reltools .btn { margin-left: auto; }
 
-/* ── Entities view switch (List ⇄ Relationships) ────────────────────────────── */
+/* ── Entities view switch (Rows, Cards, Map) ────────────────────────────── */
 /* PILL segmented control (entities view switch): gapped tabs on a tinted bar. */
 .k-seg { display: inline-flex; gap: 4px; padding: 4px; margin: 0 0 var(--space-5); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-pill); box-shadow: var(--shadow-sm); }
 .k-seg__btn { display: inline-flex; align-items: center; gap: 7px; font: 700 var(--font-sm) var(--font-sans); color: var(--color-text-secondary); padding: 9px 20px; min-height: 44px; border-radius: var(--radius-pill); transition: background .14s, color .14s; }
@@ -872,18 +872,7 @@ a.k-prq:hover { box-shadow: var(--shadow-sm); transform: translateY(-1px); color
      and are simply unaffordable on a 360px-wide phone. */
   .k-bar__in { padding: 0 var(--space-3); gap: var(--space-2); }
 
-  /* `.k-seg` is `inline-flex` with no wrap, so the Entities tablist needed
-     478px and was the single element driving a 502px page at every width from
-     320 to 480 — measured on #/keep/list, where it is the only unclipped
-     overflow (the 820px `.k-itable` beside it is correctly inside
-     `.k-itable-wrap { overflow: auto }`).
-     ⚠️ PRE-EXISTING and unrelated to the app bar: it is the same 502px before
-     and after the nav change, and it is on this ONE route.
-     Wrapping rather than shrinking, deliberately: there are FOUR segments and
-     one reads "Relationships", so no padding or font tuning fits them on one
-     row at 390px — the alternatives were an ellipsis ("Relat…") or a scroller
-     that hides a tab, and a hidden navigation control is the very defect the
-     compact nav above exists to fix. Two rows lose nothing. */
+  /* The Entities view links wrap rather than push the page sideways. */
   .k-seg { display: flex; flex-wrap: wrap; border-radius: var(--radius-lg); }
   .k-seg__btn { padding: 9px 14px; }
 }

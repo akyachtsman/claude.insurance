@@ -44,6 +44,15 @@
   border-bottom-color: var(--color-accent);
 }
 
+/* The phone menu: hidden while the bar itself shows the section links. */
+.site-menu { display: none; position: relative; }
+.site-menu summary { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--color-border-input); border-radius: var(--radius-md); background: var(--color-surface); cursor: pointer; list-style: none; }
+.site-menu summary::-webkit-details-marker { display: none; }
+.site-menu__panel { position: absolute; right: 0; top: calc(100% + var(--space-2)); min-width: 220px; padding: var(--space-2); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
+.site-menu__panel a { display: flex; align-items: center; min-height: 44px; padding: 0 var(--space-4); border-radius: var(--radius-md); color: var(--color-text-primary); font-weight: 600; }
+.site-menu__panel a:hover { background: var(--color-accent-light); }
+.site-menu__panel a[aria-current="page"] { color: var(--color-info); }
+
 /* ── Buttons ─────────────────────────────────────────────────────────────── */
 .legacy-btn {
   display: inline-flex;
@@ -77,6 +86,9 @@
 .legacy-btn[disabled] { opacity: 0.5; cursor: not-allowed; transform: none; }
 .btn-row { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; }
 
+/* On a blue band the main button turns white; blue on blue did not stand out. */
+.band--deep .legacy-btn-primary, .band--deep .legacy-btn-primary:hover { background: #fff; color: var(--color-info); }
+
 /* ── Icon badge ──────────────────────────────────────────────────────────── */
 .icon-badge {
   display: inline-grid;
@@ -104,7 +116,7 @@
 
 .section-head { max-width: var(--maxw-prose); margin-bottom: var(--space-10); }
 .section-head--center { margin-left: auto; margin-right: auto; text-align: center; }
-.section-head__title { font-size: var(--font-4xl); font-weight: 600; line-height: 1.12; letter-spacing: -0.02em; margin-top: var(--space-3); }
+.section-head__title { font-size: var(--font-4xl); font-weight: 600; line-height: 1.12; letter-spacing: -0.02em; margin-top: var(--space-3); text-wrap: balance; }
 .section-head .lede { margin-top: var(--space-4); }
 .section-head--center .lede { margin-left: auto; margin-right: auto; }
 
@@ -149,12 +161,12 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 .step { position: relative; padding-top: var(--space-2); }
 .step__num {
   position: absolute; right: 0; top: 0;
-  font-size: var(--font-4xl); font-weight: 700;
-  color: var(--color-accent-light); line-height: 1;
+  font-size: var(--font-2xl); font-weight: 700;
+  color: var(--color-text-secondary); line-height: 1;
 }
 .step .icon-badge { margin-bottom: var(--space-4); }
 .step__title { font-size: var(--font-xl); font-weight: 600; margin-bottom: var(--space-2); }
-.step__body { color: var(--color-text-secondary); }
+.step__body { color: var(--color-text-secondary); text-wrap: pretty; }
 
 /* ── Stat strip ──────────────────────────────────────────────────────────── */
 .stat-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-6); }
@@ -211,8 +223,8 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 
 /* ── Responsive ──────────────────────────────────────────────────────────── */
 /* Two logins beside two sections and the call to action: tighten before the bar
-   runs out of room, then drop the brand's second word, then the two section
-   links (the page itself links both sections; nothing else on it is a login). */
+   runs out of room, then drop the brand's second word and shorten the button,
+   then move the links into the menu, the logins last. */
 @media (max-width: 960px) {
   .site-nav { gap: var(--space-4); }
   .site-nav > a:not(.legacy-btn) { font-size: var(--font-sm); }
@@ -220,9 +232,12 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 }
 @media (max-width: 860px) {
   .site-header .brand__name-accent { display: none; }
+  /* Clipped, not removed: the button is still read out in full. */
+  .site-nav__long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: pre; }
 }
 @media (max-width: 720px) {
   .site-nav > a:not(.site-nav__login):not(.legacy-btn) { display: none; }
+  .site-menu { display: block; }
 }
 @media (max-width: 860px) {
   .card-grid--3 { grid-template-columns: repeat(2, 1fr); }
@@ -231,7 +246,10 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 @media (max-width: 620px) {
   .band { padding: var(--space-12) 0; }
   .site-nav { gap: var(--space-3); }
-  .site-nav > a:not(.legacy-btn) { display: none; }   /* keep the primary CTA on small screens */
+  .site-nav > a:not(.legacy-btn) { display: none; }   /* the menu holds them; the call to action stays */
   .card-grid--2, .card-grid--3 { grid-template-columns: 1fr; }
   .stat-strip { grid-template-columns: 1fr; gap: var(--space-8); }
+}
+@media (max-width: 385px) {
+  .site-header .brand__name { display: none; }
 }

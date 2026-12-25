@@ -5385,6 +5385,8 @@ test('S36: the public site has a visible Broker login that opens the broker logi
       const shown = link.getClientRects().length > 0;
       if (w > 620 && !shown) out.push(`${w}px: Broker login is hidden`);
       if (shown && link.getClientRects().length > 1) out.push(`${w}px: Broker login wraps`);
+      const mark = document.querySelector('.site-header .brand svg').getBoundingClientRect();
+      if (mark.width < mark.height - 1) out.push(`${w}px: the logo is squeezed to ${Math.round(mark.width)}px`);
       return out;
     }, w));
   }
@@ -5838,6 +5840,59 @@ test('S52: entity names show whole, an approved request ends on a tick, and asse
   await search.fill('condo');
   await page.locator('.k-choice:visible').first().click();
   await expect(page.locator('.k-progress')).toContainText('Step 2 of 2');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S53 — the public site: phone menu, blue bands, coverage page
+// ─────────────────────────────────────────────────────────────────────────────
+test('S53: the public site has a phone menu, a white button on blue, and one left edge', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  await page.goto('./#/coverage/home');
+  await expect(page.locator('.cov-hero h1')).toBeVisible({ timeout: 15_000 });
+
+  const left = (sel) => page.locator(sel).first().evaluate((e) => e.getBoundingClientRect().left);
+  expect(Math.abs(await left('.cov-hero h1') - await left('.cov-section__title')), 'the text is set in from its heading').toBeLessThanOrEqual(1);
+  const cta = page.locator('.band--deep .legacy-btn-primary').first();
+  await expect(cta).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+
+  const menu = page.locator('.site-menu');
+  const toggle = menu.locator('summary');
+  const residential = menu.getByRole('link', { name: 'Residential' });
+  if (page.viewportSize().width > 720) {
+    await expect(menu).toBeHidden();
+  } else {
+    await toggle.click();
+    await expect(menu.getByRole('link')).toHaveText(['Residential', 'Commercial', 'Client login', 'Broker login']);
+    await expect(residential).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(residential, 'Escape leaves the menu open').toBeHidden();
+    await expect(toggle).toBeFocused();
+    await toggle.click();
+    await page.locator('.cov-hero h1').click();
+    await expect(residential, 'a tap elsewhere leaves the menu open').toBeHidden();
+    await toggle.click();
+    await residential.click();
+    await expect(page.locator('h1')).toHaveText('Residential coverage');
+    await expect(residential, 'the menu stays open over the page it led to').toBeHidden();
+  }
+
+  // Home counts and names every guide there is.
+  await page.goto('./#/');
+  const guides = await page.evaluate(async () => (await (await fetch('content/coverage.json')).json()).sections.flatMap((s) => s.topics).length);
+  await page.locator('.stat').first().scrollIntoViewIfNeeded();
+  await expect(page.locator('.stat__num').first()).toHaveText(String(guides), { timeout: 10_000 });
+
+  // The narrowest phones: nothing in the header pushes the page sideways.
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(toggle).toBeVisible();
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(over, `the page scrolls sideways at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  test.info().annotations.push({ type: 'viewport-override' });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

@@ -67,6 +67,7 @@ p { margin: 0; }
   font-size: var(--font-lg);
   color: var(--color-text-secondary);
   max-width: var(--maxw-prose);
+  text-wrap: pretty;
 }
 
 /* Accessibility helpers. */

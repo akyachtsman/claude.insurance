@@ -264,6 +264,20 @@ function focusMain() {
   if (app) app.focus({ preventScroll: true });
 }
 
+// The public header's phone menu is a native <details>; this closes it when a
+// link in it is followed, on a tap elsewhere, and on Escape (focus goes back).
+const siteMenu = document.querySelector(".site-menu");
+if (siteMenu) {
+  document.addEventListener("click", (e) => {
+    if (e.target.closest(".site-menu__panel a") || !siteMenu.contains(e.target)) siteMenu.open = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !siteMenu.open) return;
+    siteMenu.open = false;
+    siteMenu.querySelector("summary").focus();
+  });
+}
+
 // Delegated navigation for non-anchor controls (e.g. the nav CTA button).
 document.addEventListener("click", (e) => {
   const trigger = e.target.closest("[data-go]");

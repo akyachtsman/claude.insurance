@@ -6,7 +6,7 @@
   back arrow and `aria-expanded`. Dropdowns and menus also close on click-outside and Escape.
 - **Origin-aware back.** Any back, return or cancel control returns to the page the user actually
   came from (the router's previous route), falling back to the hierarchical parent only when there
-  is no prior in-app page (deep link, fresh load). Never assume the breadcrumb parent.
+  is no prior in-app page (deep link, fresh load). Never assume a fixed parent.
 - **One canonical label, one shared module.** Every label derives from one canonical record field
   through one shared module (`js/keep/logic/entity-display.js` for entities; `ASSET_META`, `money`,
   `dateShort`, `formatPremium` for the rest; reference: `docs/data-model.md`). Never re-synthesize
