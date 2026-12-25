@@ -20,7 +20,7 @@
 // trick prompt.node.test.mjs already proved for the prompt builder.
 //
 // `test.md`: "Stub the collaborators, never the subject."
-import { buildPrompt, splitTrailer, recordIndex, clipField, type HelpTopic, type RecordFact } from "./prompt.ts";
+import { buildPrompt, cleanHistory, splitTrailer, recordIndex, clipField, type HelpTopic, type RecordFact } from "./prompt.ts";
 
 /** The slice of PostgREST this handler uses. Structural, not the SDK's type, so
  *  a fake satisfies it without pulling in `jsr:`. */
@@ -598,13 +598,16 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // supabase-js surface an error with no body, so the client fell through to its
   // generic "unavailable" and `FAILURE_NOTICE.invalid` — a line written for
   // exactly this, "That question couldn't be read" — was unreachable code.
-  let payload: { question?: string };
+  let payload: { question?: string; history?: unknown };
   try { payload = await req.json(); } catch { return unavailable("invalid"); }
   // typeof, not String(): `{"question":{"a":1}}` coerced to "[object Object]",
   // which passed validation, was stored, and was sent to the model as a question.
   const question = typeof payload?.question === "string" ? payload.question.trim() : "";
   if (!question) return unavailable("invalid");
   if (question.length > QUESTION_MAX) return unavailable("invalid");
+  // Earlier turns only help read a follow-up, so a malformed list is dropped
+  // rather than refused. Bounded and quoted as data in prompt.ts.
+  const history = cleanHistory(payload?.history);
 
   // Caller identity comes from the JWT and nowhere else.
   const authz = req.headers.get("Authorization") ?? "";
@@ -962,7 +965,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // my policy still active?" and "what renews soon?" from its own guess at the
   // date, against renewal dates it had been given in full. Passed separately so
   // it does not take a record tag or make a record-less client look stocked.
-  const { system, messages, sentRecordIds } = buildPrompt({ question, topics, facts, today: new Date().toISOString().slice(0, 10) });
+  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, today: new Date().toISOString().slice(0, 10) });
 
   // Resolved before the billing line because it is configuration, not spend. A
   // rejected value is logged on every ask that uses the fallback, deliberately:
@@ -1143,5 +1146,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     // reads as transparency instead of as a system label. The broker's separate
     // readout is gone with it: one fact, one place.
     model,
+    // Tells the page that this deployment reads `history`, so it only invites a
+    // follow-up where one will be understood.
+    followUps: true,
   });
 }

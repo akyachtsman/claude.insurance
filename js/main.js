@@ -16,6 +16,7 @@ import {
   renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
+import { renderKeepConversation } from "./keep/views/conversation.js";
 import { renderKeepWhatIf } from "./keep/views/what-if-view.js";
 import { renderKeepSummary } from "./keep/views/schedule.js";
 import { renderKeepShop } from "./keep/views/shop-view.js";
@@ -23,12 +24,14 @@ import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.
 import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
 import { renderPipeline } from "./desk/views/pipeline.js";
+import { renderRequest } from "./desk/views/request.js";
 import { renderUnderwriters, renderUnderwriter, renderFinder } from "./desk/views/underwriters.js";
 import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
 import { renderSettings } from "./desk/views/settings.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
-import { getSession, ensureData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup } from "./supabase.js";
+import { renderKeepSecondStep } from "./keep/views/second-step.js";
+import { getSession, ensureData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
@@ -151,15 +154,14 @@ async function dispatch(parts, params, gen) {
   }
 }
 
-// The Keep sub-router. All 22 routes: #/keep (landing), /login, /list (My
+// The Keep sub-router. Routes: #/keep (landing), /login, /list (My
 // Entities), /entities (relationships map), /grid, /entity/:id, /assets,
 // /asset/:id, /shop/:id, /insurance (all policies), /summary (the same to print), /what-if
 // (who pays for a loss), /policy/:id, /requests (My requests),
 // /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
-// Coverage review), /add-asset, /add-entity, /documents, /account, /security,
+// Coverage review), /conversation/:id, /add-asset, /add-entity, /documents, /account, /security,
 // /help, /review (Coverage review), /updates (insurance updates), and before
 // sign-in /reset (ask for a password email) and /set-password.
-// (This header previously listed five of them.)
 // Guards every route except those three behind a Supabase Auth session, and loads the
 // user's data once before rendering so the views can read it synchronously.
 async function dispatchKeep(rest, params, gen) {
@@ -173,6 +175,9 @@ async function dispatchKeep(rest, params, gen) {
   const session = await getSession();
   if (gen !== dispatchGen) return;
   if (!session) return renderKeepLogin();
+  const factorId = await secondStepNeeded(session);
+  if (gen !== dispatchGen) return;
+  if (factorId) return renderKeepSecondStep(factorId, route);
   await ensureData(session.user);
   // The last gate before a signed-in view mounts. See the note on `dispatchGen`:
   // without this the page below renders under whatever session arrives next,
@@ -188,6 +193,8 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepInsurance(params);
     case "summary":
       return renderKeepSummary(params);
+    case "conversation":
+      return renderKeepConversation(id);
     case "what-if":
       return renderKeepWhatIf(params);
     case "list":
@@ -232,7 +239,8 @@ async function dispatchKeep(rest, params, gen) {
 }
 
 // The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,
-// /underwriters, /underwriter/:id, /underwriter/new, /underwriter/:id/edit, /finder, /clients, /client/:id,
+// /request/:id (one request and its messages), /underwriters, /underwriter/:id,
+// /underwriter/new, /underwriter/:id/edit, /finder, /clients, /client/:id,
 // /outreach (with /draft, /messages, /standard, /updates), /settings. Same guard
 // as the Keep, then the role: a client goes to the Keep,
 // and a route this role does not have goes to where the role starts. This picks
@@ -246,6 +254,12 @@ async function dispatchDesk(rest, params, gen) {
     document.body.classList.replace("in-desk", "in-keep");
     return renderKeepLogin("broker");
   }
+  const factorId = await secondStepNeeded(session);
+  if (gen !== dispatchGen) return;
+  if (factorId) {
+    document.body.classList.replace("in-desk", "in-keep");
+    return renderKeepSecondStep(factorId, route);
+  }
   await ensureData(session.user);
   if (gen !== dispatchGen) return;
   if (!isStaff()) return location.replace("#/keep");
@@ -258,6 +272,7 @@ async function dispatchDesk(rest, params, gen) {
     case undefined: return renderDeskCoverage(params, alive);
     case "asset": return renderAssetFile(id, alive);
     case "pipeline": return renderPipeline(alive);
+    case "request": return renderRequest(id, alive);
     case "underwriters": return renderUnderwriters(alive);
     case "underwriter": return id === "new" ? renderUnderwriterForm(null, alive) : act === "edit" ? renderUnderwriterForm(id, alive) : renderUnderwriter(id, alive);
     case "finder": return renderFinder(params, alive);
@@ -270,7 +285,10 @@ async function dispatchDesk(rest, params, gen) {
 
 async function openSetPassword(gen) {
   const setup = await passwordSetup();
+  // The server won't change a password until the second step is done.
+  const factorId = setup.state === "ready" ? await secondStepNeeded(await getSession()) : null;
   if (gen !== dispatchGen) return;
+  if (factorId) return renderKeepSecondStep(factorId, route);
   renderKeepSetPassword(setup);
 }
 

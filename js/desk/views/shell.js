@@ -26,7 +26,7 @@ export const DESK_NAV = [
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", client: "clients" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", client: "clients", request: "pipeline" };
 
 export function menuKeyFor(sub) {
   const s = sub || "";

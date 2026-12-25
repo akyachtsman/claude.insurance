@@ -12,7 +12,7 @@ import { assetMeta } from "../logic/asset-meta.js";
 import { policyKind, policyType, policyRows, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
 import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { buildPdf, docLines, docName } from "../logic/docfile.js";
-import { REQUEST_STAGES, stageInfo } from "../logic/requests.js";
+import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityColorSuffix as colorSuffix, entityAvatarIcon, isIndividual } from "../logic/entity-display.js";
 import { authEpoch, getUser, getEntities, getEntity, getPrefs, savePrefs, signOut } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
@@ -756,6 +756,7 @@ const BACK_ELIGIBLE = {
   insurance: true,
   summary: true,
   "what-if": true,
+  conversation: true,
   list: true,
   grid: true,
   entities: true,
@@ -1089,17 +1090,17 @@ function statTile(label, value, sub, href) {
 
 // Horizontal progress tracker for a request's lifecycle (Submitted → Broker
 // review → Underwriting → Approved). Declined renders as a single off-track step.
-function requestStepper(status) {
-  const info = stageInfo(status);
+function requestStepper(status, kind) {
+  const info = stageInfo(status, kind);
   if (info.declined) {
     return el("div", { class: "k-steps k-steps--declined" }, [
       el("div", { class: "k-step is-declined" }, [
         el("span", { class: "k-step__dot" }, [icon("x", { size: 13 })]),
-        el("span", { class: "k-step__lbl", text: "Declined" }),
+        el("span", { class: "k-step__lbl", text: statusDisplay(status, kind).label }),
       ]),
     ]);
   }
-  return el("div", { class: "k-steps" }, REQUEST_STAGES.map((s, i) => {
+  return el("div", { class: "k-steps" }, requestStages(kind).map((s, i) => {
     const n = i + 1;
     // The last step reached is an outcome, not work in progress: a tick, in green.
     const done = n < info.step || (info.terminal && n === info.step);

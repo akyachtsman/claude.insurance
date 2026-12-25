@@ -618,22 +618,22 @@ Deno.serve(async (req: Request) => {
     // (Both addresses were resolved and validated above, before the claim.)
     const brokerMail = await sendEmail(
       BROKER_EMAIL,
-      `New enhancement request: ${row.subject}`,
-      shell("New policy enhancement request", [
-        `<b>${esc(clientName)}</b> has requested a policy enhancement${ctx}.`,
+      `New request: ${row.subject}`,
+      shell("New request from a client", [
+        `<b>${esc(clientName)}</b> has sent you a request${ctx}.`,
         `<b>Subject:</b> ${esc(row.subject)}`,
         `<b>Details:</b><br>${esc(row.message)}`,
-        `Review and give final approval in the broker console.`,
+        `Open The Keep to review it and reply.`,
       ]),
     );
     const clientMail = await sendEmail(
       clientEmail,
       `We received your request: ${row.subject}`,
       shell("Your request has been received", [
-        `Hi ${esc(clientName)}, we've received your policy enhancement request${ctx} and sent it to your broker for review.`,
+        `Hi ${esc(clientName)}, we've received your request${ctx} and sent it to your broker for review.`,
         `<b>Subject:</b> ${esc(row.subject)}`,
         `<b>Details:</b><br>${esc(row.message)}`,
-        `You'll get another email once it has final approval.`,
+        `You can follow it, and add messages and files, under My requests in The Keep.`,
       ]),
     );
 

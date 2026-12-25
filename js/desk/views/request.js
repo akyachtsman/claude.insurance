@@ -1,0 +1,34 @@
+// desk/views/request.js — one request with its messages (#/desk/request/:id): the
+// client's words, the replies and files, and the step this person can take next.
+import { el } from "../../dom.js";
+import { getUser, loadClients, loadMessages, loadRequests, refreshData } from "../../supabase.js";
+import { keepLive, messageThread } from "../../keep/views/conversation.js";
+import { requestCard } from "./pipeline.js";
+import { deskPage, emptyState, loadFailed } from "./shell.js";
+
+const BACK = { href: "#/desk/pipeline", label: "Pipeline" };
+
+export async function renderRequest(id, alive) {
+  const role = getUser().role;
+  const [{ ok, requests }, { clients }, messages] = await Promise.all([loadRequests(), loadClients(), loadMessages(id), refreshData()]);
+  if (!alive()) return;
+  const frame = { active: "pipeline", title: "Request", back: BACK };
+  if (!ok) { deskPage(frame, [loadFailed(() => renderRequest(id, alive))]); return; }
+  let request = requests.find((r) => r.id === id);
+  if (!request) { deskPage(frame, [emptyState({ title: "This request is not on file.", text: "It may have been removed, or it is not one you can see." })]); return; }
+
+  const client = clients.find((c) => c.id === request.owner);
+  const head = el("div");
+  const drawHead = () => head.replaceChildren(requestCard(request, { role, clientName: client && client.name, showStage: true, open: false, onMoved: refresh }));
+  async function refresh() {
+    const [res, rows] = await Promise.all([loadRequests(), loadMessages(id)]);
+    if (!alive()) return;
+    request = res.requests.find((r) => r.id === id) || request;
+    drawHead();
+    thread.draw(rows);
+  }
+  drawHead();
+  const thread = messageThread(request, messages, refresh);
+  deskPage(frame, [head, ...thread.nodes]);
+  keepLive(refresh);
+}

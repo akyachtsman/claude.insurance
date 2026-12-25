@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { REQUEST_STAGES } from "../../keep/logic/requests.js";
-import { DECIDED, OPEN_STAGES, ageText, pipelineColumns, stageActions, stageTitle } from "./pipeline.js";
+import { DECIDED, OPEN_STAGES, ageText, kindName, pipelineColumns, stageActions, stageTitle } from "./pipeline.js";
 
 test("every stored stage has a place on the desk", () => {
   for (const s of [...REQUEST_STAGES.map((x) => x.key), "declined"]) {
@@ -30,6 +30,21 @@ test("the broker gathers and sends, the underwriter decides, and nobody else act
   assert.deepEqual(to("underwriter", "requested"), []);
   for (const s of ["approved", "declined"]) for (const role of ["broker", "underwriter"]) assert.deepEqual(to(role, s), []);
   assert.deepEqual(to("client", "requested"), []);
+});
+
+test("a claim and proof of insurance are the broker's to finish, in their own words", () => {
+  const labels = (role, status, kind) => stageActions(role, status, kind).map((a) => `${a.label}:${a.to}`);
+  assert.deepEqual(labels("broker", "requested", "claim"), ["Start work:broker_review", "Close:declined"]);
+  assert.deepEqual(labels("broker", "broker_review", "claim"), ["Send to insurer:underwriting", "Close:declined"]);
+  assert.deepEqual(labels("broker", "underwriting", "claim"), ["Mark settled:approved", "Close:declined"]);
+  assert.deepEqual(labels("broker", "broker_review", "certificate"), ["Mark ready:approved", "Close:declined"]);
+  for (const s of ["requested", "underwriting"]) for (const role of ["underwriter", "client"]) assert.deepEqual(labels(role, s, "claim"), []);
+  assert.deepEqual(labels("broker", "approved", "claim"), []);
+  assert.equal(stageTitle("underwriting", "claim"), "With the insurer");
+  assert.equal(stageTitle("approved", "certificate"), "Ready");
+  assert.equal(stageTitle("approved", "change"), "Approved");
+  assert.equal(kindName("claim"), "Claim");
+  assert.equal(kindName("change"), "");
 });
 
 test("ages read as days waited", () => {

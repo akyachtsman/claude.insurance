@@ -31,6 +31,11 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
   entities `name, kind`; assets `name, type, value`; policies `line, carrier, number, status,
   effective_date, renewal_date, premium_amount, premium_period, coverages` (coverages capped at 20
   lines per policy). The invite check selects `profiles` `id` only.
+- Follow-ups: up to the last 3 questions and answers of the visit (`historyFor`, `cleanHistory`,
+  `HISTORY_LIMITS`). They come from the browser, so `prompt.ts` quotes them as data inside the one
+  user message, never as assistant turns, and the prompt says they are not a source. Nothing is
+  stored. The page sends them only after an answer carrying `followUps: true`, so a deployed
+  function without this reads single questions as before.
 - No contact details, credentials, document contents or other clients' rows; row ids never cross
   (`prompt.ts`'s `RecordFact` is `{kind, name, label, value}`). Widening a `select` widens the
   disclosure: treat it as a change to this list. Re-check against `ownRecords`'s `facts.push` calls.

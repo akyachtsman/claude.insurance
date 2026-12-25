@@ -8,7 +8,7 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
-  ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests,
+  ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests, loadMessages,
   recordsFailed,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
@@ -28,6 +28,8 @@ import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadM
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
+import { openFile } from "./conversation.js";
+import { secondStepCard } from "./second-step.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
 
@@ -122,10 +124,10 @@ function pendingRequestsReport(requests) {
   const pending = requests.filter((r) => isPending(r.status));
   const rows = pending.length
     ? pending.slice(0, 4).map((r) => {
-        const info = stageInfo(r.status);
-        return el("a", { class: "k-prq", attrs: { href: "#/keep/requests" } }, [
+        const info = stageInfo(r.status, r.kind);
+        return el("a", { class: "k-prq", attrs: { href: `#/keep/conversation/${r.id}` } }, [
           el("div", { class: "k-prq__subj", text: r.subject }),
-          requestStepper(r.status),
+          requestStepper(r.status, r.kind),
           el("div", { class: "k-prq__wait", text: info.wait }),
         ]);
       })
@@ -395,8 +397,12 @@ function collectDocuments() {
 
 // Documents — a flat table: one row per document, with the entity, asset and
 // policy it belongs to, plus a download button. Sort by clicking the columns.
-export function renderKeepDocuments() {
+export async function renderKeepDocuments() {
+  const here = location.hash;
   const rows = collectDocuments();
+  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadMessages()]);
+  if (location.hash !== here) return;
+  const files = (messages || []).filter((m) => m.filePath).reverse();
 
   const columns = [
     { label: "Document", get: (r) => docName(r.doc), cell: (r) => [
@@ -428,8 +434,22 @@ export function renderKeepDocuments() {
     rows.length ? search : null,
     rows.length ? table.wrap : el("div", { class: "k-empty", text: "No documents on file yet." }),
     empty,
+    files.length ? sentFiles(files, requests) : null,
   ]);
   mount(view);
+}
+
+// Files sent on a request, newest first: photos of a claim, a certificate.
+function sentFiles(files, requests) {
+  return el("section", { class: "k-files" }, [
+    el("h2", { text: "Files from your requests" }),
+    el("ul", {}, files.map((m) => {
+      const request = requests.find((r) => r.id === m.requestId);
+      const get = el("button", { class: "btn btn-secondary", attrs: { type: "button", "aria-label": `Download ${m.fileName}` } }, [window.House.icon("download"), el("span", { text: m.fileName })]);
+      get.addEventListener("click", () => openFile(m, get));
+      return el("li", {}, [get, request ? ilink(`#/keep/conversation/${request.id}`, request.subject) : null]);
+    })),
+  ]);
 }
 
 // "client" -> "Client", "broker" -> "Broker", "underwriter" -> "Underwriter".
@@ -472,27 +492,13 @@ const SECURITY_CARDS = [
   // for one commit and was not true: sending an enhancement request emails its
   // subject, message and policy/asset context to the broker through an email
   // provider. A privacy card that overstates is worse than one that says less.
-  { ic: "spark", t: "The Help desk uses AI", b: "When you ask the Help desk a question, your question and a summary of your own records are sent to our AI provider (Anthropic) to answer it. No other client's records are ever included. (Sending an enhancement request also emails its details to your broker — those are the two times anything leaves the Keep.)" },
+  { ic: "spark", t: "The Help desk uses AI", b: "When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records are sent to our AI provider (Anthropic) to answer it. No other client's records are ever included. (Sending an enhancement request also emails its details to your broker — those are the two times anything leaves the Keep.)" },
   { ic: "mail", t: "Invite-only access", b: "Accounts exist only by broker invitation. There is no public sign-up to your portal." },
   { ic: "check", t: "Least privilege", b: "The public website can only submit a request — it can never read client data. Privileged keys stay on our servers and never reach your browser." },
   { ic: "briefcase", t: "Never sold", b: "Your information is used only to advise you on coverage. We never sell or share it for marketing." },
 ];
 
 export function renderKeepSecurity() {
-  // 2FA is not live on the stub yet — the button reveals an honest explanation
-  // rather than pretending to enable it.
-  const note = el("div", { class: "twofa-note", text: "Two-factor setup unlocks once your account goes live: you'll scan a QR code with an authenticator app and enter a 6-digit code at login." });
-  const twofaBtn = el("button", { class: "btn btn-primary", attrs: { type: "button", "aria-expanded": "false" } }, [
-    el("span", { text: "Turn on 2FA" }),
-    icon("arrow-right", { size: 18, class: "k-chev" }),
-  ]);
-  twofaBtn.addEventListener("click", () => {
-    const open = note.classList.toggle("is-shown");
-    twofaBtn.classList.toggle("is-open", open);
-    twofaBtn.setAttribute("aria-expanded", String(open));
-    twofaBtn.querySelector("span").textContent = open ? "Hide" : "Turn on 2FA";
-  });
-
   const view = page("security", [
     backLink("#/keep", "home"),
     el("div", { class: "shero" }, [
@@ -502,15 +508,7 @@ export function renderKeepSecurity() {
         el("p", { text: "How the Keep keeps your information private and secure." }),
       ]),
     ]),
-    el("div", { class: "twofa" }, [
-      el("span", { class: "k-cic" }, [icon("lock", { size: 26 })]),
-      el("div", {}, [
-        el("h3", {}, [el("span", { text: "Two-factor authentication " }), el("span", { class: "opt", text: "Recommended" })]),
-        el("p", { text: "Add a second layer at login — a one-time code from your phone, on top of your password." }),
-      ]),
-      twofaBtn,
-    ]),
-    note,
+    secondStepCard(),
     el("div", { class: "sgrid" }, SECURITY_CARDS.map((c) =>
       el("div", { class: "scard" }, [
         el("span", { class: "k-cic" }, [icon(c.ic, { size: 24 })]),

@@ -1223,6 +1223,9 @@ const BENIGN_STATEMENT = new RegExp(
   // at all (measured across all 87 statements).
   "alter\\s+table\\s+[\\w.]+\\s+(?:add|drop|alter)\\b|" +
   "alter\\s+policy\\b|" +
+  // Live updates. Publishing a table grants nothing: Realtime sends a row only to
+  // a session whose own privileges and SELECT policies let it read that row.
+  "alter\\s+publication\\s+supabase_realtime\\s+(?:add|drop)\\s+table\\b|" +
   // DML and documentation
   "insert\\s+into\\b|update\\s+[\\w.]+\\s+(?:p\\s+)?set\\b|delete\\s+from\\b|" +
   "comment\\s+on\\b|" +
@@ -2107,6 +2110,8 @@ test("every STATEMENT in every migration is a kind this suite has reasoned about
     // search_path and EXECUTE ACL are each asserted elsewhere
     ["create or replace function public.claim_notification(p_request uuid, p_event text) returns timestamptz language sql security definer as $$ insert into public.enhancement_notifications (request_id, event) select 1 $$", "benign"],
     ["comment on table public.x is 'hi'", "benign"],
+    ["alter publication supabase_realtime add table public.x", "benign"],
+    ["alter publication supabase_realtime owner to anon", "unknown"],
     ["update public.entities set label = 'x'", "benign"],
     ["select public.f()", "benign"],
     // The fail-closed arm — forms nobody here uses, which must be loud rather
