@@ -33,6 +33,10 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   underwriting, the underwriter decides.
 - **Staff read path in the static app:** `er_broker_select/update` and
   `er_underwriter_select/update` let staff read and write every client's `enhancement_requests`.
+  `supabase/proposed/20261225100000_broker_desk_access.sql` narrows both to the staff member's own
+  brokerage and adds the Broker desk's read of client records. Access goes by brokerage because the
+  demo staff logins are published. Staff get no policy on `policies` (it would expose `interests`);
+  they read `desk_policies`.
   There is still no lead-reading UI: brokers get leads via Supabase and email.
 - **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
   SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.

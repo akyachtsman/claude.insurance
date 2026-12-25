@@ -10,8 +10,8 @@ import { ASSET_META } from "../logic/asset-meta.js";
 import { formatPremium, policyStatusLabel } from "../logic/policies.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { renews } from "../logic/renewals.js";
-import { validateRequest, statusDisplay, defaultSubject, stageInfo, nextStage } from "../logic/requests.js";
-import { fetchRules, findAsset, findPolicy, getEntities, getUser, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement, approveEnhancement, advanceRequest } from "../../supabase.js";
+import { validateRequest, statusDisplay, defaultSubject, stageInfo } from "../logic/requests.js";
+import { fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
 import { cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink } from "./shell.js";
 import { downloadRenewals } from "./browse.js";
 import { explainPolicyQuestion } from "../logic/help.js";
@@ -188,42 +188,14 @@ export async function renderKeepRequest(policyId, params) {
     : about ? backLink(`#/keep/asset/${about.asset.id}`, about.asset.name) : backLink("#/keep", "home"), form], { read: true }));
 }
 
-// The client's enhancement requests, newest first, with live status. Brokers
-// additionally see an Approve control on pending requests.
+// The client's enhancement requests, newest first, with live status. Staff act on
+// them from the Broker desk's pipeline (js/desk/views/pipeline.js).
 export async function renderKeepRequests() {
   const current = renderGuard();
   const requests = await loadEnhancementRequests();
   if (!current()) return;
-  const role = (getUser() && getUser().role) || "client";
-  const isStaff = role === "broker" || role === "underwriter";
 
   const when = (days) => days == null ? "" : (days === 0 ? "Today" : days === -1 ? "Yesterday" : `${Math.abs(days)} days ago`);
-
-  // Role-aware stage controls. Broker moves a request up to underwriting; the
-  // underwriter owns the underwriting → approved/declined decision. Approve
-  // routes through approveEnhancement (status flip + best-effort email).
-  const NEXT_LABEL = { broker_review: "Mark received", underwriting: "Send to underwriter" };
-  function stageButton(label, ic, run) {
-    const b = el("button", { class: "btn btn-primary", attrs: { type: "button" } }, [el("span", { text: label }), icon(ic, { size: 16 })]);
-    b.addEventListener("click", async () => { setButtonBusy(b, "Saving…"); await run(); renderKeepRequests(); });
-    return b;
-  }
-  function declineButton(r) {
-    const b = el("button", { class: "btn btn-danger", attrs: { type: "button" } }, [el("span", { text: "Decline" })]);
-    b.addEventListener("click", async () => { setButtonBusy(b, "…"); await advanceRequest(r.id, "declined"); renderKeepRequests(); });
-    return b;
-  }
-  function stageControls(r) {
-    if (r.status === "approved" || r.status === "declined") return [];
-    if (role === "broker" && (r.status === "requested" || r.status === "broker_review")) {
-      const nx = nextStage(r.status); // broker_review | underwriting
-      return [stageButton(NEXT_LABEL[nx], "arrow-right", () => advanceRequest(r.id, nx)), declineButton(r)];
-    }
-    if (role === "underwriter" && r.status === "underwriting") {
-      return [stageButton("Approve", "check", () => approveEnhancement(r.id)), declineButton(r)];
-    }
-    return [];
-  }
 
   function card(r) {
     const st = statusDisplay(r.status);
@@ -241,31 +213,22 @@ export async function renderKeepRequests() {
       el("p", { class: "k-reqcard__msg", text: r.message }),
       el("div", { class: "k-reqcard__foot" }, [
         el("span", { class: "k-reqcard__when", text: when(r.createdInDays) }),
-        ...stageControls(r),
       ]),
     ]);
   }
-
-  const HEAD = {
-    broker: { h: "Requests to action", s: "Client requests — review and send to underwriting." },
-    underwriter: { h: "Underwriting queue", s: "Requests submitted for underwriting approval." },
-    client: { h: "My requests", s: "Policy enhancements you've asked your broker for." },
-  };
-  const head = HEAD[role] || HEAD.client;
-  const emptyText = isStaff ? "No requests to action right now." : "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change.";
 
   const view = page("requests", [
     backLink("#/keep", "home"),
     el("div", { class: "k-reqhead" }, [
       el("div", {}, [
-        el("h1", { class: "k-h1", text: head.h }),
-        el("p", { class: "k-sub", text: head.s }),
+        el("h1", { class: "k-h1", text: "My requests" }),
+        el("p", { class: "k-sub", text: "Policy enhancements you've asked your broker for." }),
       ]),
-      isStaff ? null : el("a", { class: "btn btn-primary", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
+      el("a", { class: "btn btn-primary", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
     ]),
     requests.length
       ? el("div", { class: "k-reqlist" }, requests.map(card))
-      : el("div", { class: "k-empty", text: emptyText }),
+      : el("div", { class: "k-empty", text: "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change." }),
   ], { read: true });
   mount(view);
 }

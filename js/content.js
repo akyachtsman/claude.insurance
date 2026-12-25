@@ -14,6 +14,11 @@ export function getCoverage() {
   return load("coverage");
 }
 
+// The sample underwriter directory behind the broker desk (js/desk/).
+export function getMarkets() {
+  return load("markets");
+}
+
 export function getQuestionnaire() {
   return load("questionnaire");
 }

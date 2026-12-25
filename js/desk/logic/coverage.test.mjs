@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard } from "./coverage.js";
+
+const AUTO = ["auto-liability", "auto-physical"];
+const policy = (over = {}) => ({ id: "p", line: "Auto", carrier: "Acme", status: "active", renewalInDays: 200, ...over });
+const car = (id, over = {}) => ({ id, type: "auto", name: id, meta: "", value: 1000, held: AUTO, attrs: {}, policies: [policy()], ...over });
+const board = (assets, requests = []) => coverageBoard({
+  entities: [{ id: "e", name: "Household", owner: "c1", assets }], clients: [{ id: "c1", name: "Pat Client" }], requests,
+});
+const order = (rows) => rows.map((r) => r.asset.id);
+
+test("most urgent first: not insured, missing cover, ended, renewing soon, the rest", () => {
+  const rows = board([
+    car("fine"), car("soon", { policies: [policy({ renewalInDays: 20 })] }), car("ended", { policies: [policy(), policy({ status: "cancelled" })] }),
+    car("gap", { held: ["auto-liability"] }), car("bare", { held: [], policies: [] }),
+  ]);
+  assert.deepEqual(order(rows), ["bare", "gap", "ended", "soon", "fine"]);
+  assert.equal(rows[0].status.label, "Not insured");
+  assert.deepEqual(rows[1].missing, ["Collision & comprehensive"]);
+});
+
+test("a row carries its client and owner, and an unknown client is left blank", () => {
+  const [r] = board([car("a")]);
+  assert.equal(r.client.name, "Pat Client");
+  assert.equal(r.entity.name, "Household");
+  const [x] = coverageBoard({ entities: [{ id: "e", owner: "zz", assets: [car("a")] }], clients: [] });
+  assert.equal(x.client, null);
+});
+
+test("the next renewal is the soonest one still in force; an ended policy is counted, never shown as a renewal", () => {
+  const [r] = board([car("a", { policies: [
+    policy({ renewalInDays: 90, carrier: "B" }), policy({ renewalInDays: 40 }), policy({ renewalInDays: -5, carrier: "Old" }), policy({ status: "cancelled", renewalInDays: 3, carrier: "Gone" }),
+  ] })]);
+  assert.equal(r.renewsInDays, 40);
+  assert.equal(r.ended, 2);
+  assert.deepEqual(r.insurers, ["B", "Acme"]);
+});
+
+test("the stage is the furthest open request, and a decided one is not work", () => {
+  const req = (id, status, assetId = "a") => ({ id, status, assetId });
+  const [r] = board([car("a")], [req("1", "requested"), req("2", "underwriting"), req("3", "approved"), req("4", "underwriting", "other")]);
+  assert.equal(r.work.id, "2");
+  assert.equal(r.stage, "With underwriters");
+  const [none] = board([car("a")], [req("3", "declined")]);
+  assert.equal(none.work, null);
+  assert.equal(none.stage, "");
+});
+
+test("each count's filter returns exactly the rows it counted", () => {
+  const rows = board([car("fine"), car("soon", { policies: [policy({ renewalInDays: 60 })] }), car("later", { policies: [policy({ renewalInDays: 61 })] }), car("gap", { held: [] })],
+    [{ id: "1", status: "requested", assetId: "fine" }]);
+  for (const f of BOARD_FILTERS) assert.equal(filterBoard(rows, { filter: f.key }).length, rows.filter(f.test).length, f.key);
+  assert.deepEqual(order(filterBoard(rows, { filter: "renewals" })), ["soon"]);
+  assert.deepEqual(order(filterBoard(rows, { filter: "working" })), ["fine"]);
+  assert.equal(filterBoard(rows, { query: "pat client" }).length, 4);
+  assert.equal(filterBoard(rows, { query: "ACME", clientId: "nobody" }).length, 0);
+});
+
+test("clients are summed from their own rows, most missing first", () => {
+  const rows = coverageBoard({
+    entities: [{ id: "e", owner: "c1", assets: [car("a")] }, { id: "f", owner: "c2", assets: [car("b", { held: [] }), car("c", { policies: [policy({ renewalInDays: 9 })] })] }],
+    clients: [{ id: "c1", name: "Ann" }, { id: "c2", name: "Bo" }, { id: "c3", name: "Cy" }],
+  });
+  const sums = clientSummaries([{ id: "c1", name: "Ann" }, { id: "c2", name: "Bo" }, { id: "c3", name: "Cy" }], rows);
+  assert.deepEqual(sums.map((s) => [s.client.name, s.assets, s.missing, s.renewsInDays]), [["Bo", 2, 1, 9], ["Ann", 1, 0, 200], ["Cy", 0, 0, null]]);
+});
+
+test("cover whose only policy has ended is missing cover, on the row and in the client's sum", () => {
+  const rows = board([car("a", { policies: [policy({ status: "cancelled", renewalInDays: 100 })] })]);
+  assert.equal(rows[0].status.label, "Not insured");
+  assert.equal(rows[0].urgency, 0);
+  assert.equal(clientSummaries([{ id: "c1", name: "Pat" }], rows)[0].missing, 1);
+});
+
+test("an active policy with no renewal date still names its insurer", () => {
+  const [r] = board([car("a", { policies: [policy({ renewalInDays: null, carrier: "Larkfield" })] })]);
+  assert.deepEqual(r.insurers, ["Larkfield"]);
+  assert.equal(r.renewsInDays, null);
+  assert.equal(filterBoard([r], { query: "larkfield" }).length, 1);
+});
