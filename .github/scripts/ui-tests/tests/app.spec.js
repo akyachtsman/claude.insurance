@@ -6136,7 +6136,7 @@ test('S46: a client shops an asset, and the broker gets the answers', async ({ p
   tables.assets[0].attrs = {};
   tables.enhancement_requests = [];
   await seedKeepSession(page, 'a');
-  let refuse = true, requestsDown = true;
+  let refuse = true, requestsDown = true, between = null;
   const saved = [], asked = [];
   await page.route(REST_RE, async (route) => {
     const req = route.request();
@@ -6145,6 +6145,10 @@ test('S46: a client shops an asset, and the broker gets the answers', async ({ p
     if (req.method() === 'OPTIONS') return route.fallback();
     if (table === 'assets' && req.method() === 'PATCH') {
       if (refuse) return answer({ message: 'down' }, 500);
+      // Another tab saves between this page's read and its write, once.
+      if (between) { tables.assets[0].attrs = between; between = null; }
+      const from = (new URL(req.url()).searchParams.get('attrs') || '').replace(/^eq\./, '');
+      if (from !== JSON.stringify(tables.assets[0].attrs)) return answer([]);
       const body = JSON.parse(req.postData());
       saved.push(body);
       Object.assign(tables.assets[0], body);
@@ -6197,9 +6201,10 @@ test('S46: a client shops an asset, and the broker gets the answers', async ({ p
   refuse = false;
   // Saved by someone else while this page was open; the client's save keeps it.
   tables.assets[0].attrs = { mortgage: 'kept' };
+  between = { mortgage: 'kept', uw: { roof: 2015 } };
   await send.click();
   await expect(page.locator('.k-reqcard__subj')).toHaveText('Shop for cover: Lake house', { timeout: 15_000 });
-  expect(saved).toEqual([{ attrs: { mortgage: 'kept', floodZone: true, uw: { state: 'CA', built: 1998, traits: ['wildfire'] } } }]);
+  expect(saved).toEqual([{ attrs: { mortgage: 'kept', floodZone: true, uw: { roof: 2015, state: 'CA', built: 1998, traits: ['wildfire'] } } }]);
   expect(asked).toHaveLength(1);
   expect(asked[0]).toMatchObject({ asset_id: 'home1', entity_id: 'e1', subject: 'Shop for cover: Lake house' });
   // The request carries the answers itself: staff cannot read the asset until
@@ -6238,3 +6243,68 @@ test('S46: a client shops an asset, and the broker gets the answers', async ({ p
   await expect(broker.getByLabel('In a wildfire area')).not.toBeChecked();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S46)
+// The send reads and writes several times. If somebody else signs in meanwhile,
+// the first client's answers must not go out as the second client's request.
+for (const how of ['signed in from another tab', 'a new session this tab has not heard of']) {
+  test(`S46: a send in flight stops when the login changes (${how})`, async ({ page, renderWitness }) => {
+    renderWitness();
+    const tables = deskTables();
+    tables.assets[0].attrs = {};
+    const asked = [];
+    let free, writing;
+    const held = new Promise((r) => { free = r; });
+    const reached = new Promise((r) => { writing = r; });
+    const routes = async (tab) => {
+      await seedKeepSession(tab, 'a');
+      await tab.route(REST_RE, async (route) => {
+        const req = route.request();
+        const table = (req.url().match(/\/rest\/v1\/([A-Za-z_]+)/) || [])[1];
+        const answer = (body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        if (req.method() === 'OPTIONS') return route.fallback();
+        if (table === 'enhancement_requests' && req.method() === 'POST') { asked.push(JSON.parse(req.postData())); return answer({ id: 'r-shop' }, 201); }
+        if (table === 'enhancement_requests') return answer([]);
+        // The second client has their own records, not the first one's asset.
+        if (subOf((req.headers().authorization || '').replace(/^Bearer\s+/i, '')) !== KEEP_USERS.a.uid) return route.fallback();
+        if (table === 'assets' && req.method() === 'PATCH') { writing(); await held; return answer([{ id: 'home1' }]); }
+        if (table === 'assets' && /pgrst\.object/.test(req.headers().accept || '')) return answer({ attrs: tables.assets[0].attrs });
+        if (table === 'entities') return answer([tables.entities[0]]);
+        if (table === 'assets') return answer([tables.assets[0]]);
+        return route.fallback();
+      });
+      // Who is signed in is whoever the token names, as on the real server.
+      await tab.route(/\/auth\/v1\/user/, (route) => {
+        if (route.request().method() === 'OPTIONS') return route.fallback();
+        const sub = subOf((route.request().headers().authorization || '').replace(/^Bearer\s+/i, ''));
+        return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(userObj(Object.values(KEEP_USERS).find((k) => k.uid === sub))) });
+      });
+    };
+    await routes(page);
+    await page.goto('./#/keep/shop/home1');
+    const send = page.getByRole('button', { name: 'Send to my broker' });
+    await expect(send).toBeVisible({ timeout: 15_000 });
+    await send.click();
+    await reached;
+
+    if (how.startsWith('signed in')) {
+      const tab = await page.context().newPage();
+      await routes(tab);
+      await tab.goto('./#/keep/security');
+      await tab.evaluate((key) => window.localStorage.removeItem(key), `sb-${SB_REF}-auth-token`);
+      await tab.goto('./#/keep/login');
+      await tab.locator('.k-authcard input[type=text]').fill('other');
+      await tab.locator('.k-authcard input[type=password]').fill('any');
+      await tab.getByRole('button', { name: 'Log in' }).click();
+      await expect(tab.locator('.k-authcard')).toHaveCount(0, { timeout: 15_000 });
+      await expect(send).toHaveCount(0);
+    } else {
+      await page.evaluate(([key, session]) => window.localStorage.setItem(key, JSON.stringify(session)), [`sb-${SB_REF}-auth-token`, sessionFor(KEEP_USERS.b)]);
+    }
+    free();
+    if (!how.startsWith('signed in')) await expect(page.locator('.k-shop')).toContainText('was not sent', { timeout: 15_000 });
+    await page.waitForTimeout(1_000);
+    expect(asked).toHaveLength(0);
+    await expect(page.getByText('Sent to your broker.')).toHaveCount(0);
+  });
+}

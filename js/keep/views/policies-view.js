@@ -10,7 +10,7 @@ import { ASSET_META } from "../logic/asset-meta.js";
 import { policyKind, reminderInfo, formatPremium, statusText } from "../logic/policies.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { validateRequest, statusDisplay, defaultSubject, stageInfo } from "../logic/requests.js";
-import { fetchRules, findAsset, findPolicy, getEntities, getPrefs, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
+import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, getPrefs, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
 import { cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink } from "./shell.js";
 
 export function renderKeepPolicy(params, id) {
@@ -121,6 +121,7 @@ export function renderKeepPolicy(params, id) {
 // an asset, and `&cover=<finding id>` writes the words from that asset's
 // coverage review; ids that match nothing give the plain form.
 export async function renderKeepRequest(policyId, params) {
+  const epoch = authEpoch();
   const found = policyId ? findPolicy(policyId) : null;
   const about = !found && params && params.get("asset") ? findAsset(params.get("asset")) : null;
   let draft = null;
@@ -151,7 +152,8 @@ export async function renderKeepRequest(policyId, params) {
     const v = validateRequest({ subject, message });
     if (!v.ok) { error.textContent = v.error; return; }
     const done = setButtonBusy(submit, "Sending…");
-    const res = await addEnhancementRequest({ subject, message, policyId: ctx.policyId, assetId: ctx.assetId, entityId: ctx.entityId, context: ctx.label || null });
+    const res = await addEnhancementRequest({ subject, message, policyId: ctx.policyId, assetId: ctx.assetId, entityId: ctx.entityId, context: ctx.label || null, epoch });
+    if (authEpoch() !== epoch) return;
     if (!res.ok) {
       error.textContent = res.error || "Could not send your request. Please try again.";
       done();
@@ -159,6 +161,7 @@ export async function renderKeepRequest(policyId, params) {
     }
     // Best-effort email to broker + client; the request is already saved.
     await notifyEnhancement(res.id, "requested");
+    if (authEpoch() !== epoch) return;
     go("#/keep/requests");
   }
 

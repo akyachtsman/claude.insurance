@@ -4,7 +4,7 @@
 // asset page and market finder start from them.
 import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
-import { addEnhancementRequest, findAsset, loadRequests, notifyEnhancement, saveAssetAttrs } from "../../supabase.js";
+import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhancement, saveAssetAttrs } from "../../supabase.js";
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
 import { backLink, cic, page, renderGuard } from "./shell.js";
 
@@ -25,6 +25,10 @@ export async function renderKeepShop(id) {
   if (!found) return go("#/keep/assets");
   const { asset, entity } = found;
   const current = renderGuard();
+  // A login change redraws the page; what this one was doing then stops, so the
+  // next person gets neither its request nor its messages.
+  const epoch = authEpoch();
+  const sameLogin = () => authEpoch() === epoch;
   const { ok: checked, requests } = await loadRequests();
   if (!current()) return;
   const asked = openShopRequest(asset, requests);
@@ -68,7 +72,9 @@ export async function renderKeepShop(id) {
 
   save.addEventListener("click", async () => {
     const done = window.House.busy(save, "Saving…");
-    if (await keep()) { window.House.toast("Details saved."); go(`#/keep/asset/${id}`); } else done();
+    const saved = await keep();
+    if (!sameLogin()) return;
+    if (saved) { window.House.toast("Details saved."); go(`#/keep/asset/${id}`); } else done();
   });
 
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [
@@ -82,17 +88,21 @@ export async function renderKeepShop(id) {
     if (!send) { save.click(); return; }
     const done = window.House.busy(send, "Sending…");
     const saved = await keep();
+    if (!sameLogin()) return;
     if (!saved) { done(); return; }
     // Asked again: another tab may have sent it since this page opened.
     const now = await loadRequests();
+    if (!sameLogin()) return;
     if (openShopRequest(asset, now.requests)) { window.House.toast("Your broker already has this request."); go("#/keep/requests"); return; }
-    const res = now.ok ? await addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, 300) }) : now;
+    const res = now.ok ? await addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, 300), epoch }) : now;
+    if (!sameLogin()) return;
     if (!res.ok) {
       done();
       window.House.message(send, "Your details are saved, but the request was not sent. Try again.", { after: buttons });
       return;
     }
     await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
+    if (!sameLogin()) return;
     window.House.toast("Sent to your broker.");
     go("#/keep/requests");
   });

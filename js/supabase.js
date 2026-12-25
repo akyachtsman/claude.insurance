@@ -709,21 +709,23 @@ export async function addAsset({ entityId, type, name, meta, value }) {
 // Replace an asset's `attrs`. `change` builds the new value from the row as it is
 // now, not from the copy this page loaded, which can be hours old: the whole
 // column is written, so building on an old copy would undo what was saved since.
-// An update that matches no row is a failure, not a save.
+// The update also names the value it was built from: when another tab saved in
+// between it matches no row, and the change is built again on the newer one.
+// Still no match after three tries is a failure, not a save.
 export async function saveAssetAttrs(assetId, change) {
-  const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
-  if (read.error || !read.data) {
-    if (read.error) console.warn("saveAssetAttrs read failed —", read.error.message);
-    return { ok: false };
+  for (let tries = 0; tries < 3; tries += 1) {
+    const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
+    if (read.error || !read.data) {
+      if (read.error) console.warn("saveAssetAttrs read failed —", read.error.message);
+      return { ok: false };
+    }
+    const attrs = change(read.data.attrs);
+    const { data, error } = await supabase.from("assets").update({ attrs })
+      .eq("id", assetId).eq("attrs", JSON.stringify(read.data.attrs)).select("id");
+    if (error) { console.warn("saveAssetAttrs failed —", error.message); return { ok: false }; }
+    if ((data || []).length) { invalidate(); return { ok: true, attrs }; }
   }
-  const attrs = change(read.data.attrs || {});
-  const { data, error } = await supabase.from("assets").update({ attrs }).eq("id", assetId).select("id");
-  if (error || !(data || []).length) {
-    if (error) console.warn("saveAssetAttrs failed —", error.message);
-    return { ok: false };
-  }
-  invalidate();
-  return { ok: true, attrs };
+  return { ok: false };
 }
 
 // ── Policy enhancement requests ──────────────────────────────────────────────
@@ -747,9 +749,18 @@ function adaptRequest(row) {
   };
 }
 
-export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context }) {
+//
+// `epoch` is `authEpoch()` from when the form was drawn. What it holds belongs to
+// that login, and the insert is made as whoever is signed in by now, so a login
+// that has changed sends nothing. The user is compared as well because another
+// tab's new session can be in storage before this tab hears of it. After this
+// check the row names the user, and the insert rule refuses any other login.
+export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context, epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
+  if (epoch !== loginEpoch || !loginKey || !loginKey.startsWith(`${user.id}:`)) {
+    return { ok: false, error: "Your sign-in changed, so this was not sent. Reload the page and try again." };
+  }
   const { data, error } = await supabase.from("enhancement_requests")
     .insert({
       owner: user.id, subject, message,
