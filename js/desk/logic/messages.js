@@ -53,13 +53,14 @@ export const everyoneMessages = (data) => ((data && data.campaigns) || []).filte
 export const firstName = (client) => (client.named === false ? "" : client.name.trim().split(/\s+/)[0]);
 
 // Who a message to many would go to: clients holding an asset of `type` (any, when
-// empty), with what stops or cautions each. `sent` is when they last got the same
-// subject, if recently: an update has a new subject each month, the yearly review
+// empty), with what stops or cautions each. `subjectFor(client, assets)` is the
+// subject as that client gets it. `sent` is when they last got the same one, if recently: an update has a new subject each month, the yearly review
 // the same one each year.
 const SAME_SUBJECT_DAYS = 300;
-export function recipients({ clients = [], entities = [], messages = [], campaign, subject, type = "", now = Date.now() }) {
+export function recipients({ clients = [], entities = [], messages = [], campaign, type = "", now = Date.now() }, subjectFor) {
   return clients.map((client) => {
     const assets = entities.filter((e) => e.owner === client.id).flatMap((e) => e.assets || []);
+    const subject = subjectFor(client, assets);
     const sent = messages.filter((m) => m.clientId === client.id && m.campaign === campaign && m.subject === subject
       && now - m.at < SAME_SUBJECT_DAYS * 86400000)
       .reduce((last, m) => Math.max(last, m.at), 0);

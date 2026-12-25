@@ -125,9 +125,12 @@ function lastSent(job, all, messages, subjectOf, now) {
   const mine = messages.filter((m) => m.clientId === job.client.id && m.campaign === job.messageId
     && assets(job).includes(m.assetId) && now - m.at < FOLLOW_UP_DAYS * 86400000);
   // Two lines that would use the same message on the same asset: only the subject
-  // says which one a message was about.
+  // says which one a message was about. When it does not, neither is marked: a line
+  // listed once too often is better than a gap nobody hears about.
   const twins = all.filter((j) => j !== job && !j.decision && j.client === job.client && j.messageId === job.messageId && j.asset === job.asset);
-  const about = twins.length ? mine.filter((m) => m.subject === subjectOf(job)) : mine;
+  const subject = twins.length ? subjectOf(job) : "";
+  if (twins.some((j) => subjectOf(j) === subject)) return null;
+  const about = twins.length ? mine.filter((m) => m.subject === subject) : mine;
   return about.reduce((last, m) => (!last || m.at > last.at ? m : last), null);
 }
 

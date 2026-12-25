@@ -166,6 +166,20 @@ test("one message on two lines of an asset marks only the line it was about", ()
   assert.deepEqual(after.filter((j) => j.state === "sent").map((j) => j.id), [twins[0].id]);
 });
 
+test("two shortfalls on one home have their own subjects, so writing about one leaves the other listed", () => {
+  const house = { id: "h", name: "House", type: "home", held: [], value: 900000, attrs: { floodZone: true }, policies: [
+    policy("Homeowners (HO-3)", [cov("Dwelling", "$400,000"), cov("Personal property", "$200,000"), cov("Personal liability", "$500,000")]),
+    policy("Flood (NFIP)", [cov("Building", "$100,000")])] };
+  const subjectOf = (j) => draftFor(j, messages.get(j.messageId)).subject;
+  const twins = jobsWith([entity("c1", house)], { subjectOf }).filter((j) => j.messageId === "below-value");
+  assert.equal(twins.length, 2, "the fixture has two");
+  assert.notEqual(subjectOf(twins[0]), subjectOf(twins[1]));
+  const sentOne = { messages: [wrote(twins[0], { subject: subjectOf(twins[0]) })] };
+  assert.deepEqual(jobsWith([entity("c1", house)], { subjectOf, ...sentOne }).filter((j) => j.state === "sent").map((j) => j.id), [twins[0].id]);
+  const same = jobsWith([entity("c1", house)], { subjectOf: () => "s", ...sentOne });
+  assert.equal(same.filter((j) => j.state === "sent").length, 0, "a subject that fits both marks neither");
+});
+
 test("settling a line settles everything it stands for, and raising it again brings it back", () => {
   const entities = [entity("c1", { id: "h", name: "House", type: "home", held: [], value: 900000, policies: [] })];
   const rows = (job, decision, at) => settleRows(job, decision, "Rented out").map((r) => ({ assetId: r.asset_id, finding: r.finding, decision: r.decision, reason: r.reason, at }));

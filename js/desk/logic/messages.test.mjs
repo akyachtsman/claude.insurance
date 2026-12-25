@@ -42,7 +42,7 @@ const DAY = 86400000;
 const now = Date.UTC(2026, 11, 25);
 const ana = { id: "c1", name: "Ana Reyes", named: true }, bo = { id: "c2", name: "Bo Lund", named: true }, blank = { id: "c3", name: "Client", named: false };
 const holding = [{ owner: "c1", assets: [{ type: "home" }, { type: "auto" }] }, { owner: "c2", assets: [{ type: "auto" }] }];
-const to = (over) => recipients({ clients: [ana, bo, blank], entities: holding, campaign: "briefing", subject: "December", now, ...over });
+const to = (over, subjectFor = () => "December") => recipients({ clients: [ana, bo, blank], entities: holding, campaign: "briefing", now, ...over }, subjectFor);
 
 test("a message to many goes to every client, or to those who hold a kind of asset", () => {
   assert.deepEqual(to().map((r) => r.client.id), ["c1", "c2", "c3"]);
@@ -57,6 +57,12 @@ test("a client who has just had the same message is marked, one due again is not
   assert.equal(had({ campaign: "annual" }), null);
   assert.equal(had({ clientId: "c2" }), null);
   assert.equal(had({ at: now - 330 * DAY }), null, "a year on, the yearly review is due");
+});
+
+test("a subject with the client's name in it still counts as the same message", () => {
+  const messages = [{ clientId: "c1", campaign: "briefing", subject: "Your update, Ana", at: now - DAY }];
+  const rows = to({ messages }, (client) => personal("Your update, {first_name}", client));
+  assert.deepEqual(rows.map((r) => Boolean(r.sent)), [true, false, false]);
 });
 
 test("each client gets their own name and the items about what they hold", () => {

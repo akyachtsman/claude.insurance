@@ -41,11 +41,10 @@ export async function renderWrite(params, alive) {
   const label = el("span", { text: "" });
   const send = el("button", { class: "btn btn-primary", attrs: { type: "button" }, on: { click: sendAll } }, [label]);
 
-  const who = () => recipients({ clients, entities, messages: sent.messages, campaign: st.message.id, subject: subject.value.trim(), type: st.type });
-  const wordsFor = (r) => {
-    const mine = issuesFor(briefings, r.assets)[0];
-    return { subject: personal(subject.value.trim(), r.client, mine), body: personal(body.value.trim(), r.client, mine) };
-  };
+  const wordsIn = (field, client, assets) => personal(field.value.trim(), client, issuesFor(briefings, assets)[0]);
+  const who = () => recipients({ clients, entities, messages: sent.messages, campaign: st.message.id, type: st.type },
+    (client, assets) => wordsIn(subject, client, assets));
+  const wordsFor = (r) => ({ subject: wordsIn(subject, r.client, r.assets), body: wordsIn(body, r.client, r.assets) });
 
   function choose() {
     const shared = { broker: getUser().name, issue: issue ? issue.title : "" };
