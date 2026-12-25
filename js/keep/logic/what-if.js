@@ -141,6 +141,10 @@ export function firstAmount(text) {
   return Math.round(n * (unit === "k" ? 1e3 : unit ? 1e6 : 1));
 }
 
+// The deductible row this names. "Fire deductible" is the fire's, but a "Fire deductible
+// waiver" endorsement is not about the cover, so the word is dropped only here.
+const deductibleRow = (policy, re) => (policy.deductibles || []).find(([label]) => re.test(String(label || "").replace(/(?!^)\bdeductible\b/gi, "")));
+
 // Words beside a percentage that don't say what it is a percentage of.
 const PERCENT_WORDS = "a amount any applies at but by coverage each event greater higher hurricane is least less lesser limit lower max maximum min minimum more most named not occurrence of or per policy hail quake earthquake flood storm subject than the to up whichever wind with".split(" ");
 
@@ -152,10 +156,7 @@ function deductibleFor(policy, event, limit, loss) {
   const plain = event.plain && event.plain[0](policy) ? [event.plain[1]] : [];
   // The event's own deductible stands even when it is unclear: the general one is
   // not what applies.
-  // "Fire deductible" is the fire's, but a "Fire deductible waiver" endorsement is not
-  // about the cover, so the word is dropped here and not in the names above.
-  const about = (label) => String(label || "").replace(/(?!^)\bdeductible\b/gi, "");
-  const row = [...(event.deductible || []), ...plain].map((re) => (policy.deductibles || []).find(([label]) => re.test(about(label)))).find(Boolean);
+  const row = [...(event.deductible || []), ...plain].map((re) => deductibleRow(policy, re)).find(Boolean);
   if (!row) return null;
   const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
   const known = (amount) => ({ amount, text }), unknown = known(null), has = (re) => re.test(text);
@@ -228,7 +229,7 @@ function responding(asset, entity, event) {
     for (const p of all.filter(line)) {
       // With a separate wind policy on file, a home policy covers wind only if
       // it names wind itself.
-      if (event.wind && wind && property(p) && !(p.deductibles || []).some(([l]) => STORM.test(l || "")) && !listing(property, STORM)(p)) continue;
+      if (event.wind && wind && property(p) && !deductibleRow(p, STORM) && !listing(property, STORM)(p)) continue;
       if (!inForce(p)) ended = ended || p;
       else if (refuses(p, event)) refused = refused || p;
       else if (!event.cover || coverRow(p, event)) return { policy: p, ended, refused };
@@ -277,6 +278,17 @@ function umbrellaLimit(policy, asset) {
   return row ? firstAmount(row.limit) : null;
 }
 
+// What a schedule of valuables pays for all of it: the row for the whole schedule where
+// there is one, or else its items added up. A limit for each item, two such rows, or an
+// item without an amount leaves it unknown.
+const WHOLE_SCHEDULE = whole(["total", "schedule", "scheduled", "blanket", "aggregate", "combined", "limit", "property", "articles", "items", "valuables"], ["personal", "value", "overall"]);
+function scheduledLimit(rows) {
+  const totals = rows.filter((c) => WHOLE_SCHEDULE.test(c.label || ""));
+  const amounts = (totals.length ? totals : rows).map((c) => firstAmount(c.limit));
+  if (!amounts.length || totals.length > 1 || amounts.includes(null) || rows.some((c) => /(^| )(per|each|any one|single) /i.test(c.label || ""))) return null;
+  return amounts.reduce((sum, n) => sum + n, 0);
+}
+
 // → { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note }
 // `you` is null when a policy or an umbrella responds, or may, but what it pays isn't an
 // amount on file; `pays` or `umbrellaPays` is null too, for the one that isn't known.
@@ -289,9 +301,7 @@ export function whatIf({ asset, entity, event, loss }) {
   if (event.statutory) {
     limitText = "Set by state law";
   } else if (event.every) {
-    // One item without an amount leaves the total unknown.
-    const amounts = rows.filter(carried).map((c) => firstAmount(c.limit));
-    limit = amounts.length && amounts.every((n) => n != null) ? amounts.reduce((s, n) => s + n, 0) : null;
+    limit = scheduledLimit(rows.filter(carried));
     limitText = limit == null ? "" : `$${limit.toLocaleString("en-US")} for everything listed`;
   } else {
     const row = coverRow(policy, event);

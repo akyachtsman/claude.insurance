@@ -433,3 +433,18 @@ test("actual cash value keeps the most it pays", () => {
   assert.equal(car("ACV", 40000).pays, 34500);
   assert.equal(car("ACV up to $25,000", null).pays, null);
 });
+
+test("a schedule of valuables pays its total once, and a home policy's wind deductible is read by any name", () => {
+  const paid = (rows) => {
+    const a = { type: "valuables", policies: [active({ line: "Personal articles", coverages: rows.map(([label, limit]) => ({ label, limit })) })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a)[0], loss: 80000 }).pays;
+  };
+  const items = [["Jewelry", "$20,000"], ["Fine art", "$30,000"]];
+  assert.equal(paid(items), 50000);
+  for (const label of ["Total scheduled value", "Scheduled personal property", "Blanket limit"]) assert.equal(paid([[label, "$50,000"], ...items]), 50000, label);
+  assert.equal(paid([["Scheduled items", "$50,000"]]), 50000);
+  for (const rows of [[["Total", "$50,000"], ["Blanket limit", "$10,000"]], [["Limit per item", "$10,000"], ...items], [["Jewelry", "On file"], ["Fine art", "$30,000"]]]) assert.equal(paid(rows), null);
+
+  const home = { type: "home", policies: [active({ id: "w", line: "Windstorm", status: "expired" }), active({ line: "Home", coverages: [{ label: "Dwelling", limit: "$500,000" }], deductibles: [["Wind deductible", "$5,000"]] })] };
+  assert.equal(whatIf({ asset: home, entity: { assets: [home] }, event: eventsFor(home).find((e) => e.id === "storm"), loss: 20000 }).pays, 15000);
+});
