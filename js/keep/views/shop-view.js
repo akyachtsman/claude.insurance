@@ -8,6 +8,10 @@ import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhanc
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
 import { backLink, cic, page, renderGuard } from "./shell.js";
 
+// One tab of this browser at a time runs `fn`, so two tabs sent together cannot
+// both find no open request and both send one.
+const oneTab = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
+
 const PLACEHOLDER = { year: "1998", number: "1,200" };
 
 function control(f, value) {
@@ -33,7 +37,8 @@ export async function renderKeepShop(id) {
   if (!current()) return;
   const asked = openShopRequest(asset, requests);
 
-  const before = answersOf(asset);
+  // What the form held at the last save; a field that differs from it was edited.
+  let before = answersOf(asset);
   const { values, traits } = before;
   const controls = fieldsFor(asset.type).map((f) => control(f, values[f.key]));
   const boxes = traitsFor(asset.type).map((k) => {
@@ -65,7 +70,7 @@ export async function renderKeepShop(id) {
       const now = { ...asset, attrs };
       return attrsWith(now, mergeForm(now, before, answers)).attrs;
     });
-    if (saved.ok) return { ...asset, attrs: saved.attrs };
+    if (saved.ok) { before = answers; return { ...asset, attrs: saved.attrs }; }
     window.House.message(save, "That was not saved. Check your connection and try again.", { after: buttons });
     return null;
   }
@@ -91,11 +96,14 @@ export async function renderKeepShop(id) {
     if (!sameLogin()) return;
     if (!saved) { done(); return; }
     // Asked again: another tab may have sent it since this page opened.
-    const now = await loadRequests();
+    const res = await oneTab(`shop-${id}`, async () => {
+      const now = await loadRequests();
+      if (!now.ok || !sameLogin()) return { ok: false };
+      if (openShopRequest(asset, now.requests)) return { ok: false, already: true };
+      return addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, 300), epoch });
+    });
     if (!sameLogin()) return;
-    if (openShopRequest(asset, now.requests)) { window.House.toast("Your broker already has this request."); go("#/keep/requests"); return; }
-    const res = now.ok ? await addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, 300), epoch }) : now;
-    if (!sameLogin()) return;
+    if (res.already) { window.House.toast("Your broker already has this request."); go("#/keep/requests"); return; }
     if (!res.ok) {
       done();
       window.House.message(send, "Your details are saved, but the request was not sent. Try again.", { after: buttons });

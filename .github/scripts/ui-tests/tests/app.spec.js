@@ -6187,9 +6187,10 @@ test('S46: a client shops an asset, and the broker gets the answers', async ({ p
   tables.assets[0].attrs = {};
   tables.enhancement_requests = [];
   await seedKeepSession(page, 'a');
-  let refuse = true, requestsDown = true, between = null;
+  let refuse = true, requestsDown = true, between = null, postDown = 0;
   const saved = [], asked = [];
-  await page.route(REST_RE, async (route) => {
+  let pair = null;
+  const serve = async (route) => {
     const req = route.request();
     const table = (req.url().match(/\/rest\/v1\/([A-Za-z_]+)/) || [])[1];
     const answer = (body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -6206,16 +6207,27 @@ test('S46: a client shops an asset, and the broker gets the answers', async ({ p
       return answer([{ id: 'home1' }]);
     }
     if (table === 'enhancement_requests' && req.method() === 'POST') {
+      if (postDown-- > 0) return answer({ message: 'down' }, 500);
       const body = JSON.parse(req.postData());
       asked.push(body);
       const row = { id: 'r-shop', status: 'requested', created_at: `${dayOffset(0)}T00:00:00Z`, ...body };
       tables.enhancement_requests.push(row);
       return answer(/pgrst\.object/.test(req.headers().accept || '') ? row : [row], 201);
     }
+    if (table === 'enhancement_requests' && pair) {
+      // Each tab's check is answered with what was there when it asked, and only
+      // once the other tab has asked too, or has had 4 seconds to.
+      const now = [...tables.enhancement_requests];
+      pair.asked += 1;
+      if (pair.asked > 1) pair.both();
+      await Promise.race([pair.met, new Promise((r) => setTimeout(r, 4_000))]);
+      return answer(now);
+    }
     if (table === 'enhancement_requests' && requestsDown) return answer({ message: 'down' }, 500);
     if (tables[table]) return answer(table === 'entities' ? [tables.entities[0]] : table === 'assets' ? [tables.assets[0]] : tables[table]);
-    return route.fallback();
-  });
+    return route.fallback();  };
+  await page.route(REST_RE, serve);
+
   await page.route(/\/functions\/v1\//, (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' }));
 
   await page.goto('./#/keep/asset/home1');
@@ -6261,6 +6273,37 @@ test('S46: a client shops an asset, and the broker gets the answers', async ({ p
   // The request carries the answers itself: staff cannot read the asset until
   // their brokerage has access to it.
   expect(asked[0].message).toMatch(/State: California[\s\S]*Year built: 1998[\s\S]*wildfire[\s\S]*Closing in May\./);
+
+  // The details save but the request does not: an answer put back to what it was
+  // when the page opened is still a change, and the next send carries it.
+  tables.enhancement_requests = [];
+  saved.length = 0; asked.length = 0; postDown = 1;
+  // The second tab opens first: it signs in afresh, which redraws the first.
+  const twin = await page.context().newPage();
+  twin.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedKeepSession(twin, 'a');
+  await twin.route(REST_RE, serve);
+  await twin.goto('./#/keep/shop/home1');
+  const twinSend = twin.getByRole('button', { name: 'Send to my broker' });
+  await expect(twinSend).toBeVisible({ timeout: 15_000 });
+  await page.goto('./#/keep/assets');
+  await page.goto('./#/keep/shop/home1');
+  await expect(field('Year built')).toHaveValue('1998', { timeout: 15_000 });
+  await field('Year built').fill('2001');
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('the request was not sent');
+  await field('Year built').fill('1998');
+
+  // Two tabs send at the same moment: one request, and the other tab says so.
+  pair = { asked: 0 };
+  pair.met = new Promise((r) => { pair.both = r; });
+  await Promise.all([send.click(), twinSend.click()]);
+  for (const tab of [page, twin]) await expect(tab.locator('.k-reqcard__subj')).toHaveText('Shop for cover: Lake house', { timeout: 15_000 });
+  pair = null;
+  expect(asked).toHaveLength(1);
+  expect(saved.some((b) => b.attrs.uw.built === 2001)).toBe(true);
+  expect(tables.assets[0].attrs.uw.built).toBe(1998);
+  await twin.close();
 
   // Going back shows the answers, and does not invite a second request.
   await page.goto('./#/keep/shop/home1');
