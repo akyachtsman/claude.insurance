@@ -32,6 +32,9 @@ const DWELLING = /^(?!.*(ordinance|extended|increased|liab)).*(dwelling|building
 const BELONGINGS = /personal property|contents|belongings/i;
 const HULL = [/^(?!.*liab).*hull/i, /^(?!.*(liab|trailer|tow|assist|boater)).*(physical|agreed|boat|vessel)/i];
 const BOAT_LIABILITY = [/^(?!.*(insured boat|pollution|spill)).*liab/i, /protection.{1,5}indemnity/i];
+// The deductible for a business's own liability, which often names property damage too.
+const PREMISES_DEDUCTIBLE = [/^(?!.*(professional|employ|pollution|liquor|auto)).*(general liab|bodily)/i, /^(?!.*(cyber|professional|employ|pollution|liquor|auto|property)).*liab/i];
+const cyberPolicy = (p) => /cyber/i.test(p.line || "");
 const PREMISES_PROPERTY = /^(?!.*(liab|property damage|bodily|rented|of others|ordinance)).*(property|contents|building)/i;
 const LOST_INCOME = /^(?!.*(contingent|dependent)).*(business income|interruption|loss of income)/i;
 
@@ -61,7 +64,8 @@ const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 // Per event: `line` picks the policies that respond, best first; `cover` finds
 // the limit, a pattern or several tried in turn; `named` is the event in the
 // policy's own words, which a policy can turn down while carrying the building;
-// `deductible` the deductible, trying each pattern in turn; `share` or `start` is
+// `deductible` the deductible, trying each pattern in turn, then `plain`, a pair of the
+// policies that cover nothing else and the row they may give no name to; `share` or `start` is
 // where the slider begins and `max` where it ends, from the asset's value.
 // `liability` events can reach an umbrella. `wide` ones are covered by a policy on any
 // asset of the same owner, as in analysis.js. `why` is said when nothing responds.
@@ -72,26 +76,26 @@ const EVENTS = {
     { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], cover: [/^(?!.*content).*flood/i, DWELLING], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
     { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT, BELONGINGS], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
     { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], cover: [/quake/i, DWELLING], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
-    { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], cover: HOME_LIABILITY, liability: true, start: 750000, max: 3000000 },
+    { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], cover: HOME_LIABILITY, deductible: HOME_LIABILITY, liability: true, start: 750000, max: 3000000 },
   ],
   auto: [
-    { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], cover: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
+    { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], cover: OTHERS_HURT, deductible: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
     { id: "damage", label: "It is damaged in a crash", line: [vehicle], cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 0.4, start: 15000, max: 80000 },
     { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 1, start: 30000, max: 80000 },
   ],
   watercraft: [
     { id: "damage", label: "It is damaged or sinks", line: [isLine("watercraft")], cover: HULL, deductible: [/hull|physical/i, ALL_PERIL], share: 0.5, start: 40000, max: 200000, why: "Most home policies cover a boat for very little, if at all." },
-    { id: "injury", label: "Someone is hurt on the water", line: [isLine("watercraft")], cover: BOAT_LIABILITY, liability: true, start: 500000, max: 3000000 },
+    { id: "injury", label: "Someone is hurt on the water", line: [isLine("watercraft")], cover: BOAT_LIABILITY, deductible: BOAT_LIABILITY, liability: true, start: 500000, max: 3000000 },
   ],
   valuables: [
     { id: "stolen", label: "They are lost or stolen", line: [isLine("valuables")], every: true, deductible: [THEFT, ALL_PERIL], share: 1, start: 10000, max: 100000, why: "Home policies often stop at a few thousand dollars for jewelry and collectibles." },
   ],
   business: [
     { id: "fire", label: "A fire damages the premises", line: [business], named: BUSINESS_FIRE, cover: [BUSINESS_FIRE, PREMISES_PROPERTY], deductible: [BUSINESS_FIRE, ALL_PERIL], start: 150000, max: 1000000 },
-    { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, liability: true, start: 750000, max: 4000000 },
-    { id: "closed", label: "The business has to close for months", line: [business], cover: LOST_INCOME, start: 60000, max: 500000 },
-    { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
-    { id: "hack", label: "Customer data is stolen online", line: [(p) => /cyber/i.test(p.line || ""), listing(business, /cyber|data breach/i)], cover: [/cyber|breach/i, /./], deductible: [/cyber|breach/i, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
+    { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, deductible: PREMISES_DEDUCTIBLE, plain: [isLine("liability"), /^(deductible|self.insured|retention|(per|each|any one) (claim|occurrence))/i], liability: true, start: 750000, max: 4000000 },
+    { id: "closed", label: "The business has to close for months", line: [business], cover: LOST_INCOME, deductible: [LOST_INCOME, /waiting/i], start: 60000, max: 500000 },
+    { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
+    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, /cyber|data breach/i)], cover: [/cyber|breach/i, /./], deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
 EVENTS["commercial-auto"] = EVENTS.auto;
@@ -115,10 +119,11 @@ export function firstAmount(text) {
 // null when the one on file can't be worked out. A percentage with no amount beside it
 // is of the building's limit, as property policies state it, even when wind has a
 // limit of its own; "of the loss" is of the loss.
-function deductibleFor(policy, patterns, limit, loss) {
+function deductibleFor(policy, event, limit, loss) {
+  const plain = event.plain && event.plain[0](policy) ? [event.plain[1]] : [];
   // The event's own deductible stands even when it is unclear: the general one is
   // not what applies.
-  const row = (patterns || []).map((re) => (policy.deductibles || []).find(([label]) => re.test(label || ""))).find(Boolean);
+  const row = [...(event.deductible || []), ...plain].map((re) => (policy.deductibles || []).find(([label]) => re.test(label || ""))).find(Boolean);
   if (!row) return null;
   const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
   const least = /minimum|\bmin\b|at least|greater|higher|not less/i.test(text), most = /maximum|\bmax\b|at most|up to|lesser|lower|not more/i.test(text);
@@ -247,14 +252,15 @@ export function whatIf({ asset, entity, event, loss }) {
         : `The limit on file is "${limitText}", not an amount. Your broker can tell you what it would pay.` };
   }
 
-  const deductible = deductibleFor(policy, event.deductible, limit, loss);
+  const deductible = deductibleFor(policy, event, limit, loss);
   if (deductible && deductible.amount == null) {
     return { ...none, policy, limit, limitText, deductible, pays: null, you: null, note: `The deductible on file is "${deductible.text}", not an amount. Your broker can tell you what is left to pay.` };
   }
-  const after = Math.max(0, loss - (deductible ? deductible.amount : 0));
+  const first = Math.min(loss, deductible ? deductible.amount : 0);
+  const after = loss - first;
   const pays = event.statutory ? after : Math.min(after, limit);
   let you = loss - pays, umbrellaPays = 0, umbrella = null;
-  if (event.liability && you > 0) {
+  if (event.liability && you > first) {
     const all = (entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).filter((p) => isLine("umbrella")(p) && inForce(p));
     const umbrellas = all.filter((p) => umbrellaReaches(p, asset));
     if (all.length && !umbrellas.length) note = "Your umbrella policy is not counted: what is on file says it doesn't cover this.";
@@ -262,9 +268,10 @@ export function whatIf({ asset, entity, event, loss }) {
     umbrella = umbrellas.find((p) => top(p) != null) || umbrellas[0] || null;
     if (umbrella && top(umbrella) == null) {
       const usd = (n) => `$${n.toLocaleString("en-US")}`;
-      return { ...none, policy, umbrella, limit, limitText, pays, umbrellaPays: null, you: null, note: `Your ${policy.line} policy would pay ${usd(pays)}. The limit of your umbrella policy isn't on file, so how much of the other ${usd(you)} it would pay isn't known.` };
+      return { ...none, policy, umbrella, limit, limitText, pays, umbrellaPays: null, you: null, note: `Your ${policy.line} policy would pay ${usd(pays)}. The limit of your umbrella policy isn't on file, so how much of the other ${usd(you - first)} it would pay isn't known.` };
     }
-    umbrellaPays = umbrella ? Math.min(you, top(umbrella)) : 0;
+    // The deductible stays the client's: an umbrella pays above the policy's limit.
+    umbrellaPays = umbrella ? Math.min(you - first, top(umbrella)) : 0;
     you -= umbrellaPays;
   }
   return { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note };

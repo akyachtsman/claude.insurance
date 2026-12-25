@@ -129,7 +129,7 @@ function outcome({ asset, entity, event, loss }) {
   if (r.policy) {
     facts.push(["Policy", link(r.policy)]);
     if (r.limitText) facts.push(["Limit on file", r.limitText]);
-    if (!event.liability && !event.statutory) facts.push(["Deductible", r.deductible ? r.deductible.text : "None on file"]);
+    if (r.deductible || (!event.liability && !event.statutory)) facts.push(["Deductible", r.deductible ? r.deductible.text : "None on file"]);
     if (r.umbrella) facts.push(["Umbrella", link(r.umbrella)]);
   }
   return [

@@ -263,3 +263,27 @@ test("an umbrella pays only for what it covers", () => {
   assert.equal(boat("Commercial umbrella", [limit]).you, 450000);
   assert.equal(boat("Personal umbrella", [["Self-insured retention", "$10,000"], limit]).you, 0);
 });
+
+test("a liability deductible is the client's, with or without an umbrella", () => {
+  const run2 = (type, id, loss, line, coverage, deductibles, others = []) => {
+    const a = { type, policies: [active({ line, deductibles, coverages: [{ label: coverage[0], limit: coverage[1] }] }), ...others] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss });
+  };
+  const gl = ["General liability", "$1,000,000"];
+  for (const label of ["General liability", "Bodily injury and property damage", "Deductible", "Per claim"]) {
+    const r = run2("business", "injury", 20000, "General liability", gl, [[label, "$5,000"]]);
+    assert.deepEqual([r.pays, r.you], [15000, 5000], label);
+  }
+  // A package policy's plain deductible is the property's.
+  assert.equal(run2("business", "injury", 20000, "Business owner's policy (BOP)", gl, [["Property", "$5,000"], ["Deductible", "$2,500"]]).you, 0);
+  assert.equal(run2("business", "injury", 20000, "General liability", gl, [["General liability", "See policy"]]).you, null);
+  assert.equal(run2("auto", "crash", 20000, "Personal auto", ["Bodily injury", "$100,000"], [["Collision", "$1,000"]]).you, 0);
+  const umbrella = active({ id: "u", line: "Umbrella", coverages: [{ label: "Umbrella", limit: "$5,000,000" }] });
+  const both = run2("business", "injury", 1500000, "General liability", gl, [["General liability", "$5,000"]], [umbrella]);
+  assert.deepEqual([both.pays, both.umbrellaPays, both.you], [1000000, 495000, 5000]);
+  // The same for the other events that had no deductible.
+  assert.equal(run2("business", "closed", 60000, "Business owner's policy (BOP)", ["Business income", "$200,000"], [["Business income waiting period", "72 hours"]]).you, null);
+  assert.equal(run2("business", "worker", 80000, "Workers' compensation", ["Medical", "Statutory"], [["Per claim", "$1,000"]]).you, 1000);
+  assert.equal(run2("business", "hack", 50000, "Business owner's policy (BOP)", ["Cyber", "$100,000"], [["Property", "$5,000"]]).you, 0);
+  assert.equal(run2("business", "hack", 50000, "Cyber", ["Cyber", "$100,000"], [["Each event", "$5,000"]]).you, 5000);
+});
