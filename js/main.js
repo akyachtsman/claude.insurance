@@ -1,6 +1,7 @@
 // main.js — app bootstrap and hash router.
 // Routes: #/ (landing), #/residential, #/commercial, #/coverage/:id,
-//         #/qualify, #/summary. Deep-linkable; old #/hub redirects to #/residential.
+//         #/qualify, #/summary, #/keep/… (client portal), #/desk/… (broker desk).
+//         Deep-linkable; old #/hub redirects to #/residential.
 
 import { el, mount } from "./dom.js";
 import { renderLanding } from "./views/landing.js";
@@ -16,8 +17,14 @@ import {
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
+import { mayOpen, deskHome } from "./desk/views/shell.js";
+import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
+import { renderPipeline } from "./desk/views/pipeline.js";
+import { renderUnderwriters, renderUnderwriter, renderFinder } from "./desk/views/underwriters.js";
+import { renderOutreach } from "./desk/views/outreach.js";
+import { renderSettings } from "./desk/views/settings.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
-import { getSession, ensureData, onAuthChange, emailedLinkOpened, passwordSetup } from "./supabase.js";
+import { getSession, ensureData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
@@ -81,6 +88,7 @@ async function route() {
   // a blank page it could find. Everything from here down is inside the `try`.
   // The Keep portal swaps the public site chrome for its own (CSS via body class).
   document.body.classList.toggle("in-keep", parts[0] === "keep");
+  document.body.classList.toggle("in-desk", parts[0] === "desk");
 
   const gen = ++dispatchGen;
   try {
@@ -114,6 +122,8 @@ async function dispatch(parts, params, gen) {
       return renderSummary(params);
     case "keep":
       return dispatchKeep(parts.slice(1), params, gen);
+    case "desk":
+      return dispatchDesk(parts.slice(1), params, gen);
     case "hub": // back-compat with the old default route
       location.replace("#/residential");
       return;
@@ -148,6 +158,8 @@ async function dispatchKeep(rest, params, gen) {
   // without this the page below renders under whatever session arrives next,
   // including none.
   if (gen !== dispatchGen) return;
+  // Staff have their own portal; nothing in the Keep is for them.
+  if (isStaff()) return location.replace("#/desk");
 
   switch (sub) {
     case undefined:
@@ -190,6 +202,42 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepUpdates();
     default:
       return renderKeepLanding();
+  }
+}
+
+// The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,
+// /underwriters, /underwriter/:id, /finder, /clients, /client/:id, /outreach,
+// /settings. Same guard as the Keep, then the role: a client goes to the Keep,
+// and a route this role does not have goes to where the role starts. This picks
+// screens; the row policies decide what any of them can read.
+async function dispatchDesk(rest, params, gen) {
+  const [sub, id] = rest;
+  const session = await getSession();
+  if (gen !== dispatchGen) return;
+  if (!session) {
+    // The login card is the Keep's, chrome included.
+    document.body.classList.replace("in-desk", "in-keep");
+    return renderKeepLogin("broker");
+  }
+  await ensureData(session.user);
+  if (gen !== dispatchGen) return;
+  if (!isStaff()) return location.replace("#/keep");
+  const { role } = getUser();
+  if (!mayOpen(role, sub)) return location.replace(deskHome(role));
+
+  // Desk views load their own rows, so each checks this again before mounting.
+  const alive = () => gen === dispatchGen;
+  switch (sub) {
+    case undefined: return renderDeskCoverage(params, alive);
+    case "asset": return renderAssetFile(id, alive);
+    case "pipeline": return renderPipeline(alive);
+    case "underwriters": return renderUnderwriters(alive);
+    case "underwriter": return renderUnderwriter(id, alive);
+    case "finder": return renderFinder(params, alive);
+    case "clients": return renderClients(alive);
+    case "client": return renderClient(id, alive);
+    case "outreach": return renderOutreach();
+    case "settings": return renderSettings();
   }
 }
 

@@ -1,0 +1,194 @@
+// desk/views/coverage.js — the broker's home (every client asset with its
+// cover, gaps, renewal and underwriting stage), one asset's coverage file, and
+// the client list. All three show what the row policies let this login read:
+// with no access to client records yet, they say so rather than showing zeros.
+import { el } from "../../dom.js";
+import { fetchRules, getEntities, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
+import { assetMeta } from "../../keep/logic/asset-meta.js";
+import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
+import { isPending } from "../../keep/logic/requests.js";
+import { formatPremium, policyKind, statusText } from "../../keep/logic/policies.js";
+import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard } from "../logic/coverage.js";
+import { dollars } from "../logic/markets.js";
+import { pipelineColumns } from "../logic/pipeline.js";
+import { requestCard } from "./pipeline.js";
+import { dataTable, dayText, deskPage, emptyState, facts, loadFailed, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
+
+// One read of everything the three pages share.
+async function loadDesk() {
+  const [{ ok: clientsOk, clients }, { ok: requestsOk, requests }, settings, tree] =
+    await Promise.all([loadClients(), loadRequests(), fetchRules(), refreshData()]);
+  const entities = getEntities();
+  return { ok: clientsOk && requestsOk && tree.ok, clients, requests, settings, rows: coverageBoard({ entities, clients, requests, settings }) };
+}
+const failedPage = (page, retry) => deskPage(page, [loadFailed(retry)]);
+const nothingShared = (d) => d.rows.length === 0 && d.clients.length === 0;
+
+const STATUS_PILL = { ok: "pill-success", gap: "pill-danger", rec: "pill-info" };
+const coverPill = ({ status }) => pill(status.gaps > 0 && status.label !== "Not insured" ? `${status.gaps} missing` : status.label, STATUS_PILL[status.cls]);
+
+function notShared(what) {
+  return emptyState({
+    title: `${what} are not shared with the desk yet.`,
+    text: "They appear here once the brokerage is given access to its clients' records.",
+  });
+}
+
+function queueCards(requests) {
+  const { open } = pipelineColumns(requests);
+  return el("div", { class: "grid" }, open.map((c) => el("a", { class: "card d-stat", attrs: { href: "#/desk/pipeline" } }, [
+    el("b", { class: "d-stat__n", text: String(c.items.length) }), el("span", { class: "card-title", text: c.title }), el("span", { class: "card-sub", text: c.hint }),
+  ])));
+}
+
+export async function renderCoverage(params, alive) {
+  const d = await loadDesk();
+  if (!alive()) return;
+  if (!d.ok) { failedPage({ active: "", title: "Coverage" }, () => renderCoverage(params, alive)); return; }
+  const sub = "Every client asset: what covers it, what is missing, and where it is in underwriting.";
+  if (nothingShared(d)) {
+    deskPage({ active: "", title: "Coverage", sub }, [
+      notShared("Client assets"),
+      el("h2", { class: "d-h2", text: "In the pipeline now" }), queueCards(d.requests),
+    ]);
+    return;
+  }
+  const st = viewState("coverage", { query: "", filter: "", clientId: "" });
+  const results = el("div", { class: "d-results", attrs: { "aria-live": "polite" } });
+  const count = el("p", { class: "card-sub" });
+  const tiles = BOARD_FILTERS.map((f) => {
+    const n = d.rows.filter(f.test).length;
+    const btn = el("button", { class: "card d-stat", attrs: { type: "button", "aria-pressed": "false" } }, [
+      el("b", { class: "d-stat__n", text: String(n) }), el("span", { class: "card-title", text: f.label }),
+    ]);
+    btn.addEventListener("click", () => { st.filter = st.filter === f.key ? "" : f.key; draw(); });
+    return { key: f.key, btn };
+  });
+  const clear = () => { Object.assign(st, { query: "", filter: "", clientId: "" }); renderCoverage(params, alive); };
+
+  function draw() {
+    for (const t of tiles) t.btn.setAttribute("aria-pressed", String(st.filter === t.key));
+    const shown = filterBoard(d.rows, st);
+    count.textContent = `${shown.length} of ${d.rows.length} assets, most urgent first`;
+    results.replaceChildren(shown.length ? boardTable(shown) : d.rows.length
+      ? emptyState({ title: "No assets match.", text: "Try a different search or client.", action: { label: "Clear filters", onClick: clear } })
+      : emptyState({ title: "No assets yet.", text: "A client's assets appear here as soon as they are added." }));
+  }
+  const set = (k) => (v) => { st[k] = v; draw(); };
+  draw();
+  deskPage({ active: "", title: "Coverage", sub }, [
+    el("div", { class: "d-stats", attrs: { role: "group", "aria-label": "Show only" } }, tiles.map((t) => t.btn)),
+    el("div", { class: "toolbar d-toolbar" }, [
+      searchField("Search assets, clients, insurers", st.query, set("query")),
+      selectField("Client", [["", "All clients"], ...d.clients.map((c) => [c.id, c.name])], st.clientId, set("clientId")),
+    ]),
+    count, results,
+  ]);
+}
+
+function boardTable(rows, { withClient = true } = {}) {
+  return dataTable([
+    { label: "Asset", sort: (r) => r.asset.name, cell: (r) => el("div", {}, [rowLink(`#/desk/asset/${r.asset.id}`, r.asset.name), el("div", { class: "card-sub", text: assetMeta(r.asset.type).label })]) },
+    ...(withClient ? [{ label: "Client", sort: (r) => (r.client ? r.client.name : ""), cell: (r) => el("div", {}, [el("div", { text: r.client ? r.client.name : "" }), r.entity ? el("div", { class: "card-sub", text: r.entity.name }) : null]) }] : []),
+    { label: "Cover", sort: (r) => r.urgency, cell: (r) => el("div", {}, [coverPill(r), r.missing.length ? el("div", { class: "card-sub", text: r.missing.join(", ") }) : null]) },
+    { label: "Insurer", sort: (r) => r.insurers.join(", "), cell: (r) => r.insurers.join(", ") || "None" },
+    { label: "Renews", sort: (r) => r.renewsInDays, cell: (r) => el("div", {}, [el("div", { text: renewText(r.renewsInDays) || "No date" }), r.ended ? pill(`${r.ended} ended`, "pill-expired") : null]) },
+    { label: "Underwriting", sort: (r) => r.stage, cell: (r) => (r.work ? pill(r.stage, "pill-warning") : "None open") },
+    { label: "Insured value", sort: (r) => r.asset.value, cell: (r) => dollars(r.asset.value) },
+  ], rows, "Client assets");
+}
+
+export async function renderAssetFile(id, alive) {
+  const d = await loadDesk();
+  if (!alive()) return;
+  const back = { href: "#/desk", label: "Coverage" };
+  if (!d.ok) { failedPage({ active: "", title: "Asset", back }, () => renderAssetFile(id, alive)); return; }
+  const row = d.rows.find((r) => r.asset.id === id);
+  if (!row) {
+    deskPage({ active: "", title: "Asset not found", back }, [emptyState({ title: "This asset is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
+    return;
+  }
+  const { asset, entity, client } = row;
+  const { mustHave, recommended } = analyzeAsset(asset, d.settings, entityPolicies(entity));
+  const STATE = { "in-place": ["In place", "pill-success"], gap: ["Missing", "pill-danger"], suggested: ["Worth adding", "pill-info"] };
+  const covers = [...mustHave, ...recommended];
+  // Open work first, then what was decided.
+  const mine = d.requests.filter((r) => r.assetId === asset.id).sort((a, b) => Number(isPending(b.status)) - Number(isPending(a.status)));
+  const role = getUser().role;
+
+  deskPage({
+    active: "", title: asset.name, back,
+    sub: [client && client.name, entity && entity.name, assetMeta(asset.type).label].filter(Boolean).join(" · "),
+    actions: [el("a", { class: "btn btn-primary", attrs: { href: `#/desk/finder?asset=${asset.id}` } }, [el("span", { text: "Find an underwriter" })])],
+  }, [
+    el("div", { class: "grid d-two" }, [
+      section("Cover", covers.length ? el("ul", { class: "d-list" }, covers.map((c) => el("li", {}, [
+        el("div", {}, [el("b", { text: c.title }), el("span", { class: "card-sub", text: c.why })]), pill(...STATE[c.status]),
+      ]))) : el("p", { text: "There is no cover checklist for this kind of asset." })),
+      section("Details", [
+        facts([["Insured value", dollars(asset.value)], ["Kind", asset.meta]]),
+        (asset.facts || []).length ? el("ul", { class: "d-bullets" }, asset.facts.map((f) => el("li", { text: String(f) }))) : null,
+      ]),
+    ]),
+    section("Policies", asset.policies.length ? dataTable([
+      { label: "Policy", sort: (p) => p.line, cell: (p) => p.line },
+      { label: "Insurer", sort: (p) => p.carrier, cell: (p) => p.carrier || "" },
+      { label: "Number", cell: (p) => p.number || "" },
+      { label: "Status", cell: (p) => policyPill(p) },
+      { label: "Renews", sort: (p) => p.renewalInDays, cell: (p) => (["ok", "warn"].includes(policyKind(p)) ? renewText : dayText)(p.renewalInDays) || "No date" },
+      { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
+    ], asset.policies, "Policies") : el("p", { text: "No policies on file." })),
+    el("section", { class: "d-under" }, [
+      el("h2", { class: "d-h2", text: "Underwriting" }),
+      mine.length ? el("div", { class: "grid d-two" }, mine.map((r) => requestCard(r, { role, clientName: client && client.name, showStage: true, onMoved: () => renderAssetFile(id, alive) })))
+        : el("p", { text: "No underwriting work for this asset." }),
+    ]),
+  ]);
+}
+
+const POLICY_PILL = { ok: ["In force", "pill-success"], warn: ["Renews soon", "pill-warning"], exp: ["Expired", "pill-expired"], pending: ["Not started", ""], nostatus: ["Status not on file", ""] };
+function policyPill(p) {
+  const kind = policyKind(p);
+  if (kind === "ended") return pill(statusText(p.status), "pill-danger");
+  if (kind === "unknown") return pill(statusText(p.status));
+  return kind === null ? pill("No renewal date", "") : pill(...POLICY_PILL[kind]);
+}
+
+export async function renderClients(alive) {
+  const d = await loadDesk();
+  if (!alive()) return;
+  if (!d.ok) { failedPage({ active: "clients", title: "Clients" }, () => renderClients(alive)); return; }
+  const sub = "Who the brokerage looks after, with the ones missing cover first.";
+  if (nothingShared(d)) { deskPage({ active: "clients", title: "Clients", sub }, [notShared("Clients")]); return; }
+  const st = viewState("clients", { query: "" });
+  const all = clientSummaries(d.clients, d.rows);
+  const results = el("div", { class: "d-results", attrs: { "aria-live": "polite" } });
+  const draw = () => {
+    const q = st.query.trim().toLowerCase();
+    const shown = all.filter((c) => c.client.name.toLowerCase().includes(q));
+    results.replaceChildren(shown.length ? dataTable([
+      { label: "Client", sort: (c) => c.client.name, cell: (c) => rowLink(`#/desk/client/${c.client.id}`, c.client.name) },
+      { label: "Assets", sort: (c) => c.assets, cell: (c) => String(c.assets) },
+      { label: "Missing cover", sort: (c) => c.missing, cell: (c) => (c.missing ? pill(`${c.missing} asset${c.missing === 1 ? "" : "s"}`, "pill-danger") : pill("None", "pill-success")) },
+      { label: "In underwriting", sort: (c) => c.working, cell: (c) => String(c.working) },
+      { label: "Next renewal", sort: (c) => c.renewsInDays, cell: (c) => renewText(c.renewsInDays) || "No date" },
+    ], shown, "Clients") : emptyState({ title: "No clients match your search.", action: { label: "Clear search", onClick: () => { st.query = ""; renderClients(alive); } } }));
+  };
+  draw();
+  deskPage({ active: "clients", title: "Clients", sub }, [
+    el("div", { class: "toolbar d-toolbar" }, [searchField("Search clients", st.query, (v) => { st.query = v; draw(); })]), results,
+  ]);
+}
+
+export async function renderClient(id, alive) {
+  const d = await loadDesk();
+  if (!alive()) return;
+  const back = { href: "#/desk/clients", label: "Clients" };
+  if (!d.ok) { failedPage({ active: "clients", title: "Client", back }, () => renderClient(id, alive)); return; }
+  const client = d.clients.find((c) => c.id === id);
+  if (!client) { deskPage({ active: "clients", title: "Client not found", back }, [emptyState({ title: "This client is not on your list." })]); return; }
+  const rows = d.rows.filter((r) => r.client && r.client.id === id);
+  deskPage({ active: "clients", title: client.name, sub: `${rows.length} asset${rows.length === 1 ? "" : "s"}, most urgent first.`, back }, [
+    rows.length ? boardTable(rows, { withClient: false }) : emptyState({ title: "No assets yet.", text: "Assets appear here as soon as the client adds them." }),
+  ]);
+}

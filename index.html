@@ -18,7 +18,7 @@
       // tokens and BEFORE this project's own sheets, so the project's rules win
       // where they overlap the house page base; styles/legacy.css holds back
       // what is left of that base on the screens not moved yet (.legacy-screen).
-      var SHEETS = ["styles/tokens.css", "css/fonts.css", "styles/components.css", "styles/legacy.css", "css/base.css", "css/components.css", "css/views.css", "css/forms.css", "css/motion.css", "css/keep.css", "css/keep-features.css"];
+      var SHEETS = ["styles/tokens.css", "css/fonts.css", "styles/components.css", "styles/legacy.css", "css/base.css", "css/components.css", "css/views.css", "css/forms.css", "css/motion.css", "css/keep.css", "css/keep-features.css", "css/desk.css"];
       SHEETS.forEach(function (href) {
         var l = document.createElement("link");
         l.rel = "stylesheet";
@@ -39,6 +39,7 @@
     <link rel="stylesheet" href="css/motion.css">
     <link rel="stylesheet" href="css/keep.css">
     <link rel="stylesheet" href="css/keep-features.css">
+    <link rel="stylesheet" href="css/desk.css">
   </noscript>
 </head>
 <body>
@@ -165,6 +166,9 @@
           "js/keep/views/keep.js", "js/keep/views/entities.js", "js/keep/views/assets.js",
           "js/keep/views/policies-view.js", "js/keep/views/shell.js", "js/keep/views/relmap-view.js",
           "js/keep/views/help-view.js", "js/keep/views/outreach-view.js", "js/keep/views/access.js",
+          "js/desk/logic/coverage.js", "js/desk/logic/markets.js", "js/desk/logic/pipeline.js",
+          "js/desk/views/shell.js", "js/desk/views/coverage.js", "js/desk/views/pipeline.js",
+          "js/desk/views/underwriters.js", "js/desk/views/outreach.js", "js/desk/views/settings.js",
           "js/views/coverage.js", "js/views/landing.js", "js/views/qualify.js",
           "js/views/section.js", "js/views/summary.js",
           // Vendored third party. It MUST be listed: js/supabase.js is cache-busted

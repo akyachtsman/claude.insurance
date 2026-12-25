@@ -16,7 +16,11 @@
   - `#/keep/login/broker` is the same sign-in with the broker card; `profiles.role`, not the page used,
     decides what opens. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
     route goes through the route guard, which sends an unauthenticated visitor to login.
-  - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` to swap site chrome.
+  - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/underwriters`,
+    `/underwriter/:id`, `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
+    `/outreach`, `/settings`. `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
+    `#/desk`; `mayOpen` (`js/desk/views/shell.js`) holds which pages each staff role has.
+  - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` / `body.in-desk` to swap site chrome.
 
 ## Public site
 - `js/views/` — `landing.js`, `section.js`, `coverage.js`, `qualify.js`, `summary.js`.
@@ -38,10 +42,10 @@ Auth login gate. Reachable by URL, unlinked from the public nav. A demo ribbon m
 demo account. Styles: `css/keep.css` (`k-` prefixed).
 - `js/keep/views/` (rendering):
   - `keep.js` — entry: login, landing/home (renewals report + at-a-glance boxes), documents,
-    account, security (incl. the broker model-tier card), add-entity.
+    account, security, add-entity.
   - `entities.js` — My Entities list/cards/map, entity detail, card drag-reorder.
   - `assets.js` — assets table, asset detail, add-asset.
-  - `policies-view.js` — policy detail, request form, My requests; staff controls keyed on `role`.
+  - `policies-view.js` — policy detail, request form, My requests.
   - `shell.js` — shared chrome: app frame, header menus, search, back-nav, doc download,
     formatters, `KEEP_NAV`, `originRoute()`, `BACK_ELIGIBLE`.
   - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.
@@ -64,6 +68,19 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
 - `js/keep/fixtures/sample.mjs` — the offline test fixture, Node-only and deliberately outside
   `logic/`. `check-asset-manifest.js` asserts no `.mjs` is reachable from `js/main.js`, so ~13KB of
   sample data can never again load on every page.
+
+## The Broker desk
+The staff portal: its own frame, menu and pages, sharing no screen with the Keep. Built on the house
+components (`styles/components.css`, `window.House`); `css/desk.css` only places them (`d-` prefixed).
+- `js/desk/views/`: `shell.js` (frame, `DESK_NAV`, `mayOpen`, one back control, remembered filters, table and
+  field helpers), `coverage.js` (board, asset file, clients), `pipeline.js`, `underwriters.js` (list, profile,
+  market finder), `outreach.js` (placeholder), `settings.js` (profile, Help desk model tier).
+- `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
+  `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons).
+- The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS. Staff can read no
+  client records yet, so it says "not shared with the desk yet" rather than showing zeros.
+- `content/markets.json` is an invented sample list (`sample: true` shows the banner). Never put a real
+  insurer or underwriter in it: the repo is public.
 
 ## Shared modules
 - `js/supabase.js` — live data client, `@supabase/supabase-js` vendored at

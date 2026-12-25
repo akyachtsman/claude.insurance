@@ -1,0 +1,204 @@
+// desk/views/shell.js — the frame every Broker desk screen hangs in, and the
+// small pieces they share. The desk is the brokerage's own portal (#/desk/…):
+// its own address, menu and look, and none of the Keep's screens. It is built on
+// the house components (styles/components.css), so its screens never take the
+// `legacy-screen` class; css/desk.css holds only the frame and layout.
+import { el, mount } from "../../dom.js";
+import { go, previousRoute } from "../../main.js";
+import { icon } from "../../icons.js";
+import { authEpoch, getUser, signOut } from "../../supabase.js";
+import "../../../styles/components.js"; // sets window.House
+
+const BROKER = ["broker"];
+const STAFF = ["broker", "underwriter"];
+
+// The desk's menu, in order: the single source for the side menu, the phone
+// menu and who may open what. `key` is the sub-route ("" is #/desk itself). An
+// underwriter works the queue and nothing else: the directory holds the
+// brokerage's own notes about other underwriters.
+export const DESK_NAV = [
+  { key: "", label: "Coverage", icon: "shield", roles: BROKER },
+  { key: "pipeline", label: "Pipeline", icon: "clipboard", roles: STAFF },
+  { key: "underwriters", label: "Underwriters", icon: "user", roles: BROKER },
+  { key: "finder", label: "Market finder", icon: "search", roles: BROKER },
+  { key: "clients", label: "Clients", icon: "briefcase", roles: BROKER },
+  { key: "outreach", label: "Outreach", icon: "mail", roles: BROKER },
+  { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
+];
+// Detail pages, each under the menu entry it belongs to.
+const DETAIL_OF = { underwriter: "underwriters", asset: "", client: "clients" };
+
+export function menuKeyFor(sub) {
+  const s = sub || "";
+  return Object.prototype.hasOwnProperty.call(DETAIL_OF, s) ? DETAIL_OF[s] : s;
+}
+// Where this role starts, and whether it may open a route at all.
+export function deskHome(role) { return role === "underwriter" ? "#/desk/pipeline" : "#/desk"; }
+export function mayOpen(role, sub) {
+  const item = DESK_NAV.find((n) => n.key === menuKeyFor(sub));
+  return Boolean(item && item.roles.includes(role));
+}
+
+const hrefOf = (key) => (key ? `#/desk/${key}` : "#/desk");
+
+function navLinks(role, active, cls) {
+  return DESK_NAV.filter((n) => n.roles.includes(role)).map((n) => el("a", {
+    class: cls, attrs: { href: hrefOf(n.key), ...(n.key === active ? { "aria-current": "page" } : {}) },
+  }, [icon(n.icon, { size: 20 }), el("span", { text: n.label })]));
+}
+
+async function leave() {
+  await signOut();
+  go("#/keep/login/broker");
+}
+
+// `active` is the menu key; `title` the page's one h1; `back` the list a detail
+// page falls back to when the person did not come from another desk page.
+export function deskPage({ active, title, sub, back, actions = [] }, children) {
+  const user = getUser() || { name: "", role: "" };
+  const signOutBtn = (cls) => el("button", { class: cls, attrs: { type: "button" }, on: { click: leave } }, [el("span", { text: "Sign out" })]);
+
+  const menuId = "desk-menu";
+  const menuBtn = el("button", {
+    class: "btn menu-btn d-top__menu", attrs: { type: "button", "aria-controls": menuId, "aria-expanded": "false" },
+  }, [icon("menu", { size: 18 }), el("span", { text: "Menu" })]);
+  const menuPop = el("div", { class: "menu-pop", attrs: { id: menuId, hidden: "hidden" } }, [
+    ...navLinks(user.role, active, "menu-item d-menuitem"), signOutBtn("menu-item"),
+  ]);
+
+  const node = el("div", { class: "d-frame" }, [
+    el("aside", { class: "d-side" }, [
+      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 26 }), el("span", {}, [el("b", { text: "Harborline" }), el("span", { text: "Broker desk" })])]),
+      el("nav", { class: "d-nav", attrs: { "aria-label": "Broker desk" } }, navLinks(user.role, active, "d-nav__link")),
+      el("div", { class: "d-who" }, [
+        el("b", { text: user.name }),
+        el("span", { text: user.role === "underwriter" ? "Underwriter" : "Broker" }),
+        signOutBtn("d-who__out"),
+      ]),
+    ]),
+    el("header", { class: "d-top" }, [
+      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 24 }), el("span", {}, [el("b", { text: "Harborline" }), el("span", { text: "Broker desk" })])]),
+      menuBtn, menuPop,
+    ]),
+    el("div", { class: "d-main" }, [
+      el("div", { class: "page d-page" }, [
+        back ? backControl(back) : null,
+        el("div", { class: "d-head" }, [
+          el("div", {}, [el("h1", { text: title }), sub ? el("p", { class: "d-sub", text: sub }) : null]),
+          actions.length ? el("div", { class: "d-head__acts" }, actions) : null,
+        ]),
+        ...[].concat(children),
+      ]),
+    ]),
+  ]);
+  mount(node, { house: true });
+  window.House.init(node);
+  return node;
+}
+
+// ← back to the desk page the person came from, else to the page's own list.
+function backControl({ href, label }) {
+  const prev = previousRoute();
+  const [, root, sub = ""] = (prev || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
+  const from = root === "desk" && prev !== location.hash ? prev : null;
+  const to = from || href;
+  // A list is named; another detail page is just "Back".
+  const known = from ? DESK_NAV.find((n) => n.key === sub) : null;
+  const link = el("a", { class: "link-action d-back", attrs: { href: to } }, [
+    el("span", { attrs: { "aria-hidden": "true" }, text: "←" }),
+    el("span", { text: from ? (known ? known.label : "Back") : label }),
+  ]);
+  // Truly back, not a new visit: following the link forwards would make this
+  // page the next one's "previous", and two detail pages would point at each
+  // other for ever.
+  if (from) {
+    link.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      history.back();
+    });
+  }
+  return link;
+}
+
+// ── What a list page remembers, so Back returns to the same search and filters.
+// Dropped on every login change: one person's search is not the next one's.
+let remembered = new Map();
+let rememberedFor = null;
+export function viewState(name, initial) {
+  if (rememberedFor !== authEpoch()) { remembered = new Map(); rememberedFor = authEpoch(); }
+  if (!remembered.has(name)) remembered.set(name, { ...initial });
+  return remembered.get(name);
+}
+
+// ── Shared pieces ────────────────────────────────────────────────────────────
+export function pill(text, cls = "") { return el("span", { class: `pill ${cls}`.trim(), text }); }
+
+export function section(title, children, { sub, id } = {}) {
+  return el("section", { class: "card d-section", attrs: id ? { id } : {} }, [
+    el("h2", { text: title }), sub ? el("p", { class: "card-sub", text: sub }) : null, ...[].concat(children),
+  ]);
+}
+
+export function facts(rows) {
+  return el("dl", { class: "d-facts" }, rows.filter(([, v]) => v !== "" && v != null).map(([dt, dd]) =>
+    el("div", {}, [el("dt", { text: dt }), el("dd", {}, [dd instanceof Node ? dd : el("span", { text: String(dd) })])])));
+}
+
+export function emptyState(opts) {
+  const host = el("div", {});
+  window.House.empty(host, opts);
+  return host;
+}
+
+// For a page whose records could not be read: an empty list would be a lie.
+export function loadFailed(retry) {
+  return emptyState({ title: "This could not be loaded.", text: "Check your connection and try again. Nothing has been changed.", action: { label: "Try again", onClick: retry } });
+}
+
+export function searchField(placeholder, value, onInput) {
+  const input = el("input", { class: "input", attrs: { type: "search", placeholder: `${placeholder}…`, "aria-label": placeholder, autocomplete: "off" } });
+  input.value = value;
+  input.addEventListener("input", () => onInput(input.value));
+  return el("label", { class: "search" }, [icon("search", { size: 18 }), input]);
+}
+
+let fieldSeq = 0;
+export function selectField(label, options, value, onChange) {
+  const id = `d-f${++fieldSeq}`;
+  const sel = el("select", { class: "input", attrs: { id } }, options.map(([v, t]) => el("option", { attrs: { value: v }, text: t })));
+  sel.value = value;
+  sel.addEventListener("change", () => onChange(sel.value));
+  return el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: id }, text: label }), sel]);
+}
+
+// columns: { label, sort?: (row) => value, cell: (row) => Node | string }
+export function dataTable(columns, rows, label) {
+  const cell = (c, row) => {
+    const v = c.cell(row);
+    const td = el("td", {}, v instanceof Node ? [v] : []);
+    if (!(v instanceof Node)) td.textContent = v == null ? "" : String(v);
+    if (c.sort) { const s = c.sort(row); td.dataset.sortValue = s == null ? "" : String(s); }
+    return td;
+  };
+  const table = el("table", { class: "table", attrs: { "aria-label": label } }, [
+    el("thead", {}, [el("tr", {}, columns.map((c) => el("th", { attrs: { scope: "col" } }, [
+      c.sort ? el("button", { class: "th-sort", attrs: { type: "button" }, text: c.label }) : el("span", { text: c.label }),
+    ])))]),
+    el("tbody", {}, rows.map((row) => el("tr", {}, columns.map((c) => cell(c, row))))),
+  ]);
+  window.House.sortable(table);
+  return el("div", { class: "table-wrap", attrs: { tabindex: "0", role: "region", "aria-label": label } }, [table]);
+}
+
+export function rowLink(href, text) { return el("a", { class: "row-open", attrs: { href }, text }); }
+
+export function dayText(days) {
+  if (days == null) return "";
+  const d = new Date(); d.setDate(d.getDate() + days);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+export function renewText(days) {
+  if (days == null) return "";
+  return days >= 0 && days <= 60 ? `${dayText(days)} (${days} day${days === 1 ? "" : "s"})` : dayText(days);
+}

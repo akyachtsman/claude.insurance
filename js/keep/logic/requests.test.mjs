@@ -1,7 +1,7 @@
 // node --test js/keep/logic/requests.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateRequest, statusDisplay, defaultSubject, SUBJECT_MAX, MESSAGE_MAX, stageInfo, isPending, nextStage, REQUEST_STAGES } from "./requests.js";
+import { validateRequest, statusDisplay, defaultSubject, SUBJECT_MAX, MESSAGE_MAX, stageInfo, isPending, REQUEST_STAGES } from "./requests.js";
 
 test("validateRequest: requires a subject", () => {
   const r = validateRequest({ subject: "", message: "raise my limit" });
@@ -66,14 +66,6 @@ test("isPending: true until approved/declined", () => {
   assert.equal(isPending("underwriting"), true);
   assert.equal(isPending("approved"), false);
   assert.equal(isPending("declined"), false);
-});
-
-test("nextStage: walks the pipeline then stops", () => {
-  assert.equal(nextStage("requested"), "broker_review");
-  assert.equal(nextStage("broker_review"), "underwriting");
-  assert.equal(nextStage("underwriting"), "approved");
-  assert.equal(nextStage("approved"), null);
-  assert.equal(nextStage("declined"), null);
 });
 
 test("defaultSubject: uses the policy line when present", () => {
