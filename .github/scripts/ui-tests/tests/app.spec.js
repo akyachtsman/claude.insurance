@@ -6871,6 +6871,10 @@ test('S44: the underwriter list says who is in network, and the finder ranks the
   await page.getByRole('link', { name: 'Find an underwriter' }).click();
   await expect(deskH1(page)).toHaveText('Market finder');
   await expect(page.getByLabel(/Insured value/)).toHaveValue('1,850,000');
+  // The record names no state, so nobody is listed until the broker does.
+  await expect(page.locator('.d-results')).toContainText('Choose the asset\'s state first');
+  await expect(page.locator('.d-match')).toHaveCount(0);
+  await page.getByLabel('State', { exact: true }).selectOption('CA');
   const tags = page.locator('.d-matches .d-match__head .pill');
   const order = ['In network', 'Through a partner', 'Not approved'];
   const seen = (await tags.allTextContents()).map((t) => order.indexOf(t));
@@ -6926,6 +6930,77 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
     await menu.getByRole('link', { name: 'Pipeline' }).click();
     await expect(deskH1(page)).toHaveText('Pipeline');
   }
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 73 — California and Florida each have their own panel (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S73)
+// arash, 2026-12-25: "completely separate panels for California and Florida."
+// ─────────────────────────────────────────────────────────────────────────────
+test('S73: California and Florida are separate panels on the list and in the finder', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  tables.assets[0].attrs = { uw: { state: 'FL', traits: [] } };
+  const make = (key, name, states) => {
+    const at = { brokerage_id: 'b', updated_at: 'x' };
+    return [{ id: `c-${key}`, name: `${name} Co`, kind: 'insurer', market: 'standard', network: 'none', since: '', partner: '', states, strength: '', ...at },
+      { id: `u-${key}`, company_id: `c-${key}`, name, title: '', email: '', phone: '', about: '', submit: '', needs: [], writes: ['home'], welcomes: [], declines: [], min_value: null, max_value: null, days: null, ...at }];
+  };
+  const list = [make('ca', 'Cal Only', ['CA']), make('fl', 'Flo Only', ['FL']), make('both', 'Both Coasts', ['CA', 'FL']), make('nv', 'Nev Only', ['NV'])];
+  Object.assign(tables, { desk_companies: list.map((r) => r[0]), desk_underwriters: list.map((r) => r[1]) });
+  await seedDesk(page, 'k', { tables });
+  const tab = (name) => page.getByRole('tab', { name });
+  const text = () => page.locator('.d-page').innerText();
+  const only = async (yes, no) => {
+    for (const name of yes) await expect(page.locator('.d-results')).toContainText(name);
+    // Not merely hidden: the other state's names are nowhere in the page.
+    for (const name of no) expect(await page.locator('.d-page').evaluate((n) => n.textContent)).not.toContain(name);
+  };
+
+  await page.goto('./#/desk/underwriters');
+  await expect(tab('California')).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
+  await expect(page).toHaveURL(/underwriters\?state=CA$/);
+  await only(['Cal Only', 'Both Coasts', 'In neither California nor Florida (1)'], ['Flo Only']);
+  expect(await text()).toContain('2 of 2 underwriters in California');
+
+  // The keyboard moves between them, and focus stays on the switch.
+  await tab('California').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Florida')).toBeFocused();
+  await expect(page).toHaveURL(/underwriters\?state=FL$/);
+  await only(['Flo Only', 'Both Coasts'], ['Cal Only']);
+  await expect(page.getByRole('tabpanel')).toHaveCount(1);
+  // A search stays inside its panel.
+  await page.getByRole('searchbox').fill('Cal');
+  await expect(page.locator('.d-results')).toContainText('No underwriters in Florida match');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await only(['Flo Only', 'Both Coasts'], ['Cal Only']);
+
+  // Back from a profile, and the finder, open the panel last used.
+  await page.getByRole('link', { name: 'Flo Only' }).click();
+  await expect(deskH1(page)).toHaveText('Flo Only');
+  await page.locator('.d-back').click();
+  await expect(tab('Florida')).toHaveAttribute('aria-selected', 'true');
+  await page.goto('./#/desk/finder');
+  await expect(tab('Florida')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('State', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.d-match')).toHaveCount(2);
+  await only(['Flo Only', 'Both Coasts', 'to try in Florida'], ['Cal Only']);
+  await tab('California').click();
+  await only(['Cal Only', 'Both Coasts', 'to try in California'], ['Flo Only']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // An asset follows its own state, whichever panel is open, and has no switch.
+  await page.goto('./#/desk/finder?asset=home1');
+  await expect(page.getByLabel('State', { exact: true })).toHaveValue('FL');
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await only(['Flo Only', 'Both Coasts'], ['Cal Only']);
+  // A link names its panel, over the one last used.
+  await page.goto('./#/desk/underwriters?state=FL');
+  await expect(tab('Florida')).toHaveAttribute('aria-selected', 'true');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -7304,7 +7379,8 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await expect(unapproved).toHaveCount(0);
   tables.desk_companies[0].network = 'none';
   await page.reload();
-  await expect(page.locator('.d-match')).toContainText('Not approved', { timeout: 15_000 });
+  await field('State').selectOption('NV', { timeout: 15_000 }); // the record has none, so it is asked again
+  await expect(page.locator('.d-match')).toContainText('Not approved');
   await expect(unapproved).toBeVisible();
   tables.desk_companies[0].network = 'partner';
 

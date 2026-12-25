@@ -51,6 +51,8 @@ body.in-desk .site-footer { display: none; }
 .d-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .d-head h1 { margin-bottom: var(--space-1); }
 .d-head__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.d-panel { display: flex; flex-direction: column; gap: var(--space-4); }
+.d-panel[hidden] { display: none; }
 .d-sub { color: var(--color-text-secondary); }
 .d-lead { font-size: var(--font-lg); max-width: var(--maxw-content); }
 .d-banner { border-radius: var(--radius-md); }

@@ -33,7 +33,7 @@ function choiceField(label, options, value, onChange = () => {}) {
 
 // Back when the page before is where this leads, so Back never returns to a
 // finished form.
-const finishAt = (href) => (previousRoute() === href ? history.back() : go(href));
+const finishAt = (href) => ((previousRoute() || "").split("?")[0] === href ? history.back() : go(href));
 
 export async function renderUnderwriterForm(id, alive) {
   const saved = await loadDirectory();
