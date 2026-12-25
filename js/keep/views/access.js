@@ -22,7 +22,7 @@ function authPage({ title, sub, body }) {
 }
 
 const submitButton = (label) =>
-  el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: label })]);
+  el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: label })]);
 
 const loginLink = () => el("p", { class: "k-ameta" }, [el("a", { attrs: { href: "#/keep/login" }, text: "Back to log in" })]);
 
