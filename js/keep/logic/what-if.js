@@ -80,6 +80,9 @@ const HOME_LIABILITY = liabilityFor("personal", "premises", "home", "homeowners"
 const OTHERS_HURT = liabilityFor("commercial", ...VEHICLE);
 const BOAT_LIABILITY = [...liabilityFor("watercraft", "boat", "vessel", "marine", "personal"), whole(["indemnity"], ["protection"])];
 const PREMISES = liabilityFor("general", "premises", "commercial", "public", "business");
+// On a policy for one thing only, a label that names no cover is about that thing.
+const PLAIN = whole(["deductible", "retention", "claim", "occurrence", "event"], ["self", "insured"]);
+const PLAIN_LIMIT = whole(["limit", "claim", "occurrence", "event"], ["aggregate", "liability"]);
 // The deductible for anything without one of its own.
 const ALL_PERIL = not(/property damage/i, whole(["peril", "perils", "aop", "property", "deductible", "building", "dwelling"], ["other", "standard"]));
 
@@ -115,10 +118,10 @@ const EVENTS = {
   ],
   business: [
     { id: "fire", label: "A fire damages the premises", line: [business], named: BUSINESS_FIRE, cover: [BUSINESS_FIRE, PREMISES_PROPERTY], deductible: [BUSINESS_FIRE, ALL_PERIL], start: 150000, max: 1000000 },
-    { id: "injury", label: "A customer is hurt and sues", line: [business], named: anyOf(PREMISES), cover: PREMISES, deductible: PREMISES, plain: [isLine("liability"), whole(["deductible", "retention", "claim", "occurrence"], ["self", "insured"])], liability: true, start: 750000, max: 4000000 },
+    { id: "injury", label: "A customer is hurt and sues", line: [business], named: anyOf(PREMISES), cover: PREMISES, deductible: PREMISES, plain: [isLine("liability"), PLAIN], liability: true, start: 750000, max: 4000000 },
     { id: "closed", label: "The business has to close for months", line: [business], named: LOST_INCOME, cover: LOST_INCOME, deductible: [LOST_INCOME, whole(["waiting"], ["period", "time", "hours", "business", "income", "interruption"])], start: 60000, max: 500000 },
-    { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], named: WORKERS, statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
-    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, CYBER)], named: CYBER, cover: CYBER, any: cyberPolicy, deductible: [CYBER], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
+    { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], named: WORKERS, statutory: true, deductible: [WORKERS], plain: [isLine("workers"), PLAIN], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
+    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, CYBER)], named: CYBER, cover: CYBER, any: [cyberPolicy, PLAIN_LIMIT], deductible: [CYBER], plain: [cyberPolicy, PLAIN], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
 EVENTS["commercial-auto"] = EVENTS.auto;
@@ -191,7 +194,7 @@ function deductibleFor(policy, event, limit, loss) {
 // is under the next row's limit.
 const included = (c) => /^\s*(included|covered|yes)\b/i.test(c.limit || "");
 function coverRow(policy, event) {
-  const matches = [].concat(event.cover || [], event.any && event.any(policy) ? /./ : []).flatMap((re) => (policy.coverages || []).filter((c) => re.test(c.label || "")));
+  const matches = [].concat(event.cover || [], event.any && event.any[0](policy) ? event.any[1] : []).flatMap((re) => (policy.coverages || []).filter((c) => re.test(c.label || "")));
   const has = matches.filter(carried);
   return has.find((c) => !included(c)) || has[0] || matches[0] || null;
 }

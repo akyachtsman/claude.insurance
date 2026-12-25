@@ -329,6 +329,12 @@ test("a liability deductible is the client's, with or without an umbrella", () =
   // The same for the other events that had no deductible.
   assert.equal(run2("business", "closed", 60000, "Business owner's policy (BOP)", ["Business income", "$200,000"], [["Business income waiting period", "72 hours"]]).you, null);
   assert.equal(run2("business", "worker", 80000, "Workers' compensation", ["Medical", "Statutory"], [["Per claim", "$1,000"]]).you, 1000);
+  const own = (line, id, label, limit, deductibles) => {
+    const a = { type: "business", policies: [active({ line, deductibles, coverages: [{ label: "Extortion", limit: "$25,000" }, { label, limit }] })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss: 80000 }).you;
+  };
+  assert.equal(own("Workers' compensation", "worker", "Medical", "Statutory", [["Employers liability", "$5,000"], ["Workers' compensation", "$1,000"]]), 1000);
+  assert.equal(own("Cyber", "hack", "Each claim", "$100,000", [["Extortion", "$20,000"], ["Retention", "$2,500"]]), 2500);
   const declined = active({ id: "w", line: "Workers' compensation", coverages: [{ label: "Workers' compensation", limit: "Not covered" }, { label: "Employers liability", limit: "$1,000,000" }] });
   const firm = { type: "business", policies: [declined] };
   const hurt = () => whatIf({ asset: firm, entity: { assets: [firm] }, event: eventsFor(firm).find((e) => e.id === "worker"), loss: 80000 });
