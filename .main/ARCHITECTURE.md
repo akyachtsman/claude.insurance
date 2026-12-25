@@ -96,11 +96,11 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   how a gap was settled, for both sides.
 - A message goes into the client's account (`outreach_messages`) only when a broker presses Send and confirms;
   nothing is emailed. The database, not the page, refuses one the client has opted out of.
-- The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS. Staff can read no
-  client records yet, so it says "not shared with the desk yet" rather than showing zeros.
+- The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS: a broker reads their own
+  brokerage's clients. Where the views are missing it says "not shared with the desk yet" rather than showing zeros.
 - The underwriter list is the brokerage's own (`desk_companies`, `desk_underwriters`, through
   `loadDirectory()`). `content/markets.json` is an invented sample (`sample: true` shows the banner), shown while
-  the list is empty or the tables do not exist yet. Never put a real
+  the list is empty. Never put a real
   insurer or underwriter in it: the repo is public.
 
 ## Shared modules

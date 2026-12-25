@@ -57,12 +57,13 @@ export const firstName = (client) => (client.named === false ? "" : client.name.
 // subject as that client gets it. `sent` is when they last got the same one, if recently: an update has a new subject each month, the yearly review
 // the same one each year.
 const SAME_SUBJECT_DAYS = 300;
-export function recipients(subjectFor, { clients = [], entities = [], messages = [], campaign, type = "", now = Date.now() }) {
+export function recipients(subjectFor, { clients = [], entities = [], messages = [], campaign, type = "", now }) {
+  const today = now || Date.now();
   return clients.map((client) => {
     const assets = entities.filter((e) => e.owner === client.id).flatMap((e) => e.assets || []);
     const subject = subjectFor(client, assets);
     const sent = messages.filter((m) => m.clientId === client.id && m.campaign === campaign && m.subject === subject
-      && now - m.at < SAME_SUBJECT_DAYS * 86400000)
+      && today - m.at < SAME_SUBJECT_DAYS * 86400000)
       .reduce((last, m) => Math.max(last, m.at), 0);
     return { client, assets, nameless: !firstName(client), sent: sent || null };
   }).filter((r) => !type || r.assets.some((a) => a.type === type));
