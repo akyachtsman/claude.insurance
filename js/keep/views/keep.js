@@ -22,7 +22,8 @@ import { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderK
 export { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity };
 export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.js";
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
-import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, backLink, originBackRow, policyTypeIcon, dateShort, expiryBadge, signOutButton, sortableTable, statTile, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
+import { outreachNotice } from "./outreach-view.js";
+import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, dateShort, expiryBadge, signOutButton, sortableTable, statTile, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
 
@@ -165,11 +166,15 @@ function reportCard(iconName, title, count, rows) {
 }
 
 export async function renderKeepLanding() {
+  const current = renderGuard();
   // Independent reads, so they go out together rather than one after the other.
   const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
+  if (!current()) return;
   const user = getUser();
   const first = user.name.split(" ")[0];
   const role = user.role || "client";
+  // Staff see their own queue here, not a client's coverage review.
+  const notice = role === "client" ? outreachNotice(settings) : null;
   const entities = getEntities();
   const rows = collectPolicies();
 
@@ -231,6 +236,7 @@ export async function renderKeepLanding() {
       el("p", { class: "k-welcome__p", text: "What would you like to accomplish today?" }),
       landingCommand(),
     ]),
+    notice,
     el("section", {}, [
       el("div", { class: "k-lbl", text: "At a glance" }),
       el("div", { class: "k-stats" }, [

@@ -5,8 +5,154 @@
 // will carry over unchanged when real assets come from Supabase.
 
 import { computeNeeds } from "../../rules.js";
+import { policyKind, policyPresentation } from "./policies.js";
 
-const CATALOG = {
+// How a policy on file proves a cover. `keys` are policy lines
+// (policyPresentation's key) that can carry it. Where the line alone does not
+// say so (an auto policy may be liability only), `line` or `label` must also
+// match the policy's own words. `denied` names the row that, marked not carried,
+// takes the cover off a line that would otherwise prove it (default: `label`).
+// `parts` are covers that count only together: turning one down is enough.
+// `wide` covers follow the person or company, so a policy on another asset of the
+// same entity counts too.
+const DAMAGE_LIABILITY = /^(?!.*insured motorist).*property damage/i;
+const PROOF = {
+  dwelling: { keys: ["home", "dwelling", "condo"], denied: /dwelling|^building/i },
+  "home-liability": { keys: ["home", "dwelling", "condo", "renters"], label: /liabil/i },
+  "home-contents": { keys: ["home", "dwelling", "condo", "renters"], label: /personal property|contents|belongings/i },
+  flood: { keys: ["flood"], denied: /building|dwelling|^flood/i },
+  umbrella: { keys: ["umbrella"], wide: true },
+  "commercial-umbrella": { keys: ["umbrella"], wide: true },
+  "water-backup": { keys: ["home", "condo"], label: /water back|sewer|sump/i },
+  "auto-liability": { keys: ["auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i, parts: [DAMAGE_LIABILITY] },
+  "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i, parts: [/^(?!.*other than collision).*collision/i, /comprehensive|other than collision/i] },
+  "watercraft-hull": { keys: ["watercraft"], label: /hull|physical|agreed value/i },
+  "watercraft-liability": { keys: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i },
+  "valuables-floater": { keys: ["valuables"] },
+  "general-liability": { keys: ["business", "liability"], line: /general liab|business ?owner|\bbop\b/i, label: /general liab/i },
+  "commercial-property": { keys: ["business"], line: /commercial property|business ?owner|\bbop\b/i, label: /business personal property|commercial property|building|contents/i, parts: [/business personal property|contents/i] },
+  "business-income": { keys: ["business"], line: /business income|business interruption/i, label: /business income|business interruption|loss of income/i },
+  "commercial-auto": { keys: ["commercial-auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability|auto liability/i, parts: [DAMAGE_LIABILITY] },
+  "workers-comp": { keys: ["workers"], wide: true },
+  cyber: { keys: ["liability", "business", "other"], line: /cyber/i, label: /cyber/i, wide: true },
+};
+
+// A cover listed only to say it was turned down is not cover, and an endorsement
+// can take a cover away as well as add one.
+const NOT_COVERED = /^\s*(-+|—|no|none|n\/?a|no cover|no coverage|excluded|not applicable|not carried|not covered|not included|not purchased|declined|rejected|waived|\$?0+(\.0+)?)\s*$/i;
+const TAKES_AWAY = /exclu|declin|reject|waive|not cover/i;
+
+// Does the policy say, in so many words, that it does not carry this cover? A row
+// that does carry it wins over one that does not.
+function denies(policy, rule) {
+  const allTurnedDown = (words) => {
+    const about = (policy.coverages || []).filter((c) => c && words.test(c.label || ""));
+    return about.length > 0 && about.every((c) => NOT_COVERED.test(c.limit || ""));
+  };
+  return [rule.denied || rule.label, ...(rule.parts || [])].filter(Boolean).some(allTurnedDown);
+}
+
+function shows(policy, rule) {
+  if (denies(policy, rule)) return false;
+  if (!rule.line && !rule.label) return true;
+  if (rule.line && rule.line.test(policy.line || "")) return true;
+  if (!rule.label) return false;
+  return (policy.coverages || []).some((c) => c && rule.label.test(c.label || "") && !NOT_COVERED.test(c.limit || ""))
+    || (policy.endorsements || []).some((e) => typeof e === "string" && rule.label.test(e) && !TAKES_AWAY.test(e));
+}
+
+// An automatic renewal usually happens before anyone records the new dates, so
+// for a month past its date such a policy still counts, and the review asks the
+// client to confirm it (standards.js).
+const RENEWAL_GRACE_DAYS = 30;
+export function awaitingRenewal(policy) {
+  return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
+}
+
+export function inForce(policy) {
+  const k = policyKind(policy);
+  return k === "ok" || k === "warn" || awaitingRenewal(policy);
+}
+
+export function hasEnded(policy) {
+  const k = policyKind(policy);
+  return (k === "exp" || k === "ended") && !awaitingRenewal(policy);
+}
+
+// Is this cover in place, and on whose word? The policies on file decide; the
+// hand-kept `held` list only fills in where they are silent.
+//   policy  an in-force policy shows it          → in place
+//   marked  only the `held` list says so         → in place
+//   pending the policy that shows it has not started   → not in place
+//   ended   the policy that carried it has ended       → not in place
+//   unclear a policy shows it, but the records do not say it is in force → not in place
+//   missing nothing on file                      → not in place
+function coverBasis(id, asset, around) {
+  const listed = (asset.held || []).includes(id);
+  const rule = Object.prototype.hasOwnProperty.call(PROOF, id) ? PROOF[id] : null;
+  if (!rule) return { basis: listed ? "marked" : "missing" };
+  const pool = rule.wide ? [...new Set([...(asset.policies || []), ...around])] : asset.policies || [];
+  const related = pool.filter((p) => rule.keys.includes(policyPresentation(p).key));
+  const showing = related.filter((p) => shows(p, rule));
+  const live = showing.find(inForce);
+  if (live) return { basis: "policy", policy: live };
+  // A policy in force that says it does not carry the cover is not silent.
+  const held = listed && !related.some((p) => inForce(p) && denies(p, rule));
+  // For a held cover, an ended policy of the right line is enough to doubt the
+  // list even if it never spelled the cover out, unless that line is shared
+  // between covers (`line`): an ended cyber policy says nothing about general
+  // liability. The same goes for a policy that has not started.
+  const kind = (p) => policyKind(p);
+  const isPending = (p) => kind(p) === "pending";
+  const doubting = (is) => showing.find(is) || (held && !rule.line ? related.find(is) : null);
+  const ended = doubting(hasEnded);
+  const pending = doubting(isPending);
+  // A policy that may well be running: in force without showing this cover, or
+  // with its status or renewal date not on file.
+  const maybeLive = related.some((p) => inForce(p) || kind(p) === null || kind(p) === "nostatus");
+  if (held && (maybeLive || !(ended || pending))) return { basis: "marked" };
+  if (pending) return { basis: "pending", policy: pending };
+  const unclear = showing.find((p) => !hasEnded(p));
+  if (unclear && !ended) return { basis: "unclear", policy: unclear };
+  return ended ? { basis: "ended", policy: ended } : { basis: "missing" };
+}
+
+// Has something taken over from this ended policy? One line name can hold quite
+// different products ("liability" is both general and cyber), so where the policy
+// proves such a cover, every cover it proves must be carried by another policy.
+// Lines no cover knows are compared by name when they share a catch-all key.
+const FOLLOWS_ENTITY = new Set(["umbrella", "workers"]);
+const CATCH_ALL = new Set(["liability", "business", "other"]);
+export function isReplaced(ended, own, around) {
+  const key = (p) => policyPresentation(p).key;
+  const name = (p) => String(p.line || "").trim().toLowerCase();
+  const proves = (p, rule) => rule.keys.includes(key(p)) && shows(p, rule);
+  const standing = (pool) => pool.filter((p) => p !== ended && (inForce(p) || policyKind(p) === "pending"));
+  const rules = Object.values(PROOF).filter((r) => r.line && proves(ended, r));
+  if (rules.length) {
+    return rules.every((r) => standing(r.wide ? [...own, ...around] : own).some((p) => proves(p, r)));
+  }
+  const pool = standing(FOLLOWS_ENTITY.has(key(ended)) ? [...own, ...around] : own);
+  return pool.some((p) => key(p) === key(ended) && (!CATCH_ALL.has(key(ended)) || name(p) === name(ended)));
+}
+
+const covered = (b) => b.basis === "policy" || b.basis === "marked";
+
+// Every policy held by an entity, for the `wide` covers.
+export function entityPolicies(entity) {
+  return ((entity && entity.assets) || []).flatMap((a) => a.policies || []);
+}
+
+// Staff and turnover, when recorded, raise the covers that depend on them.
+const commercialProfile = (asset) => ({
+  domain: "commercial",
+  answers: {
+    employee_count: { amount: Number((asset.attrs || {}).employees) || 0 },
+    revenue: { amount: Number((asset.attrs || {}).revenue) || 0 },
+  },
+});
+
+export const CATALOG = {
   home: {
     must: [
       { id: "dwelling", title: "Dwelling (building)", why: "Rebuild cost for the structure itself", icon: "home" },
@@ -55,7 +201,8 @@ const CATALOG = {
       { id: "general-liability", title: "General liability", why: "Third-party injury and property-damage claims", icon: "general-liability" },
       { id: "commercial-property", title: "Commercial property", why: "Equipment, fixtures and inventory at the space", icon: "commercial-property" },
     ],
-    recommend: new Set(),
+    profile: commercialProfile,
+    recommend: new Set(["workers-comp", "commercial-umbrella"]),
     suggest: [
       { id: "cyber", title: "Cyber liability", why: "If you take card payments or store customer data", icon: "cyber" },
     ],
@@ -73,7 +220,8 @@ const CATALOG = {
       { id: "business-income", title: "Business income", why: "Lost revenue if operations are interrupted", icon: "briefcase" },
       { id: "commercial-property", title: "Property & contents", why: "Equipment, fixtures and inventory", icon: "commercial-property" },
     ],
-    recommend: new Set(),
+    profile: commercialProfile,
+    recommend: new Set(["workers-comp", "commercial-umbrella"]),
     suggest: [
       { id: "cyber", title: "Cyber liability", why: "If you take card payments or store customer data", icon: "cyber" },
       { id: "workers-comp", title: "Workers' compensation", why: "Required once you have employees", icon: "workers-comp" },
@@ -81,7 +229,15 @@ const CATALOG = {
   },
 };
 
-export function analyzeAsset(asset, settings) {
+// The core covers an asset type must carry, or [] for a type with no entry.
+export function mustHaveFor(type) {
+  return Object.prototype.hasOwnProperty.call(CATALOG, type) ? CATALOG[type].must : [];
+}
+
+// `around` is the rest of the entity's policies (entityPolicies), so an umbrella
+// or workers' compensation policy filed under another asset still counts.
+// Each cover carries `basis` (see coverBasis) and, where one decided it, `policy`.
+export function analyzeAsset(asset, settings, around = []) {
   // hasOwnProperty, not CATALOG[asset.type]. assets.type is free text the client
   // controls, and CATALOG["constructor"] returns Object's constructor — truthy,
   // so the `!cat` guard passed and `cat.must.map` threw. That TypeError took out
@@ -89,16 +245,19 @@ export function analyzeAsset(asset, settings) {
   // not just the one asset's page.
   const cat = Object.prototype.hasOwnProperty.call(CATALOG, asset.type) ? CATALOG[asset.type] : null;
   if (!cat) return { mustHave: [], recommended: [], gaps: 0 };
-  const held = new Set(asset.held || []);
+  const rate = (cover, otherwise) => {
+    const b = coverBasis(cover.id, asset, around);
+    return { ...cover, ...b, status: covered(b) ? "in-place" : otherwise };
+  };
 
-  const mustHave = cat.must.map((c) => ({ ...c, status: held.has(c.id) ? "in-place" : "gap" }));
+  const mustHave = cat.must.map((c) => rate(c, "gap"));
 
   const recommended = [];
   if (cat.profile && cat.recommend && cat.recommend.size) {
     const needs = computeNeeds(cat.profile(asset), settings || {});
     for (const n of needs) {
       if (!cat.recommend.has(n.id)) continue;
-      recommended.push({
+      recommended.push(rate({
         id: n.id,
         title: n.title,
         why: n.why,
@@ -115,12 +274,12 @@ export function analyzeAsset(asset, settings) {
         // Keyed on `advisory`, NOT on priority: umbrella is medium too, but it
         // fires on a value that actually crossed the broker's threshold, so it
         // is a real gap and stays one. cat.suggest already uses "suggested".
-        status: held.has(n.id) ? "in-place" : (n.advisory ? "suggested" : "gap"),
-      });
+      }, n.advisory ? "suggested" : "gap"));
     }
   }
   for (const s of cat.suggest || []) {
-    recommended.push({ ...s, status: held.has(s.id) ? "in-place" : "suggested" });
+    if (recommended.some((r) => r.id === s.id)) continue; // already raised as a need
+    recommended.push(rate(s, "suggested"));
   }
 
   const gaps = [...mustHave, ...recommended].filter((c) => c.status === "gap").length;
@@ -128,8 +287,8 @@ export function analyzeAsset(asset, settings) {
 }
 
 // Roll an asset's analysis into one card status.
-export function assetStatus(asset, settings) {
-  const { mustHave, recommended, gaps } = analyzeAsset(asset, settings);
+export function assetStatus(asset, settings, around) {
+  const { mustHave, recommended, gaps } = analyzeAsset(asset, settings, around);
   // No catalog entry for this asset type — we can't assess coverage, so don't
   // claim it's "Protected" (a false green). Surface it as unassessed instead.
   if (!mustHave.length && !recommended.length) return { cls: "rec", icon: "spark", label: "Not analyzed", gaps: 0 };
@@ -144,8 +303,9 @@ export function assetStatus(asset, settings) {
 // Aggregate counts for an entity card/header.
 export function entitySummary(entity, settings) {
   let inPlace = 0, gaps = 0;
+  const around = entityPolicies(entity);
   for (const asset of entity.assets) {
-    const { mustHave, recommended } = analyzeAsset(asset, settings);
+    const { mustHave, recommended } = analyzeAsset(asset, settings, around);
     for (const c of [...mustHave, ...recommended]) {
       if (c.status === "in-place") inPlace += 1;
       if (c.status === "gap") gaps += 1;

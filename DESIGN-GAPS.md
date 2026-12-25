@@ -36,3 +36,4 @@ the house colours.
 - Policies, policy detail, the request form and My requests: `js/keep/views/policies-view.js`, `css/keep.css`
 - Documents, Account and Security (with the broker's Help desk model control): `js/keep/views/keep.js`, `css/keep.css`
 - Help desk: `js/keep/views/help-view.js`, `css/keep.css`
+- Coverage review and insurance updates (house pills already; the rest matches the screens around them): `js/keep/views/outreach-view.js`, `css/keep.css`
