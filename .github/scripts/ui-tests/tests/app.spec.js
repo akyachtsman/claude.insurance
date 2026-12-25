@@ -5319,7 +5319,9 @@ test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
   await page.setViewportSize({ width: 390, height: 844 });
-  await seedKeepSession(page, 'a', { policies: S28_POLICIES, requests: S40_REQUESTS });
+  // Plus the longest badge there is, "Expires in 28 days · <date>".
+  const soon = { ...S28_POLICIES[0], id: 'p-soon', line: 'Yacht', number: 'YT-2', renewal_date: dayOffset(28) };
+  await seedKeepSession(page, 'a', { policies: [...S28_POLICIES, soon], requests: S40_REQUESTS });
 
   const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   for (const [route, ready] of [
@@ -5329,7 +5331,10 @@ test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw
   ]) {
     await page.goto(`./${route}`);
     await expect(page.locator(ready).first(), `${route} did not mount`).toBeVisible({ timeout: 15_000 });
-    expect(await over(), `${route} scrolls sideways at 390px`).toBeLessThanOrEqual(0);
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await over(), `${route} scrolls sideways at ${width}px`).toBeLessThanOrEqual(0);
+    }
     const bad = await page.locator('svg.icon:visible').evaluateAll((els) => els
       .filter((e) => { const c = getComputedStyle(e); return c.fill !== 'none' || c.stroke === 'none' || e.getBoundingClientRect().width < 8; })
       .map((e) => e.outerHTML.slice(0, 120)));
@@ -5343,6 +5348,12 @@ test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw
   await row.locator('.k-exp').scrollIntoViewIfNeeded();
   await expect(row.locator('.k-exp'), 'the renewal is off the side of the screen').toBeInViewport({ ratio: 1 });
   await expect(page.locator('.k-ptable thead')).toBeHidden();
+  // On the narrowest phone the longest badge drops under its label instead of
+  // running past the card, which a page-width check does not see.
+  await page.setViewportSize({ width: 320, height: 844 });
+  const spill = await page.locator('.k-ptable tbody tr').filter({ hasText: 'YT-2' })
+    .evaluate((tr) => { const b = tr.querySelector('.k-exp'); return b.getBoundingClientRect().right - b.closest('td').getBoundingClientRect().right; });
+  expect(spill, 'the renewal badge runs past its line at 320px').toBeLessThanOrEqual(0.5);
   // Sorting survives the headers going away.
   const sort = page.locator('.k-tsort select');
   await sort.selectOption({ label: 'Policy' });

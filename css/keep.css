@@ -990,7 +990,7 @@ a.k-prq:hover { box-shadow: var(--shadow-sm); transform: translateY(-1px); color
   .k-itable-wrap--cards .k-itable thead, .k-itable-wrap--cards .k-itable td.k-td--wide { display: none; }
   .k-itable-wrap--cards .k-itable tbody { display: grid; gap: var(--space-3); }
   .k-itable-wrap--cards .k-itable tr:not([hidden]) { display: block; padding: var(--space-3) var(--space-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
-  .k-itable-wrap--cards .k-itable td { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); width: auto; min-height: 32px; padding: 0; border: 0; font-size: 14px; text-align: right; }
+  .k-itable-wrap--cards .k-itable td { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px var(--space-4); width: auto; min-height: 32px; padding: 0; border: 0; font-size: 14px; text-align: right; }
   .k-itable-wrap--cards .k-itable td::before { content: attr(data-label); flex: none; font: 600 14px var(--font-sans); color: var(--color-text-secondary); }
   .k-itable-wrap--cards .k-itable td.k-td--title { display: block; min-height: 44px; padding: var(--space-2) 0; text-align: left; }
   .k-itable-wrap--cards .k-itable td.k-td--title::before { content: none; }
