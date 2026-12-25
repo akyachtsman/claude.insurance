@@ -910,7 +910,8 @@ function expiryBadge(policy) {
   // (null) would render "Expired <today>" and the plain fallthrough claims the
   // policy renews on a date nobody recorded.
   if (kind == null) return el("span", { class: "k-exp" }, [el("span", { text: "Renewal date not on file" })]);
-  if (kind === "exp") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: `Expired ${dateShort(renewalInDays)}` })]);
+  if (kind === "exp" && Number(renewalInDays) === 0) return el("span", { class: "k-exp k-exp--exp" }, [icon("alert", { size: 14 }), el("span", { text: "Due today" })]);
+  if (kind === "exp") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: `Lapsed ${dateShort(renewalInDays)}` })]);
   if (kind === "warn") return el("span", { class: "k-exp k-exp--warn" }, [icon("alert", { size: 14 }), el("span", { text: `Expires in ${renewalInDays} day${renewalInDays === 1 ? "" : "s"} · ${dateShort(renewalInDays)}` })]);
   // Active: no check icon — the subtle green text alone conveys the state.
   return el("span", { class: "k-exp k-exp--ok" }, [el("span", { text: `Active · renews ${dateFromDays(renewalInDays)}` })]);
@@ -970,10 +971,14 @@ function entityAvatar(entity) {
 // Shared sortable table. Sorting is driven by clicking the column headers: click
 // a header to sort by it (ascending), click again to flip to descending. The
 // active column shows a ▲/▼ caret. Columns without a `get` are not sortable.
-//   columns: [{ label, get?(row), cell(row) -> node|[nodes], tdClass? }]
+//   columns: [{ label, get?(row), cell(row) -> node|[nodes], tdClass?, phone? }]
+//            `phone: false` leaves the column off the card a row becomes on a
+//            phone; the first labelled column is the card's title.
 //   opts:    { defaultIdx, defaultDir (1 asc / -1 desc), rowClass(row) }
 // Returns { wrap, entries } — entries [{ row, tr }] so callers can filter (search).
 function sortableTable(columns, rows, opts = {}) {
+  const titleIdx = columns.findIndex((c) => c.label);
+  const tdClass = (c, i) => [c.tdClass, i === titleIdx ? "k-td--title" : "", c.phone === false || !c.label ? "k-td--wide" : ""].filter(Boolean).join(" ");
   const entries = rows.map((row) => {
     // Optional whole-row link: clicking anywhere on the row (except an inner
     // link/button) navigates to opts.rowHref(row). The row keeps its per-cell
@@ -983,7 +988,7 @@ function sortableTable(columns, rows, opts = {}) {
     return {
       row, href,
       tr: el("tr", { class: cls },
-        columns.map((c) => el("td", c.tdClass ? { class: c.tdClass } : {}, [].concat(c.cell(row)).filter(Boolean)))),
+        columns.map((c, i) => el("td", { class: tdClass(c, i), attrs: { "data-label": c.label } }, [].concat(c.cell(row)).filter(Boolean)))),
     };
   });
   const tbody = el("tbody", {}, entries.map((e) => e.tr));
@@ -1034,11 +1039,20 @@ function sortableTable(columns, rows, opts = {}) {
       th.setAttribute("aria-sort", on ? (state.dir === 1 ? "ascending" : "descending") : "none");
       th._caret.textContent = on ? (state.dir === 1 ? "▲" : "▼") : "";
     });
+    phoneSort.value = String(state.idx);
   }
+
+  // The headers are gone once rows are cards, so a phone sorts from a select.
+  const phoneSort = el("select", { attrs: { "aria-label": "Sort by" } },
+    columns.map((c, i) => (c.get ? el("option", { attrs: { value: String(i) }, text: c.label }) : null)).filter(Boolean));
+  phoneSort.addEventListener("change", () => { state.idx = Number(phoneSort.value); state.dir = 1; apply(); });
   apply();
 
-  const wrap = el("div", { class: "k-itable-wrap" }, [
-    el("table", { class: "k-itable" }, [el("thead", {}, [el("tr", {}, ths)]), tbody]),
+  const wrap = el("div", {}, [
+    el("div", { class: "k-tsort" }, [el("span", { text: "Sort by" }), phoneSort]),
+    el("div", { class: "k-itable-wrap k-itable-wrap--cards" }, [
+      el("table", { class: "k-itable" }, [el("thead", {}, [el("tr", {}, ths)]), tbody]),
+    ]),
   ]);
   return { wrap, entries };
 }

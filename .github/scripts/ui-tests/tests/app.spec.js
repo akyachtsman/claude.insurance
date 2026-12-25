@@ -2705,7 +2705,7 @@ const KEEP_USERS = {
 // `policies` is overridable so a scenario can seed a state the default fixture
 // does not have — S28 needs a CANCELLED one, and the whole point of that
 // scenario is a branch no other fixture reaches.
-const keepRows = (u, policies) => ({
+const keepRows = (u, policies, requests = []) => ({
   // ⚠️ `u.role`, NOT a hardcoded 'client'. It was hardcoded until S26, so a
   // broker identity would have rendered as a client and the control under test
   // would have been absent — a scenario that passes because the thing it checks
@@ -2715,6 +2715,7 @@ const keepRows = (u, policies) => ({
   assets: [{ id: 'a1', entity_id: 'e1', kind: 'home', name: 'Harbour House', value: 900000, created_at: '2026-01-01T00:00:00Z' }],
   policies: policies || [{ id: 'p1', asset_id: 'a1', line: 'Home', carrier: 'Acme', policy_number: 'HO-1', status: 'active', renewal_date: '2027-03-12' }],
   entity_relationships: [],
+  enhancement_requests: requests,
 });
 
 // ⚠️ `last_sign_in_at` IS NOT DECORATION — it is what `loginKeyOf` in
@@ -2753,7 +2754,7 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
   return { row: model === null ? null : { id: true, model, updated_at: '2026-10-14T00:00:00Z', updated_by: null }, deny, patches: [] };
 }
 
-async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null } = {}) {
+async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, requests = [] } = {}) {
   const u = KEEP_USERS[who];
   await page.addInitScript(([key, session]) => {
     try { window.localStorage.setItem(key, JSON.stringify(session)); } catch { /* private mode */ }
@@ -2768,7 +2769,7 @@ async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore()
     const bearer = (req.headers()['authorization'] || '').replace(/^Bearer\s+/i, '');
     const sub = subOf(bearer);
     const caller = Object.values(KEEP_USERS).find((k) => k.uid === sub) || u;
-    const rows = keepRows(caller, policies);
+    const rows = keepRows(caller, policies, requests);
     const table = (req.url().match(/\/rest\/v1\/([A-Za-z_]+)/) || [])[1];
 
     // The written table, handled before the read-only ones.
@@ -5259,5 +5260,59 @@ test('S35: the app bar search is the house type-ahead list: roles, keys, pick', 
   await expect.poll(() => page.evaluate(() => location.hash), { message: 'a tap did not go to the option' }).toBe(tapHref);
   await expect(page.locator('.k-search__panel')).toBeHidden();
 
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S36 — the Keep on a phone: nothing sideways, tables become cards, icons draw
+// ─────────────────────────────────────────────────────────────────────────────
+// The home page scrolled 78px sideways at 390px, but only for a client with a
+// request in progress, which no fixture had. The icon half is a computed-style
+// check on purpose: an icon with no stroke of its own renders as a black shape,
+// or as nothing, and raises no error anywhere.
+const S36_REQUESTS = [
+  { id: 'r1', owner: KEEP_USERS.a.uid, policy_id: null, asset_id: null, entity_id: null, status: 'underwriting',
+    subject: 'Increase the general liability limit on the harbour cafe and add the landlord',
+    message: 'The landlord asks for a higher aggregate.', context: 'Harbour House', created_at: dayOffset(-3), approved_at: null },
+];
+
+test('S36: on a phone nothing scrolls sideways, tables are cards, and icons draw', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedKeepSession(page, 'a', { policies: S28_POLICIES, requests: S36_REQUESTS });
+
+  const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  for (const [route, ready] of [
+    ['#/keep', '.k-prq'], ['#/keep/list', '.k-itable tbody tr'], ['#/keep/assets', '.k-itable tbody tr'],
+    ['#/keep/insurance', '.k-itable tbody tr'], ['#/keep/asset/a1', '.k-ahero'], ['#/keep/policy/p-ok', '.k-phead'],
+    ['#/keep/requests', '.k-reqcard'],
+  ]) {
+    await page.goto(`./${route}`);
+    await expect(page.locator(ready).first(), `${route} did not mount`).toBeVisible({ timeout: 15_000 });
+    expect(await over(), `${route} scrolls sideways at 390px`).toBeLessThanOrEqual(0);
+    const bad = await page.locator('svg.icon:visible').evaluateAll((els) => els
+      .filter((e) => { const c = getComputedStyle(e); return c.fill !== 'none' || c.stroke === 'none' || e.getBoundingClientRect().width < 8; })
+      .map((e) => e.outerHTML.slice(0, 120)));
+    expect(bad, `${route}: icons that are filled, unstroked or squeezed`).toEqual([]);
+  }
+
+  // The policies table: the renewal is on the card, on screen, beside its label.
+  await page.goto('./#/keep/insurance');
+  const row = page.locator('.k-ptable tbody tr').filter({ hasText: 'HO-1' });
+  await expect(row.locator('.k-exp')).toBeVisible({ timeout: 15_000 });
+  await row.locator('.k-exp').scrollIntoViewIfNeeded();
+  await expect(row.locator('.k-exp'), 'the renewal is off the side of the screen').toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.k-ptable thead')).toBeHidden();
+  // Sorting survives the headers going away.
+  const sort = page.locator('.k-tsort select');
+  await sort.selectOption({ label: 'Policy' });
+  await expect(page.locator('.k-ptable tbody tr').first()).toContainText('Flood');
+
+  // Wide again: the table is a table and its headers sort.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.k-ptable thead')).toBeVisible();
+  await expect(sort).toBeHidden();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
