@@ -21,7 +21,6 @@ const carried = (c) => !NOT_COVERED.test(c.limit || "");
 const listing = (line, re) => (p) => line(p) && (p.coverages || []).some((c) => re.test(c.label || "") && carried(c));
 
 const cyberPolicy = (p) => /cyber/i.test(p.line || "");
-const WIND = /wind|hail|hurricane/i;
 
 // ── Reading labels ──────────────────────────────────────────────────────────
 // Labels are free text, and many share a word with a cover they are not: "Building
@@ -42,7 +41,7 @@ const FIRE = whole(["fire"], ["lightning"]);
 // a plain fire limit is the property's.
 const BUSINESS_FIRE = not(/damage/i, FIRE);
 const THEFT = whole(["theft", "burglary", "stolen"], ["personal", "property", "belongings", "contents"]);
-const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes"], ["hail", "hailstorm", "named", "storm", "tropical"]);
+const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes", "storm"], ["hail", "hailstorm", "named", "tropical"]);
 const BUILDING_WORDS = ["dwelling", "building", "buildings", "structure"];
 const FLOOD = whole(["flood", "floods", "flooding"], BUILDING_WORDS);
 const QUAKE = whole(["earthquake", "earthquakes", "quake"], ["earth", "movement", ...BUILDING_WORDS]);
@@ -77,7 +76,8 @@ const HOME_LIABILITY = liabilityFor("personal", "premises", "home", "homeowners"
 const OTHERS_HURT = liabilityFor("commercial", ...VEHICLE);
 const BOAT_LIABILITY = [...liabilityFor("watercraft", "boat", "vessel", "marine", "personal"), whole(["indemnity"], ["protection"])];
 const PREMISES = liabilityFor("general", "premises", "commercial", "public", "business");
-const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
+// The deductible for anything without one of its own.
+const ALL_PERIL = not(/property damage/i, whole(["peril", "perils", "aop", "property", "deductible", "building", "dwelling"], ["other", "standard"]));
 
 // Per event: `line` picks the policies that respond, best first; `cover` finds
 // the limit, a pattern or several tried in turn; `named` is the event in the
@@ -91,19 +91,19 @@ const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 const EVENTS = {
   home: [
     { id: "fire", label: "A fire", line: [property], named: FIRE, cover: [FIRE, DWELLING], deductible: [FIRE, ALL_PERIL], share: 0.35 },
-    { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: STORM, cover: [STORM, DWELLING], deductible: [/hurricane|wind|hail/i, ALL_PERIL], share: 0.25, wind: true },
-    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, FLOOD)], named: FLOOD, cover: [FLOOD, DWELLING], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
+    { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: STORM, cover: [STORM, DWELLING], deductible: [STORM, ALL_PERIL], share: 0.25, wind: true },
+    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, FLOOD)], named: FLOOD, cover: [FLOOD, DWELLING], deductible: [FLOOD, DWELLING, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
     { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT, BELONGINGS], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
-    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, QUAKE)], named: QUAKE, cover: [QUAKE, DWELLING], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
+    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, QUAKE)], named: QUAKE, cover: [QUAKE, DWELLING], deductible: [QUAKE, DWELLING, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
     { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], named: anyOf(HOME_LIABILITY), cover: HOME_LIABILITY, deductible: HOME_LIABILITY, liability: true, start: 750000, max: 3000000 },
   ],
   auto: [
     { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], named: anyOf(OTHERS_HURT), cover: OTHERS_HURT, deductible: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
-    { id: "damage", label: "It is damaged in a crash", line: [vehicle], named: COLLISION, cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 0.4, start: 15000, max: 80000 },
-    { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], named: whole(["comprehensive", "comp", "theft"], VEHICLE), cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 1, start: 30000, max: 80000 },
+    { id: "damage", label: "It is damaged in a crash", line: [vehicle], named: anyOf([COLLISION, VEHICLE_DAMAGE]), cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE, ALL_PERIL], share: 0.4, start: 15000, max: 80000 },
+    { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], named: anyOf([NOT_COLLISION, VEHICLE_DAMAGE, whole(["theft"], VEHICLE)]), cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE, ALL_PERIL], share: 1, start: 30000, max: 80000 },
   ],
   watercraft: [
-    { id: "damage", label: "It is damaged or sinks", line: [isLine("watercraft")], named: HULL[0], cover: HULL, deductible: [/hull|physical/i, ALL_PERIL], share: 0.5, start: 40000, max: 200000, why: "Most home policies cover a boat for very little, if at all." },
+    { id: "damage", label: "It is damaged or sinks", line: [isLine("watercraft")], named: anyOf(HULL), cover: HULL, deductible: [...HULL, ALL_PERIL], share: 0.5, start: 40000, max: 200000, why: "Most home policies cover a boat for very little, if at all." },
     { id: "injury", label: "Someone is hurt on the water", line: [isLine("watercraft")], named: anyOf(BOAT_LIABILITY), cover: BOAT_LIABILITY, deductible: BOAT_LIABILITY, liability: true, start: 500000, max: 3000000 },
   ],
   valuables: [
@@ -111,10 +111,10 @@ const EVENTS = {
   ],
   business: [
     { id: "fire", label: "A fire damages the premises", line: [business], named: BUSINESS_FIRE, cover: [BUSINESS_FIRE, PREMISES_PROPERTY], deductible: [BUSINESS_FIRE, ALL_PERIL], start: 150000, max: 1000000 },
-    { id: "injury", label: "A customer is hurt and sues", line: [business], named: anyOf(PREMISES), cover: PREMISES, deductible: PREMISES, plain: [isLine("liability"), /^(deductible|self.insured|retention|(per|each|any one) (claim|occurrence))/i], liability: true, start: 750000, max: 4000000 },
-    { id: "closed", label: "The business has to close for months", line: [business], named: LOST_INCOME, cover: LOST_INCOME, deductible: [LOST_INCOME, /waiting/i], start: 60000, max: 500000 },
+    { id: "injury", label: "A customer is hurt and sues", line: [business], named: anyOf(PREMISES), cover: PREMISES, deductible: PREMISES, plain: [isLine("liability"), whole(["deductible", "retention", "claim", "occurrence"], ["self", "insured"])], liability: true, start: 750000, max: 4000000 },
+    { id: "closed", label: "The business has to close for months", line: [business], named: LOST_INCOME, cover: LOST_INCOME, deductible: [LOST_INCOME, whole(["waiting"], ["period", "time", "hours", "business", "income", "interruption"])], start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
-    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, CYBER)], named: CYBER, cover: CYBER, any: cyberPolicy, deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
+    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, CYBER)], named: CYBER, cover: CYBER, any: cyberPolicy, deductible: [CYBER], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
 EVENTS["commercial-auto"] = EVENTS.auto;
@@ -199,7 +199,7 @@ function responding(asset, entity, event) {
     for (const p of all.filter(line)) {
       // With a separate wind policy on file, a home policy covers wind only if
       // it names wind itself.
-      if (event.wind && wind && property(p) && !(p.deductibles || []).some(([l]) => WIND.test(l || "")) && !listing(property, STORM)(p)) continue;
+      if (event.wind && wind && property(p) && !(p.deductibles || []).some(([l]) => STORM.test(l || "")) && !listing(property, STORM)(p)) continue;
       if (!inForce(p)) ended = ended || p;
       else if (refuses(p, event)) refused = refused || p;
       else if (!event.cover || coverRow(p, event)) return { policy: p, ended, refused };

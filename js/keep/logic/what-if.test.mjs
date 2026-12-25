@@ -215,6 +215,11 @@ test("a deductible named for the event wins over the general one", () => {
   for (const label of ["Fire", "Fire deductible", "Fire deductible per occurrence"]) assert.equal(you("fire", label), 5000, label);
   assert.equal(you("theft", "Theft deductible"), 5000);
   assert.equal(you("fire", "Theft deductible"), 1000);
+  for (const label of ["Wind / hail", "Named storm", "Hurricane deductible"]) assert.equal(you("storm", label), 5000, label);
+  // A part of the event has a deductible of its own, which is not the event's.
+  for (const [id, label] of [["storm", "Cosmetic hail damage"], ["storm", "Wind-driven rain"], ["fire", "Wildfire smoke"], ["flood", "Flood debris removal"], ["quake", "Earthquake masonry veneer"]]) {
+    assert.notEqual(you(id, label), 5000, label);
+  }
   assert.equal(you("fire", "Fire deductible", ["Fire deductible waiver"]), 5000);
 });
 
@@ -351,6 +356,7 @@ test("a policy whose endorsement excludes its own cover pays nothing", () => {
     ["auto", "crash", "Personal auto", ["Bodily injury", "$100,000"], "Bodily injury liability excluded", "Property damage liability excluded"],
     ["auto", "damage", "Personal auto", ["Collision", "$40,000"], "Collision coverage waived", "Other than collision coverage waived"],
     ["auto", "stolen", "Personal auto", ["Comprehensive", "$40,000"], "Comprehensive coverage declined", "Collision coverage declined"],
+    ["auto", "stolen", "Personal auto", ["Other than collision", "$40,000"], "Other than collision coverage waived", "Collision coverage waived"],
     ["valuables", "stolen", "Scheduled personal property", ["Ring", "$20,000"], "Theft exclusion", "Theft from vehicles exclusion"],
     ["business", "injury", bop, gl, "General liability exclusion", "Professional liability exclusion"],
     ["business", "closed", bop, ["Business income", "$200,000"], "Business income exclusion", "Dependent business income exclusion"],
