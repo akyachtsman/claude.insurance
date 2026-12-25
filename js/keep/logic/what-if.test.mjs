@@ -244,5 +244,6 @@ test("a row that only shares a word with the cover is not used for it", () => {
   assert.equal(pays("home", "injury", 200000, "Home", [["Dog liability", "$25,000"], ["Personal liability", "$300,000"]]), 200000);
   assert.equal(pays("business", "fire", 200000, "Business owners policy", [["Building", "$500,000"], ["Fire damage", "$100,000"]]), 200000);
   assert.equal(pays("business", "fire", 200000, "Business owners policy", [["Building", "$500,000"], ["Fire", "$50,000"]]), 50000);
+  assert.equal(pays("business", "fire", 200000, "Business owners policy", [["Building", "$500,000"], ["Fire damage", "Not covered"]]), 200000);
   assert.equal(pays("business", "fire", 200000, "General liability", [["Bodily injury and property damage", "$1,000,000"]]), null);
 });
