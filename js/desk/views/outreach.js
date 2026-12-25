@@ -10,7 +10,7 @@ import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issueDate, issuesFor } from "../../keep/logic/briefings.js";
 import { standardRows } from "../../keep/logic/standards.js";
 import { EXAMPLE, MESSAGE_KINDS, blanksIn, fill, messagesByKind } from "../logic/messages.js";
-import { JOB_FILTERS, draftFor, filterJobs, outreachJobs, settleRows } from "../logic/outreach.js";
+import { JOB_FILTERS, draftFor, filterJobs, outreachJobs, ownSubject, settleRows } from "../logic/outreach.js";
 import { renderWrite } from "./outreach-write.js";
 import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, rowLink, section, selectField, viewState } from "./shell.js";
 
@@ -44,7 +44,7 @@ async function loadJobs() {
     ok: Boolean(library) && clientsOk && requestsOk && tree.ok && sent.ok && settled.ok, clients, messages, sent: sent.messages,
     jobs: outreachJobs({
       entities: getEntities(), clients, requests, settings, messages: sent.messages, decisions: settled.decisions,
-      subjectOf: (job) => { const m = messages.get(job.messageId); return m ? draftFor(job, m, DRAFT()).subject : ""; },
+      subjectOf: (job) => { const m = messages.get(job.messageId); return m ? ownSubject(job, m, DRAFT()) : ""; },
     }),
   };
 }
@@ -125,6 +125,8 @@ async function renderDraft(params, alive) {
   const body = el("textarea", { class: "input d-body", attrs: { id: "d-body", rows: "14", maxlength: "4000" } });
   subject.value = draft.subject;
   body.value = draft.body;
+  const fixed = Boolean(ownSubject(job, message, DRAFT())) && !blanksIn(draft.subject).length;
+  subject.readOnly = fixed;
   const status = el("p", { class: "card-sub", attrs: { role: "status", "aria-live": "polite" } });
   const blanks = el("p", { class: "d-blanks" });
   const missing = () => blanksIn(`${subject.value}\n${body.value}`);
@@ -182,7 +184,8 @@ async function renderDraft(params, alive) {
     job.sent ? el("div", { class: "banner d-banner", attrs: { role: "note" }, text: `Sent on ${dateOf(job.sent.at)}. ${job.sent.readAt ? "The client has read it." : "The client has not read it yet."}` }) : null,
     el("div", { class: "grid d-two" }, [
       section("Message", [
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-subject" }, text: "Subject" }), subject]),
+        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-subject" }, text: "Subject" }), subject,
+          fixed ? el("p", { class: "card-sub", text: "This stays as it is, so the list knows what you wrote about." }) : null]),
         el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-body" }, text: "Message" }), body]),
         blanks,
         el("div", { class: "d-req__acts" }, [send, copy("Copy message", body, "Message copied."), copy("Copy subject", subject, "Subject copied.")]),

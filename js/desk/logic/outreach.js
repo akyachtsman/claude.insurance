@@ -55,8 +55,7 @@ const FOLLOW_UP_DAYS = 30;
 // One line for each thing worth a message, worst first. An asset with no policy
 // at all gets one message, not one for every cover it lacks. So does a policy, and
 // so does a cover that follows the household or company rather than one asset.
-// `subjectOf(job)` is the subject its message would have: it tells apart two lines
-// that share a message and an asset.
+// `subjectOf(job)` is its ownSubject.
 export function outreachJobs({ entities = [], clients = [], requests = [], decisions = [], messages = [], settings, subjectOf = () => "", now = Date.now() } = {}) {
   const byId = new Map(clients.map((c) => [c.id, c]));
   const asking = requests.filter((r) => isPending(r.status));
@@ -78,7 +77,7 @@ export function outreachJobs({ entities = [], clients = [], requests = [], decis
   }
   const all = [...jobs.values()];
   for (const job of all) {
-    job.sent = job.decision ? null : lastSent(job, all, messages, subjectOf, now);
+    job.sent = job.decision ? null : lastSent(job, messages, subjectOf, now);
     job.state = job.decision ? "settled" : job.asked ? "asked" : job.sent ? "sent" : "open";
   }
   return all.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || RANK[a.group] - RANK[b.group]
@@ -119,19 +118,14 @@ function jobsOn(item, findings, asking) {
   return out;
 }
 
-// The latest message about a line, while it is recent.
-function lastSent(job, all, messages, subjectOf, now) {
-  const assets = (j) => (followsEntity(j.finding.id) ? j.entity.assets.map((a) => a.id) : [j.asset.id]);
-  const mine = messages.filter((m) => m.clientId === job.client.id && m.campaign === job.messageId
-    && assets(job).includes(m.assetId) && now - m.at < FOLLOW_UP_DAYS * 86400000);
-  // Two lines that would use the same message on the same asset: only the subject
-  // says which one a message was about. When it does not, neither is marked: a line
-  // listed once too often is better than a gap nobody hears about.
-  const twins = all.filter((j) => j !== job && !j.decision && j.client === job.client && j.messageId === job.messageId && j.asset === job.asset);
-  const subject = twins.length ? subjectOf(job) : "";
-  if (twins.some((j) => subjectOf(j) === subject)) return null;
-  const about = twins.length ? mine.filter((m) => m.subject === subject) : mine;
-  return about.reduce((last, m) => (!last || m.at > last.at ? m : last), null);
+// The latest message about a line, while it is recent. Its subject has to be the
+// line's own where it has one: an asset can have two limits that are too low.
+function lastSent(job, messages, subjectOf, now) {
+  const assets = followsEntity(job.finding.id) ? job.entity.assets.map((a) => a.id) : [job.asset.id];
+  const subject = subjectOf(job);
+  return messages.filter((m) => m.clientId === job.client.id && m.campaign === job.messageId
+    && assets.includes(m.assetId) && (!subject || m.subject === subject) && now - m.at < FOLLOW_UP_DAYS * 86400000)
+    .reduce((last, m) => (!last || m.at > last.at ? m : last), null);
 }
 
 // The rows that settle a line, or raise it again: one for each finding it stands for.
@@ -151,6 +145,13 @@ function policyIn(entity, id) {
 export function filterJobs(jobs, { filter = "", clientId = "" } = {}) {
   const f = JOB_FILTERS.find((x) => x.key === filter);
   return jobs.filter((j) => (!f || f.test(j)) && (!clientId || j.client.id === clientId));
+}
+
+// The subject that says which line a message was about, for a message that names
+// one cover or policy; "" for one that is about the asset as a whole. The draft
+// page keeps it as written, so what was sent can always be matched to its line.
+export function ownSubject(job, message, options) {
+  return /\{(cover|policy)\}/.test(message.subject) ? draftFor(job, message, options).subject : "";
 }
 
 // The message written out for one job. A fact not on file stays a visible blank.

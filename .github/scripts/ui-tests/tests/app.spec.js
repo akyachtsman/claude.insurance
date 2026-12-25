@@ -7363,6 +7363,8 @@ test('S70: a broker sends a message to one client, and marks a gap as not needed
 
   // Not needed: a reason first, since the client reads it. It can be raised again.
   await page.goto('./#/desk/outreach/draft?asset=van1&about=ended-p2');
+  await expect(page.getByLabel('Subject'), 'a subject that names the policy can be changed').not.toBeEditable();
+  await expect(page.getByLabel('Message', { exact: true })).toBeEditable();
   await page.getByRole('button', { name: 'Not needed' }).click();
   const about = page.locator('.d-section').filter({ hasText: 'Not needed for this client?' });
   await expect(about.locator('[role="status"]')).toHaveText(/Say why first/);

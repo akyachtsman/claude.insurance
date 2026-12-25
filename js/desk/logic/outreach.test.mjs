@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { JOB_FILTERS, draftFor, filterJobs, messageIdFor, outreachJobs, settleRows } from "./outreach.js";
+import { JOB_FILTERS, draftFor, filterJobs, messageIdFor, outreachJobs, ownSubject, settleRows } from "./outreach.js";
 import { blanksIn } from "./messages.js";
 import { requestFor, reviewEntities } from "../../keep/logic/standards.js";
 import { SAMPLE } from "../../keep/fixtures/sample.mjs";
@@ -156,28 +156,25 @@ test("a line already written about is set apart for a month, then listed again",
   assert.equal(pick({ messages: [wrote(job, { assetId: "other" })] }).state, "open", "another asset");
 });
 
-test("one message on two lines of an asset marks only the line it was about", () => {
-  const wagon = car("$250K / $500K");
-  wagon.policies[0].coverages = [cov("Property damage liability", "$100,000", "$250,000"), cov("Medical payments", "$1,000", "$5,000"), cov("Bodily injury liability", "$250K / $500K")];
-  const subjectOf = (j) => j.title;
-  const twins = jobsWith([entity("c1", wagon)], { subjectOf }).filter((j) => j.messageId === "low-limit");
-  assert.ok(twins.length >= 2, "the fixture has two");
-  const after = jobsWith([entity("c1", wagon)], { subjectOf, messages: [wrote(twins[0], { subject: twins[0].title })] });
-  assert.deepEqual(after.filter((j) => j.state === "sent").map((j) => j.id), [twins[0].id]);
+test("two shortfalls on one home: writing about one leaves the other listed, also once the first is fixed", () => {
+  const house = (dwelling) => ({ id: "h", name: "House", type: "home", held: [], value: 900000, attrs: { floodZone: true }, policies: [
+    policy("Homeowners (HO-3)", [cov("Dwelling", dwelling), cov("Personal property", "$200,000"), cov("Personal liability", "$500,000")]),
+    policy("Flood (NFIP)", [cov("Building", "$100,000")])] });
+  const subjectOf = (j) => ownSubject(j, messages.get(j.messageId));
+  const state = (dwelling, sent) => Object.fromEntries(jobsWith([entity("c1", house(dwelling))], { subjectOf, messages: sent })
+    .filter((j) => j.messageId === "below-value").map((j) => [j.id, j.state]));
+  const first = jobsWith([entity("c1", house("$400,000"))]).find((j) => j.id === "limit-dwelling");
+  const sent = [wrote(first, { subject: subjectOf(first) })];
+  assert.deepEqual(state("$400,000", sent), { "limit-dwelling": "sent", "limit-flood": "open" });
+  assert.deepEqual(state("$900,000", sent), { "limit-flood": "open" });
 });
 
-test("two shortfalls on one home have their own subjects, so writing about one leaves the other listed", () => {
-  const house = { id: "h", name: "House", type: "home", held: [], value: 900000, attrs: { floodZone: true }, policies: [
-    policy("Homeowners (HO-3)", [cov("Dwelling", "$400,000"), cov("Personal property", "$200,000"), cov("Personal liability", "$500,000")]),
-    policy("Flood (NFIP)", [cov("Building", "$100,000")])] };
-  const subjectOf = (j) => draftFor(j, messages.get(j.messageId)).subject;
-  const twins = jobsWith([entity("c1", house)], { subjectOf }).filter((j) => j.messageId === "below-value");
-  assert.equal(twins.length, 2, "the fixture has two");
-  assert.notEqual(subjectOf(twins[0]), subjectOf(twins[1]));
-  const sentOne = { messages: [wrote(twins[0], { subject: subjectOf(twins[0]) })] };
-  assert.deepEqual(jobsWith([entity("c1", house)], { subjectOf, ...sentOne }).filter((j) => j.state === "sent").map((j) => j.id), [twins[0].id]);
-  const same = jobsWith([entity("c1", house)], { subjectOf: () => "s", ...sentOne });
-  assert.equal(same.filter((j) => j.state === "sent").length, 0, "a subject that fits both marks neither");
+test("a message has a subject of its own only when it names one cover or policy", () => {
+  const all = jobsOf([entity("c1", car("$50K / $100K", { renewalInDays: 9, autoRenew: false }), { id: "h", name: "House", type: "home", held: [], value: 1, policies: [] })]);
+  const own = (id) => ownSubject(all.find((j) => j.messageId === id), messages.get(id), { dateOf: () => "January 6, 2027" });
+  assert.equal(own("low-limit"), "Wagon: Auto liability is below our minimum");
+  assert.equal(own("lapse"), "Your Personal auto policy for Wagon: January 6, 2027");
+  assert.equal(own("uninsured"), "");
 });
 
 test("settling a line settles everything it stands for, and raising it again brings it back", () => {
