@@ -31,12 +31,10 @@ import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadM
 // afterwards, never which page the person signed in on.
 const LOGIN_AS = {
   client: { tag: "The Keep", title: "Welcome back", sub: "Log in to your Keep.", demo: DEMO_CREDENTIAL,
-    demoNote: "“user” — password prefilled.",
-    forgot: `Forgot your password? Contact your broker (${BROKER_NAME}) to reset it.` },
+    demoNote: "“user” — password prefilled." },
   // No demo line and nothing prefilled: this card is linked from the public
   // header, and a staff session reads every client's requests.
-  broker: { tag: "Broker desk", title: "Broker login", sub: "For brokers and underwriters.", demo: { email: "", password: "" },
-    forgot: "Forgot your password? Ask your brokerage administrator to reset it." },
+  broker: { tag: "Broker desk", title: "Broker login", sub: "For brokers and underwriters.", demo: { email: "", password: "" } },
 };
 
 export function renderKeepLogin(audience) {
@@ -80,7 +78,7 @@ export function renderKeepLogin(audience) {
     btn,
     error,
     as.demoNote ? el("p", { class: "k-ameta" }, [el("b", { text: "Demo login: " }), el("span", { text: as.demoNote })]) : null,
-    el("p", { class: "k-ameta", text: as.forgot }),
+    el("p", { class: "k-ameta" }, [el("a", { attrs: { href: "#/keep/reset" }, text: "Forgot your password?" })]),
     // "private to you" dropped: feature 003 sends a digest of the signed-in
     // client's records to Anthropic when they use the Help desk, so an absolute
     // privacy claim on the way in is one the product no longer keeps. The Security

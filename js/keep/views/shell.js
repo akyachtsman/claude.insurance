@@ -735,6 +735,8 @@ const KEEP_LABELS = {
 const BACK_ELIGIBLE = {
   "": true,              // home — a credited Help topic, so it needs a way back
   login: false,          // ⚠️ auth. Every sign-in lands with this as its origin.
+  reset: false,          // ⚠️ auth, like login
+  "set-password": false, // ⚠️ auth, and it opens only from an emailed link
   insurance: true,
   list: true,
   grid: true,
