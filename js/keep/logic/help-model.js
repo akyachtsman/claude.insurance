@@ -7,8 +7,8 @@
 // ⚠️ THE ALLOWED IDS EXIST IN THREE PLACES AND THAT IS DELIBERATE, NOT SLOPPY.
 // This file (what a broker can pick), `HELP_MODELS` in
 // `supabase/functions/help-ask/handler.ts` (what may reach the provider), and a
-// CHECK constraint in `supabase/migrations/20261014001500_help_settings.sql`
-// (what may be stored at all). None of the three can import from the others —
+// CHECK constraint on `help_settings` (what may be stored at all; the last
+// migration that touches it wins). None of the three can import from the others —
 // one is browser ES modules, one is Deno, one is SQL — so the copies are a fact
 // of the deployment rather than a choice.
 //
@@ -27,9 +27,9 @@
 // `handler.ts`, and in the column default.
 export const HELP_MODEL_CHOICES = [
   {
-    id: "claude-opus-5-5",
+    id: "claude-opus-5-6",
     label: "Opus",
-    blurb: "Deepest reasoning. The default, and what the desk was proven on.",
+    blurb: "Deepest reasoning, for the hardest questions. The default.",
     inPer1M: 4,
     outPer1M: 20,
   },
@@ -51,13 +51,13 @@ export const HELP_MODEL_CHOICES = [
 
 export const DEFAULT_HELP_MODEL = HELP_MODEL_CHOICES[0].id;
 
-// ⚠️ DATED ON PURPOSE. These are Anthropic list prices as recorded in CLAUDE.md
-// on 2026-10-13; nothing in this app reads them from a billing API, so they are
+// ⚠️ DATED ON PURPOSE. These are Anthropic list prices as published on
+// 2026-12-25; nothing in this app reads them from a billing API, so they are
 // a snapshot and will eventually be wrong. The control shows this line beside
 // them rather than presenting a stale number as live — the alternative, dropping
 // the figures entirely, would leave a broker choosing a spend tier with no idea
 // of the ratio, which is the only reason the control exists.
-export const PRICES_AS_AT = "2026-10-13";
+export const PRICES_AS_AT = "2026-12-25";
 
 /** True only for an id a broker may actually select. Case and surrounding space
  *  are forgiven for the same reason `resolveModel` forgives them — they cannot

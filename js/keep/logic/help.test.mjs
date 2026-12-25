@@ -649,7 +649,7 @@ test("answerShape: a failure carries no model, whatever the payload says", () =>
   // A payload with no answer is a failure, and a failure has no model to name.
   // Pinned because the failure branch returns a DIFFERENT object literal, so a
   // field added to one is silently missing from the other.
-  const s = answerShape({ answer: "", reason: "unavailable", model: "claude-opus-5-5" });
+  const s = answerShape({ answer: "", reason: "unavailable", model: "claude-opus-5-6" });
   assert.equal(s.ok, false);
   assert.ok(!s.model, "a failed ask named a model");
 });

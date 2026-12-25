@@ -171,7 +171,7 @@ const MAX_TOKENS = 8192;
 // ⚠️ The model is never read from the request body, for the same reason `owner`
 // is not: a client-chosen model is a client deciding how much of the owner's
 // money an ask costs, and both caps count ASKS, not dollars.
-export const HELP_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const;
+export const HELP_MODELS = ["claude-opus-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"] as const;
 export const DEFAULT_HELP_MODEL: string = HELP_MODELS[0];
 
 /** Resolve the configured model. `rejected` is non-null only when a value was

@@ -80,22 +80,22 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
 
 ## Model tier
 - Precedence: the `help_settings` row, then the `HELP_MODEL` secret (break-glass), then
-  `claude-opus-5-5`. When row and secret disagree the ignored one is logged (`where: "model"`,
+  `claude-opus-5-6`. When row and secret disagree the ignored one is logged (`where: "model"`,
   `ignoredSecret`). The row is read fresh on every ask through the `admin` client (its policies are
   broker-only and a client must still get an answer); never cached.
 - Allowed ids, in this order, and nothing else:
 
   | value | $/1M in | $/1M out |
   |---|---|---|
-  | `claude-opus-5-5` (default) | $4 | $20 |
+  | `claude-opus-5-6` (default) | $4 | $20 |
   | `claude-sonnet-5-5` | $2 | $10 |
   | `claude-haiku-5-5` | $0.10 | $0.50 |
 
-  Three copies that cannot import each other: the SQL CHECK in
-  `20261014001500_help_settings.sql`, `HELP_MODELS` in `handler.ts`, `HELP_MODEL_CHOICES` in
+  Three copies that cannot import each other: the SQL CHECK on
+  `help_settings` (the last migration that touches it wins), `HELP_MODELS` in `handler.ts`, `HELP_MODEL_CHOICES` in
   `js/keep/logic/help-model.js`. `help-model.test.mjs` asserts them identical in order, scoping each
-  source to its declaration before stripping comments (the migration's probe footer names a
-  refused id in prose) and asserting no comment marker sits inside a string there.
+  source to its declaration before stripping comments (the migrations name
+  refused and replaced ids in prose) and asserting no comment marker sits inside a string there.
 - `resolveModel`: an unknown value falls back to the default and logs `where: "model"`; case and
   surrounding whitespace are forgiven; a date-suffixed id is rejected. An unrecognised stored id is
   shown verbatim. `HELP_MODEL` is not part of `HAS_KEYS` (`contract.test.mjs` checks it against the

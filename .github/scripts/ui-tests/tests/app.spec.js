@@ -2749,7 +2749,7 @@ const sessionFor = (u) => ({
 //                      what a lost `grant select … to service_role` would look
 //                      like, and the state the control must report honestly
 //                      instead of showing a default as though it were stored.
-function helpSettingsStore({ model = 'claude-opus-5-5', deny = false } = {}) {
+function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
   return { row: model === null ? null : { id: true, model, updated_at: '2026-10-14T00:00:00Z', updated_by: null }, deny, patches: [] };
 }
 
