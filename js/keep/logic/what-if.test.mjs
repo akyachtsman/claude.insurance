@@ -241,6 +241,8 @@ test("a percentage deductible keeps to its minimum or maximum", () => {
   for (const text of ["2% of dwelling limit ($500,000)", "2% ($500,000)", "2% of dwelling limit ($10,000)"]) assert.equal(amount(text), 10000, text);
   for (const text of ["2% of dwelling limit ($480,000)", "2% of Coverage A ($480,000)"]) assert.equal(amount(text), null, text);
   assert.equal(amount("None"), 0);
+  assert.equal(amount("$1,000 per claim"), 1000);
+  for (const text of ["$100 per day", "$500 per item"]) assert.equal(amount(text), null, text);
   assert.equal(amount("5% of the loss"), 1000);
   // A percentage of anything else is not taken as one of the building.
   for (const other of ["10% of personal property limit", "2% of total insured value", "5% of contents, minimum $1,000"]) assert.equal(amount(other), null, other);
@@ -428,6 +430,8 @@ test("actual cash value keeps the most it pays", () => {
     return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === "damage"), loss: 35000 });
   };
   const capped = car("Actual cash value, maximum $25,000", 40000);
+  assert.equal(car("ACV up to $25,000", 40000).pays, 25000);
+  assert.equal(car("ACV, $5,000 per wheel", 40000).pays, null);
   assert.deepEqual([capped.pays, capped.you, capped.limitText], [25000, 10000, "Actual cash value, maximum $25,000"]);
   assert.equal(car("ACV up to $60,000", 30000).pays, 30000);
   assert.equal(car("ACV", 40000).pays, 34500);
@@ -443,8 +447,17 @@ test("a schedule of valuables pays its total once, and a home policy's wind dedu
   assert.equal(paid(items), 50000);
   for (const label of ["Total scheduled value", "Scheduled personal property", "Blanket limit"]) assert.equal(paid([[label, "$50,000"], ...items]), 50000, label);
   assert.equal(paid([["Scheduled items", "$50,000"]]), 50000);
-  for (const rows of [[["Total", "$50,000"], ["Blanket limit", "$10,000"]], [["Limit per item", "$10,000"], ...items], [["Jewelry", "On file"], ["Fine art", "$30,000"]]]) assert.equal(paid(rows), null);
+  for (const rows of [[["Total", "$50,000"], ["Blanket limit", "$10,000"]], [["Limit per item", "$10,000"], ...items], [["Jewelry", "On file"], ["Fine art", "$30,000"]], [["Jewelry", "$10,000 per item"]], [["Jewelry", "$10,000 each"]]]) assert.equal(paid(rows), null);
 
   const home = { type: "home", policies: [active({ id: "w", line: "Windstorm", status: "expired" }), active({ line: "Home", coverages: [{ label: "Dwelling", limit: "$500,000" }], deductibles: [["Wind deductible", "$5,000"]] })] };
   assert.equal(whatIf({ asset: home, entity: { assets: [home] }, event: eventsFor(home).find((e) => e.id === "storm"), loss: 20000 }).pays, 15000);
+});
+
+test("a limit counts only when its words leave the amount as what one event pays", () => {
+  const pays = (limit) => {
+    const a = { type: "business", policies: [active({ line: "Business owner's policy (BOP)", coverages: [{ label: "Business income", limit }] })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === "closed"), loss: 60000 }).pays;
+  };
+  for (const limit of ["$50,000", "$50K / $100K", "Up to $50,000", "$50,000 per occurrence", "$50,000 each claim / $100,000 aggregate"]) assert.equal(pays(limit), 50000, limit);
+  for (const limit of ["$5,000 per month", "80% of $50,000", "$500 per day", "$50,000 after 72 hours", "12 months"]) assert.equal(pays(limit), null, limit);
 });

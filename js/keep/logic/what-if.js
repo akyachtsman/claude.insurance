@@ -141,12 +141,19 @@ export function firstAmount(text) {
   return Math.round(n * (unit === "k" ? 1e3 : unit ? 1e6 : 1));
 }
 
+// The most a limit pays for one event, or null when its words make the amount something
+// else, such as "$10,000 per item", "$5,000 per month" or "80% of $500,000".
+const LIMIT_WORDS = "a accident actual acv aggregate agreed amount and any bi bodily cash claim combined cost csl each event for home injury k limit liability loss m maximum max million occurrence of one or pd per person policy property damage replacement single stated the to total up value".split(" ");
+const wordsIn = (text) => String(text || "").toLowerCase().match(/[a-z]+/g) || [];
+const limitAmount = (text) => (!/%/.test(text) && wordsIn(text).every((w) => LIMIT_WORDS.includes(w)) ? firstAmount(text) : null);
+
 // The deductible row this names. "Fire deductible" is the fire's, but a "Fire deductible
 // waiver" endorsement is not about the cover, so the word is dropped only here.
 const deductibleRow = (policy, re) => (policy.deductibles || []).find(([label]) => re.test(String(label || "").replace(/(?!^)\bdeductible\b/gi, "")));
 
 // Words beside a percentage that don't say what it is a percentage of.
 const PERCENT_WORDS = "a amount any applies at but by coverage each event greater higher hurricane is least less lesser limit lower max maximum min minimum more most named not occurrence of or per policy hail quake earthquake flood storm subject than the to up whichever wind with".split(" ");
+const DEDUCTIBLE_WORDS = ["deductible", "retention", "self", "insured", "all", "other", "peril", "perils", "flat"];
 
 // The deductible an event meets: { amount, text }, null with none on file. `amount` is
 // null when the one on file can't be worked out. A percentage with no amount beside it
@@ -165,18 +172,19 @@ function deductibleFor(policy, event, limit, loss) {
   // Any other wording is unknown, never guessed.
   const count = (re) => (text.match(re) || []).length;
   if (count(/\$/g) > 1 || count(/%/g) > 1) return unknown;
-  if (!pct) return known(dollars);
+  // "$100 per day" is not what one event costs.
+  if (!pct) return wordsIn(text).every((w) => [...LIMIT_WORDS, ...PERCENT_WORDS, ...DEDUCTIBLE_WORDS].includes(w)) ? known(dollars) : unknown;
   if (has(/\bplus\b|\+|\band\b|in addition/i)) return unknown;
 
   // What it is a percentage of: the loss, the building, or an amount written after
   // "of". Anything else it names, such as "10% of personal property", is not known.
-  const building = (policy.coverages || []).find((c) => DWELLING.test(c.label || "") && firstAmount(c.limit));
-  const words = (text.toLowerCase().match(/[a-z]+/g) || []).filter((w) => !PERCENT_WORDS.includes(w));
+  const building = (policy.coverages || []).find((c) => DWELLING.test(c.label || "") && limitAmount(c.limit));
+  const words = wordsIn(text).filter((w) => !PERCENT_WORDS.includes(w));
   const only = (list) => words.every((w) => list.includes(w));
   const ofAmount = has(/%\s*of\s*\$/);
   const base = ofAmount ? dollars : words.length && only(["loss", "losses", "claim"]) ? loss
     : !only([...BUILDING_WORDS, "replacement", "cost"]) ? null
-      : building ? firstAmount(building.limit) : words.length ? null : limit;
+      : building ? limitAmount(building.limit) : words.length ? null : limit;
   const share = base == null ? null : Math.round((base * Number(pct[1])) / 100);
   const least = has(/minimum|\bmin\b|at least|greater|higher|not less/i), most = has(/maximum|\bmax\b|at most|up to|lesser|lower|not more/i);
   const bounded = least || most || has(/\bor\b/i);
@@ -274,8 +282,8 @@ function umbrellaLimit(policy, asset) {
   const rows = policy.coverages || [];
   const own = rows.filter((c) => ofKind(asset.type).test(c.label || "") && carried(c) && !included(c));
   const general = rows.filter((c) => GENERAL.test(c.label || ""));
-  const row = own.length ? own.find((c) => firstAmount(c.limit)) : general.find((c) => firstAmount(c.limit));
-  return row ? firstAmount(row.limit) : null;
+  const row = own.length ? own.find((c) => limitAmount(c.limit)) : general.find((c) => limitAmount(c.limit));
+  return row ? limitAmount(row.limit) : null;
 }
 
 // What a schedule of valuables pays for all of it: the row for the whole schedule where
@@ -284,8 +292,8 @@ function umbrellaLimit(policy, asset) {
 const WHOLE_SCHEDULE = whole(["total", "schedule", "scheduled", "blanket", "aggregate", "combined", "limit", "property", "articles", "items", "valuables"], ["personal", "value", "overall"]);
 function scheduledLimit(rows) {
   const totals = rows.filter((c) => WHOLE_SCHEDULE.test(c.label || ""));
-  const amounts = (totals.length ? totals : rows).map((c) => firstAmount(c.limit));
-  if (!amounts.length || totals.length > 1 || amounts.includes(null) || rows.some((c) => /(^| )(per|each|any one|single) /i.test(c.label || ""))) return null;
+  const amounts = (totals.length ? totals : rows).map((c) => limitAmount(c.limit));
+  if (!amounts.length || totals.length > 1 || amounts.includes(null) || rows.some((c) => /(per|each|any one|single) /i.test(`${c.label} ${c.limit} `))) return null;
   return amounts.reduce((sum, n) => sum + n, 0);
 }
 
@@ -307,8 +315,8 @@ export function whatIf({ asset, entity, event, loss }) {
     const row = coverRow(policy, event);
     if (row) {
       limitText = String(row.limit || "");
-      limit = firstAmount(limitText);
-      if (/acv|actual cash/i.test(limitText)) {
+      limit = limitAmount(limitText);
+      if (/acv|actual cash/i.test(limitText) && (limit != null || firstAmount(limitText) == null)) {
         // An amount beside it is the most it pays, however much the asset is worth.
         if (limit == null) limitText = "Actual cash value";
         limit = asset.value > 0 ? Math.min(asset.value, limit == null ? Infinity : limit) : null;
