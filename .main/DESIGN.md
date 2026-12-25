@@ -43,6 +43,12 @@
 - An asset or a policy opens with `noticePanel()`: `out` (no cover in force, red), `gap` (cover is
   short, amber) or `ok`. Records follow in two columns (`.k-two`) from 960px.
 
+## Entities, requests and Add asset (owner, 2026-12-25)
+- Rows, Cards and Map are links in a `nav` (each is a route), not tabs. The account holder's type
+  reads "You". Names wrap, never "…".
+- A request shows its stepper and one sentence, no status pill. Approved ends on a green tick.
+- Add asset: a search over every type; a `folded` group (Business) starts closed.
+
 ## House page script
 - `styles/components.js` (`window.House`) is verbatim; `js/keep/views/shell.js` imports it for its
   side effect, so it is on the module graph and in `index.html`'s `MODULES`. Only `House.typeahead`

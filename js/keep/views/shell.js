@@ -1091,9 +1091,11 @@ function requestStepper(status) {
   }
   return el("div", { class: "k-steps" }, REQUEST_STAGES.map((s, i) => {
     const n = i + 1;
-    const cls = n < info.step ? "is-done" : (n === info.step ? "is-current" : "");
+    // The last step reached is an outcome, not work in progress: a tick, in green.
+    const done = n < info.step || (info.terminal && n === info.step);
+    const cls = [done ? "is-done" : (n === info.step ? "is-current" : ""), done && n === info.step ? "is-final" : ""].filter(Boolean).join(" ");
     return el("div", { class: `k-step ${cls}` }, [
-      el("span", { class: "k-step__dot" }, [n < info.step ? icon("check", { size: 13 }) : el("span", { text: String(n) })]),
+      el("span", { class: "k-step__dot" }, [done ? icon("check", { size: 13 }) : el("span", { text: String(n) })]),
       el("span", { class: "k-step__lbl", text: s.track }),
     ]);
   }));

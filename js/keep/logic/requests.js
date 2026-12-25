@@ -18,16 +18,16 @@ export function validateRequest({ subject, message } = {}) {
 // The request lifecycle as an ordered pipeline the client can track. `wait`
 // is the plain-language "what's happening now" line shown to the client.
 export const REQUEST_STAGES = [
-  { key: "requested",     track: "Submitted",     wait: "Waiting for your broker to review" },
-  { key: "broker_review", track: "Broker review", wait: "Your broker is reviewing your request" },
-  { key: "underwriting",  track: "Underwriting",  wait: "Submitted to the underwriter for approval" },
-  { key: "approved",      track: "Approved",      wait: "Approved — your broker will follow up" },
+  { key: "requested",     track: "Submitted",     wait: "Sent. Your broker will review it next." },
+  { key: "broker_review", track: "Broker review", wait: "Your broker is reviewing it." },
+  { key: "underwriting",  track: "Underwriting",  wait: "Your broker sent it to the insurer, who decides." },
+  { key: "approved",      track: "Approved",      wait: "Approved. Your broker will follow up with the change." },
 ];
 
 // Stage position for the progress tracker. `declined` is terminal and off-track.
 export function stageInfo(status) {
   if (status === "declined") {
-    return { key: "declined", step: 0, total: REQUEST_STAGES.length, track: "Declined", wait: "This request was declined — talk to your broker", terminal: true, declined: true };
+    return { key: "declined", step: 0, total: REQUEST_STAGES.length, track: "Declined", wait: "This request was declined. Ask your broker what else is possible.", terminal: true, declined: true };
   }
   const idx = REQUEST_STAGES.findIndex((s) => s.key === status);
   const i = idx < 0 ? 0 : idx;

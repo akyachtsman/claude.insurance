@@ -11,8 +11,8 @@ test("entityIndustry returns the business industry, empty otherwise", () => {
   assert.equal(entityIndustry(null), "");
 });
 
-test("entityCategory: the account holder is UBO, other people are Individual", () => {
-  assert.equal(entityCategory({ kind: "personal" }), "UBO");
+test("entityCategory: the account holder is You, other people are Individual", () => {
+  assert.equal(entityCategory({ kind: "personal" }), "You");
   assert.equal(entityCategory({ kind: "person" }), "Individual");
   assert.equal(entityCategory({ kind: "business" }), "Business");
   assert.equal(entityCategory({ kind: "trust" }), "Trust");
@@ -37,8 +37,8 @@ test("entitySubtype prefers the real subtype, skips generic words, falls back", 
   assert.equal(entitySubtype({ kind: "trust", subtype: "Revocable Trust" }), "Revocable Trust");
   assert.equal(entitySubtype({ kind: "person", subtype: "Spouse" }), "Spouse");
   // A generic category word in either column is ignored (never shown as subtype).
-  assert.equal(entitySubtype({ kind: "personal", label: "You · personal" }), "You");
-  assert.equal(entitySubtype({ kind: "personal", label: "You · UBO" }), "You");
+  assert.equal(entitySubtype({ kind: "personal", label: "You · personal" }), "—");
+  assert.equal(entitySubtype({ kind: "personal", label: "You · UBO" }), "—");
   assert.equal(entitySubtype({ kind: "business", subtype: "Company" }), "—");
   // Falls back from subtype to label when subtype is empty.
   assert.equal(entitySubtype({ kind: "business", subtype: null, label: "S Corporation" }), "S Corporation");
@@ -51,8 +51,8 @@ test("entityAvatarIcon picks the glyph by kind", () => {
   assert.equal(entityAvatarIcon({ kind: "person" }), "ent-person");
 });
 
-test("entityMapSub: UBO for the account holder, subtype/role for everyone else", () => {
-  assert.equal(entityMapSub({ kind: "personal", label: "You · personal" }), "You · UBO");
+test("entityMapSub: You for the account holder, subtype/role for everyone else", () => {
+  assert.equal(entityMapSub({ kind: "personal", label: "You · personal" }), "You");
   assert.equal(entityMapSub({ kind: "person", subtype: "Spouse" }), "Spouse");
   assert.equal(entityMapSub({ kind: "business", subtype: "LLC" }), "LLC");
   assert.equal(entityMapSub({ kind: "person", sub: "Business partner" }), "Business partner"); // map-node shape
