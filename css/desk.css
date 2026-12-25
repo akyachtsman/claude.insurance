@@ -51,6 +51,7 @@ body.in-desk .site-footer { display: none; }
 .d-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .d-head h1 { margin-bottom: var(--space-1); }
 .d-head__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.d-panel { display: flex; flex-direction: column; gap: var(--space-4); }
 .d-sub { color: var(--color-text-secondary); }
 .d-lead { font-size: var(--font-lg); max-width: var(--maxw-content); }
 .d-banner { border-radius: var(--radius-md); }
@@ -65,6 +66,11 @@ body.in-desk .site-footer { display: none; }
 .d-frame .table .pill { white-space: nowrap; }
 .d-frame .table th, .d-frame .table td { min-width: 112px; }
 .d-frame .table th:first-child, .d-frame .table td:first-child { min-width: 136px; }
+
+/* The underwriter list in its parts: approved, through a partner, not approved. */
+.d-group + .d-group { margin-top: var(--space-8); }
+.d-group h2 { margin-bottom: var(--space-3); }
+.d-none { color: var(--color-text-secondary); }
 
 /* Counts, which on the coverage board are also its filters. */
 .d-stats { display: grid; gap: var(--space-4); grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -83,7 +89,7 @@ body.in-desk .site-footer { display: none; }
 .d-facts { max-width: 720px; margin: var(--space-2) 0 0; display: grid; gap: var(--space-2); }
 .d-facts > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
 .d-facts dt { color: var(--color-text-secondary); font-size: var(--font-sm); }
-.d-facts dd { margin: 0; }
+.d-facts dd { margin: 0; overflow-wrap: anywhere; }
 .d-bullets { margin: 0; padding-left: var(--space-5); }
 .d-list { list-style: none; margin: 0; padding: 0; }
 .d-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--color-border); }

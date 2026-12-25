@@ -11,10 +11,11 @@ import { RISK_TYPES, US_STATES, traitsFor } from "../../keep/logic/underwriting.
 const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
 
 // `rank` orders matches: someone the broker can bind with today comes first.
+// `group` heads their part of the underwriter list.
 export const NETWORK = {
-  in: { label: "In network", pill: "pill-success", rank: 0, means: "We hold an appointment and can submit directly." },
-  partner: { label: "Through a partner", pill: "pill-info", rank: 1, means: "A partner holds the contract. Submit through them." },
-  none: { label: "No route", pill: "", rank: 2, means: "No appointment and no partner yet." },
+  in: { label: "In network", group: "Approved", pill: "pill-success", rank: 0, means: "We hold an appointment and can submit directly." },
+  partner: { label: "Through a partner", group: "Approved through a partner", pill: "pill-info", rank: 1, means: "A partner holds the contract. Submit through them." },
+  none: { label: "Not approved", group: "Not approved yet", pill: "", rank: 2, means: "No appointment with this company yet, and no partner to go through." },
 };
 export function networkInfo(company) { return own(NETWORK, company && company.network) || NETWORK.none; }
 
@@ -67,6 +68,12 @@ export function filterDirectory(rows, { query = "", network = "", type = "" } = 
     if (!q) return true;
     return [u.name, u.title, u.about, c.name, companyKind(c)].some((s) => String(s || "").toLowerCase().includes(q));
   });
+}
+
+// The list in its parts, approved first. A status nobody recognises counts as
+// not approved, the same as its pill says.
+export function byApproval(rows) {
+  return Object.entries(NETWORK).map(([key, info]) => ({ key, title: info.group, rows: rows.filter((r) => networkInfo(r.company) === info) }));
 }
 
 // "$1,500" / "$2,500,000", the figure a broker reads out to an underwriter.

@@ -94,7 +94,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   Help desk model tier).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons),
-  `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
+  `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
   message, lists the blanks left, and picks who a message to many goes to). `js/keep/logic/decisions.js` says
   how a gap was settled, for both sides.
@@ -106,6 +106,13 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `loadDirectory()`). `content/markets.json` is an invented sample (`sample: true` shows the banner), shown while
   the list is empty. Never put a real
   insurer or underwriter in it: the repo is public.
+- The list shows approved, through a partner and not approved as separate parts (`byApproval`); all three are the
+  company's `network` answer.
+- A page that differs by state passes `deskPage({ states: (code) => content })` and gets the California / Florida switch
+  and one panel at a time (`js/desk/logic/territory.js`: `TERRITORY`, the panel in `?state=` and in `localStorage`
+  `desk.state`). A page about one asset has no switch and follows the asset's own state. Approval is held
+  for each state (`by_state`, read through `approvalIn`). On a database without that column the form asks once for all
+  states (`loadDirectory().perState`).
 
 ## Shared modules
 - `js/supabase.js` — live data client, `@supabase/supabase-js` vendored at

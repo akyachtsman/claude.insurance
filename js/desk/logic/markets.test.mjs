@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ASSET_META } from "../../keep/logic/asset-meta.js";
-import { NETWORK, RISK_TYPES, TRAITS, US_STATES, directoryRows, dollars, filterDirectory, findMarkets, findUnderwriter, networkInfo, traitsFor } from "./markets.js";
+import { NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, directoryRows, dollars, filterDirectory, findMarkets, findUnderwriter, networkInfo, traitsFor } from "./markets.js";
 
 const directory = JSON.parse(readFileSync(new URL("../../../content/markets.json", import.meta.url)));
 const ids = (list) => list.map((m) => m.underwriter.id);
@@ -120,4 +120,10 @@ test("dollars", () => {
   assert.equal(dollars(0), "$0");
   assert.equal(dollars(null), "");
   assert.equal(dollars("abc"), "");
+});
+
+test("the list comes in parts, approved first, and an unknown status is not approved", () => {
+  const row = (id, network) => ({ underwriter: { id }, company: { network } });
+  const parts = byApproval([row("a", "none"), row("b", "in"), row("c", "constructor"), row("d", "partner")]);
+  assert.deepEqual(parts.map((p) => [p.key, p.rows.map((r) => r.underwriter.id)]), [["in", ["b"]], ["partner", ["d"]], ["none", ["a", "c"]]]);
 });

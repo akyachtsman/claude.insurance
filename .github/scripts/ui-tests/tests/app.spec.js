@@ -6866,6 +6866,10 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       const url = new URL(req.url());
       const by = (k) => (url.searchParams.get(k) || '').replace(/^eq\./, '');
       const method = req.method();
+      // Approval by state is a column a later change adds.
+      if (method === 'GET' && url.searchParams.get('select') === 'by_state' && !tables.perState) {
+        return route.fulfill({ status: 400, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '42703', message: 'column desk_companies.by_state does not exist' }) });
+      }
       if (method === 'GET') return answer(list);
       const body = method === 'DELETE' ? null : JSON.parse(req.postData());
       sent.push({ table, method, body });
@@ -7157,6 +7161,13 @@ test('S44: the underwriter list says who is in network, and the finder ranks the
   const rows = page.locator('.d-results tbody tr');
   const all = await rows.count();
   expect(all).toBeGreaterThan(5);
+  // Approved and not approved are both on the page, approved first, each counted.
+  const groups = page.locator('.d-group');
+  expect(await groups.evaluateAll((list) => list.map((g) => g.dataset.group))).toEqual(['in', 'partner', 'none']);
+  for (const g of await groups.all()) {
+    await expect(g.getByRole('heading')).toContainText(`(${await g.locator('tbody tr').count()})`);
+  }
+  await expect(groups.nth(2).locator('tbody .pill').first()).toHaveText('Not approved');
   await page.getByLabel('Network').selectOption('in');
   const inNet = await rows.count();
   expect(inNet).toBeGreaterThan(0);
@@ -7175,8 +7186,12 @@ test('S44: the underwriter list says who is in network, and the finder ranks the
   await page.getByRole('link', { name: 'Find an underwriter' }).click();
   await expect(deskH1(page)).toHaveText('Market finder');
   await expect(page.getByLabel(/Insured value/)).toHaveValue('1,850,000');
+  // The record names no state, so nobody is listed until the broker does.
+  await expect(page.locator('.d-results')).toContainText('Choose the asset\'s state first');
+  await expect(page.locator('.d-match')).toHaveCount(0);
+  await page.getByLabel('State', { exact: true }).selectOption('CA');
   const tags = page.locator('.d-matches .d-match__head .pill');
-  const order = ['In network', 'Through a partner', 'No route'];
+  const order = ['In network', 'Through a partner', 'Not approved'];
   const seen = (await tags.allTextContents()).map((t) => order.indexOf(t));
   expect(seen.length).toBeGreaterThan(1);
   expect(seen, 'in network is not ranked first').toEqual([...seen].sort((a, b) => a - b));
@@ -7230,6 +7245,134 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
     await menu.getByRole('link', { name: 'Pipeline' }).click();
     await expect(deskH1(page)).toHaveText('Pipeline');
   }
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 73 — California and Florida each have their own panel (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S73)
+// arash, 2026-12-25: "completely separate panels for California and Florida."
+// ─────────────────────────────────────────────────────────────────────────────
+test('S73: California and Florida are separate panels on the list and in the finder', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  tables.assets[0].attrs = { uw: { state: 'FL', traits: [] } };
+  const make = (key, name, states) => {
+    const at = { brokerage_id: 'b', updated_at: 'x' };
+    return [{ id: `c-${key}`, name: `${name} Co`, kind: 'insurer', market: 'standard', network: 'none', since: '', partner: '', states, strength: '', ...at },
+      { id: `u-${key}`, company_id: `c-${key}`, name, title: '', email: '', phone: '', about: '', submit: '', needs: [], writes: ['home'], welcomes: [], declines: [], min_value: null, max_value: null, days: null, ...at }];
+  };
+  const list = [make('ca', 'Cal Only', ['CA']), make('fl', 'Flo Only', ['FL']), make('both', 'Both Coasts', ['CA', 'FL']), make('nv', 'Nev Only', ['NV'])];
+  Object.assign(tables, { desk_companies: list.map((r) => r[0]), desk_underwriters: list.map((r) => r[1]) });
+  await seedDesk(page, 'k', { tables });
+  const tab = (name) => page.getByRole('tab', { name });
+  const text = () => page.locator('.d-page').innerText();
+  const only = async (yes, no) => {
+    for (const name of yes) await expect(page.locator('.d-results')).toContainText(name);
+    // Not merely hidden: the other state's names are nowhere in the page.
+    for (const name of no) expect(await page.locator('.d-page').evaluate((n) => n.textContent)).not.toContain(name);
+  };
+
+  await page.goto('./#/desk/underwriters');
+  await expect(tab('California')).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
+  await expect(page).toHaveURL(/underwriters\?state=CA$/);
+  await only(['Cal Only', 'Both Coasts', 'In neither California nor Florida (1)'], ['Flo Only']);
+  expect(await text()).toContain('2 of 2 underwriters in California');
+
+  // The keyboard moves between them, and focus stays on the switch.
+  await tab('California').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Florida')).toBeFocused();
+  await expect(page).toHaveURL(/underwriters\?state=FL$/);
+  await only(['Flo Only', 'Both Coasts'], ['Cal Only']);
+  await expect(page.getByRole('tabpanel')).toHaveCount(1);
+  // A search stays inside its panel.
+  await page.getByRole('searchbox').fill('Cal');
+  await expect(page.locator('.d-results')).toContainText('No underwriters in Florida match');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await only(['Flo Only', 'Both Coasts'], ['Cal Only']);
+
+  // Back from a profile, and the finder, open the panel last used.
+  await page.getByRole('link', { name: 'Flo Only' }).click();
+  await expect(deskH1(page)).toHaveText('Flo Only');
+  await page.locator('.d-back').click();
+  await expect(tab('Florida')).toHaveAttribute('aria-selected', 'true');
+  await page.goto('./#/desk/finder');
+  await expect(tab('Florida')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('State', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.d-match')).toHaveCount(2);
+  await only(['Flo Only', 'Both Coasts', 'to try in Florida'], ['Cal Only']);
+  await tab('California').click();
+  await only(['Cal Only', 'Both Coasts', 'to try in California'], ['Flo Only']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // An asset follows its own state, whichever panel is open, and has no switch.
+  await page.goto('./#/desk/finder?asset=home1');
+  await expect(page.getByLabel('State', { exact: true })).toHaveValue('FL');
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await only(['Flo Only', 'Both Coasts'], ['Cal Only']);
+  // A link names its panel, over the one last used.
+  await page.goto('./#/desk/underwriters?state=FL');
+  await expect(tab('Florida')).toHaveAttribute('aria-selected', 'true');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 74 — A company can be approved in one state and not the other (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S74)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S74: a company approved in California is not shown as approved in Florida', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = { ...deskTables(), perState: true, desk_companies: [], desk_underwriters: [] };
+  const sent = await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk/underwriter/new');
+  const field = (name) => page.getByLabel(name, { exact: true });
+  await field('Company name').fill('Alder Mutual', { timeout: 15_000 });
+  // Each state asks as soon as it is typed, and no other.
+  await expect(page.getByLabel(/^In network/).locator('visible=true')).toHaveCount(0);
+  await field('States').fill('CA, FL');
+  await expect(field('In network in California?')).toBeVisible();
+  await expect(field('In network in Florida?')).toBeVisible();
+  await expect(field('In network in other states?')).toBeHidden();
+  await field('In network in California?').selectOption('in');
+  await field('Since, in California').fill('2024');
+  await field('Name').fill('Una Reed');
+  await page.getByLabel('Home', { exact: true }).check();
+  const save = page.getByRole('button', { name: /^(Add underwriter|Save changes)$/ });
+  await save.click();
+  await expect(field('In network in Florida?'), 'a state is never assumed').toBeFocused();
+  expect(sent).toHaveLength(0);
+  await field('In network in Florida?').selectOption('none');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await save.click();
+
+  const group = (key) => page.locator(`.d-group[data-group="${key}"]`);
+  await expect(group('in')).toContainText('Una Reed', { timeout: 15_000 });
+  expect(tables.desk_companies[0].by_state).toEqual({ CA: { network: 'in', since: '2024', partner: '' }, FL: { network: 'none', since: '', partner: '' } });
+  await page.getByRole('tab', { name: 'Florida' }).click();
+  await expect(group('in')).toContainText('Approved (0)');
+  await expect(group('none')).toContainText('Una Reed');
+
+  // The finder and the profile say the same.
+  await page.goto('./#/desk/finder');
+  await expect(page.locator('.d-match')).toContainText('Not approved');
+  await page.getByRole('tab', { name: 'California' }).click();
+  await expect(page.locator('.d-match')).toContainText('In network');
+  await page.locator('.d-match').getByRole('link').click();
+  await expect(page.locator('#network')).toContainText(/California\s*In network.*Since\s*2024\s*Florida\s*Not approved/s);
+
+  // Saving the person alone does not write the company again.
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await expect(field('In network in California?')).toHaveValue('in');
+  await field('Phone').fill('(555) 010-0199');
+  sent.length = 0;
+  await save.click();
+  await expect(deskH1(page)).toHaveText('Una Reed', { timeout: 15_000 });
+  expect(sent.map((x) => `${x.method} ${x.table}`)).toEqual(['PATCH desk_underwriters']);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -7591,6 +7734,7 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   const rows = page.locator('.d-results tbody tr');
   await expect(rows).toHaveCount(1, { timeout: 15_000 });
   await expect(rows).toContainText(/Una Reed.*Alder Mutual.*Through a partner.*From \$100,000/);
+  await expect(page.locator('.d-group[data-group="in"]'), 'nobody approved is said, not left out').toContainText(/Approved \(0\).*None yet/);
   await expect(page.locator('.d-banner'), 'the sample is gone').toHaveCount(0);
   expect(tables.desk_companies).toHaveLength(1);
   expect(tables.desk_companies[0]).toMatchObject({ states: ['CA', 'NV'], network: 'partner', partner: 'Birch Wholesale' });
@@ -7602,6 +7746,15 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await page.getByRole('link', { name: 'Find an underwriter' }).click();
   await field('State').selectOption('NV');
   await expect(page.locator('.d-match')).toContainText('Una Reed');
+  // With nobody approved, a match is not passed off as ready to send to.
+  const unapproved = page.getByText('None of these companies has approved you yet');
+  await expect(unapproved).toHaveCount(0);
+  tables.desk_companies[0].network = 'none';
+  await page.reload();
+  await field('State').selectOption('NV', { timeout: 15_000 }); // the record has none, so it is asked again
+  await expect(page.locator('.d-match')).toContainText('Not approved');
+  await expect(unapproved).toBeVisible();
+  tables.desk_companies[0].network = 'partner';
 
   // A second person at the same company: said to be shared, and the company is
   // only written when it changed.
@@ -7622,8 +7775,10 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await page.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel('In a wildfire area')).toHaveValue('welcomes');
   await field('Job title').fill('Property underwriter');
+  await field('How to submit').fill('Apply at https://example.com/agents.');
   await save.click();
   await expect(page.locator('.d-sub')).toHaveText('Property underwriter, Alder Mutual', { timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'https://example.com/agents' })).toHaveAttribute('href', 'https://example.com/agents');
   await page.locator('.d-back').click();
   await expect(deskH1(page)).toHaveText('Underwriters');
 

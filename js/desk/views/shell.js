@@ -4,9 +4,10 @@
 // the house components (styles/components.css), so its screens never take the
 // `legacy-screen` class; css/desk.css holds only the frame and layout.
 import { el, mount } from "../../dom.js";
-import { go, previousRoute } from "../../main.js";
+import { go, previousRoute, replaceRoute } from "../../main.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUser, signOut } from "../../supabase.js";
+import { TERRITORY, deskState, setDeskState, withState } from "../logic/territory.js";
 import "../../../styles/components.js"; // sets window.House
 
 const BROKER = ["broker"];
@@ -54,7 +55,10 @@ async function leave() {
 
 // `active` is the menu key; `title` the page's one h1; `back` the list a detail
 // page falls back to when the person did not come from another desk page.
-export function deskPage({ active, title, sub, back, actions = [] }, children) {
+// `states`, on a page that differs by state, is (code) => that state's content:
+// the page gets the California / Florida switch and one panel at a time.
+export function deskPage({ active, title, sub, back, actions = [], states }, children) {
+  const byState = states ? statePanels(states) : null;
   const user = getUser() || { name: "", role: "" };
   const signOutBtn = (cls) => el("button", { class: cls, attrs: { type: "button" }, on: { click: leave } }, [el("span", { text: "Sign out" })]);
 
@@ -85,15 +89,33 @@ export function deskPage({ active, title, sub, back, actions = [] }, children) {
         back ? backControl(back) : null,
         el("div", { class: "d-head" }, [
           el("div", {}, [el("h1", { text: title }), sub ? el("p", { class: "d-sub", text: sub }) : null]),
-          actions.length ? el("div", { class: "d-head__acts" }, actions) : null,
+          byState || actions.length ? el("div", { class: "d-head__acts" }, [byState && byState.tabs, ...actions]) : null,
         ]),
-        ...[].concat(children),
+        ...[].concat(children), ...(byState ? byState.panels : []),
       ]),
     ]),
   ]);
   mount(node, { house: true });
   window.House.init(node);
   return node;
+}
+
+// One tab and one panel a state. Only the open panel has content, so nothing
+// from the other state is on the page, in a search of it, or read out.
+function statePanels(build) {
+  const open = deskState(location.hash);
+  const panels = TERRITORY.map(({ code }) => el("div", { class: "d-panel", attrs: { id: `desk-panel-${code}`, role: "tabpanel", "aria-labelledby": `desk-tab-${code}` } }));
+  const show = (code) => {
+    TERRITORY.forEach((t, i) => panels[i].replaceChildren(...(t.code === code ? [].concat(build(code)).filter(Boolean) : [])));
+    setDeskState(code);
+    replaceRoute(withState(location.hash, code));
+  };
+  const tabs = el("div", { class: "segmented", attrs: { role: "tablist", "aria-label": "Choose a state" } }, TERRITORY.map(({ code, name }) => el("button", {
+    attrs: { type: "button", role: "tab", id: `desk-tab-${code}`, "aria-controls": `desk-panel-${code}`, "aria-selected": String(code === open), "data-state": code }, text: name,
+  })));
+  tabs.addEventListener("house:select", (e) => show(e.detail.tab.dataset.state));
+  show(open);
+  return { tabs, panels };
 }
 
 // ← back to the desk page the person came from, else to the page's own list.
