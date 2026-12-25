@@ -26,32 +26,62 @@ import { outreachNotice } from "./outreach-view.js";
 import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, dateShort, expiryBadge, signOutButton, sortableTable, statTile, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
-export function renderKeepLogin() {
-  const emailInput = el("input", { attrs: { type: "text", value: DEMO_CREDENTIAL.email, autocomplete: "username" } });
-  const pwInput = el("input", { attrs: { type: "password", value: DEMO_CREDENTIAL.password, autocomplete: "current-password" } });
+
+// The two ways in: `#/keep/login` for a client, `#/keep/login/broker` for the
+// brokerage's staff. They are one sign-in; `profiles.role` decides what opens
+// afterwards, never which page the person signed in on.
+const LOGIN_AS = {
+  client: { tag: "The Keep", title: "Welcome back", sub: "Log in to your Keep.", demo: DEMO_CREDENTIAL,
+    demoNote: "“user” — password prefilled.",
+    forgot: `Forgot your password? Contact your broker (${BROKER_NAME}) to reset it.` },
+  // No demo line and nothing prefilled: this card is linked from the public
+  // header, and a staff session reads every client's requests.
+  broker: { tag: "Broker desk", title: "Broker login", sub: "For brokers and underwriters.", demo: { email: "", password: "" },
+    forgot: "Forgot your password? Ask your brokerage administrator to reset it." },
+};
+
+export function renderKeepLogin(audience) {
+  const key = audience === "broker" ? "broker" : "client";
+  const as = LOGIN_AS[key];
+  const emailInput = el("input", { attrs: { type: "text", value: as.demo.email, autocomplete: "username" } });
+  const pwInput = el("input", { attrs: { type: "password", value: as.demo.password, autocomplete: "current-password" } });
   const error = formError();
   const btn = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: "Log in" }), icon("arrow-right", { size: 20 })]);
 
   async function submit() {
     error.textContent = "";
     const done = setButtonBusy(btn, "Signing in…");
+    // Switching cards mid sign-in would land the person in the account they
+    // had just turned away from.
+    ways.inert = true;
     const res = await signIn(emailInput.value.trim(), pwInput.value);
     if (res.ok) { go("#/keep"); return; }
     error.textContent = res.error || "Could not sign in. Check your email and password.";
+    ways.inert = false;
     done();
   }
 
+  const way = (label, href, k) => el("a", {
+    class: `k-seg__btn${k === key ? " is-on" : ""}`,
+    attrs: k === key ? { href, "aria-current": "page" } : { href },
+  }, [el("span", { text: label })]);
+
+  const ways = el("nav", { class: "k-seg k-authseg", attrs: { "aria-label": "Log in as" } }, [
+    way("Client", "#/keep/login", "client"), way("Broker", "#/keep/login/broker", "broker"),
+  ]);
+
   const form = el("form", { class: "k-authcard" }, [
-    el("div", { class: "k-bigshield" }, [icon("shield", { size: 34 })]),
-    el("div", { class: "k-abrand" }, [el("span", { text: "Harborline" }), el("span", { class: "k-tag", text: "The Keep" })]),
-    el("h1", { class: "k-atitle", text: "Welcome back" }),
-    el("p", { class: "k-asub", text: "Log in to your Keep." }),
+    el("div", { class: "k-bigshield" }, [icon(key === "broker" ? "briefcase" : "shield", { size: 34 })]),
+    el("div", { class: "k-abrand" }, [el("span", { text: "Harborline" }), el("span", { class: "k-tag", text: as.tag })]),
+    ways,
+    el("h1", { class: "k-atitle", text: as.title }),
+    el("p", { class: "k-asub", text: as.sub }),
     field("Username", emailInput),
     field("Password", pwInput),
     btn,
     error,
-    el("p", { class: "k-ameta" }, [el("b", { text: "Demo logins: " }), el("span", { text: "“user” (client) · “broker” (broker) · “underwriter” (underwriter) — same password (prefilled)." })]),
-    el("p", { class: "k-ameta", text: `Forgot your password? Contact your broker (${BROKER_NAME}) to reset it.` }),
+    as.demoNote ? el("p", { class: "k-ameta" }, [el("b", { text: "Demo login: " }), el("span", { text: as.demoNote })]) : null,
+    el("p", { class: "k-ameta", text: as.forgot }),
     // "private to you" dropped: feature 003 sends a digest of the signed-in
     // client's records to Anthropic when they use the Help desk, so an absolute
     // privacy claim on the way in is one the product no longer keeps. The Security
