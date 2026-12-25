@@ -155,30 +155,35 @@ function deductibleFor(policy, event, limit, loss) {
   const row = [...(event.deductible || []), ...plain].map((re) => (policy.deductibles || []).find(([label]) => re.test(about(label)))).find(Boolean);
   if (!row) return null;
   const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
-  const least = /minimum|\bmin\b|at least|greater|higher|not less/i.test(text), most = /maximum|\bmax\b|at most|up to|lesser|lower|not more/i.test(text);
-  const ofAmount = /%\s*of\s*\$/.test(text), either = /\bor\b/i.test(text);
-  // Read only in simple forms: one percentage and one amount at most, not added up.
-  // "2% ($10,000), minimum $15,000" and "2% plus $1,000" are not worked out here.
+  const known = (amount) => ({ amount, text }), unknown = known(null), has = (re) => re.test(text);
+  if (NOT_COVERED.test(text)) return known(0);
+  // Only simple forms are read: one amount and one percentage at most, not added up.
+  // Any other wording is unknown, never guessed.
   const count = (re) => (text.match(re) || []).length;
-  if (count(/\$/g) > 1 || count(/%/g) > 1 || (pct && /\bplus\b|\+|\band\b|in addition/i.test(text))) return { amount: null, text };
-  // Beside a percentage, an amount counts only where it is written as what that works
-  // out to, "2% ($18,400)", or as one of the bounds below.
-  const worksOut = /%[^$%]*[(=:]\s*\$|\$[^$%]*\([^$%]*%/.test(text);
-  if (pct && dollars != null && !worksOut && !(least || most || ofAmount || either)) return { amount: null, text };
-  if (dollars != null && !(pct && (least || most || ofAmount || either))) return { amount: dollars, text };
-  if (NOT_COVERED.test(text)) return { amount: 0, text };
+  if (count(/\$/g) > 1 || count(/%/g) > 1) return unknown;
+  if (!pct) return known(dollars);
+  if (has(/\bplus\b|\+|\band\b|in addition/i)) return unknown;
+
+  // What it is a percentage of: the loss, the building, or an amount written after
+  // "of". Anything else it names, such as "10% of personal property", is not known.
   const building = (policy.coverages || []).find((c) => DWELLING.test(c.label || "") && firstAmount(c.limit));
-  // The percentage is of what the text names. Anything but the loss or the building,
-  // such as "10% of personal property", is not worked out.
   const words = (text.toLowerCase().match(/[a-z]+/g) || []).filter((w) => !PERCENT_WORDS.includes(w));
-  const ofLoss = words.length > 0 && words.every((w) => ["loss", "losses", "claim"].includes(w));
-  const ofBuilding = words.every((w) => [...BUILDING_WORDS, "replacement", "cost"].includes(w));
-  const base = ofAmount ? dollars : ofLoss ? loss : !ofBuilding ? null : building ? firstAmount(building.limit) : words.length ? null : limit;
-  const share = pct && base != null ? Math.round((base * Number(pct[1])) / 100) : null;
-  if (!least && !most && !(either && dollars != null)) return { amount: share, text };
-  // One bound is applied. Two, one with no amount, or "2% or $1,000" are not guessed.
-  if (share == null || dollars == null || ofAmount || least === most) return { amount: null, text };
-  return { amount: least ? Math.max(share, dollars) : Math.min(share, dollars), text };
+  const only = (list) => words.every((w) => list.includes(w));
+  const ofAmount = has(/%\s*of\s*\$/);
+  const base = ofAmount ? dollars : words.length && only(["loss", "losses", "claim"]) ? loss
+    : !only([...BUILDING_WORDS, "replacement", "cost"]) ? null
+      : building ? firstAmount(building.limit) : words.length ? null : limit;
+  const share = base == null ? null : Math.round((base * Number(pct[1])) / 100);
+  const least = has(/minimum|\bmin\b|at least|greater|higher|not less/i), most = has(/maximum|\bmax\b|at most|up to|lesser|lower|not more/i);
+  const bounded = least || most || has(/\bor\b/i);
+  if (dollars == null || ofAmount) return bounded ? unknown : known(share);
+  if (bounded) return share == null || least === most ? unknown : known(least ? Math.max(share, dollars) : Math.min(share, dollars));
+  // "$10,000 (2% of dwelling)" says what it works out to. So does "2% ($18,400)", but
+  // the amount in "2% of dwelling ($500,000)" is what the percentage is of.
+  if (has(/\$[^$%]*\([^$%]*%/)) return known(dollars);
+  if (!has(/%[^$%]*[(=:]\s*\$/)) return unknown;
+  if (share != null && (dollars === share || dollars === base)) return known(share);
+  return has(/%\s*of\b/i) || words.length ? unknown : known(dollars);
 }
 
 // The policy's row for this event, in the order the event asks. One that carries
