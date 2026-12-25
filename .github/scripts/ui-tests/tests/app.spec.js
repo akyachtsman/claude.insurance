@@ -6846,6 +6846,13 @@ test('S44: the underwriter list says who is in network, and the finder ranks the
   const rows = page.locator('.d-results tbody tr');
   const all = await rows.count();
   expect(all).toBeGreaterThan(5);
+  // Approved and not approved are both on the page, approved first, each counted.
+  const groups = page.locator('.d-group');
+  expect(await groups.evaluateAll((list) => list.map((g) => g.dataset.group))).toEqual(['in', 'partner', 'none']);
+  for (const g of await groups.all()) {
+    await expect(g.getByRole('heading')).toContainText(`(${await g.locator('tbody tr').count()})`);
+  }
+  await expect(groups.nth(2).locator('tbody .pill').first()).toHaveText('Not approved');
   await page.getByLabel('Network').selectOption('in');
   const inNet = await rows.count();
   expect(inNet).toBeGreaterThan(0);
@@ -6865,7 +6872,7 @@ test('S44: the underwriter list says who is in network, and the finder ranks the
   await expect(deskH1(page)).toHaveText('Market finder');
   await expect(page.getByLabel(/Insured value/)).toHaveValue('1,850,000');
   const tags = page.locator('.d-matches .d-match__head .pill');
-  const order = ['In network', 'Through a partner', 'No route'];
+  const order = ['In network', 'Through a partner', 'Not approved'];
   const seen = (await tags.allTextContents()).map((t) => order.indexOf(t));
   expect(seen.length).toBeGreaterThan(1);
   expect(seen, 'in network is not ranked first').toEqual([...seen].sort((a, b) => a - b));
@@ -7280,6 +7287,7 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   const rows = page.locator('.d-results tbody tr');
   await expect(rows).toHaveCount(1, { timeout: 15_000 });
   await expect(rows).toContainText(/Una Reed.*Alder Mutual.*Through a partner.*From \$100,000/);
+  await expect(page.locator('.d-group[data-group="in"]'), 'nobody approved is said, not left out').toContainText(/Approved \(0\).*None yet/);
   await expect(page.locator('.d-banner'), 'the sample is gone').toHaveCount(0);
   expect(tables.desk_companies).toHaveLength(1);
   expect(tables.desk_companies[0]).toMatchObject({ states: ['CA', 'NV'], network: 'partner', partner: 'Birch Wholesale' });
@@ -7291,6 +7299,14 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await page.getByRole('link', { name: 'Find an underwriter' }).click();
   await field('State').selectOption('NV');
   await expect(page.locator('.d-match')).toContainText('Una Reed');
+  // With nobody approved, a match is not passed off as ready to send to.
+  const unapproved = page.getByText('None of these companies has approved you yet');
+  await expect(unapproved).toHaveCount(0);
+  tables.desk_companies[0].network = 'none';
+  await page.reload();
+  await expect(page.locator('.d-match')).toContainText('Not approved', { timeout: 15_000 });
+  await expect(unapproved).toBeVisible();
+  tables.desk_companies[0].network = 'partner';
 
   // A second person at the same company: said to be shared, and the company is
   // only written when it changed.
@@ -7311,8 +7327,10 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await page.getByRole('link', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel('In a wildfire area')).toHaveValue('welcomes');
   await field('Job title').fill('Property underwriter');
+  await field('How to submit').fill('Apply at https://example.com/agents.');
   await save.click();
   await expect(page.locator('.d-sub')).toHaveText('Property underwriter, Alder Mutual', { timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'https://example.com/agents' })).toHaveAttribute('href', 'https://example.com/agents');
   await page.locator('.d-back').click();
   await expect(deskH1(page)).toHaveText('Underwriters');
 

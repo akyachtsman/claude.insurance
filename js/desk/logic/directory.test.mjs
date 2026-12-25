@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { companyFrom, companyRow, readStates, traitChoices, traitsForTypes, underwriterFrom, underwriterRow } from "./directory.js";
+import { companyFrom, companyRow, linkParts, readStates, traitChoices, traitsForTypes, underwriterFrom, underwriterRow } from "./directory.js";
 import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES, TRAITS, findMarkets, valueRange } from "./markets.js";
 
 const company = { name: " Alpha  Mutual ", kind: "insurer", market: "standard", network: "in", since: "2020", partner: "left over", states: "ca, Nevada; CA", strength: "A" };
@@ -11,6 +11,14 @@ const person = { name: "Una Reed", title: "", email: "", phone: "", about: "", s
 test("a company as typed becomes a row", () => {
   assert.deepEqual(companyRow(company), { ok: true, row: { name: "Alpha Mutual", partner: "", states: ["CA", "NV"], kind: "insurer", market: "standard", network: "in", since: "2020", strength: "A" } });
   assert.equal(companyRow({ ...company, network: "none" }).row.since, "", "no route has no start");
+});
+
+test("web addresses in a note become links, and nothing else does", () => {
+  assert.deepEqual(linkParts("Apply at https://example.com/agents. Then call."), [
+    { text: "Apply at " }, { text: "https://example.com/agents", href: "https://example.com/agents" }, { text: ". Then call." }]);
+  const plain = "Ask javascript:alert(1), http://example.com or https://";
+  assert.deepEqual(linkParts(plain), [{ text: plain }]);
+  assert.deepEqual(linkParts(null), []);
 });
 
 test("a company that would mislead the finder is refused, field by field", () => {

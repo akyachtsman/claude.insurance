@@ -27,6 +27,21 @@ export function traitChoices(key) {
 const line = (v) => String(v || "").trim().replace(/\s+/g, " ");
 const text = (v) => String(v || "").trim();
 
+// A broker's note cut into plain text and web addresses, so a page can link the
+// addresses. Only https counts, and the full stop after one is not part of it.
+export function linkParts(note) {
+  const parts = [], s = String(note || "");
+  let from = 0;
+  for (const m of s.matchAll(/https:\/\/[a-z0-9][^\s<>"]*/gi)) {
+    const href = m[0].replace(/[.,;:!?)\]'’”]+$/, "");
+    if (m.index > from) parts.push({ text: s.slice(from, m.index) });
+    parts.push({ text: href, href });
+    from = m.index + href.length;
+  }
+  if (from < s.length) parts.push({ text: s.slice(from) });
+  return parts;
+}
+
 export function readStates(typed) {
   const parts = String(typed || "").split(/[,;\n]+/).map((s) => line(s)).filter(Boolean);
   const states = [], unknown = [];
