@@ -12,6 +12,7 @@ import { policyKind, policyPresentation } from "./policies.js";
 // say so (an auto policy may be liability only), `line` or `label` must also
 // match the policy's own words. `denied` names the row that, marked not carried,
 // takes the cover off a line that would otherwise prove it (default: `label`).
+// `parts` are covers that count only together: turning one down is enough.
 // `wide` covers follow the person or company, so a policy on another asset of the
 // same entity counts too.
 const PROOF = {
@@ -23,7 +24,7 @@ const PROOF = {
   "commercial-umbrella": { keys: ["umbrella"], wide: true },
   "water-backup": { keys: ["home", "condo"], label: /water back|sewer|sump/i },
   "auto-liability": { keys: ["auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i },
-  "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i },
+  "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i, parts: [/^(?!.*other than collision).*collision/i, /comprehensive|other than collision/i] },
   "watercraft-hull": { keys: ["watercraft"], label: /hull|physical|agreed value/i },
   "watercraft-liability": { keys: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i },
   "valuables-floater": { keys: ["valuables"] },
@@ -43,9 +44,11 @@ const TAKES_AWAY = /exclu|declin|reject|waive|not cover/i;
 // Does the policy say, in so many words, that it does not carry this cover? A row
 // that does carry it wins over one that does not.
 function denies(policy, rule) {
-  const words = rule.denied || rule.label;
-  const about = words ? (policy.coverages || []).filter((c) => c && words.test(c.label || "")) : [];
-  return about.length > 0 && about.every((c) => NOT_COVERED.test(c.limit || ""));
+  const allTurnedDown = (words) => {
+    const about = (policy.coverages || []).filter((c) => c && words.test(c.label || ""));
+    return about.length > 0 && about.every((c) => NOT_COVERED.test(c.limit || ""));
+  };
+  return [rule.denied || rule.label, ...(rule.parts || [])].filter(Boolean).some(allTurnedDown);
 }
 
 function shows(policy, rule) {

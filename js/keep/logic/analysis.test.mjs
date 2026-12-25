@@ -207,3 +207,12 @@ test("a policy that says it does not carry a cover never proves it, held list or
   const bop = { type: "business", held: [], policies: [live("Business owner's policy (BOP)", { coverages: [row("General liability", "Excluded")] })] };
   assert.equal(statusOf(bop, "general-liability").status, "gap");
 });
+
+test("collision without comprehensive, or the reverse, is not both", () => {
+  const car = (collision, comprehensive, name = "Comprehensive") => ({ type: "auto", held: [], policies: [live("Personal auto", { coverages: [
+    { label: "Collision", limit: collision }, { label: name, limit: comprehensive }] })] });
+  assert.equal(statusOf(car("ACV", "Not carried"), "auto-physical").status, "gap");
+  assert.equal(statusOf(car("Declined", "ACV"), "auto-physical").status, "gap");
+  assert.equal(statusOf(car("ACV", "None", "Other than collision"), "auto-physical").status, "gap");
+  assert.equal(statusOf(car("ACV", "ACV"), "auto-physical").status, "in-place");
+});
