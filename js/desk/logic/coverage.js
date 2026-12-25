@@ -10,9 +10,15 @@ export const RENEWAL_WINDOW = 60;
 
 const stageIndex = (status) => REQUEST_STAGES.findIndex((s) => s.key === status);
 
+// The requests about an asset. Its owner's only: the database does not check that
+// a request names an asset its sender owns.
+export function requestsFor(asset, entity, requests) {
+  return requests.filter((r) => r.assetId === asset.id && Boolean(entity) && r.owner === entity.owner);
+}
+
 // The asset's stage is the furthest any of its open requests has reached.
-function openWork(asset, requests) {
-  return requests.filter((r) => r.assetId === asset.id && isPending(r.status))
+function openWork(asset, entity, requests) {
+  return requestsFor(asset, entity, requests).filter((r) => isPending(r.status))
     .sort((a, b) => stageIndex(b.status) - stageIndex(a.status))[0] || null;
 }
 
@@ -40,7 +46,7 @@ export function coverageRow({ asset, entity, client, requests = [], settings }) 
   const status = assetStatus(asset, settings, around);
   const { mustHave, recommended } = analyzeAsset(asset, settings, around);
   const { days, ended } = renewal(asset.policies || []);
-  const work = openWork(asset, requests);
+  const work = openWork(asset, entity, requests);
   const insurers = [...new Set((asset.policies || []).filter(carries).map((p) => p.carrier).filter(Boolean))];
   const row = {
     asset, entity: entity || null, client: client || null,

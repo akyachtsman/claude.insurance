@@ -142,6 +142,10 @@ export async function renderKeepAsset(params, id) {
     ]),
   ];
 
+  sections.push(el("div", { class: "k-shop__cta" }, [
+    el("a", { class: "btn", attrs: { href: `#/keep/shop/${asset.id}` } }, [icon("search", { size: 18 }), el("span", { text: "Shop this asset" })]),
+    el("span", { class: "k-pactions__hint", text: "Have your broker find the right insurer for it." }),
+  ]));
   sections.push(policiesSection(asset));
 
   const depSec = depreciationSection(asset);

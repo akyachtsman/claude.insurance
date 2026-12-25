@@ -388,7 +388,7 @@ async function loadTree(knownUser) {
   // (supabase/proposed/), it is simply not there: nothing shared, not a failure.
   if (STAFF.includes(profile.role)) {
     polRes = await allRows(() => supabase.from("desk_policies").select("*").order("renewal_date").order("id"));
-    if (polRes.error && ["PGRST205", "42P01"].includes(polRes.error.code)) polRes = { data: [], error: null };
+    if (notShared(polRes.error)) polRes = { data: [], error: null };
     if (polRes.error) console.warn("loadTree: desk_policies query failed —", polRes.error.message);
   }
   const entityRows = entRes.data || [];
@@ -512,10 +512,14 @@ export function getUser() { return cache ? cache.user : null; }
 const STAFF = ["broker", "underwriter"];
 export function isStaff() { return STAFF.includes(getUser()?.role); }
 
-// The clients this login may see, by name. Row policies decide who they are:
-// until brokers are given read access, the answer is an empty list.
+// A view a staff login reads through that supabase/proposed/ has not created
+// yet: nothing is shared, which is not a failure.
+const notShared = (error) => Boolean(error) && ["PGRST205", "42P01"].includes(error.code);
+
+// The clients this login may see, by name. The view decides who they are.
 export async function loadClients() {
-  const { data, error } = await allRows(() => supabase.from("profiles").select("id, full_name").eq("role", "client").order("full_name").order("id"));
+  const { data, error } = await allRows(() => supabase.from("desk_clients").select("id, full_name").order("full_name").order("id"));
+  if (notShared(error)) return { ok: true, clients: [] };
   if (error) { console.warn("loadClients failed —", error.message); return { ok: false, clients: [] }; }
   return { ok: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client" })) };
 }
@@ -700,6 +704,26 @@ export async function addAsset({ entityId, type, name, meta, value }) {
   if (error) return { ok: false, error: error.message };
   invalidate();
   return { ok: true, id: data.id };
+}
+
+// Replace an asset's `attrs`. `change` builds the new value from the row as it is
+// now, not from the copy this page loaded, which can be hours old: the whole
+// column is written, so building on an old copy would undo what was saved since.
+// An update that matches no row is a failure, not a save.
+export async function saveAssetAttrs(assetId, change) {
+  const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
+  if (read.error || !read.data) {
+    if (read.error) console.warn("saveAssetAttrs read failed —", read.error.message);
+    return { ok: false };
+  }
+  const attrs = change(read.data.attrs || {});
+  const { data, error } = await supabase.from("assets").update({ attrs }).eq("id", assetId).select("id");
+  if (error || !(data || []).length) {
+    if (error) console.warn("saveAssetAttrs failed —", error.message);
+    return { ok: false };
+  }
+  invalidate();
+  return { ok: true, attrs };
 }
 
 // ── Policy enhancement requests ──────────────────────────────────────────────

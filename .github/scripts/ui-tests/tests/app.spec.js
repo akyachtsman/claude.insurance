@@ -5785,7 +5785,12 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
     const table = (req.url().match(/\/rest\/v1\/([A-Za-z_]+)/) || [])[1];
     const answer = (body) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (req.method() === 'OPTIONS') return route.fallback();
-    if (table === 'profiles' && /role=eq\.client/.test(req.url())) return answer(shared ? DESK_CLIENTS : []);
+    // Neither view exists until the access change is applied: PostgREST says 404.
+    const missing = (name) => route.fulfill({
+      status: 404, headers: { ...CORS, 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` }),
+    });
+    if (table === 'desk_clients') return shared ? answer(DESK_CLIENTS) : missing(table);
     if (table === 'enhancement_requests' && req.method() === 'PATCH') {
       const id = (req.url().match(/id=eq\.([\w-]+)/) || [])[1];
       const from = (req.url().match(/status=eq\.(\w+)/) || [])[1];
@@ -5801,10 +5806,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
     // loan number, which a database that has not been given it answers as 404.
     if (table === 'policies') return answer([]);
     if (table === 'desk_policies') {
-      return shared ? answer(tables.policies) : route.fulfill({
-        status: 404, headers: { ...CORS, 'content-type': 'application/json' },
-        body: JSON.stringify({ code: 'PGRST205', message: "Could not find the table 'public.desk_policies' in the schema cache" }),
-      });
+      return shared ? answer(tables.policies) : missing(table);
     }
     if (['entities', 'assets'].includes(table)) return answer(shared ? tables[table] : []);
     return route.fallback();
@@ -6012,12 +6014,12 @@ test('S43: a broker moves a request through underwriting, and a refused move is 
   await expect(col('New').locator('.d-req')).toHaveCount(2, { timeout: 15_000 });
   let reads = 0, free;
   const held = new Promise((r) => { free = r; });
-  await page.route(/\/rest\/v1\/profiles\?.*role=eq\.client/, async (route) => { if (++reads === 1) await held; await route.fallback(); });
+  await page.route(/\/rest\/v1\/desk_clients/, async (route) => { if (++reads === 1) await held; await route.fallback(); });
   await page.locator('[data-request="r-one"]').getByRole('button', { name: 'Start work' }).click();
   await expect.poll(() => reads).toBe(1);
   await page.locator('[data-request="r-two"]').getByRole('button', { name: 'Start work' }).click();
   await expect(col('New').locator('.d-req')).toHaveCount(0);
-  const late1 = page.waitForResponse(/role=eq\.client/);
+  const late1 = page.waitForResponse(/desk_clients/);
   free();
   await late1;
   await page.waitForTimeout(300);
@@ -6117,5 +6119,122 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
     await menu.getByRole('link', { name: 'Pipeline' }).click();
     await expect(deskH1(page)).toHaveText('Pipeline');
   }
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 46 — Shop this asset (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S46)
+// The client answers what underwriters ask, the answers land on the asset, and
+// the broker's asset page and market finder start from them.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S46: a client shops an asset, and the broker gets the answers', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  tables.assets[0].attrs = {};
+  tables.enhancement_requests = [];
+  await seedKeepSession(page, 'a');
+  let refuse = true, requestsDown = true;
+  const saved = [], asked = [];
+  await page.route(REST_RE, async (route) => {
+    const req = route.request();
+    const table = (req.url().match(/\/rest\/v1\/([A-Za-z_]+)/) || [])[1];
+    const answer = (body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (req.method() === 'OPTIONS') return route.fallback();
+    if (table === 'assets' && req.method() === 'PATCH') {
+      if (refuse) return answer({ message: 'down' }, 500);
+      const body = JSON.parse(req.postData());
+      saved.push(body);
+      Object.assign(tables.assets[0], body);
+      return answer([{ id: 'home1' }]);
+    }
+    if (table === 'enhancement_requests' && req.method() === 'POST') {
+      const body = JSON.parse(req.postData());
+      asked.push(body);
+      const row = { id: 'r-shop', status: 'requested', created_at: `${dayOffset(0)}T00:00:00Z`, ...body };
+      tables.enhancement_requests.push(row);
+      return answer(/pgrst\.object/.test(req.headers().accept || '') ? row : [row], 201);
+    }
+    if (table === 'enhancement_requests' && requestsDown) return answer({ message: 'down' }, 500);
+    if (tables[table]) return answer(table === 'entities' ? [tables.entities[0]] : table === 'assets' ? [tables.assets[0]] : tables[table]);
+    return route.fallback();
+  });
+  await page.route(/\/functions\/v1\//, (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' }));
+
+  await page.goto('./#/keep/asset/home1');
+  await page.getByRole('link', { name: 'Shop this asset' }).click();
+  await expect(page.locator('.k-h1')).toHaveText('Shop this asset', { timeout: 15_000 });
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const send = page.getByRole('button', { name: 'Send to my broker' });
+
+  // Requests that cannot be read: one may already be open, so no Send.
+  await expect(page.locator('.k-shop__asked')).toContainText('could not check');
+  await expect(send).toHaveCount(0);
+  requestsDown = false;
+  await page.reload();
+  await expect(send).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.k-shop__asked')).toHaveCount(0);
+
+  // A wrong answer is said beside its own field, and nothing is sent.
+  await field('Year built').fill('98');
+  await send.click();
+  await expect(page.locator('.field').filter({ has: field('Year built') })).toContainText('four-digit year');
+  await expect(field('Year built')).toBeFocused();
+  // A save the server refuses keeps the answers on screen.
+  await field('Year built').fill('1998');
+  await field('State').selectOption('CA');
+  await field('In a high-risk flood zone').selectOption('Yes');
+  await page.getByLabel('In a wildfire area').check();
+  await page.getByLabel('Anything else your broker should know').fill('Closing in May.');
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('That was not saved');
+  await expect(field('Year built')).toHaveValue('1998');
+  expect(asked).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  refuse = false;
+  // Saved by someone else while this page was open; the client's save keeps it.
+  tables.assets[0].attrs = { mortgage: 'kept' };
+  await send.click();
+  await expect(page.locator('.k-reqcard__subj')).toHaveText('Shop for cover: Lake house', { timeout: 15_000 });
+  expect(saved).toEqual([{ attrs: { mortgage: 'kept', floodZone: true, uw: { state: 'CA', built: 1998, traits: ['wildfire'] } } }]);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatchObject({ asset_id: 'home1', entity_id: 'e1', subject: 'Shop for cover: Lake house' });
+  // The request carries the answers itself: staff cannot read the asset until
+  // their brokerage has access to it.
+  expect(asked[0].message).toMatch(/State: California[\s\S]*Year built: 1998[\s\S]*wildfire[\s\S]*Closing in May\./);
+
+  // Going back shows the answers, and does not invite a second request.
+  await page.goto('./#/keep/shop/home1');
+  await expect(page.locator('.k-shop__asked')).toContainText('already working on this', { timeout: 15_000 });
+  await expect(send).toHaveCount(0);
+  await expect(field('State')).toHaveValue('CA');
+  await expect(page.getByLabel('In a wildfire area')).toBeChecked();
+
+  // The broker's side of the same rows.
+  const broker = await page.context().newPage();
+  broker.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedDesk(broker, 'k', { tables });
+  await broker.clock.install();
+  await broker.goto('./#/desk/asset/home1');
+  await expect(broker.locator('.d-page')).toContainText(/State\s*California/, { timeout: 15_000 });
+  await expect(broker.locator('.d-page')).toContainText('Shop for cover: Lake house');
+  await broker.getByRole('link', { name: 'Find an underwriter' }).click();
+  await expect(broker.getByLabel('State')).toHaveValue('CA');
+  await expect(broker.getByLabel('In a wildfire area')).toBeChecked();
+  // What the broker tries in the form stays, until the client's answers change.
+  await broker.getByLabel('State').selectOption('TX');
+  await broker.goBack();
+  await broker.getByRole('link', { name: 'Find an underwriter' }).click();
+  await expect(broker.getByLabel('State')).toHaveValue('TX');
+  tables.assets[0].attrs = { uw: { state: 'NV', traits: ['coastal'] } };
+  await broker.goBack();
+  await expect(broker.getByRole('link', { name: 'Find an underwriter' })).toBeVisible();
+  await broker.clock.fastForward(61_000);
+  await broker.getByRole('link', { name: 'Find an underwriter' }).click();
+  await expect(broker.getByLabel('State')).toHaveValue('NV');
+  await expect(broker.getByLabel('In a wildfire area')).not.toBeChecked();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

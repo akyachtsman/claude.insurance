@@ -1,0 +1,114 @@
+// keep/views/shop-view.js — "Shop this asset" (#/keep/shop/:id): the client fills
+// in what underwriters will ask and sends the broker to find the right insurer.
+// The answers are saved on the asset (logic/underwriting.js), so the broker's
+// asset page and market finder start from them.
+import { el, mount } from "../../dom.js";
+import { go } from "../../main.js";
+import { addEnhancementRequest, findAsset, loadRequests, notifyEnhancement, saveAssetAttrs } from "../../supabase.js";
+import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
+import { backLink, cic, page, renderGuard } from "./shell.js";
+
+const PLACEHOLDER = { year: "1998", number: "1,200" };
+
+function control(f, value) {
+  const id = `shop-${f.key}`;
+  const options = f.kind === "state" ? US_STATES : f.kind === "choice" ? f.options.map((o) => [o, o]) : null;
+  const input = options
+    ? el("select", { class: "input", attrs: { id } }, [["", "Not sure"], ...options].map(([v, t]) => el("option", { attrs: { value: v }, text: t })))
+    : el("input", { class: "input", attrs: { id, type: "text", inputmode: "numeric", placeholder: PLACEHOLDER[f.kind], autocomplete: "off" } });
+  input.value = value;
+  return { key: f.key, input, node: el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: id }, text: f.label }), input]) };
+}
+
+export async function renderKeepShop(id) {
+  const found = findAsset(id);
+  if (!found) return go("#/keep/assets");
+  const { asset, entity } = found;
+  const current = renderGuard();
+  const { ok: checked, requests } = await loadRequests();
+  if (!current()) return;
+  const asked = openShopRequest(asset, requests);
+
+  const before = answersOf(asset);
+  const { values, traits } = before;
+  const controls = fieldsFor(asset.type).map((f) => control(f, values[f.key]));
+  const boxes = traitsFor(asset.type).map((k) => {
+    const box = el("input", { class: "checkbox", attrs: { type: "checkbox", value: k } });
+    box.checked = traits.includes(k);
+    return { box, node: el("label", { class: "k-shop__check" }, [box, el("span", { text: TRAIT_ASKS[k] })]) };
+  });
+  const note = el("textarea", { class: "input", attrs: { id: "shop-note", rows: "4", maxlength: "3000", placeholder: "When you need cover from, or what matters most to you" } });
+
+  const save = el("button", { class: asked || !checked ? "btn btn-primary" : "btn", attrs: { type: "button" }, text: asked || !checked ? "Save changes" : "Save without sending" });
+  // Not offered when the requests could not be read: one may already be open.
+  const send = asked || !checked ? null : el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Send to my broker" });
+  const buttons = el("div", { class: "k-shop__acts" }, [send, save]);
+
+  // Saves the answers and returns the asset as saved; null when something needs
+  // fixing or the save failed.
+  async function keep() {
+    for (const c of controls) window.House.message(c.input, "");
+    window.House.message(save, "");
+    const answers = { values: Object.fromEntries(controls.map((c) => [c.key, c.input.value])), traits: boxes.filter((b) => b.box.checked).map((b) => b.box.value) };
+    const next = attrsWith(asset, answers);
+    if (!next.ok) {
+      const wrong = controls.filter((c) => next.errors[c.key]);
+      for (const c of wrong) window.House.message(c.input, next.errors[c.key], { after: c.input });
+      wrong[0].input.focus();
+      return null;
+    }
+    const saved = await saveAssetAttrs(id, (attrs) => {
+      const now = { ...asset, attrs };
+      return attrsWith(now, mergeForm(now, before, answers)).attrs;
+    });
+    if (saved.ok) return { ...asset, attrs: saved.attrs };
+    window.House.message(save, "That was not saved. Check your connection and try again.", { after: buttons });
+    return null;
+  }
+
+  save.addEventListener("click", async () => {
+    const done = window.House.busy(save, "Saving…");
+    if (await keep()) { window.House.toast("Details saved."); go(`#/keep/asset/${id}`); } else done();
+  });
+
+  const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [
+    el("div", { class: "k-shop__fields" }, controls.map((c) => c.node)),
+    boxes.length ? el("fieldset", { class: "k-shop__set" }, [el("legend", { class: "label", text: "Tick what applies" }), ...boxes.map((b) => b.node)]) : null,
+    send ? el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "shop-note" }, text: "Anything else your broker should know" }), note]) : null,
+    buttons,
+  ]);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!send) { save.click(); return; }
+    const done = window.House.busy(send, "Sending…");
+    const saved = await keep();
+    if (!saved) { done(); return; }
+    // Asked again: another tab may have sent it since this page opened.
+    const now = await loadRequests();
+    if (openShopRequest(asset, now.requests)) { window.House.toast("Your broker already has this request."); go("#/keep/requests"); return; }
+    const res = now.ok ? await addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, 300) }) : now;
+    if (!res.ok) {
+      done();
+      window.House.message(send, "Your details are saved, but the request was not sent. Try again.", { after: buttons });
+      return;
+    }
+    await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
+    window.House.toast("Sent to your broker.");
+    go("#/keep/requests");
+  });
+
+  const view = page("list", [
+    backLink(`#/keep/asset/${id}`, asset.name),
+    el("div", { class: "k-shop__head" }, [cic(asset), el("div", {}, [
+      el("h1", { class: "k-h1", text: "Shop this asset" }),
+      el("p", { class: "k-sub", text: `${asset.name}. Answer what you can; your broker uses it to find the right insurer.` }),
+    ])]),
+    asked ? el("p", { class: "banner k-shop__asked" }, [
+      el("span", { text: "Your broker is already working on this. If you change an answer here, let them know. " }),
+      el("a", { attrs: { href: "#/keep/requests" }, text: "See its status" }),
+    ]) : checked ? null : el("p", { class: "banner k-shop__asked", text: "We could not check whether you have already sent this, so sending is off. Reload the page to try again. You can still save your answers." }),
+    form,
+  ], { read: true });
+  mount(view);
+  window.House.init(view);
+}

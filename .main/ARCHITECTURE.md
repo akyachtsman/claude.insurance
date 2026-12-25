@@ -7,7 +7,7 @@
 - `js/main.js` — hash router.
   - Public: `#/`, `#/residential`, `#/commercial`, `#/coverage/:id`, `#/qualify`, `#/summary`.
   - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),
-    `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`,
+    `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`, `#/keep/shop/:id` (Shop this asset),
     `#/keep/policy/:id`, `#/keep/add-asset`, `#/keep/add-entity`, `#/keep/documents`,
     `#/keep/insurance` (all policies), `#/keep/requests` (My requests), `#/keep/request/:id` (and
     bare `#/keep/request`, the general enhancement form; `?asset=<id>&cover=<finding id>` prefills it
@@ -39,13 +39,14 @@
 Invite-only portal: entities (`Me` default + businesses/trusts/persons) → assets → policies →
 coverage analysis. Reads and writes live Supabase under RLS through `js/supabase.js`; real Supabase
 Auth login gate. Reachable by URL, unlinked from the public nav. A demo ribbon marks the seeded
-demo account. Styles: `css/keep.css` (`k-` prefixed).
+demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house components place them in `css/keep-features.css`.
 - `js/keep/views/` (rendering):
   - `keep.js` — entry: login, landing/home (renewals report + at-a-glance boxes), documents,
     account, security, add-entity.
   - `entities.js` — My Entities list/cards/map, entity detail, card drag-reorder.
   - `assets.js` — assets table, asset detail, add-asset.
   - `policies-view.js` — policy detail, request form, My requests.
+  - `shop-view.js` — Shop this asset: underwriting answers saved to `assets.attrs.uw`, then a request.
   - `shell.js` — shared chrome: app frame, header menus, search, back-nav, doc download,
     formatters, `KEEP_NAV`, `originRoute()`, `BACK_ELIGIBLE`.
   - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.
@@ -61,7 +62,8 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
   property/land/valuables do not depreciate; shown as an Assets-table column and a "Value &
   depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
   `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
-  `docfile`, `help` (question validation, suggestion chips, answer shaping), `help-model` (model
+  `docfile`, `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
+  `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
   `auth-link` (what an emailed link put in the hash; auth refusals in plain words),
   `asset-meta` (`ASSET_META`: asset-type icon/colour/label; the only one on the render path).

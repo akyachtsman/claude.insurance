@@ -99,7 +99,7 @@ body.in-desk .site-footer { display: none; }
 .d-col__none { color: var(--color-text-secondary); }
 .card.d-req { padding: var(--space-4); }
 .d-req h3 { margin-bottom: var(--space-1); }
-.d-req__msg { margin: var(--space-2) 0; }
+.d-req__msg { margin: var(--space-2) 0; white-space: pre-line; }
 .d-req__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 
 /* Market finder: the questions beside the answers. */

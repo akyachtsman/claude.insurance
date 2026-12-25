@@ -6,9 +6,10 @@ import { el } from "../../dom.js";
 import { fetchRules, getEntities, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
+import { answerRows } from "../../keep/logic/underwriting.js";
 import { isPending } from "../../keep/logic/requests.js";
 import { formatPremium, policyKind, statusText } from "../../keep/logic/policies.js";
-import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard } from "../logic/coverage.js";
+import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
 import { requestCard } from "./pipeline.js";
@@ -115,7 +116,7 @@ export async function renderAssetFile(id, alive) {
   const STATE = { "in-place": ["In place", "pill-success"], gap: ["Missing", "pill-danger"], suggested: ["Worth adding", "pill-info"] };
   const covers = [...mustHave, ...recommended];
   // Open work first, then what was decided.
-  const mine = d.requests.filter((r) => r.assetId === asset.id).sort((a, b) => Number(isPending(b.status)) - Number(isPending(a.status)));
+  const mine = requestsFor(asset, entity, d.requests).sort((a, b) => Number(isPending(b.status)) - Number(isPending(a.status)));
   const role = getUser().role;
 
   deskPage({
@@ -128,7 +129,7 @@ export async function renderAssetFile(id, alive) {
         el("div", {}, [el("b", { text: c.title }), el("span", { class: "card-sub", text: c.why })]), pill(...STATE[c.status]),
       ]))) : el("p", { text: "There is no cover checklist for this kind of asset." })),
       section("Details", [
-        facts([["Insured value", dollars(asset.value)], ["Kind", asset.meta]]),
+        facts([["Insured value", dollars(asset.value)], ["Kind", asset.meta], ...answerRows(asset)]),
         (asset.facts || []).length ? el("ul", { class: "d-bullets" }, asset.facts.map((f) => el("li", { text: String(f) }))) : null,
       ]),
     ]),

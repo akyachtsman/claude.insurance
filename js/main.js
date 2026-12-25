@@ -16,6 +16,7 @@ import {
   renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
+import { renderKeepShop } from "./keep/views/shop-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
@@ -137,7 +138,7 @@ async function dispatch(parts, params, gen) {
 
 // The Keep sub-router. All 22 routes: #/keep (landing), /login, /list (My
 // Entities), /entities (relationships map), /grid, /entity/:id, /assets,
-// /asset/:id, /insurance (all policies), /policy/:id, /requests (My requests),
+// /asset/:id, /shop/:id, /insurance (all policies), /policy/:id, /requests (My requests),
 // /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
 // Coverage review), /add-asset, /add-entity, /documents, /account, /security,
 // /help, /review (Coverage review), /updates (insurance updates), and before
@@ -185,6 +186,8 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepAssets();
     case "asset":
       return renderKeepAsset({}, id);
+    case "shop":
+      return renderKeepShop(id);
     case "policy":
       return renderKeepPolicy({}, id);
     case "request":

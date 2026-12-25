@@ -164,7 +164,7 @@ export const CATALOG = {
       answers: {
         home_status: { value: "own" },
         home_value: { amount: asset.value || 0 },
-        flood_risk: { value: asset.attrs && asset.attrs.floodZone ? "yes" : "unsure" },
+        flood_risk: { value: { true: "yes", false: "no" }[asset.attrs && asset.attrs.floodZone] || "unsure" },
       },
     }),
     recommend: new Set(["flood", "umbrella"]),
