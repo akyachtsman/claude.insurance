@@ -5519,3 +5519,70 @@ test('S39: insurance updates are chosen by the assets held', async ({ page, rend
 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S40 — the Keep on a phone: nothing sideways, tables become cards, icons draw
+// ─────────────────────────────────────────────────────────────────────────────
+// The home page scrolled 78px sideways at 390px, but only for a client with a
+// request in progress, which no fixture had. The icon half is a computed-style
+// check on purpose: an icon with no stroke of its own renders as a black shape,
+// or as nothing, and raises no error anywhere.
+const S40_REQUESTS = [
+  { id: 'r1', owner: KEEP_USERS.a.uid, policy_id: null, asset_id: null, entity_id: null, status: 'underwriting',
+    subject: 'Increase the general liability limit on the harbour cafe and add the landlord',
+    message: 'The landlord asks for a higher aggregate.', context: 'Harbour House', created_at: dayOffset(-3), approved_at: null },
+];
+
+test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Plus the longest badge there is, "Expires in 28 days · <date>".
+  const soon = { ...S28_POLICIES[0], id: 'p-soon', line: 'Yacht', number: 'YT-2', renewal_date: dayOffset(28) };
+  await seedKeepSession(page, 'a', { policies: [...S28_POLICIES, soon], requests: S40_REQUESTS });
+
+  const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  for (const [route, ready] of [
+    ['#/keep', '.k-prq'], ['#/keep/list', '.k-itable tbody tr'], ['#/keep/assets', '.k-itable tbody tr'],
+    ['#/keep/insurance', '.k-itable tbody tr'], ['#/keep/asset/a1', '.k-ahero'], ['#/keep/policy/p-ok', '.k-phead'],
+    ['#/keep/requests', '.k-reqcard'],
+  ]) {
+    await page.goto(`./${route}`);
+    await expect(page.locator(ready).first(), `${route} did not mount`).toBeVisible({ timeout: 15_000 });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await over(), `${route} scrolls sideways at ${width}px`).toBeLessThanOrEqual(0);
+    }
+    const bad = await page.locator('svg.icon:visible').evaluateAll((els) => els
+      .filter((e) => { const c = getComputedStyle(e); return c.fill !== 'none' || c.stroke === 'none' || e.getBoundingClientRect().width < 8; })
+      .map((e) => e.outerHTML.slice(0, 120)));
+    expect(bad, `${route}: icons that are filled, unstroked or squeezed`).toEqual([]);
+  }
+
+  // The policies table: the renewal is on the card, on screen, beside its label.
+  await page.goto('./#/keep/insurance');
+  const row = page.locator('.k-ptable tbody tr').filter({ hasText: 'HO-1' });
+  await expect(row.locator('.k-exp')).toBeVisible({ timeout: 15_000 });
+  await row.locator('.k-exp').scrollIntoViewIfNeeded();
+  await expect(row.locator('.k-exp'), 'the renewal is off the side of the screen').toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.k-ptable thead')).toBeHidden();
+  // On the narrowest phone the longest badge drops under its label. Beside it, it
+  // widened every card past the page's gutter, which a page-width check misses.
+  await page.setViewportSize({ width: 320, height: 844 });
+  const spill = await page.locator('.k-ptable').evaluate((wrap) => {
+    const edge = wrap.getBoundingClientRect().right;
+    return Math.max(...[...wrap.querySelectorAll('tbody tr, .k-exp')].map((n) => n.getBoundingClientRect().right - edge));
+  });
+  expect(spill, 'a card or its renewal badge runs past the column at 320px').toBeLessThanOrEqual(0.5);
+  // Sorting survives the headers going away.
+  const sort = page.locator('.k-tsort select');
+  await sort.selectOption({ label: 'Policy' });
+  await expect(page.locator('.k-ptable tbody tr').first()).toContainText('Flood');
+
+  // Wide again: the table is a table and its headers sort.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.k-ptable thead')).toBeVisible();
+  await expect(sort).toBeHidden();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});

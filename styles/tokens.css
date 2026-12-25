@@ -87,13 +87,6 @@
   --color-accent-ring: rgba(47, 106, 246, 0.22);
   --color-danger: #C42847;
 
-  /* Status palette (shared by marketing + the Keep). */
-  --color-ok: #0E8E66;
-  --color-ok-bg: #DEFAEF;
-  --color-gap: #D32F4A;
-  --color-gap-bg: #FFE6EA;
-  --color-warn: #B5660A;
-  --color-warn-bg: #FFF1DE;
   /* Business type accent (burgundy) — distinct from the brighter danger red used
      for individual entity icons. ~10:1 on white, meets WCAG AA for label text. */
   --color-company: #800020;

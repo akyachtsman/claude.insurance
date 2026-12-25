@@ -34,7 +34,7 @@ export function renderKeepAssets() {
     { label: "Value", get: (r) => r.asset.value || 0, cell: (r) => el("span", { text: r.asset.value ? money(r.asset.value) : "—" }) },
     // Summary of the type's actual-cash-value depreciation (full schedule lives
     // on the asset detail page). Non-depreciating types read "Holds value".
-    { label: "Depreciation", get: (r) => depreciationFor(r.asset).annual, cell: (r) => {
+    { label: "Depreciation", phone: false, get: (r) => depreciationFor(r.asset).annual, cell: (r) => {
       const d = depreciationFor(r.asset);
       return d.depreciates
         ? el("span", { text: `−${money(d.annual)}/yr` })

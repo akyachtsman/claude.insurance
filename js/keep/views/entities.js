@@ -58,8 +58,8 @@ function entityTable(entities, settings) {
     { label: "Entity", get: (r) => r.e.name, cell: (r) => el("a", { class: "k-etcell k-ilink", attrs: { href: `#/keep/entity/${r.e.id}` } }, [
       entityAvatar(r.e), el("span", { class: "k-etcell__name", text: r.e.name }),
     ]) },
-    { label: "Type", get: (r) => entityCategory(r.e), cell: (r) => el("span", { class: `k-et k-et--${colorSuffix(r.e)}`, text: entityCategory(r.e) }) },
-    { label: "Subtype", get: (r) => entitySubtype(r.e), cell: (r) => el("span", { class: "k-etsub", text: entitySubtype(r.e) }) },
+    { label: "Type", get: (r) => entityCategory(r.e), cell: (r) => el("span", { class: "k-et", text: entityCategory(r.e) }) },
+    { label: "Subtype", phone: false, get: (r) => entitySubtype(r.e), cell: (r) => el("span", { class: "k-etsub", text: entitySubtype(r.e) }) },
     { label: "Assets", get: (r) => r.e.assets.length, cell: (r) => el("span", { text: String(r.e.assets.length) }) },
     { label: "Gaps", get: (r) => r.sum.gaps, cell: (r) => el("span", { text: String(r.sum.gaps) }) },
     { label: "Value", get: (r) => r.val, cell: (r) => el("span", { text: r.val ? money(r.val) : "—" }) },
@@ -84,7 +84,7 @@ function entityTile(entity, settings) {
     el("div", { class: "k-etile__body" }, [
       el("div", { class: "k-etile__name", text: entity.name }),
       el("div", { class: "k-etile__meta" }, [
-        el("span", { class: `k-et k-et--${suffix}`, text: entityCategory(entity) }),
+        el("span", { class: "k-et", text: entityCategory(entity) }),
         subtype !== "—" ? el("span", { class: "k-etile__sub", text: subtype }) : null,
       ]),
     ]),
@@ -333,7 +333,7 @@ export async function renderKeepEntity(params, id) {
       el("div", { class: "k-eband__eyebrow", text: "Entity" }),
       el("div", { class: "k-eband__name" }, [
         el("h1", { text: entity.name }),
-        el("span", { class: `k-et k-et--${suffix}`, text: entityCategory(entity) }),
+        el("span", { class: "k-et", text: entityCategory(entity) }),
       ]),
       (() => {
         const line = [subtype !== "—" ? subtype : null, entityIndustry(entity)].filter(Boolean).join(" · ");
@@ -383,15 +383,14 @@ export async function renderKeepEntity(params, id) {
     el("div", { class: "k-lbl", text: "Entities owned" }),
     el("div", { class: "k-owned" }, owned.map((o) => {
       const e = o.ent, managed = e && e._managed;
-      const tone = e ? ` k-ownrow--${colorSuffix(e)}` : "";
       const kids = [
         e ? entityAvatar(e) : null,
         el("span", { class: "k-ownrow__name", text: o.name || (e && e.name) || "Entity" }),
         el("span", { class: "k-ownrow__pct", text: `${o.stake || `${o.pct}%`} owned` }),
       ];
       return managed
-        ? el("a", { class: `k-ownrow${tone} k-ilink`, attrs: { href: `#/keep/entity/${e.id}` } }, kids)
-        : el("div", { class: `k-ownrow${tone}` }, kids);
+        ? el("a", { class: "k-ownrow k-ilink", attrs: { href: `#/keep/entity/${e.id}` } }, kids)
+        : el("div", { class: "k-ownrow" }, kids);
     })),
   ]) : null;
   // The whole entity frame, unchanged: identity, metrics, coverage bar, entities owned.

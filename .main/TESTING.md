@@ -76,12 +76,13 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 | S36 | Broker login (offline) | "Broker login" is in the footer at every size and in the header above 620px; it opens the login card tagged "Broker desk" with nothing prefilled and no demo account named; the Client / Broker switch moves between the two cards, marks the current one, and does nothing while a sign-in is running; from 600 to 1000px the header never scrolls the page sideways, hides or wraps the link | No visible broker way in, the wrong card, a staff credential handed to the public, a switch mid sign-in, or a header that overflows |
 | S38 | Coverage review (offline) | Fixture where `held` says flood is in place and its only policy has ended. Home notice "3 things to review", gaps tile 2; on `#/keep/review` flood is Missing cover, a $100,000 liability limit is Needs fixing, the car meets the standard; "How we check" toggles `aria-expanded`; no sideways scroll; "Ask my broker" prefills the form and POSTs `asset_id`, `entity_id`, `policy_id`; the row then reads "Asked" | An ended policy counts as cover, counts disagree, the request is blank or untied, or a second request is invited |
 | S39 | Insurance updates (offline) | A client with only a car sees Vehicle and Everyone items; the rest open under "more about other assets"; sources are https links; a failed load says so | Items about assets not held, or a failed load shown as no updates |
+| S40 | The Keep on a phone (offline) | At 390px with a request in progress and four policies, on home, entities, assets, policies, an asset, a policy and requests: no sideways scroll; every visible `svg.icon` has no fill, a stroke, and is not squeezed. The Policies table is cards: `thead` hidden, `.k-exp` on screen, `.k-tsort` re-sorts; at 1280px it is a table again | A page scrolls sideways, an icon draws as a black shape or not at all, or a phone loses the renewal or the sort |
 
 ## Running the suite locally
 - Webkit and firefox run here after one `playwright install --with-deps webkit` (firefox:
   `install`); decide with `.github/scripts/browser-ladder.js`, never by listing a directory. The
   ladder grades browser startup only.
-- S5–S8 and S11–S39 run locally on all four projects (S5 and S6 fall back to the bundled rules).
+- S5–S8 and S11–S40 run locally on all four projects (S5 and S6 fall back to the bundled rules).
   S9 needs live Supabase Auth, which the sandbox browser cannot reach; S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
 - Re-check this record if the sandbox gains browser egress, the proxy changes, or the ladder stops reporting LAUNCHES.
 - "curl 200 + browser failure" proves nothing about the environment, and neither does failure
