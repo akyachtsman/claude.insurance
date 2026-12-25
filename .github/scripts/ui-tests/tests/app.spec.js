@@ -2705,16 +2705,17 @@ const KEEP_USERS = {
 // `policies` is overridable so a scenario can seed a state the default fixture
 // does not have — S28 needs a CANCELLED one, and the whole point of that
 // scenario is a branch no other fixture reaches.
-const keepRows = (u, policies) => ({
+const keepRows = (u, policies, assets, requests) => ({
   // ⚠️ `u.role`, NOT a hardcoded 'client'. It was hardcoded until S26, so a
   // broker identity would have rendered as a client and the control under test
   // would have been absent — a scenario that passes because the thing it checks
   // never appeared.
   profiles: [{ id: u.uid, full_name: u.name, role: u.role, reminder_email: true, reminder_schedule: [60, 30, 14, 7, 1] }],
   entities: [{ id: 'e1', owner: u.uid, kind: 'personal', name: 'Me', label: 'UBO', created_at: '2026-01-01T00:00:00Z' }],
-  assets: [{ id: 'a1', entity_id: 'e1', kind: 'home', name: 'Harbour House', value: 900000, created_at: '2026-01-01T00:00:00Z' }],
+  assets: assets || [{ id: 'a1', entity_id: 'e1', kind: 'home', name: 'Harbour House', value: 900000, created_at: '2026-01-01T00:00:00Z' }],
   policies: policies || [{ id: 'p1', asset_id: 'a1', line: 'Home', carrier: 'Acme', policy_number: 'HO-1', status: 'active', renewal_date: '2027-03-12' }],
   entity_relationships: [],
+  enhancement_requests: requests || [],
 });
 
 // ⚠️ `last_sign_in_at` IS NOT DECORATION — it is what `loginKeyOf` in
@@ -2753,7 +2754,7 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
   return { row: model === null ? null : { id: true, model, updated_at: '2026-10-14T00:00:00Z', updated_by: null }, deny, patches: [] };
 }
 
-async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null } = {}) {
+async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null } = {}) {
   const u = KEEP_USERS[who];
   await page.addInitScript(([key, session]) => {
     try { window.localStorage.setItem(key, JSON.stringify(session)); } catch { /* private mode */ }
@@ -2768,7 +2769,7 @@ async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore()
     const bearer = (req.headers()['authorization'] || '').replace(/^Bearer\s+/i, '');
     const sub = subOf(bearer);
     const caller = Object.values(KEEP_USERS).find((k) => k.uid === sub) || u;
-    const rows = keepRows(caller, policies);
+    const rows = keepRows(caller, policies, assets, requests);
     const table = (req.url().match(/\/rest\/v1\/([A-Za-z_]+)/) || [])[1];
 
     // The written table, handled before the read-only ones.
@@ -2801,6 +2802,13 @@ async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore()
         status: 200, headers: { ...CORS, 'content-type': 'application/json' },
         body: JSON.stringify(/pgrst\.object/.test(req.headers()['accept'] || '') ? (got[0] ?? null) : got),
       });
+    }
+
+    // A new coverage request: kept, so the pages read after it see it.
+    if (table === 'enhancement_requests' && req.method() === 'POST' && requests) {
+      const row = { id: `r${requests.length + 1}`, status: 'requested', created_at: new Date().toISOString(), ...JSON.parse(req.postData() || '{}') };
+      requests.unshift(row);
+      return route.fulfill({ status: 201, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(row) });
     }
 
     const list = rows[table] ?? [];
@@ -5258,6 +5266,127 @@ test('S35: the app bar search is the house type-ahead list: roles, keys, pick', 
   await second.click();
   await expect.poll(() => page.evaluate(() => location.hash), { message: 'a tap did not go to the option' }).toBe(tapHref);
   await expect(page.locator('.k-search__panel')).toBeHidden();
+
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 38 — Coverage review: gaps read from the policies, and asked about (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S38)
+//
+// The `held` list below says flood is in place while its only policy has ended:
+// the hand-kept list and the policies disagree on purpose, because trusting the
+// list is the defect this page replaced.
+// ─────────────────────────────────────────────────────────────────────────────
+const S38_ASSETS = [
+  { id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', value: 900000,
+    attrs: { floodZone: true }, held: ['dwelling', 'home-liability', 'home-contents', 'flood'] },
+  { id: 'a2', entity_id: 'e1', type: 'auto', name: 'Blue Wagon', value: null, attrs: {}, held: [] },
+];
+const s38Policies = () => [
+  { id: 'p-ho', asset_id: 'a1', line: 'Homeowners (HO-3)', carrier: 'Acme', status: 'active', auto_renew: true,
+    effective_date: dayOffset(-100), renewal_date: dayOffset(200), coverages: [
+      { label: 'Dwelling', limit: '$900,000' }, { label: 'Personal property', limit: '$400,000' },
+      { label: 'Personal liability', limit: '$100,000' }] },
+  { id: 'p-fl', asset_id: 'a1', line: 'Flood (NFIP)', carrier: 'NFIP', status: 'active',
+    effective_date: dayOffset(-400), renewal_date: dayOffset(-35), coverages: [{ label: 'Building', limit: '$250,000' }] },
+  { id: 'p-au', asset_id: 'a2', line: 'Personal auto', carrier: 'Acme', status: 'active', auto_renew: true,
+    effective_date: dayOffset(-100), renewal_date: dayOffset(200), coverages: [
+      { label: 'Bodily injury liability', limit: '$250K / $500K' }, { label: 'Collision', limit: 'ACV' }] },
+];
+
+test('S38: the coverage review reads the policies, and a gap becomes a request', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  await seedKeepSession(page, 'a', { assets: S38_ASSETS, policies: s38Policies(), requests: [] });
+
+  // From home: the notice counts what needs doing, and the tile the gaps alone.
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-welcome__h')).toBeVisible({ timeout: 15_000 });
+  const notice = page.locator('.k-outreach a[href="#/keep/review"]');
+  await expect(notice).toHaveText(/3 things to review/);
+  await expect(page.locator('.k-stat').filter({ hasText: 'Coverage gaps' }).locator('.k-stat__v')).toHaveText('2');
+  await notice.click();
+  await expect(page.locator('.k-h1')).toHaveText('Coverage review', { timeout: 15_000 });
+  await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep');
+
+  const tile = (label) => page.locator('.k-stat').filter({ hasText: label }).locator('.k-stat__v');
+  await expect(tile('Missing cover')).toHaveText('2');
+  await expect(tile('Needs fixing')).toHaveText('1');
+  await expect(tile('Meets the standard')).toHaveText('1 of 2');
+
+  const home = page.locator('.k-rev[data-asset="a1"]');
+  const find = (title) => home.locator('.k-find').filter({ has: page.locator('.k-find__t', { hasText: title }) });
+  await expect(find('Flood insurance'), 'an ended flood policy is still counted as cover').toHaveText(/Missing cover.*has ended/s);
+  await expect(find('Personal liability is below')).toHaveText(/Needs fixing.*\$100,000.*\$300,000/s);
+  await expect(page.locator('.k-rev[data-asset="a2"]')).toHaveText(/Meets the standard/);
+
+  // The standard itself is folded away until asked for.
+  const how = page.getByRole('button', { name: 'How we check' });
+  await expect(how).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.k-stdtable')).toBeHidden();
+  await how.click();
+  await expect(how).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.k-stdtable tbody tr')).toHaveCount(7);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    'the review scrolls sideways').toBeLessThanOrEqual(0);
+
+  // Asking: the form is already written, the row is tied to the asset, and the
+  // review then shows it was asked instead of inviting a second request.
+  await find('Flood insurance').getByRole('link', { name: /ask my broker/i }).click();
+  await expect(page.locator('.k-h1')).toHaveText('Request a policy enhancement', { timeout: 15_000 });
+  await expect(page.locator('.k-reqctx__t')).toHaveText('Harbour House');
+  await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep/review');
+  await expect(page.getByLabel('Subject')).toHaveValue('Flood insurance: Harbour House');
+  await expect(page.getByLabel('What would you like to change?')).toHaveValue(/Flood insurance\./);
+  const sent = page.waitForRequest((q) => /enhancement_requests/.test(q.url()) && q.method() === 'POST');
+  await page.getByRole('button', { name: /send request/i }).click();
+  const body = JSON.parse((await sent).postData());
+  expect(body).toMatchObject({ asset_id: 'a1', entity_id: 'e1', policy_id: 'p-fl' });
+  await expect(page.locator('.k-reqcard__subj')).toHaveText('Flood insurance: Harbour House', { timeout: 15_000 });
+
+  await page.goto('./#/keep/review');
+  await expect(find('Flood insurance').getByRole('link')).toHaveText(/Asked/, { timeout: 15_000 });
+  await expect(find('Personal liability is below').getByRole('link')).toHaveText(/Ask my broker/);
+
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 39 — Insurance updates follow the assets held (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S39)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S39: insurance updates are chosen by the assets held', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  await seedKeepSession(page, 'a', { assets: [{ id: 'a2', entity_id: 'e1', type: 'auto', name: 'Blue Wagon', attrs: {}, held: [] }], policies: [] });
+
+  await page.goto('./#/keep');
+  await page.locator('.k-outreach a[href="#/keep/updates"]').click({ timeout: 15_000 });
+  await expect(page.locator('.k-h1')).toHaveText('Insurance updates', { timeout: 15_000 });
+  await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep');
+
+  const issue = page.locator('.k-sec').first();
+  const shown = issue.locator('.k-upd:visible .k-upd__for');
+  const forText = await shown.allTextContents();
+  expect(forText.length).toBeGreaterThan(0);
+  for (const t of forText) expect(t, 'an item about an asset this client does not hold').toMatch(/Vehicle|Everyone/);
+  // Every item says what to do and links its source.
+  await expect(issue.locator('.k-upd:visible').first()).toHaveText(/What you can do:.*Source:/s);
+  for (const href of await issue.locator('.k-upd__src a').evaluateAll((as) => as.map((a) => a.href))) expect(href).toMatch(/^https:/);
+
+  const more = issue.getByRole('button', { name: /more about other assets/ });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => shown.count()).toBeGreaterThan(forText.length);
+
+  // A failed load says so rather than claiming there is nothing new.
+  await page.route('**/content/briefings.json*', (r) => r.fulfill({ status: 500, body: '' }));
+  await page.reload();
+  await expect(page.locator('.k-empty')).toHaveText(/couldn't be loaded/, { timeout: 15_000 });
 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

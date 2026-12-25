@@ -18,6 +18,11 @@ export function getQuestionnaire() {
   return load("questionnaire");
 }
 
+// The industry updates shown at #/keep/updates.
+export function getBriefings() {
+  return load("briefings");
+}
+
 // Find a topic by id across sections; returns { section, topic } or null.
 export function findTopic(data, id) {
   for (const section of data.sections) {

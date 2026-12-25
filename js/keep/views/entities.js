@@ -5,7 +5,7 @@
 // chrome from shell.js. Public: renderKeepEntityList/Grid/Entities/Entity.
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { assetStatus, entitySummary } from "../logic/analysis.js";
+import { assetStatus, entityPolicies, entitySummary } from "../logic/analysis.js";
 import { parsePct } from "../logic/ownership.js";
 import { entityCategory, entitySubtype, entityColorSuffix as colorSuffix, entityIndustry, isIndividual } from "../logic/entity-display.js";
 import { relationshipMap, relToolbar } from "./relmap-view.js";
@@ -394,7 +394,8 @@ export async function renderKeepEntity(params, id) {
 
   // The assets frame — Option B, grouped by protection — placed NEXT TO the entity
   // frame. Needs attention (gaps / uninsured, tinted) first, then protected.
-  const rated = entity.assets.map((a) => ({ a, st: assetStatus(a, settings) }));
+  const held = entityPolicies(entity);
+  const rated = entity.assets.map((a) => ({ a, st: assetStatus(a, settings, held) }));
   const attention = rated.filter((x) => x.st.cls !== "ok");
   const covered = rated.filter((x) => x.st.cls === "ok");
   const assetRow = ({ a, st }) => el("a", { class: `k-arow k-arow--${st.cls === "ok" ? "ok" : "attn"}`, attrs: { href: `#/keep/asset/${a.id}` } }, [

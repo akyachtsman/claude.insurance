@@ -1,0 +1,300 @@
+// keep/logic/standards.js — the minimum standard an asset's cover is held to,
+// and what falls short of it. Pure: no DOM, no dates beyond the day offsets the
+// adapter supplies. The Coverage review page and the prefilled request read it.
+//
+// Three groups, and the first equals the "Coverage gaps" count everywhere else:
+//   missing   a cover this asset should carry is not in place (analyzeAsset gaps)
+//   fix       cover exists, but it has ended, ends soon, or is below the standard
+//   consider  worth asking about; not a shortfall
+import { analyzeAsset, entityPolicies, hasEnded, inForce, mustHaveFor } from "./analysis.js";
+import { policyPresentation } from "./policies.js";
+
+// The house minimums. Starting figures: a broker overrides any of them with
+// `rule_settings.settings.standards.<key>`.
+export const STANDARD_DEFAULTS = {
+  homeLiability: 300000,
+  autoPerPerson: 100000,
+  autoPerAccident: 300000,
+  autoSingleLimit: 300000,
+  boatLiability: 300000,
+  // What an umbrella insurer usually asks for underneath it.
+  underlyingAutoPerPerson: 250000,
+  underlyingAutoPerAccident: 500000,
+  underlyingAutoSingleLimit: 300000,
+  underlyingHomeLiability: 300000,
+  underlyingBoatLiability: 300000,
+  floodProgramBuilding: 250000,
+  renewalNoticeDays: 30,
+};
+
+// A cleared or malformed setting falls back rather than becoming a zero minimum.
+export function standardsFrom(settings) {
+  const own = (settings && settings.standards) || {};
+  const out = {};
+  for (const [key, fallback] of Object.entries(STANDARD_DEFAULTS)) {
+    const v = own[key];
+    const n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN;
+    out[key] = Number.isFinite(n) && n > 0 ? n : fallback;
+  }
+  return out;
+}
+
+// The dollar amounts in a limit written as text: "$250K / $500K" → [250000,
+// 500000]. "ACV", "12 months" and "2%" hold none. Bare small numbers split by a
+// slash are the usual auto shorthand, so "100/300" is thousands.
+export function limitAmounts(text) {
+  const t = String(text == null ? "" : text);
+  const short = t.match(/^\s*(\d{2,3})\s*\/\s*(\d{2,3})(?:\s*\/\s*\d{2,3})?\s*$/);
+  if (short) return [Number(short[1]) * 1000, Number(short[2]) * 1000];
+  const out = [];
+  for (const m of t.matchAll(/(\$)?\s*(\d[\d,]*(?:\.\d+)?)\s*(million|mm|m|thousand|k)?(?![a-z\d%])/gi)) {
+    if (!m[1] && !m[3] && !m[2].includes(",")) continue;
+    const unit = (m[3] || "").toLowerCase();
+    const n = Number(m[2].replace(/,/g, "")) * (unit.startsWith("m") ? 1e6 : unit ? 1e3 : 1);
+    if (Number.isFinite(n)) out.push(n);
+  }
+  return out;
+}
+
+export function dollars(n) {
+  return `$${Math.round(n).toLocaleString("en-US")}`;
+}
+
+const key = (p) => policyPresentation(p).key;
+const rows = (p) => (p.coverages || []).filter((c) => c && typeof c.label === "string");
+
+// The first limit on an in-force policy of one of `lines` whose label matches.
+function findLimit(policies, lines, label) {
+  for (const policy of policies) {
+    if (!inForce(policy) || !lines.includes(key(policy))) continue;
+    for (const c of rows(policy)) {
+      const amounts = label.test(c.label) ? limitAmounts(c.limit) : [];
+      if (amounts.length) return { policy, label: c.label, limit: c.limit, amounts };
+    }
+  }
+  return null;
+}
+
+// Is a liability limit below its minimum? A split auto limit ("$100K / $300K")
+// is compared part by part. One auto amount is the single limit only where the
+// label says so; otherwise it is read as the per-person part, the lower bar.
+function below(found, min) {
+  const [first, second] = found.amounts;
+  if (!min.person) return first < min.single;
+  if (second != null) return first < min.person || second < min.accident;
+  return first < (/csl|combined|single/i.test(found.label) ? min.single : min.person);
+}
+
+const LIABILITY = {
+  home: { lines: ["home", "condo", "renters"], label: /personal liability|^liability/i, what: "Personal liability" },
+  auto: { lines: ["auto"], label: /bodily injury|liability \(csl\)|combined single|^liability/i, what: "Auto liability" },
+  watercraft: { lines: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i, what: "Boat liability" },
+};
+
+function liabilityMinimum(type, s, underUmbrella) {
+  if (type === "home") return { single: underUmbrella ? s.underlyingHomeLiability : s.homeLiability };
+  if (type === "watercraft") return { single: underUmbrella ? s.underlyingBoatLiability : s.boatLiability };
+  return underUmbrella
+    ? { single: s.underlyingAutoSingleLimit, person: s.underlyingAutoPerPerson, accident: s.underlyingAutoPerAccident }
+    : { single: s.autoSingleLimit, person: s.autoPerPerson, accident: s.autoPerAccident };
+}
+const minimumText = (m) => m.person ? `${dollars(m.person)} per person and ${dollars(m.accident)} per accident` : dollars(m.single);
+
+const finding = (group, id, title, why, policy) => ({ group, id, title, why, policyId: policy ? policy.id : null });
+
+const WHY_NOT = {
+  ended: (c) => `The ${c.policy.line} policy that covered this has ended.`,
+  unclear: (c) => `The records don't say whether the ${c.policy.line} policy is in force.`,
+};
+
+// Everything that falls short on one asset. `around` is the entity's policies.
+export function reviewAsset(asset, settings, around = []) {
+  const s = standardsFrom(settings);
+  const policies = asset.policies || [];
+  const analysis = analyzeAsset(asset, settings, around);
+  const covers = [...analysis.mustHave, ...analysis.recommended];
+  const out = [];
+
+  for (const c of covers.filter((x) => x.status === "gap")) {
+    const reason = WHY_NOT[c.basis] ? `${WHY_NOT[c.basis](c)} ` : "";
+    out.push(finding("missing", c.id, c.title, `${reason}${c.why}`, c.policy));
+  }
+
+  // An ended policy nothing replaced, unless a missing cover already says so.
+  const live = policies.filter(inForce);
+  const told = new Set(out.map((f) => f.policyId).filter(Boolean));
+  for (const p of policies.filter(hasEnded)) {
+    if (told.has(p.id) || live.some((q) => key(q) === key(p))) continue;
+    out.push(finding("fix", `ended-${p.id}`, `${p.line} has ended`,
+      "It is no longer in force and no other policy on file replaces it. Renew it, or confirm you no longer need it.", p));
+  }
+  for (const p of live) {
+    if (!p.autoRenew && p.renewalInDays <= s.renewalNoticeDays) {
+      out.push(finding("fix", `renew-${p.id}`, `${p.line} ends in ${p.renewalInDays} day${p.renewalInDays === 1 ? "" : "s"}`,
+        "It is not set to renew automatically, so the cover stops unless it is renewed.", p));
+    }
+  }
+
+  out.push(...amountFindings(asset, live, s));
+  out.push(...liabilityFindings(asset, live, around, s));
+
+  // Marked in place by hand, with no policy on file that shows it.
+  const marked = covers.filter((c) => c.basis === "marked" && c.id !== "valuables-appraisal");
+  if (marked.length) {
+    out.push(finding("fix", "no-policy", "Marked in place, but not on a policy we hold",
+      `No policy on file shows: ${marked.map((c) => c.title).join(", ")}. Ask your broker to add the policy, or to confirm the cover.`));
+  }
+
+  for (const c of covers.filter((x) => x.status === "suggested")) out.push(finding("consider", c.id, c.title, c.why));
+
+  return {
+    findings: out,
+    inPlace: covers.filter((c) => c.status === "in-place").map((c) => c.title),
+    analyzed: covers.length > 0,
+  };
+}
+
+// Limits against what the asset is worth.
+function amountFindings(asset, live, s) {
+  const out = [];
+  const value = Number(asset.value) || 0;
+  if (asset.type === "home") {
+    const d = findLimit(live, ["home", "dwelling"], /dwelling/i);
+    if (value && d && d.amounts[0] < value) {
+      // Value includes the land and rebuild cost does not, so a small shortfall
+      // is a question; below 80% many policies also cut what they pay on a claim.
+      const far = d.amounts[0] < value * 0.8;
+      out.push(finding(far ? "fix" : "consider", "limit-dwelling", "Dwelling limit is below the home's value",
+        `The policy covers ${d.limit} and the value on file is ${dollars(value)}. The right limit is the cost to rebuild, so ask for a rebuild estimate.`, d.policy));
+    }
+    const f = findLimit(live, ["flood"], /building|dwelling/i);
+    const need = (d && d.amounts[0]) || value;
+    if (f && need) {
+      const cap = Math.min(need, s.floodProgramBuilding);
+      if (f.amounts[0] < cap) {
+        out.push(finding("fix", "limit-flood", "Flood limit is below the home's value",
+          `The flood policy covers ${f.limit} for the building, and up to ${dollars(cap)} is available from the federal program.`, f.policy));
+      } else if (f.amounts[0] < need) {
+        out.push(finding("consider", "excess-flood", "Excess flood cover",
+          `The flood policy covers ${f.limit} for the building, less than the home's ${dollars(need)}. The federal program stops at ${dollars(s.floodProgramBuilding)}; excess flood covers the rest.`, f.policy));
+      }
+    }
+  }
+  if (asset.type === "watercraft" && value) {
+    const h = findLimit(live, ["watercraft"], /hull|physical|agreed value/i);
+    if (h && h.amounts[0] < value) {
+      out.push(finding("fix", "limit-hull", "Hull limit is below the boat's value",
+        `The policy covers ${h.limit} and the value on file is ${dollars(value)}.`, h.policy));
+    }
+  }
+  if (asset.type === "valuables" && value) {
+    const floaters = live.filter((p) => key(p) === "valuables");
+    const total = floaters.flatMap(rows).reduce((sum, c) => sum + (limitAmounts(c.limit)[0] || 0), 0);
+    if (total && total < value) {
+      out.push(finding("fix", "limit-valuables", "Scheduled items are below their value",
+        `Items are scheduled for ${dollars(total)} in all and the value on file is ${dollars(value)}. Ask for a new appraisal if it is out of date.`, floaters[0]));
+    }
+  }
+  return out;
+}
+
+// Liability against the house minimum, what an umbrella needs under it, and any
+// higher figure the broker wrote on the policy. One finding per policy line.
+function liabilityFindings(asset, live, around, s) {
+  const out = [];
+  const seen = new Set();
+  const rule = Object.prototype.hasOwnProperty.call(LIABILITY, asset.type) ? LIABILITY[asset.type] : null;
+  const found = rule && findLimit(live, rule.lines, rule.label);
+  if (found) {
+    const umbrella = around.some((p) => key(p) === "umbrella" && inForce(p));
+    const min = liabilityMinimum(asset.type, s, false);
+    const under = liabilityMinimum(asset.type, s, true);
+    if (below(found, min)) {
+      out.push(finding("fix", "limit-liability", `${rule.what} is below our minimum`,
+        `The policy covers ${found.limit}. We look for at least ${minimumText(min)}.`, found.policy));
+    } else if (umbrella && below(found, under)) {
+      out.push(finding("fix", "limit-liability", `${rule.what} is too low for the umbrella`,
+        `The policy covers ${found.limit}. Umbrella insurers usually ask for ${minimumText(under)} underneath, and you would pay the difference yourself.`, found.policy));
+    }
+    if (out.length) seen.add(`${found.policy.id}|${found.label}`);
+  }
+  for (const p of live) {
+    rows(p).forEach((c, i) => {
+      const want = limitAmounts(c.recommended)[0], have = limitAmounts(c.limit)[0];
+      if (!want || !have || have >= want || seen.has(`${p.id}|${c.label}`)) return;
+      out.push(finding("fix", `recommended-${p.id}-${i}`, `${c.label} is below the recommended limit`,
+        `The policy covers ${c.limit}. Your broker recommends ${c.recommended}.`, p));
+    });
+  }
+  return out;
+}
+
+const GROUP_WEIGHT = { missing: 100, fix: 10, consider: 1 };
+const weigh = (findings) => findings.reduce((n, f) => n + GROUP_WEIGHT[f.group], 0);
+
+// Every asset of every entity, worst first, plus what only shows when a whole
+// household is looked at together.
+export function reviewEntities(entities, settings) {
+  const items = [];
+  const totals = { missing: 0, fix: 0, consider: 0, assets: 0, met: 0 };
+  for (const entity of entities || []) {
+    const around = entityPolicies(entity);
+    for (const asset of entity.assets || []) {
+      const review = reviewAsset(asset, settings, around);
+      review.findings.push(...householdFindings(entity, asset, around, review.findings, settings));
+      const met = review.analyzed && !review.findings.some((f) => f.group !== "consider");
+      items.push({ entity, asset, ...review, met });
+      totals.assets += 1;
+      if (met) totals.met += 1;
+      for (const f of review.findings) totals[f.group] += 1;
+    }
+  }
+  items.sort((a, b) => weigh(b.findings) - weigh(a.findings));
+  return { items, totals };
+}
+
+// Several vehicles raise the case for an umbrella even when no home does. Shown
+// once, on the first vehicle.
+function householdFindings(entity, asset, around, findings, settings) {
+  const min = Number(((settings || {}).residential || {}).umbrellaVehicleCount);
+  const autos = (entity.assets || []).filter((a) => a.type === "auto");
+  if (!(min > 0) || autos.length < min || autos[0] !== asset) return [];
+  if (around.some((p) => key(p) === "umbrella" && inForce(p))) return [];
+  const homeAsks = (entity.assets || []).some((a) => analyzeAsset(a, settings, around).recommended.some((c) => c.id === "umbrella"));
+  if (homeAsks || findings.some((f) => f.id === "umbrella")) return [];
+  return [finding("consider", "umbrella", "Umbrella insurance",
+    `${autos.length} vehicles raise the chance of a claim larger than one policy pays. An umbrella adds liability cover above all of them.`)];
+}
+
+// The request a client sends about one finding, looked up again by its id so the
+// link carries ids only.
+export function requestFor(item, findingId) {
+  const { asset } = item;
+  const f = findingId ? item.findings.find((x) => x.id === findingId) : null;
+  if (!f) return { subject: `Review cover for ${asset.name}`.slice(0, 200), message: "", policyId: null };
+  const ask = f.group === "missing" ? "I'd like to add this cover."
+    : f.group === "fix" ? "Please help me put this right."
+      : "I'd like to know whether this makes sense for me, and what it would cost.";
+  return {
+    subject: `${f.title}: ${asset.name}`.slice(0, 200),
+    message: `From my coverage review of ${asset.name}:\n\n${f.title}. ${f.why}\n\n${ask}`,
+    policyId: f.policyId,
+  };
+}
+
+// The standard in words, one row per asset type, for the "How we check" table.
+export function standardRows(settings) {
+  const s = standardsFrom(settings);
+  const must = (type) => mustHaveFor(type).map((c) => c.title).join(", ");
+  const auto = liabilityMinimum("auto", s, false);
+  return [
+    { type: "home", carries: `${must("home")}. Flood in a flood zone, and an umbrella above the value your broker sets`,
+      limits: `Dwelling at the cost to rebuild. Liability at least ${dollars(s.homeLiability)}` },
+    { type: "auto", carries: must("auto"), limits: `Liability at least ${minimumText(auto)}` },
+    { type: "watercraft", carries: must("watercraft"), limits: `Hull at the boat's value. Liability at least ${dollars(s.boatLiability)}` },
+    { type: "valuables", carries: must("valuables"), limits: "Scheduled at the full value of the items" },
+    { type: "commercial-space", carries: `${must("commercial-space")}. Workers' compensation with staff`, limits: "Any higher limit your broker recommends" },
+    { type: "commercial-auto", carries: must("commercial-auto"), limits: "Any higher limit your broker recommends" },
+    { type: "business", carries: `${must("business")}. Workers' compensation with staff`, limits: "Any higher limit your broker recommends" },
+  ];
+}

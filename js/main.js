@@ -15,6 +15,7 @@ import {
   renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
+import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { getSession, ensureData, onAuthChange } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
@@ -111,7 +112,7 @@ async function dispatch(parts, params, gen) {
     case "summary":
       return renderSummary(params);
     case "keep":
-      return dispatchKeep(parts.slice(1), gen);
+      return dispatchKeep(parts.slice(1), params, gen);
     case "hub": // back-compat with the old default route
       location.replace("#/residential");
       return;
@@ -120,14 +121,16 @@ async function dispatch(parts, params, gen) {
   }
 }
 
-// The Keep sub-router. All 18 routes: #/keep (landing), /login, /list (My
+// The Keep sub-router. All 20 routes: #/keep (landing), /login, /list (My
 // Entities), /entities (relationships map), /grid, /entity/:id, /assets,
 // /asset/:id, /insurance (all policies), /policy/:id, /requests (My requests),
-// /request/:id, /add-asset, /add-entity, /documents, /account, /security, /help.
+// /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
+// Coverage review), /add-asset, /add-entity, /documents, /account, /security, /help, /review (Coverage review),
+// /updates (insurance updates).
 // (This header previously listed five of them.)
 // Guards every route except login behind a Supabase Auth session, and loads the
 // user's data once before rendering so the views can read it synchronously.
-async function dispatchKeep(rest, gen) {
+async function dispatchKeep(rest, params, gen) {
   const [sub, id] = rest;
   if (sub === "login") return renderKeepLogin();
 
@@ -164,7 +167,7 @@ async function dispatchKeep(rest, gen) {
     case "policy":
       return renderKeepPolicy({}, id);
     case "request":
-      return renderKeepRequest(id);
+      return renderKeepRequest(id, params);
     case "requests":
       return renderKeepRequests();
     case "documents":
@@ -175,6 +178,10 @@ async function dispatchKeep(rest, gen) {
       return renderKeepSecurity();
     case "help":
       return renderKeepHelp();
+    case "review":
+      return renderKeepReview();
+    case "updates":
+      return renderKeepUpdates();
     default:
       return renderKeepLanding();
   }

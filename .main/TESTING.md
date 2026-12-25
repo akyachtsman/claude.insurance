@@ -73,12 +73,14 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 | S33 | Relationships map does not trap a finger (offline) | On `#/keep/entities`, `touch-action` of `.k-relmap` and every ancestor includes `pan-y` and `pinch-zoom`. On WebKit only, one exact `pageerror` is allowed: `ResizeObserver loop completed with undelivered notifications.` | A `touch-action` on the chain leaves either out |
 | S34 | Every app-bar pop-over fits the iPhone (offline) | Each visible `.k-bar .k-pop > button` opens a `.k-menu` that passes `fitProblems()` and closes on Escape, at the project size and 320px tall; a floor on the count. Upstream gives this to DISMISS, not carried here. Deleting the JS bound survives S34 (the CSS `dvh` fallback holds at these sizes); S30 covers `boundMenu` | A menu past the screen, unscrollable, or Escape stops closing it |
 | S35 | App bar search is the house type-ahead (offline) | On `#/keep/list`: `.k-search__in` is a `combobox` whose `aria-controls` names `.k-search__panel` (`listbox`); rows are `.list-option`, `role=option`, no Tab stop; list 8px below (or above) the field; first option active on open; ↓ second; ↑ from first wraps to last; Esc closes, focus stays; ↓ reopens; Enter goes to the active `href` and clears the field; Ctrl/Cmd-click leaves the tab in place; a tap goes to the `href` | Roles lost, a key does nothing, a pick does not navigate, a modified click moves the tab, or the list floats away |
+| S38 | Coverage review (offline) | Fixture where `held` says flood is in place and its only policy has ended. Home notice "3 things to review", gaps tile 2; on `#/keep/review` flood is Missing cover, a $100,000 liability limit is Needs fixing, the car meets the standard; "How we check" toggles `aria-expanded`; no sideways scroll; "Ask my broker" prefills the form and POSTs `asset_id`, `entity_id`, `policy_id`; the row then reads "Asked" | An ended policy counts as cover, counts disagree, the request is blank or untied, or a second request is invited |
+| S39 | Insurance updates (offline) | A client with only a car sees Vehicle and Everyone items; the rest open under "more about other assets"; sources are https links; a failed load says so | Items about assets not held, or a failed load shown as no updates |
 
 ## Running the suite locally
 - Webkit and firefox run here after one `playwright install --with-deps webkit` (firefox:
   `install`); decide with `.github/scripts/browser-ladder.js`, never by listing a directory. The
   ladder grades browser startup only.
-- S11–S35 run locally on all four projects. S5, S6 and S9 need a live Supabase read the sandbox
+- S11–S39 run locally on all four projects. S5, S6 and S9 need a live Supabase read the sandbox
   browser cannot reach; S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
 - Re-check this record if the sandbox gains browser egress, the proxy changes, S5/S6 stop needing a
   live read, or the ladder stops reporting LAUNCHES.
@@ -99,7 +101,7 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 - An assertion that cannot fail is not a check. After a navigation, wait for the destination's own
   heading: `list`/`grid` "Entities", `assets` "Assets", `insurance` "Policies", `requests` "My
   requests", `request` "Request a policy enhancement", `account` "Account", `documents`
-  "Documents", `help` "Help". Policy detail uses `.k-phead__t h1`, asset detail `.k-ahero h1`.
+  "Documents", `help` "Help", `review` "Coverage review", `updates` "Insurance updates". Policy detail uses `.k-phead__t h1`, asset detail `.k-ahero h1`.
 - A transient state cannot be checked with a retrying assertion: hold the response with a gate and
   take one snapshot.
 - `page.goto` to the same URL and hash does not reload: a menu left open stays open and listeners
