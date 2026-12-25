@@ -9,8 +9,8 @@
 .k-sent .icon { flex: none; color: var(--color-accent); margin-top: 2px; }
 
 /* ── Shop this asset (views/shop-view.js) ─────────────────────────────────── */
-.k-shop__cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: var(--space-4) 0; }
-.k-shop__cta .btn { text-decoration: none; }
+.k-shop__cta { flex: none; margin-left: auto; text-decoration: none; }
+@media (max-width: 760px) { .k-shop__cta { flex: 1 1 100%; margin-left: 0; justify-content: center; } }
 .k-shop__head { display: flex; align-items: flex-start; gap: var(--space-4); margin: var(--space-4) 0; }
 .k-shop__asked { border-radius: var(--radius-md); margin-bottom: var(--space-4); }
 .card.k-shop { display: grid; gap: var(--space-6); }

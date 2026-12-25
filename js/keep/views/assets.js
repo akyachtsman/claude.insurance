@@ -8,9 +8,12 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../logic/analysis.js";
+import { inForceNote, renewalCounts } from "../logic/policies.js";
+import { isPending } from "../logic/requests.js";
+import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
-import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities } from "../../supabase.js";
-import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection } from "./shell.js";
+import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadEnhancementRequests } from "../../supabase.js";
+import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
 
 // Assets — every asset across all entities in one table, sorted by clicking the
 // column headers (defaults to Entity). Assets whose entity didn't load (true
@@ -45,7 +48,7 @@ export function renderKeepAssets() {
 
   // Summary stats across the whole table.
   const totalValue = rows.reduce((s, r) => s + (r.asset.value || 0), 0);
-  const totalPolicies = rows.reduce((s, r) => s + (r.asset.policies || []).length, 0);
+  const counts = renewalCounts(rows.flatMap((r) => r.asset.policies || []));
   const uninsured = rows.filter((r) => !(r.asset.policies || []).length).length;
   const insuredEntities = new Set(rows.filter((r) => r.entity).map((r) => r.entity.id)).size;
 
@@ -63,7 +66,7 @@ export function renderKeepAssets() {
     el("div", { class: "k-astats" }, [
       statTile("Assets", String(rows.length), `across ${insuredEntities} ${insuredEntities === 1 ? "entity" : "entities"}`),
       statTile("Total value", money(totalValue) || "$0", "insured value on file"),
-      statTile("Policies", String(totalPolicies), "in force"),
+      statTile("Active policies", String(counts.active), inForceNote(counts)),
       statTile("Uninsured", String(uninsured), uninsured ? "no policy yet" : "all covered"),
     ]),
     rows.length
@@ -82,28 +85,27 @@ function depreciationSection(asset) {
 
   if (!d.depreciates) {
     return detailSection("Value & depreciation", "How this asset's insurable value changes over time", [
-      el("div", { class: "k-depnote" }, [
-        el("span", { class: "k-cic" }, [icon("shield", { size: 22 })]),
-        el("p", { text: "This asset type typically holds its value or appreciates, so no actual-cash-value depreciation is applied. Coverage is written on a replacement-cost or agreed-value basis." }),
+      el("div", { class: "k-panel" }, [
+        el("p", { class: "k-crow__why", text: "This asset type typically holds its value or appreciates, so no actual-cash-value depreciation is applied. Coverage is written on a replacement-cost or agreed-value basis." }),
       ]),
     ]);
   }
 
   const yearLabel = (y) => (y === 0 ? "Today" : `Year ${y}`);
   const head = el("tr", {}, ["When", "Replacement value", "Actual cash value", "Depreciated"].map((t, i) =>
-    el("th", i === 0 ? {} : { class: "k-depnum" }, [el("span", { text: t })])));
+    el("th", i === 0 ? {} : { class: i === 1 ? "k-depnum k-deprc" : "k-depnum" }, [el("span", { text: t })])));
   const body = depreciationMilestones(d).map((row) => el("tr", {}, [
     el("td", { text: yearLabel(row.year) }),
-    el("td", { class: "k-depnum", text: money(row.rc) }),
+    el("td", { class: "k-depnum k-deprc", text: money(row.rc) }),
     el("td", { class: "k-depnum k-depacv", text: money(row.acv) }),
-    el("td", { class: "k-depnum k-depdown", text: row.dep ? `−${money(row.dep)}` : "—" }),
+    el("td", { class: "k-depnum", text: row.dep ? `−${money(row.dep)}` : "—" }),
   ]));
 
   return detailSection("Value & depreciation", "Estimated actual cash value (ACV) as this asset ages — replacement cost minus depreciation", [
     el("div", { class: "k-itable-wrap k-deptable" }, [
       el("table", { class: "k-itable" }, [el("thead", {}, [head]), el("tbody", {}, body)]),
     ]),
-    el("p", { class: "k-depfoot", text: `Straight-line over ~${d.life} years to a ${Math.round(d.salvage * 100)}% salvage floor — about ${money(d.annual)}/year. Estimate only; a claim paid on a replacement-cost basis is not reduced by this depreciation.` }),
+    el("p", { class: "k-depfoot", text: `Replacement value ${money(asset.value)}. Straight-line over ~${d.life} years to a ${Math.round(d.salvage * 100)}% salvage floor — about ${money(d.annual)}/year. Estimate only; a claim paid on a replacement-cost basis is not reduced by this depreciation.` }),
   ]);
 }
 
@@ -112,23 +114,36 @@ export async function renderKeepAsset(params, id) {
   if (!found) return renderKeepAssets(); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
   const current = renderGuard();
-  const settings = await fetchRules();
+  const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
   if (!current()) return;
-  const { mustHave, recommended, gaps } = analyzeAsset(asset, settings, entityPolicies(entity));
+  const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
+  // What is wrong is the Coverage review's answer for this asset, so the two pages
+  // agree; the cover rows below only say what is in place.
+  const review = reviewEntities([entity || { assets: [asset] }], settings).items.find((i) => i.asset === asset);
+  const open = requests.filter((r) => isPending(r.status));
   // Falls back to the neutral `other` marker for any asset type not in
   // ASSET_META, so the detail page never blanks out.
   const meta = assetMeta(asset.type);
 
-  const covRow = (c) => el("div", { class: `k-crow${c.status === "gap" ? " gap" : ""}` }, [
-    el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(c.icon, { size: 26 })]),
-    el("div", { class: "k-crow__main" }, [
-      el("div", { class: "k-crow__name", text: c.title }),
-      el("div", { class: "k-crow__why", text: c.why }),
-    ]),
-    el("div", { class: "k-crow__r" }, [
-      coveragePill(c.status),
-    ]),
+  // `tier` is why the cover is on the list at all: the asset type's core cover,
+  // or advice from its value, location and risk.
+  const covers = [...mustHave.map((c) => ({ ...c, tier: "Must have" })), ...recommended.map((c) => ({ ...c, tier: "Recommended" }))];
+  const row = (iconName, title, why, action) => el("div", { class: "k-crow" }, [
+    el("span", { class: "k-crow__ic" }, [icon(iconName, { size: 22 })]),
+    el("div", { class: "k-crow__main" }, [el("h3", { class: "k-crow__name", text: title }), el("p", { class: "k-crow__why", text: why })]),
+    action,
   ]);
+  const findingRow = (f) => {
+    const cover = covers.find((c) => c.id === f.id);
+    const label = f.group === "missing" ? "Request this cover" : "Ask my broker";
+    return row(cover ? cover.icon : "alert", f.title, cover ? `${cover.tier}. ${f.why}` : f.why,
+      askedAbout(review, f.id, open)
+        ? el("a", { class: "btn", attrs: { href: "#/keep/requests" } }, [icon("check", { size: 16 }), el("span", { text: "Asked · see request" })])
+        : el("a", { class: "btn", attrs: { href: `#/keep/request?asset=${encodeURIComponent(asset.id)}&cover=${encodeURIComponent(f.id)}`, "aria-label": `${label}: ${f.title}` }, text: label }));
+  };
+  const missing = review.findings.filter((f) => f.group === "missing");
+  const fixes = review.findings.filter((f) => f.group === "fix");
+  const rest = covers.filter((c) => c.status !== "gap");
 
   const sections = [
     backLink("#/keep/assets", "assets"),
@@ -139,45 +154,40 @@ export async function renderKeepAsset(params, id) {
         entity ? el("div", { class: "k-facts" }, [el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name)])]) : null,
         el("div", { class: "k-facts" }, asset.facts.map((f) => el("span", { text: f })).concat(asset.value ? [el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })])] : [])),
       ]),
+      el("a", { class: "btn k-shop__cta", attrs: { href: `#/keep/shop/${asset.id}` } }, [icon("search", { size: 18 }), el("span", { text: "Shop this asset" })]),
     ]),
   ];
 
-  sections.push(el("div", { class: "k-shop__cta" }, [
-    el("a", { class: "btn", attrs: { href: `#/keep/shop/${asset.id}` } }, [icon("search", { size: 18 }), el("span", { text: "Shop this asset" })]),
-    el("span", { class: "k-pactions__hint", text: "Have your broker find the right insurer for it." }),
+  // What is wrong comes before the records that show it.
+  if (missing.length || fixes.length) {
+    const bare = mustHave.length && mustHave.every((c) => c.status === "gap");
+    const said = [
+      missing.length ? `${missing.length} cover${missing.length === 1 ? " is" : "s are"} missing` : "",
+      fixes.length ? `${fixes.length} thing${fixes.length === 1 ? " needs" : "s need"} fixing` : "",
+    ].filter(Boolean).join(" and ");
+    sections.push(noticePanel(bare ? "out" : "gap", bare ? "This asset is not insured" : said,
+      `Ask here and ${BROKER_NAME} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
+  } else if (review.analyzed) {
+    sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
+  }
+
+  sections.push(el("div", { class: "k-two" }, [
+    el("div", {}, [policiesSection(asset)]),
+    el("div", {}, [
+      rest.length ? detailSection("Coverage check", "What is in place, and what is worth asking about", [
+        el("div", { class: "k-panel" }, rest.map((c) => row(c.icon, c.title, `${c.tier}. ${c.why}`, coveragePill(c.status)))),
+      ]) : null,
+      depreciationSection(asset),
+    ]),
   ]));
-  sections.push(policiesSection(asset));
 
-  const depSec = depreciationSection(asset);
-  if (depSec) sections.push(depSec);
-
-  if (gaps > 0) {
-    sections.push(el("div", { class: "k-banner k-banner--gap" }, [
-      el("span", { class: "k-cic" }, [icon("alert", { size: 26 })]),
-      el("div", {}, [
-        el("h3", { text: `${gaps} gap${gaps > 1 ? "s" : ""} found on this asset` }),
-        el("p", { text: `Recommended coverage that isn't in place yet. Bring these to your next review with ${BROKER_NAME} to close the gaps.` }),
-      ]),
-    ]));
-  }
-
-  if (mustHave.length) {
-    sections.push(detailSection("Must have", "Core coverage this asset should carry", [
-      el("div", { class: "k-list" }, mustHave.map(covRow)),
-    ]));
-  }
-  if (recommended.length) {
-    sections.push(detailSection("Recommended", "Based on value, location and risk", [
-      el("div", { class: "k-list" }, recommended.map(covRow)),
-    ]));
-  }
   sections.push(el("div", { class: "k-disc" }, [
     el("span", { text: "This is educational guidance, " }),
     el("b", { text: "not a quote, price or bound policy" }),
     el("span", { text: ". Your licensed broker confirms what's available and what it costs." }),
   ]));
 
-  mount(page("assets", sections, { read: true }));
+  mount(page("assets", sections));
 }
 
 // Asset choices grouped by section. `type` is the underlying category that
