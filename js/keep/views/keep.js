@@ -8,7 +8,7 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
-  ensureData, DEMO_CREDENTIAL, DEMO_BROKER, addRelationship, loadEnhancementRequests,
+  ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests,
   getHelpModel, setHelpModel,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
@@ -33,8 +33,9 @@ const LOGIN_AS = {
   client: { tag: "The Keep", title: "Welcome back", sub: "Log in to your Keep.", demo: DEMO_CREDENTIAL,
     demoNote: "“user” — password prefilled.",
     forgot: `Forgot your password? Contact your broker (${BROKER_NAME}) to reset it.` },
-  broker: { tag: "Broker desk", title: "Broker login", sub: "For brokers and underwriters.", demo: DEMO_BROKER,
-    demoNote: "“broker” or “underwriter” — same password (prefilled).",
+  // No demo line and nothing prefilled: this card is linked from the public
+  // header, and a staff session reads every client's requests.
+  broker: { tag: "Broker desk", title: "Broker login", sub: "For brokers and underwriters.", demo: { email: "", password: "" },
     forgot: "Forgot your password? Ask your brokerage administrator to reset it." },
 };
 
@@ -49,9 +50,13 @@ export function renderKeepLogin(audience) {
   async function submit() {
     error.textContent = "";
     const done = setButtonBusy(btn, "Signing in…");
+    // Switching cards mid sign-in would land the person in the account they
+    // had just turned away from.
+    ways.inert = true;
     const res = await signIn(emailInput.value.trim(), pwInput.value);
     if (res.ok) { go("#/keep"); return; }
     error.textContent = res.error || "Could not sign in. Check your email and password.";
+    ways.inert = false;
     done();
   }
 
@@ -60,19 +65,21 @@ export function renderKeepLogin(audience) {
     attrs: k === key ? { href, "aria-current": "page" } : { href },
   }, [el("span", { text: label })]);
 
+  const ways = el("nav", { class: "k-seg k-authseg", attrs: { "aria-label": "Log in as" } }, [
+    way("Client", "#/keep/login", "client"), way("Broker", "#/keep/login/broker", "broker"),
+  ]);
+
   const form = el("form", { class: "k-authcard" }, [
     el("div", { class: "k-bigshield" }, [icon(key === "broker" ? "briefcase" : "shield", { size: 34 })]),
     el("div", { class: "k-abrand" }, [el("span", { text: "Harborline" }), el("span", { class: "k-tag", text: as.tag })]),
-    el("nav", { class: "k-seg k-authseg", attrs: { "aria-label": "Log in as" } }, [
-      way("Client", "#/keep/login", "client"), way("Broker", "#/keep/login/broker", "broker"),
-    ]),
+    ways,
     el("h1", { class: "k-atitle", text: as.title }),
     el("p", { class: "k-asub", text: as.sub }),
     field("Username", emailInput),
     field("Password", pwInput),
     btn,
     error,
-    el("p", { class: "k-ameta" }, [el("b", { text: "Demo login: " }), el("span", { text: as.demoNote })]),
+    as.demoNote ? el("p", { class: "k-ameta" }, [el("b", { text: "Demo login: " }), el("span", { text: as.demoNote })]) : null,
     el("p", { class: "k-ameta", text: as.forgot }),
     // "private to you" dropped: feature 003 sends a digest of the signed-in
     // client's records to Anthropic when they use the Help desk, so an absolute

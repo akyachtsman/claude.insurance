@@ -36,7 +36,6 @@ const publicClient = createClient(CONFIG.url, CONFIG.anonKey, {
 //   broker → the broker view (can approve enhancement requests)
 // A bare username is expanded to <name>@example.com by signIn().
 export const DEMO_CREDENTIAL = { email: "user", password: "keep-demo-2026" };
-export const DEMO_BROKER = { ...DEMO_CREDENTIAL, email: "broker" };
 
 // Expand a bare demo username ("user"/"broker") to its email; pass real emails through.
 function normalizeLogin(id) {

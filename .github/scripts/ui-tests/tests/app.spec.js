@@ -5290,7 +5290,11 @@ test('S36: the public site has a visible Broker login that opens the broker logi
   await (width > 620 ? inHeader : page.locator('.site-footer').getByRole('link', { name: 'Broker login' })).click();
   await expect(card.locator('h1')).toHaveText('Broker login');
   await expect(card.locator('.k-tag')).toHaveText('Broker desk');
-  await expect(card.locator('input[type=text]')).toHaveValue('broker');
+  // Linked from the public header, so it hands nobody a staff session: nothing
+  // is prefilled and no demo account is named.
+  await expect(card.locator('input[type=text]')).toHaveValue('');
+  await expect(card.locator('input[type=password]')).toHaveValue('');
+  await expect(card).not.toContainText(/demo/i);
 
   // The switch goes to the client card and back, and marks where you are.
   const ways = card.getByRole('navigation', { name: 'Log in as' });
@@ -5299,6 +5303,24 @@ test('S36: the public site has a visible Broker login that opens the broker logi
   await expect(card.locator('h1')).toHaveText('Welcome back');
   await expect(card.locator('input[type=text]')).toHaveValue('user');
   await expect(ways.getByRole('link', { name: 'Broker' })).not.toHaveAttribute('aria-current', 'page');
+
+  // While a sign-in is running the switch does nothing, so the person cannot end
+  // up in the account they turned away from. A refused sign-in gives it back.
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/auth/v1/token**', async (route) => {
+    await held;
+    await route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_grant","error_description":"Invalid login credentials"}' });
+  });
+  await card.getByRole('button', { name: 'Log in' }).click();
+  await expect(card.getByRole('button', { name: 'Signing in' })).toBeVisible();
+  const toBroker = await card.locator('.k-authseg a[href="#/keep/login/broker"]').boundingBox();
+  await page.mouse.click(toBroker.x + toBroker.width / 2, toBroker.y + toBroker.height / 2);
+  await expect(card.locator('h1')).toHaveText('Welcome back');
+  release();
+  await expect(card.getByRole('button', { name: 'Log in' })).toBeEnabled();
+  await ways.getByRole('link', { name: 'Broker' }).click();
+  await expect(card.locator('h1')).toHaveText('Broker login');
 
   // The header holds two logins now. Swept, not sampled: every width from the
   // phone breakpoint to where it has room to spare.
