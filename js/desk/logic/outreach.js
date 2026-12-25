@@ -5,7 +5,7 @@ import { followsEntity } from "../../keep/logic/analysis.js";
 import { decisionOn, decisionRow } from "../../keep/logic/decisions.js";
 import { askedAbout, reviewEntities } from "../../keep/logic/standards.js";
 import { isPending } from "../../keep/logic/requests.js";
-import { fill, firstName } from "./messages.js";
+import { SUBJECT_MAX, fill, firstName } from "./messages.js";
 
 // The message for a finding: by its id, by how its id starts, then by its group,
 // so a finding added to the standard later still has one.
@@ -168,5 +168,9 @@ export function draftFor(job, message, options = {}) {
     // Written for the client to read about their broker; here the broker speaks.
     why: job.finding.why.replace(/Your broker recommends/g, "I recommend"),
   };
-  return { subject: fill(message.subject, facts), body: fill(message.body, facts) };
+  // A subject too long to send gives up the end of the asset's name first: the rest
+  // says what the message is about.
+  let subject = fill(message.subject, facts);
+  if (subject.length > SUBJECT_MAX) subject = fill(message.subject, { ...facts, asset: `${facts.asset.slice(0, 40).trim()}…` }).slice(0, SUBJECT_MAX);
+  return { subject, body: fill(message.body, facts) };
 }

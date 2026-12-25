@@ -6,7 +6,7 @@ import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
-import { everyoneMessages, fill, personal, recipients, sharedBlanks } from "../logic/messages.js";
+import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, sharedBlanks } from "../logic/messages.js";
 import { dateOf, deskPage, emptyState, loadFailed, section, selectField } from "./shell.js";
 
 export async function renderWrite(params, alive) {
@@ -42,9 +42,11 @@ export async function renderWrite(params, alive) {
   const send = el("button", { class: "btn btn-primary", attrs: { type: "button" }, on: { click: sendAll } }, [label]);
 
   const wordsIn = (field, client, assets) => personal(field.value.trim(), client, issuesFor(briefings, assets)[0]);
-  const who = () => recipients((client, assets) => wordsIn(subject, client, assets),
+  // A name can take a subject past the limit the field holds it to.
+  const subjectFor = (client, assets) => wordsIn(subject, client, assets).slice(0, SUBJECT_MAX);
+  const who = () => recipients(subjectFor,
     { clients, entities, messages: sent.messages, campaign: st.message.id, type: st.type });
-  const wordsFor = (r) => ({ subject: wordsIn(subject, r.client, r.assets), body: wordsIn(body, r.client, r.assets) });
+  const wordsFor = (r) => ({ subject: subjectFor(r.client, r.assets), body: wordsIn(body, r.client, r.assets) });
 
   function choose() {
     const shared = { broker: getUser().name, issue: issue ? issue.title : "" };

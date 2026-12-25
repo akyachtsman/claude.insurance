@@ -21,6 +21,9 @@ export const EXAMPLE = {
   summary: "some lenders now accept a roof insured for its depreciated value.", action: "check how your policy pays for the roof.",
 };
 
+// The longest subject the database takes.
+export const SUBJECT_MAX = 200;
+
 const BLANK = /\{([a-z_]+)\}/g;
 
 export function blanksIn(text) {

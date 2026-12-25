@@ -177,6 +177,15 @@ test("a message has a subject of its own only when it names one cover or policy"
   assert.equal(own("uninsured"), "");
 });
 
+test("long names never make a subject too long to send, and it still says what it is about", () => {
+  const long = { ...car("$50K / $100K", { renewalInDays: 9, autoRenew: false, line: `Personal auto ${"x".repeat(106)}` }), name: "W".repeat(120) };
+  const all = jobsOf([entity("c1", long)]);
+  const subject = (id) => draftFor(all.find((j) => j.messageId === id), messages.get(id), { dateOf: () => "January 6, 2027" }).subject;
+  for (const j of all) assert.ok(subject(j.messageId).length <= 200, j.id);
+  assert.match(subject("lapse"), /^Your Personal auto x+ policy for W{40}…/);
+  assert.match(subject("low-limit"), /: Auto liability is below our minimum$/);
+});
+
 test("settling a line settles everything it stands for, and raising it again brings it back", () => {
   const entities = [entity("c1", { id: "h", name: "House", type: "home", held: [], value: 900000, policies: [] })];
   const rows = (job, decision, at) => settleRows(job, decision, "Rented out").map((r) => ({ assetId: r.asset_id, finding: r.finding, decision: r.decision, reason: r.reason, at }));
