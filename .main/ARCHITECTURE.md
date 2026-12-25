@@ -12,13 +12,13 @@
     `#/keep/insurance` (all policies), `#/keep/summary` (the same to print), `#/keep/what-if`, `#/keep/requests` (My requests), `#/keep/request/:id` (and
     bare `#/keep/request`, the general enhancement form; `?asset=<id>&cover=<finding id>` prefills it
     from the Coverage review), `#/keep/assets` (all assets),
-    `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/review` (Coverage review), `#/keep/updates` (insurance updates), `#/keep/account`, `#/keep/security`.
+    `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/review` (Coverage review), `#/keep/updates` (insurance updates), `#/keep/messages` (messages from the broker), `#/keep/account`, `#/keep/security`.
   - `#/keep/login/broker` is the same sign-in with the broker card; `profiles.role`, not the page used,
     decides what opens. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
     route goes through the route guard, which sends an unauthenticated visitor to login.
   - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/underwriters`,
     `/underwriter/:id` (`/edit`, and `/underwriter/new`), `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
-    `/outreach` (with `/draft?asset=&about=`, `/messages`, `/standard`, `/updates`), `/settings`. `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
+    `/outreach` (with `/draft?asset=&about=`, `/write`, `/messages`, `/standard`, `/updates`), `/settings`. `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
     `#/desk`; `mayOpen` (`js/desk/views/shell.js`) holds which pages each staff role has.
   - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` / `body.in-desk` to swap site chrome.
 
@@ -57,7 +57,9 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. There is no service worker: nothing works offline and nothing is cached.
   - `dialogs.js` — edit and delete dialogs for entities and assets, on `window.House`.
   - `outreach-view.js` — Coverage review, insurance updates, and the home page's latest update
-    (clients only).
+    (clients only). On the review a client can keep a gap as it is; it stays in the counts.
+  - `messages-view.js` — messages the broker starts, the home notice about new ones, and the switches on the
+    Account page for which kinds the client gets.
   - `access.js` — password reset by email and "Choose your password"; both render before the guard.
     `supabase.js` takes an emailed link's tokens out of the hash before `main.js` runs and signs in with them.
   - `second-step.js` — two-step sign-in: the code page the guard (and "Choose your password") shows first, and the card on the Security page.
@@ -88,17 +90,21 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   field helpers), `coverage.js` (board, asset file, clients), `pipeline.js`, `request.js` (one request, with the
   Keep's `messageThread`), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
-  insurance updates; it copies text and sends nothing), `settings.js` (profile, two-step sign-in, Help desk model tier).
+  insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
+  Help desk model tier).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons),
   `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
-  message and lists the blanks left).
-- The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS. Staff can read no
-  client records yet, so it says "not shared with the desk yet" rather than showing zeros.
+  message, lists the blanks left, and picks who a message to many goes to). `js/keep/logic/decisions.js` says
+  how a gap was settled, for both sides.
+- A message goes into the client's account (`outreach_messages`) only when a broker presses Send and confirms;
+  nothing is emailed. The database, not the page, refuses one the client has opted out of.
+- The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS: a broker reads their own
+  brokerage's clients. Where the views are missing it says "not shared with the desk yet" rather than showing zeros.
 - The underwriter list is the brokerage's own (`desk_companies`, `desk_underwriters`, through
   `loadDirectory()`). `content/markets.json` is an invented sample (`sample: true` shows the banner), shown while
-  the list is empty or the tables do not exist yet. Never put a real
+  the list is empty. Never put a real
   insurer or underwriter in it: the repo is public.
 
 ## Shared modules
@@ -120,8 +126,9 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 - `content/briefings.json` — the insurance updates; a new issue is a new entry in `issues`, and every
   item needs a source.
 - `content/outreach-messages.json` — the broker's message library; a blank is `{name}` and must be in
-  `EXAMPLE` (`js/desk/logic/messages.js`).
-- `content/help-guide.json` — the Help desk's 17-topic corpus, read by both halves: the browser
+  `EXAMPLE` (`js/desk/logic/messages.js`). A message with `"to": "everyone"` is offered on `/outreach/write`.
+  Adding or renaming one also needs a row in the live `outreach_campaigns` table (a unit test compares them).
+- `content/help-guide.json` — the Help desk's corpus, read by both halves: the browser
   (suggestion chips, credited-source titles) and `help-ask` (the prompt, fetched from the served
   Pages copy at `${APP_URL}/content/help-guide.json`). Every topic's `route` must resolve to a real
   `case` in `dispatchKeep`.
@@ -144,6 +151,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `reminder_schedule`), `entities` (kinds `personal`/`business`/`trust`/`person`),
   `entity_relationships` (directed owner/trustee links), `assets`, `policies`,
   `enhancement_requests` (the Keep, auth-keyed); `help_queries` (Help desk throttle log, server-only);
+  `outreach_campaigns`, `outreach_messages`, `outreach_decisions` (broker messages and settled gaps);
   `help_settings` (singleton model tier); `enhancement_notifications` (server-only claim table).
   RLS on every table, default-deny. Grants and policies: [SECURITY.md](SECURITY.md).
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).

@@ -8,7 +8,7 @@ import { icon } from "../../icons.js";
 import { go } from "../../main.js";
 import {
   addEnhancementRequest, authEpoch, fileLink, getEntities, getUser,
-  loadEnhancementRequests, loadMessages, notifyEnhancement, sendMessage, watchRequests,
+  loadEnhancementRequests, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests,
 } from "../../supabase.js";
 import {
   FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
@@ -34,7 +34,7 @@ export function keepLive(redraw) {
 
 export async function renderKeepConversation(id) {
   const current = renderGuard();
-  const [requests, first] = await Promise.all([loadEnhancementRequests(), loadMessages(id)]);
+  const [requests, first] = await Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]);
   if (!current()) return;
   let request = requests.find((r) => r.id === id);
   if (!request) {
@@ -44,7 +44,7 @@ export async function renderKeepConversation(id) {
 
   const head = el("div");
   const refresh = async () => {
-    const [rs, ms] = await Promise.all([loadEnhancementRequests(), loadMessages(id)]);
+    const [rs, ms] = await Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]);
     if (!current()) return;
     request = rs.find((r) => r.id === id) || request;
     head.replaceChildren(summary(request));

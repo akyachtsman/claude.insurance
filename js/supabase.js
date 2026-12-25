@@ -412,16 +412,18 @@ async function loadTree(knownUser) {
   const user = knownUser || (await supabase.auth.getUser()).data.user;
   const uid = user ? user.id : null;
 
-  let [profileRes, entRes, assetRes, polRes, relRes] = await Promise.all([
+  let [profileRes, entRes, assetRes, polRes, relRes, unreadRes] = await Promise.all([
     supabase.from("profiles").select("full_name, role, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
     allRows(() => supabase.from("entities").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("assets").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("policies").select("*").order("renewal_date").order("id")),
     allRows(() => supabase.from("entity_relationships").select("*").order("created_at").order("id")),
+    // A broker reads their clients' messages too, so this names the owner.
+    supabase.from("outreach_messages").select("id, subject").eq("owner", uid).is("read_at", null).order("sent_at", { ascending: false }).order("id").limit(50),
   ]);
 
   // Surface query failures (e.g. an RLS denial) instead of rendering silently empty.
-  for (const [label, res] of [["profiles", profileRes], ["entities", entRes], ["assets", assetRes], ["policies", polRes], ["entity_relationships", relRes]]) {
+  for (const [label, res] of [["profiles", profileRes], ["entities", entRes], ["assets", assetRes], ["policies", polRes], ["entity_relationships", relRes], ["outreach_messages", unreadRes]]) {
     if (res.error) console.warn(`loadTree: ${label} query failed —`, res.error.message);
   }
 
@@ -468,6 +470,8 @@ async function loadTree(knownUser) {
       role: profile.role || "client",
       id: uid,
     },
+    // Messages from the broker not opened yet. A failed read only hides the notice.
+    unread: Array.isArray(unreadRes.data) ? unreadRes.data : [],
     entities,
     entityById,
     assets: allAssets,
@@ -940,12 +944,12 @@ const adaptMessage = (row) => ({
 
 // One request's messages, or every message the caller can see, oldest first.
 // null when they could not be read, which is not the same as having none.
-export async function loadMessages(requestId) {
+export async function loadRequestMessages(requestId) {
   const { data, error } = await allRows(() => {
     const q = supabase.from("request_messages").select("*").order("created_at").order("id");
     return requestId ? q.eq("request_id", requestId) : q;
   });
-  if (error) { console.warn("loadMessages failed —", error.message); return null; }
+  if (error) { console.warn("loadRequestMessages failed —", error.message); return null; }
   return data.map(adaptMessage);
 }
 
@@ -991,6 +995,70 @@ export function watchRequests(onChange) {
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "request_messages" }, onChange)
     .subscribe();
   return () => { supabase.removeChannel(channel); };
+}
+
+// ── Outreach: messages from the broker, and how each gap was settled ─────────
+// The same reads serve both portals: a client gets their own rows, a broker their
+// clients' (om_select, od_select). Each write takes `epoch`, as above.
+const adaptOutreach = (row) => ({
+  id: row.id, clientId: row.owner, assetId: row.asset_id, assetName: row.asset_name, campaign: row.campaign,
+  subject: row.subject, body: row.body, at: Date.parse(row.sent_at), readAt: row.read_at,
+});
+const adaptDecision = (row) => ({
+  assetId: row.asset_id, finding: row.finding, title: row.title, decision: row.decision, reason: row.reason || "", at: Date.parse(row.decided_at),
+});
+export async function loadMessages() {
+  const { data, error } = await allRows(() => supabase.from("outreach_messages").select("*").order("sent_at", { ascending: false }).order("id"));
+  if (error) { console.warn("loadMessages failed —", error.message); return { ok: false, messages: [] }; }
+  return { ok: true, messages: data.map(adaptOutreach) };
+}
+export async function loadDecisions() {
+  const { data, error } = await allRows(() => supabase.from("outreach_decisions").select("*").order("decided_at", { ascending: false }).order("id"));
+  if (error) { console.warn("loadDecisions failed —", error.message); return { ok: false, decisions: [] }; }
+  return { ok: true, decisions: data.map(adaptDecision) };
+}
+
+// Put a message in a client's account. `refused`: the database said no, because
+// the client opted out of this kind or is not this broker's.
+export async function sendToClient({ clientId, asset, campaign, subject, body, epoch }) {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  const { data, error } = await supabase.from("outreach_messages").insert({
+    owner: clientId, asset_id: asset ? asset.id : null, asset_name: asset ? asset.name.slice(0, 200) : null, campaign, subject, body,
+  }).select("*").single();
+  if (error) { console.warn("sendToClient failed —", error.message); return { ok: false, refused: error.code === "42501", error: "It could not be sent. Please try again." }; }
+  return { ok: true, message: adaptOutreach(data) };
+}
+
+// `rows` from decisionRow (keep/logic/decisions.js).
+export async function saveDecisions(rows, epoch) {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  const { error } = await supabase.from("outreach_decisions").insert(rows);
+  if (error) { console.warn("saveDecisions failed —", error.message); return { ok: false, error: "It could not be saved. Please try again." }; }
+  return { ok: true };
+}
+
+export function getUnread() { return cache ? cache.unread : []; }
+export async function markMessagesRead(ids) {
+  if (!ids.length) return;
+  if (cache) cache.unread = cache.unread.filter((m) => !ids.includes(m.id));
+  const { error } = await supabase.from("outreach_messages").update({ read_at: new Date().toISOString() }).in("id", ids).is("read_at", null);
+  if (error) console.warn("markMessagesRead failed —", error.message);
+}
+
+// What the client agrees to receive. Read when the page is drawn, not cached.
+export async function loadOutreachPrefs() {
+  const { data, error } = await supabase.from("profiles").select("outreach_reviews, outreach_offers, outreach_updates").eq("id", getUser()?.id).maybeSingle();
+  if (error || !data) { console.warn("loadOutreachPrefs failed —", error && error.message); return null; }
+  return { reviews: data.outreach_reviews, offers: data.outreach_offers, updates: data.outreach_updates };
+}
+export async function saveOutreachPref(kind, on, epoch) {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (loginChanged(user, epoch)) return { ok: false };
+  const { data, error } = await supabase.from("profiles").update({ [`outreach_${kind}`]: on }).eq("id", user.id).select("id");
+  if (error) console.warn("saveOutreachPref failed —", error.message);
+  return { ok: !error && (data || []).length === 1 };
 }
 
 // ── Help desk (feature 003) ─────────────────────────────────────────────────

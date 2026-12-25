@@ -39,12 +39,10 @@ create policy "second_step" on public.help_settings as restrictive for all to au
   using ((select public.second_step_done())) with check ((select public.second_step_done()));
 create policy "second_step" on public.brokerages as restrictive for all to authenticated
   using ((select public.second_step_done())) with check ((select public.second_step_done()));
--- From 20261225130000_underwriter_list.sql. Leave these two out if it was not applied.
 create policy "second_step" on public.desk_companies as restrictive for all to authenticated
   using ((select public.second_step_done())) with check ((select public.second_step_done()));
 create policy "second_step" on public.desk_underwriters as restrictive for all to authenticated
   using ((select public.second_step_done())) with check ((select public.second_step_done()));
--- From 20261226_outreach.sql. Leave these three out if it was not applied.
 create policy "second_step" on public.outreach_campaigns as restrictive for all to authenticated
   using ((select public.second_step_done())) with check ((select public.second_step_done()));
 create policy "second_step" on public.outreach_messages as restrictive for all to authenticated
@@ -69,14 +67,12 @@ as $$
   )
 $$;
 
--- Apply last, after migrations/20261225184249_request_conversations.sql, and after the underwriter
--- list and outreach files. If one of those was not applied, leave its lines out here and
--- add them to that file. Any table added later that a signed-in
--- person can reach needs the same "second_step" policy: the last check in
+-- Every table named here is live. Any table added later that a signed-in person can
+-- reach needs the same "second_step" policy: the last check in
 -- tests/second_step.sql names one that was left out.
 --
 -- ── Inverse ─────────────────────────────────────────────────────────────────
 --   drop policy "second_step" on each table above;
 --   drop policy "request_files_second_step" on storage.objects;
---   restore private.staff_for from 20261225100000_broker_desk_access.sql;
+--   restore private.staff_for from 20261225184155_broker_desk_access.sql;
 --   drop function public.second_step_done();

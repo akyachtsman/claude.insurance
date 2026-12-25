@@ -101,7 +101,7 @@
       "title": "Coverage review",
       "route": "#/keep/review",
       "nav": "The Keep \u2192 account menu \u2192 Coverage review",
-      "body": "Each of your assets checked against the minimum cover it should carry, using the policies on file. It lists missing cover, policies that have ended or end soon, limits that are too low, and optional cover worth considering. Each one has an Ask my broker button that starts a request for you.",
+      "body": "Each of your assets checked against the minimum cover it should carry, using the policies on file. It lists missing cover, policies that have ended or end soon, limits that are too low, and optional cover worth considering. Each one has an Ask my broker button that starts a request for you. If you would rather leave something as it is, press Keep as it is; you can change your mind later.",
       "ask": "Where can I see gaps in my coverage?"
     },
     {
@@ -111,6 +111,14 @@
       "nav": "The Keep \u2192 account menu \u2192 Insurance updates",
       "body": "Short, dated notes on what is changing in insurance, chosen for the kinds of asset you hold, each with what you can do and where it came from.",
       "ask": "Where can I read insurance news?"
+    },
+    {
+      "id": "messages",
+      "title": "Messages from your broker",
+      "route": "#/keep/messages",
+      "nav": "The Keep \u2192 account menu \u2192 Messages",
+      "body": "What your broker has written to you, newest first. Reply starts a request to your broker about that message. To choose which kinds you get (coverage reviews, offers, insurance updates), open Account settings and use the switches under Messages. Notices about a policy you already have always reach you.",
+      "ask": "How do I stop getting offers?"
     },
     {
       "id": "requests",

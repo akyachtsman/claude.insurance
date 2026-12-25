@@ -198,6 +198,10 @@ export function dayText(days) {
   const d = new Date(); d.setDate(d.getDate() + days);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
+// The day of an instant, given in milliseconds.
+export function dateOf(at) {
+  return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
 export function renewText(days) {
   if (days == null) return "";
   return days >= 0 && days <= 60 ? `${dayText(days)} (${days} day${days === 1 ? "" : "s"})` : dayText(days);

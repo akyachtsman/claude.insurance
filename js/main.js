@@ -21,6 +21,7 @@ import { renderKeepWhatIf } from "./keep/views/what-if-view.js";
 import { renderKeepSummary } from "./keep/views/schedule.js";
 import { renderKeepShop } from "./keep/views/shop-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
+import { renderKeepMessages } from "./keep/views/messages-view.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
 import { renderPipeline } from "./desk/views/pipeline.js";
@@ -233,6 +234,8 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepReview();
     case "updates":
       return renderKeepUpdates();
+    case "messages":
+      return renderKeepMessages();
     default:
       return renderKeepLanding();
   }
@@ -241,7 +244,7 @@ async function dispatchKeep(rest, params, gen) {
 // The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,
 // /request/:id (one request and its messages), /underwriters, /underwriter/:id,
 // /underwriter/new, /underwriter/:id/edit, /finder, /clients, /client/:id,
-// /outreach (with /draft, /messages, /standard, /updates), /settings. Same guard
+// /outreach (with /draft, /write, /messages, /standard, /updates), /settings. Same guard
 // as the Keep, then the role: a client goes to the Keep,
 // and a route this role does not have goes to where the role starts. This picks
 // screens; the row policies decide what any of them can read.

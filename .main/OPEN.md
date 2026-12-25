@@ -3,7 +3,7 @@
 One line each: what is wrong, where, what decides it.
 
 ## Owner decisions
-- **Published demo credentials:** the client, broker and underwriter passwords are in this public repo ([TESTING.md](TESTING.md)) and staff roles read every client's requests; the "no real data" precondition expired with the 2026-10-15 test invite (4 `auth.users` rows, 1 non-demo). Decides: owner rotates them or moves the demo accounts to a separate project, before the first real client.
+- **Published demo credentials:** the client, broker and underwriter passwords are in this public repo ([TESTING.md](TESTING.md)) and the demo staff read every record in the demo brokerage; the "no real data" precondition expired with the 2026-10-15 test invite (4 `auth.users` rows, 1 non-demo). Decides: owner rotates them or moves the demo accounts to a separate project, before the first real client.
 - **Kit-helper migration** (`.github/scripts/ui-tests/tests/`, upstream `tests/lib/`): (A) take verbatim and lose `readCredentialFromClaude()`, (B) take and edit one line (CUSTOM from day one), (C) defer (standing). Deferring keeps this repo's `awaitAuthReady` resolving on `response`, not `requestfinished`. Decides: owner, or `TEST_AUTH_READY_REQUEST` being set, whichever first.
 - **Route guard is a net** (`check-keep-back-routes.mjs` cannot see a route selected without mentioning `sub`): a table-driven Keep dispatch that both `js/main.js` and `BACK_ELIGIBLE` derive from would make it exact. Decides: owner ruling (rewrites core routing). The next failure of the scan is a redesign, not a patch.
 - **Exact Help desk retry wait** (`help_queries`): a billing-line marker column set at the point of no return would let the wait count committed rows only. Decides: owner (migration).

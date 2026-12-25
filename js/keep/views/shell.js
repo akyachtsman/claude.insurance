@@ -14,7 +14,7 @@ import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { buildPdf, docLines, docName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityColorSuffix as colorSuffix, entityAvatarIcon, isIndividual } from "../logic/entity-display.js";
-import { authEpoch, getUser, getEntities, getEntity, getPrefs, savePrefs, signOut } from "../../supabase.js";
+import { authEpoch, getUser, getEntities, getEntity, getPrefs, getUnread, savePrefs, signOut } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -534,8 +534,9 @@ function popover(trigger, panel, alignRight) {
 }
 
 // Notifications come from policies that are expiring or lapsed (the renewal signal).
+// A message from the broker comes first.
 function buildNotifications() {
-  const out = [];
+  const out = getUnread().map((m) => ({ kind: "msg", icon: "mail", text: m.subject, sub: `New message from ${BROKER_NAME}`, href: "#/keep/messages" }));
   for (const { policy: p, asset: a } of policyRows(getEntities())) {
     const k = policyKind(p);
     if (k === "warn") out.push({ kind: "warn", text: `${p.line} expires in ${p.renewalInDays} days`, sub: `${a.name} · renew soon`, href: `#/keep/policy/${p.id}` });
@@ -552,7 +553,7 @@ function notifMenu() {
     el("div", { class: "k-notif__title", text: `Notifications${items.length ? ` · ${items.length}` : ""}` }),
     ...(items.length
       ? items.map((n) => el("a", { class: "k-notif__item", attrs: { href: n.href } }, [
-          el("span", { class: `k-notif__dot k-notif__dot--${n.kind}` }, [icon("alert", { size: 16 })]),
+          el("span", { class: `k-notif__dot k-notif__dot--${n.kind}` }, [icon(n.icon || "alert", { size: 16 })]),
           el("div", {}, [el("div", { class: "k-notif__txt", text: n.text }), el("div", { class: "k-notif__sub", text: n.sub })]),
         ]))
       : [el("div", { class: "k-notif__empty", text: "You're all caught up." })]),
@@ -572,6 +573,7 @@ function accountMenu() {
       ]),
     ]),
     el("a", { attrs: { href: "#/keep/review" } }, [icon("clipboard", { size: 18 }), el("span", { text: "Coverage review" })]),
+    el("a", { attrs: { href: "#/keep/messages" } }, [icon("mail", { size: 18 }), el("span", { text: "Messages" })]),
     el("a", { attrs: { href: "#/keep/requests" } }, [icon("spark", { size: 18 }), el("span", { text: "My requests" })]),
     el("a", { attrs: { href: "#/keep/updates" } }, [icon("book", { size: 18 }), el("span", { text: "Insurance updates" })]),
     el("a", { attrs: { href: "#/keep/account" } }, [icon("user", { size: 18 }), el("span", { text: "Account settings" })]),
@@ -691,6 +693,7 @@ const KEEP_LABELS = {
   "#/keep/help": "help",
   "#/keep/review": "coverage review",
   "#/keep/updates": "updates",
+  "#/keep/messages": "messages",
   "#/keep/account": "account",
   "#/keep/security": "security",
 };
@@ -775,6 +778,7 @@ const BACK_ELIGIBLE = {
   help: true,
   review: true,
   updates: true,
+  messages: true,
 };
 
 // The Keep sub-route of a hash: "#/keep/entity/22?x=1" -> "entity", "#/keep" ->

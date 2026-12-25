@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { JOB_FILTERS, draftFor, filterJobs, messageIdFor, outreachJobs } from "./outreach.js";
+import { JOB_FILTERS, draftFor, filterJobs, messageIdFor, outreachJobs, ownSubject, settleRows } from "./outreach.js";
 import { blanksIn } from "./messages.js";
 import { requestFor, reviewEntities } from "../../keep/logic/standards.js";
 import { SAMPLE } from "../../keep/fixtures/sample.mjs";
@@ -140,7 +140,74 @@ test("the same shortfall on two assets stays two lines", () => {
   assert.equal(jobsOf([entity("c1", car("$50K / $100K"), second)]).filter((j) => j.id === "limit-liability").length, 2);
 });
 
-test("the proposed table of campaigns matches the library", () => {
+const DAY = 86400000;
+const now = Date.UTC(2026, 11, 25);
+const jobsWith = (entities, extra) => outreachJobs({ entities, clients, settings: SETTINGS, now, ...extra });
+const wrote = (job, over = {}) => ({ clientId: job.client.id, assetId: job.asset.id, campaign: job.messageId, subject: "s", at: now - DAY, readAt: null, ...over });
+
+test("a line already written about is set apart for a month, then listed again", () => {
+  const entities = [entity("c1", car("$50K / $100K"))];
+  const pick = (extra) => jobsWith(entities, extra).find((j) => j.id === "limit-liability");
+  const job = pick();
+  assert.equal(job.state, "open");
+  assert.equal(pick({ messages: [wrote(job)] }).state, "sent");
+  assert.equal(pick({ messages: [wrote(job, { at: now - 31 * DAY })] }).state, "open");
+  assert.equal(pick({ messages: [wrote(job, { campaign: "annual" })] }).state, "open", "another message");
+  assert.equal(pick({ messages: [wrote(job, { assetId: "other" })] }).state, "open", "another asset");
+});
+
+test("two shortfalls on one home: writing about one leaves the other listed, also once the first is fixed", () => {
+  const house = (dwelling) => ({ id: "h", name: "House", type: "home", held: [], value: 900000, attrs: { floodZone: true }, policies: [
+    policy("Homeowners (HO-3)", [cov("Dwelling", dwelling), cov("Personal property", "$200,000"), cov("Personal liability", "$500,000")]),
+    policy("Flood (NFIP)", [cov("Building", "$100,000")])] });
+  const subjectOf = (j) => ownSubject(j, messages.get(j.messageId));
+  const state = (dwelling, sent) => Object.fromEntries(jobsWith([entity("c1", house(dwelling))], { subjectOf, messages: sent })
+    .filter((j) => j.messageId === "below-value").map((j) => [j.id, j.state]));
+  const first = jobsWith([entity("c1", house("$400,000"))]).find((j) => j.id === "limit-dwelling");
+  const sent = [wrote(first, { subject: subjectOf(first) })];
+  assert.deepEqual(state("$400,000", sent), { "limit-dwelling": "sent", "limit-flood": "open" });
+  assert.deepEqual(state("$900,000", sent), { "limit-flood": "open" });
+});
+
+test("a message has a subject of its own only when it names one cover or policy", () => {
+  const all = jobsOf([entity("c1", car("$50K / $100K", { renewalInDays: 9, autoRenew: false }), { id: "h", name: "House", type: "home", held: [], value: 1, policies: [] })]);
+  const own = (id) => ownSubject(all.find((j) => j.messageId === id), messages.get(id), { dateOf: () => "January 6, 2027" });
+  assert.equal(own("low-limit"), "Wagon: Auto liability is below our minimum");
+  assert.equal(own("lapse"), "Your Personal auto policy for Wagon: January 6, 2027");
+  assert.equal(own("uninsured"), "");
+});
+
+test("long names never make a subject too long to send, and it still says what it is about", () => {
+  const long = { ...car("$50K / $100K", { renewalInDays: 9, autoRenew: false, line: `Personal auto ${"x".repeat(106)}` }), name: "W".repeat(120) };
+  const all = jobsOf([entity("c1", long)]);
+  const subject = (id) => draftFor(all.find((j) => j.messageId === id), messages.get(id), { dateOf: () => "January 6, 2027" }).subject;
+  for (const j of all) assert.ok(subject(j.messageId).length <= 200, j.id);
+  assert.match(subject("lapse"), /^Your Personal auto x+ policy for W{40}…/);
+  assert.match(subject("low-limit"), /: Auto liability is below our minimum$/);
+});
+
+test("settling a line settles everything it stands for, and raising it again brings it back", () => {
+  const entities = [entity("c1", { id: "h", name: "House", type: "home", held: [], value: 900000, policies: [] })];
+  const rows = (job, decision, at) => settleRows(job, decision, "Rented out").map((r) => ({ assetId: r.asset_id, finding: r.finding, decision: r.decision, reason: r.reason, at }));
+  const job = jobsWith(entities).find((j) => j.id === "uninsured");
+  assert.ok(job.parts.length > 1, "it stands for several covers");
+  const settled = rows(job, "dismissed", now - DAY);
+  const after = jobsWith(entities, { decisions: settled });
+  assert.deepEqual(after.filter((j) => j.group === "missing").map((j) => [j.id, j.state]), [["uninsured", "settled"]]);
+  assert.equal(after.find((j) => j.id === "uninsured").decision.reason, "Rented out");
+  const again = jobsWith(entities, { decisions: [...settled, ...rows(job, "reopened", now)] });
+  assert.equal(again.find((j) => j.id === "uninsured").state, "open");
+});
+
+test("a cover the client turned down leaves the rest of the asset's line open", () => {
+  const entities = [entity("c1", { id: "h", name: "House", type: "home", held: [], value: 900000, policies: [] })];
+  const [first] = settleRows(jobsWith(entities).find((j) => j.id === "uninsured"), "declined", "");
+  const after = jobsWith(entities, { decisions: [{ assetId: "h", finding: first.finding, decision: "declined", at: now - DAY }] });
+  assert.deepEqual(after.filter((j) => j.id === "uninsured").map((j) => j.state).sort(), ["open", "settled"]);
+  assert.equal(JOB_FILTERS.reduce((n, f) => n + filterJobs(after, { filter: f.key }).length, 0), after.length);
+});
+
+test("the table of campaigns matches the library", () => {
   const dir = new URL("../../../supabase/", import.meta.url);
   const file = ["proposed/", "migrations/"].flatMap((d) => readdirSync(new URL(d, dir)).filter((f) => f.endsWith("_outreach.sql")).map((f) => new URL(d + f, dir)))[0];
   const block = readFileSync(file, "utf8").match(/insert into public\.outreach_campaigns \(id, kind\) values([^;]*);/)[1];

@@ -8,7 +8,7 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
-  ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests, loadMessages,
+  ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests, loadRequestMessages,
   recordsFailed,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
@@ -24,6 +24,7 @@ export { renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderK
 export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.js";
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
+import { newMessages, outreachSettings } from "./messages-view.js";
 import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
@@ -230,6 +231,7 @@ export async function renderKeepLanding() {
       el("p", { class: "k-welcome__p", text: "What would you like to accomplish today?" }),
       landingCommand(),
     ]),
+    newMessages(),
     el("div", { class: "k-home-cols" }, [
       attentionReport(entities, settings),
       pendingRequestsReport(requests),
@@ -400,7 +402,7 @@ function collectDocuments() {
 export async function renderKeepDocuments() {
   const current = renderGuard();
   const rows = collectDocuments();
-  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadMessages()]);
+  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadRequestMessages()]);
   if (!current()) return;
   const files = (messages || []).filter((m) => m.filePath).reverse();
 
@@ -472,6 +474,7 @@ export function renderKeepAccount() {
       defList([["Name", user.name], ["Email", user.email],
           ["Role", roleLabel(user.role)], ["Broker", BROKER_NAME]]),
     ]),
+    outreachSettings(),
     buildReminderSettings(),
     installSection(),
     el("div", { class: "k-btn-row" }, [signOutButton("btn")]),
