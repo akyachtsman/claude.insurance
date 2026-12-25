@@ -6035,6 +6035,24 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   expect(writes.at(-1)).toMatchObject({ method: 'DELETE', table: 'entity_relationships', rows: 1 });
   expect(tables.entity_relationships.map((r) => [r.from_entity, r.to_entity, r.stake])).toEqual([['e1', 'e2', '60%'], ['e2', 'e3', '100%']]);
 
+  // With the links unread nobody is shown as an owner, so nothing can be saved over them.
+  let unread = true;
+  await page.route(/\/rest\/v1\/entity_relationships/, (route) => (unread && route.request().method() === 'GET'
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  const sent = writes.length;
+  await page.goto('./?again#/keep/entity/e2');
+  await expect(owners).toContainText("The owners couldn't be loaded");
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
+  await expect(dialog).toContainText("they can't be changed");
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  unread = false;
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByLabel('Stake %')).toHaveValue('60');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(writes).toHaveLength(sent);
+  await page.goto('./#/keep/entities');
+
   // The marks, on the box and in its name for a screen reader.
   const mark = page.getByLabel('Mark each entity with');
   await mark.selectOption({ label: 'Next renewal' });

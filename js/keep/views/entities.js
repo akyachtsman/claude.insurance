@@ -11,7 +11,7 @@ import { reviewEntities } from "../logic/standards.js";
 import { parsePct } from "../logic/ownership.js";
 import { entityCategory, entitySubtype, entityIndustry, isIndividual } from "../logic/entity-display.js";
 import { relationshipMap, relToolbar } from "./relmap-view.js";
-import { fetchRules, getEntities, getEntity, getMapData, getOwners } from "../../supabase.js";
+import { fetchRules, getEntities, getEntity, getMapData, getOwners, ownersKnown } from "../../supabase.js";
 import { entityActions } from "./dialogs.js";
 import { canHaveOwners, editOwners } from "./owners.js";
 import {
@@ -369,7 +369,7 @@ export async function renderKeepEntity(params, id) {
         entityAvatar(r.ent), el("span", { class: "k-ownrow__name", text: r.ent.name }),
         el("span", { class: "k-ownrow__pct", text: [r.role, r.stake].filter(Boolean).join(" · ") }),
       ])))
-      : el("p", { class: "k-eowners__none", text: "No owners recorded yet." }),
+      : el("p", { class: "k-eowners__none", text: ownersKnown() ? "No owners recorded yet." : "The owners couldn't be loaded. Please reload the page." }),
   ]) : null;
   // The whole entity frame: identity, metrics, owners, entities owned.
   const entityFrame = el("section", { class: "k-epanel" }, [band, metrics, ownersBlock, ownedBlock]);

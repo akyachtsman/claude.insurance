@@ -301,7 +301,7 @@ export function invalidate() { cache = null; cacheGen += 1; }
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
 export async function ensureData(user) {
-  if (cache) return cache;
+  if (cache && !cache.linksFailed) return cache;
   const gen = cacheGen;
   const tree = await loadTree(user);
   // ⚠️ A FILL THAT OUTLIVED ITS LOGIN IS NEVER CACHED. `invalidate()` runs on
@@ -411,6 +411,9 @@ async function loadTree(knownUser) {
   return {
     // An empty list from a failed read is not an empty portfolio (recordsFailed).
     failed: Boolean(entRes.error || assetRes.error || polRes.error),
+    // "No owners" from a failed read must not be edited: saving would add the real
+    // ones again. ensureData reads such a tree again.
+    linksFailed: Boolean(relRes.error),
     user: {
       name,
       initials: initialsOf(name),
@@ -696,6 +699,12 @@ export async function addRelationship({ fromEntity, toEntity, role, stake }) {
 // The stored owners of one entity: [{ id, from, role, stake }].
 export function getOwners(entityId) {
   return cache ? cache.relationships.filter((r) => r.to === entityId) : [];
+}
+export function ownersKnown() { return Boolean(cache && !cache.linksFailed); }
+// Are the ownership links on hand, reading them again when the last read failed?
+export async function loadOwners() {
+  if (!ownersKnown()) await ensureData().catch(() => null);
+  return ownersKnown();
 }
 export function getRelationships() { return cache ? cache.relationships : []; }
 

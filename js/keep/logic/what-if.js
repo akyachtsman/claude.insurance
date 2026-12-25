@@ -24,7 +24,8 @@ const listing = (line, re) => (p) => line(p) && (p.coverages || []).some((c) => 
 // for the client's own injuries, and property damage is not an injury.
 const OTHERS_HURT = [/^(?!.*(insured motorist|\bUI?M\b)).*bodily.*(per|each) person/i, /^(?!.*(insured motorist|\bUI?M\b)).*bodily/i, /\bcsl\b|combined single/i, /^(?!.*(property damage|insured motorist)).*liability/i];
 // An aggregate is the most for the whole year, not for one claim.
-const PREMISES = [/^(?!.*aggregate).*general liab|(each|per) occurrence/i, /^(?!.*(cyber|professional|employ|pollution|liquor|auto|aggregate)).*liab/i];
+const NOT_PREMISES = "aggregate|cyber|breach|professional|errors|employ|pollution|liquor|auto|product|medical|fire|rented|umbrella|property damage";
+const PREMISES = [/^(?!.*aggregate).*(general liab|bodily)/i, new RegExp(`^(?!.*(${NOT_PREMISES})).*(each|per) occurrence`, "i"), new RegExp(`^(?!.*(${NOT_PREMISES})).*liab`, "i")];
 
 // Rows that share a word with the cover but are something else, such as "Building
 // ordinance", "Boat trailer" or "Bodily injury and property damage", are left out.

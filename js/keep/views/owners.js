@@ -4,7 +4,7 @@
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { ensureData, getEntities, getEntity, getOwners, getRelationships, saveOwners } from "../../supabase.js";
+import { ensureData, getEntities, getEntity, getOwners, getRelationships, loadOwners, saveOwners } from "../../supabase.js";
 import { OWNERSHIP_ROLES, totalStake, validateOwnership, ownershipChanges, ownedBelow } from "../logic/ownership.js";
 import { dialogField, formDialog } from "./dialogs.js";
 
@@ -61,13 +61,16 @@ export const canHaveOwners = (entity) => entity.kind === "business" || entity.ki
 
 const OFFLINE = "That wasn't all saved. The owners stored now are shown here: check them, then try again.";
 
+const UNREAD = "The owners couldn't be loaded, so they can't be changed. Check your connection and try again.";
+
 // `entityId` fixed on an entity's page; on the map the dialog asks which one.
 export async function editOwners({ entityId = "", opener }) {
+  if (!(await loadOwners())) return window.House.notice({ title: "Owners can't be edited right now", body: UNREAD, opener });
   const targets = getEntities().filter(canHaveOwners);
   const which = el("select", {}, targets.map((e) => el("option", { attrs: { value: e.id }, text: e.name })));
   which.value = targets.some((e) => e.id === entityId) ? entityId : targets[0].id;
   const box = el("div", {});
-  let editor;
+  let editor, stale = false;
   function draw() {
     const id = which.value, below = ownedBelow(getRelationships(), id);
     const stored = getOwners(id);
@@ -84,12 +87,19 @@ export async function editOwners({ entityId = "", opener }) {
     body: [fixed ? null : dialogField("Entity", which), box],
     submit: "Save", opener,
     save: async () => {
+      // After a save that failed part-way, nothing is sent until the stored owners are shown.
+      const redraw = async () => {
+        stale = !(await loadOwners());
+        if (stale) return UNREAD;
+        draw();
+        return OFFLINE;
+      };
+      if (stale) return redraw();
       const rows = editor.read(), v = validateOwnership(rows);
       if (!v.ok) return v.error;
       const res = await saveOwners(which.value, ownershipChanges(getOwners(which.value), rows));
       // Part of it may be stored, so the next try starts from what is.
-      if (!res.ok) { await ensureData(); draw(); return OFFLINE; }
-      return "";
+      return res.ok ? "" : redraw();
     },
   });
   if (saved) { await ensureData(); go(location.hash); }

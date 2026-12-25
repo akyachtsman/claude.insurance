@@ -304,6 +304,11 @@ test("a package policy's other limits never stand in for the cover", () => {
   assert.equal(run3("business", "hack", 120000, "Business owner's policy (BOP)", [["Building", "$500,000"], ["Cyber", "Included"]]).you, null);
   assert.equal(run3("business", "hack", 120000, "Cyber", [["Each event", "$100,000"]]).you, 20000);
   assert.equal(run3("business", "injury", 1500000, "General liability", [["General liability aggregate", "$2,000,000"], ["Each occurrence", "$1,000,000"]]).you, 500000);
+  for (const label of ["Cyber liability per occurrence", "Products liability", "Fire damage liability", "Property damage per occurrence"]) {
+    for (const cover of ["General liability", "Each occurrence", "Liability"]) {
+      assert.equal(run3("business", "injury", 750000, "Business owner's policy (BOP)", [[label, "$50,000"], [cover, "$1,000,000"]]).you, 0, `${label}, ${cover}`);
+    }
+  }
   assert.equal(run3("auto", "crash", 200000, "Personal auto", [["Bodily injury per accident", "$300,000"], ["Bodily injury per person", "$100,000"]]).you, 100000);
 });
 
