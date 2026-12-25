@@ -373,7 +373,7 @@ async function loadTree(knownUser) {
     allRows(() => supabase.from("entities").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("assets").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("policies").select("*").order("renewal_date").order("id")),
-    supabase.from("entity_relationships").select("*"),
+    allRows(() => supabase.from("entity_relationships").select("*").order("created_at").order("id")),
   ]);
 
   // Surface query failures (e.g. an RLS denial) instead of rendering silently empty.

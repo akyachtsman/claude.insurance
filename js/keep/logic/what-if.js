@@ -138,6 +138,9 @@ export function firstAmount(text) {
   return Math.round(n * (unit === "k" ? 1e3 : unit ? 1e6 : 1));
 }
 
+// Words beside a percentage that don't say what it is a percentage of.
+const PERCENT_WORDS = "a amount any applies at but by coverage each event greater higher hurricane is least less lesser limit lower max maximum min minimum more most named not occurrence of or per policy hail quake earthquake flood storm subject than the to up whichever wind with".split(" ");
+
 // The deductible an event meets: { amount, text }, null with none on file. `amount` is
 // null when the one on file can't be worked out. A percentage with no amount beside it
 // is of the building's limit, as property policies state it, even when wind has a
@@ -165,7 +168,12 @@ function deductibleFor(policy, event, limit, loss) {
   if (dollars != null && !(pct && (least || most || ofAmount || either))) return { amount: dollars, text };
   if (NOT_COVERED.test(text)) return { amount: 0, text };
   const building = (policy.coverages || []).find((c) => DWELLING.test(c.label || "") && firstAmount(c.limit));
-  const base = ofAmount ? dollars : /\bloss|claim/i.test(text) ? loss : building ? firstAmount(building.limit) : limit;
+  // The percentage is of what the text names. Anything but the loss or the building,
+  // such as "10% of personal property", is not worked out.
+  const words = (text.toLowerCase().match(/[a-z]+/g) || []).filter((w) => !PERCENT_WORDS.includes(w));
+  const ofLoss = words.length > 0 && words.every((w) => ["loss", "losses", "claim"].includes(w));
+  const ofBuilding = words.every((w) => [...BUILDING_WORDS, "replacement", "cost"].includes(w));
+  const base = ofAmount ? dollars : ofLoss ? loss : !ofBuilding ? null : building ? firstAmount(building.limit) : words.length ? null : limit;
   const share = pct && base != null ? Math.round((base * Number(pct[1])) / 100) : null;
   if (!least && !most && !(either && dollars != null)) return { amount: share, text };
   // One bound is applied. Two, one with no amount, or "2% or $1,000" are not guessed.

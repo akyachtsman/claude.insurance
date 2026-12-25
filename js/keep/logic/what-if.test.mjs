@@ -235,6 +235,10 @@ test("a percentage deductible keeps to its minimum or maximum", () => {
   assert.equal(amount("2% of $400,000"), 8000);
   assert.equal(amount("2%, minimum $1,000, maximum $5,000"), null);
   assert.equal(amount("$10,000 (2% of dwelling)"), 10000);
+  assert.equal(amount("2% of Coverage A"), 10000);
+  assert.equal(amount("5% of the loss"), 1000);
+  // A percentage of anything else is not taken as one of the building.
+  for (const other of ["10% of personal property limit", "2% of total insured value", "5% of contents, minimum $1,000"]) assert.equal(amount(other), null, other);
   for (const unclear of ["2% or $1,000", "2% maximum", "2% of dwelling limit plus $1,000", "$1,000 + 2%", "2% and $1,000", "2%, $1,000 per claim",
     "2% of dwelling limit ($10,000), minimum $15,000", "2% wind, 5% hurricane", "$1,000 / $5,000 hurricane"]) assert.equal(amount(unclear), null);
   assert.equal(amount("$1,000 minimum"), 1000);
