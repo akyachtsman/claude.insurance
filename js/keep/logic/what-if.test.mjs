@@ -206,3 +206,18 @@ test("an exclusion for a part of the event does not refuse all of it", () => {
   assert.equal(pays("theft", [], ["Theft exclusion endorsement"]), 0);
   assert.equal(pays("storm", [], ["Windstorm or hail exclusion"]), 0);
 });
+
+test("a percentage deductible keeps to its minimum or maximum", () => {
+  const amount = (text) => {
+    const a = { type: "home", policies: [active({ line: "Home", coverages: [{ label: "Dwelling", limit: "$500,000" }], deductibles: [["Wind / hail", text]] })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === "storm"), loss: 20000 }).deductible.amount;
+  };
+  assert.equal(amount("2% of dwelling limit, minimum $1,000"), 10000);
+  assert.equal(amount("1% or $7,500, whichever is greater"), 7500);
+  assert.equal(amount("5% up to $15,000"), 15000);
+  assert.equal(amount("2% ($10,000)"), 10000);
+  assert.equal(amount("2% of $400,000"), 8000);
+  assert.equal(amount("2%, minimum $1,000, maximum $5,000"), null);
+  for (const unclear of ["2% or $1,000", "2% maximum"]) assert.equal(amount(unclear), null);
+  assert.equal(amount("$1,000 minimum"), 1000);
+});

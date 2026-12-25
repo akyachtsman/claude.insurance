@@ -108,11 +108,18 @@ function deductibleFor(policy, patterns, limit, loss) {
   const row = (patterns || []).map((re) => (policy.deductibles || []).find(([label]) => re.test(label || ""))).find(Boolean);
   if (!row) return null;
   const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
-  if (dollars != null) return { amount: dollars, text };
+  const least = /minimum|\bmin\b|at least|greater|higher|not less/i.test(text), most = /maximum|\bmax\b|at most|up to|lesser|lower|not more/i.test(text);
+  const ofAmount = /%\s*of\s*\$/.test(text), either = /\bor\b/i.test(text);
+  // Beside a percentage, a plain amount is what it works out to: "2% ($18,400)".
+  if (dollars != null && !(pct && (least || most || ofAmount || either))) return { amount: dollars, text };
   if (NOT_COVERED.test(text)) return { amount: 0, text };
   const building = (policy.coverages || []).find((c) => /dwelling|building/i.test(c.label || "") && firstAmount(c.limit));
-  const base = /\bloss|claim/i.test(text) ? loss : building ? firstAmount(building.limit) : limit;
-  return { amount: pct && base != null ? Math.round((base * Number(pct[1])) / 100) : null, text };
+  const base = ofAmount ? dollars : /\bloss|claim/i.test(text) ? loss : building ? firstAmount(building.limit) : limit;
+  const share = pct && base != null ? Math.round((base * Number(pct[1])) / 100) : null;
+  if (!least && !most && !(either && dollars != null)) return { amount: share, text };
+  // One bound is applied. Two, one with no amount, or "2% or $1,000" are not guessed.
+  if (share == null || dollars == null || ofAmount || least === most) return { amount: null, text };
+  return { amount: least ? Math.max(share, dollars) : Math.min(share, dollars), text };
 }
 
 // The policy's row for this event, in the order the event asks. One that carries
