@@ -7,8 +7,14 @@
 - Palette: the owner's Direction C ruling ([RULINGS.md](RULINGS.md)). `styles/tokens.css` declares
   every house token name with this palette's values, never the house's; a refresh never resets them.
 - Where the palette had no value for a new house name (the success, warning and expired status
-  pairs) the house value is used. The old `--color-ok/-warn/-gap` are not reused: they fail 4.5:1
-  as pill text.
+  pairs) the house value is used. The old `--color-ok/-warn/-gap` are gone (2026-12-25): they failed
+  4.5:1 as pill text.
+- One meaning per colour (owner, 2026-12-25): blue is pressable, red a problem, amber a deadline,
+  green protected or done. Icons, figures and kinds of thing are neutral. Only the Relationships map
+  colours entity types.
+- Text links use `--color-info`, never `--color-accent`, which is 4.26:1 on the canvas; accent is
+  for fills. Field edges use `--color-border-input`.
+- Passed cover reads "Lapsed" on every screen, never "Expired".
 - Theme `harbor`, set by `data-theme="harbor"` on root `<html>`. Self-hosted OFL fonts in
   `css/fonts/`, declared in `css/fonts.css`. The marketing site and the Keep share one identity.
 
@@ -49,6 +55,10 @@
   (`Math.max(0, room)`, never a floor), re-measures open panels on `resize` (keeps them open), and
   closes a popover whose wrap the breakpoint hid. The CSS `dvh` declaration is only the pre-open
   fallback. A scroll inside a `.k-menu` does not close it; a window scroll closes every `.k-pop`.
+- `.icon` in `css/base.css` carries the stroke. The sprite's own `<g>` is not inherited through
+  `<use>`, so a new `<svg>` that uses a symbol needs `.icon` or it draws as a black shape.
+- `sortableTable()` rows become cards below 700px: the first labelled column is the title and a
+  column with `phone: false` is left out.
 - `icon()` renders an empty `<svg>` for a name with no sprite symbol, with no error; check new
   names against `id="icon-…"` in `index.html`.
 

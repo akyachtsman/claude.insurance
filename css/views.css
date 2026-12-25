@@ -17,7 +17,7 @@
   gap: var(--space-12);
 }
 .hero__title { margin-top: var(--space-4); }
-.hero__title .accent { color: var(--color-accent); }
+.hero__title .accent { color: var(--color-info); }
 .hero__lede { margin-top: var(--space-5); font-size: var(--font-xl); }
 .hero__cta { margin-top: var(--space-8); }
 .hero__assure {
@@ -26,7 +26,7 @@
   color: var(--color-text-secondary); font-size: var(--font-sm); font-weight: 500;
 }
 .hero__assure span { display: inline-flex; align-items: center; gap: var(--space-2); }
-.hero__assure .icon { color: var(--color-accent); }
+.hero__assure .icon { color: var(--color-info); }
 .hero__art { display: grid; place-items: center; }
 .hero__art svg { width: 100%; height: auto; max-width: 460px; filter: drop-shadow(0 24px 48px rgba(20,41,82,0.16)); }
 
@@ -35,10 +35,10 @@
 .split__col { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-6); }
 .split__head { display: flex; align-items: center; gap: var(--space-3); font-weight: 600; font-size: var(--font-lg); margin-bottom: var(--space-4); }
 .split__head .icon { width: 22px; height: 22px; }
-.split__col--yes .split__head { color: var(--color-ok); }
-.split__col--yes .icon-badge { background: var(--color-ok-bg); color: var(--color-ok); }
+.split__col--yes .split__head { color: var(--color-success); }
+.split__col--yes .icon-badge { background: var(--color-success-bg); color: var(--color-success); }
 .split__col--no .split__head { color: var(--color-danger); }
-.split__col--no .icon-badge { background: var(--color-gap-bg); color: var(--color-danger); }
+.split__col--no .icon-badge { background: var(--color-danger-bg); color: var(--color-danger); }
 .split p { color: var(--color-text-secondary); }
 
 /* ── Coverage explainer layout ───────────────────────────────────────────── */

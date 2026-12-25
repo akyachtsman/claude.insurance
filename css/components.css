@@ -27,7 +27,7 @@
   letter-spacing: -0.01em;
 }
 .brand:hover { color: var(--color-text-primary); }
-.brand__mark { color: var(--color-accent); }
+.brand__mark { color: var(--color-info); }
 .brand__name-accent { color: var(--color-text-secondary); font-weight: 600; }
 
 .site-nav { display: flex; align-items: center; gap: var(--space-6); }
@@ -40,7 +40,7 @@
 }
 .site-nav > a:not(.legacy-btn):hover { color: var(--color-text-primary); }
 .site-nav > a[aria-current="page"] {
-  color: var(--color-accent);
+  color: var(--color-info);
   border-bottom-color: var(--color-accent);
 }
 
@@ -70,7 +70,7 @@
 .legacy-btn-primary:hover { background: var(--color-accent-hover); color: #fff; transform: translateY(-2px); box-shadow: var(--shadow-md); }
 .legacy-btn-primary:hover .icon { transform: translateX(3px); }
 
-.legacy-btn-secondary { background: var(--color-surface); color: var(--color-accent); border-color: var(--color-border); }
+.legacy-btn-secondary { background: var(--color-surface); color: var(--color-info); border-color: var(--color-border); }
 .legacy-btn-secondary:hover { border-color: var(--color-accent); color: var(--color-accent-hover); transform: translateY(-2px); box-shadow: var(--shadow-sm); }
 
 
@@ -84,7 +84,7 @@
   width: 52px; height: 52px;
   border-radius: var(--radius-lg);
   background: var(--color-accent-light);
-  color: var(--color-accent);
+  color: var(--color-info);
   flex: none;
 }
 .icon-badge--ring { box-shadow: 0 0 0 6px var(--color-accent-ring); }
@@ -141,7 +141,7 @@ a.coverage-card:hover {
 }
 .coverage-card__title { font-size: var(--font-xl); font-weight: 600; }
 .coverage-card__blurb { color: var(--color-text-secondary); font-size: var(--font-base); flex: 1; }
-.coverage-card__more { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-accent); font-weight: 600; font-size: var(--font-sm); }
+.coverage-card__more { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--color-info); font-weight: 600; font-size: var(--font-sm); }
 a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 .coverage-card__more .icon { transition: transform 0.16s ease; }
 
@@ -159,7 +159,7 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 /* ── Stat strip ──────────────────────────────────────────────────────────── */
 .stat-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-6); }
 .stat { text-align: center; }
-.stat__num { font-size: var(--font-5xl); font-weight: 700; line-height: 1; letter-spacing: -0.03em; color: var(--color-accent); }
+.stat__num { font-size: var(--font-5xl); font-weight: 700; line-height: 1; letter-spacing: -0.03em; color: var(--color-info); }
 .band--deep .stat__num { color: #fff; }
 .stat__label { margin-top: var(--space-3); color: var(--color-text-secondary); font-weight: 500; }
 .band--deep .stat__label { color: rgba(255,255,255,0.78); }
@@ -202,10 +202,10 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 .site-footer { background: var(--color-surface); border-top: 1px solid var(--color-border); padding: var(--space-12) 0; margin-top: var(--space-16); }
 .site-footer__inner { display: grid; gap: var(--space-5); }
 .site-footer__brand { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 700; }
-.site-footer__brand .brand__mark { color: var(--color-accent); }
+.site-footer__brand .brand__mark { color: var(--color-info); }
 .site-footer__nav { display: flex; gap: var(--space-6); flex-wrap: wrap; }
 .site-footer__nav a { color: var(--color-text-secondary); font-weight: 500; }
-.site-footer__nav a:hover { color: var(--color-accent); }
+.site-footer__nav a:hover { color: var(--color-info); }
 .site-footer__legal { color: var(--color-text-secondary); font-size: var(--font-sm); max-width: 62ch; }
 .site-footer__legal strong { color: var(--color-text-primary); }
 
