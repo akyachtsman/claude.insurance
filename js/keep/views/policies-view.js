@@ -11,7 +11,7 @@ import { policyKind, reminderInfo, formatPremium, statusText } from "../logic/po
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { validateRequest, statusDisplay, defaultSubject, stageInfo, nextStage } from "../logic/requests.js";
 import { fetchRules, findAsset, findPolicy, getEntities, getUser, getPrefs, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement, approveEnhancement, advanceRequest } from "../../supabase.js";
-import { crumbs, cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError } from "./shell.js";
+import { cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink } from "./shell.js";
 
 export function renderKeepPolicy(params, id) {
   const found = findPolicy(id);
@@ -48,8 +48,7 @@ export function renderKeepPolicy(params, id) {
   }));
 
   const sections = [
-    backLink(`#/keep/asset/${asset.id}`, asset.name),
-    crumbs([["Entities", "#/keep/list"], [entity.name, `#/keep/entity/${entity.id}`], [asset.name, `#/keep/asset/${asset.id}`], ["Policy"]]),
+    backLink("#/keep/insurance", "policies"),
     el("div", { class: "k-phead" }, [
       el("span", { class: `k-cic k-cic--${policy.cic}` }, [icon(policy.icon, { size: 30 })]),
       el("div", { class: "k-phead__t" }, [
@@ -57,12 +56,16 @@ export function renderKeepPolicy(params, id) {
         // carrier/naic/number are all nullable text, and a template literal
         // stringifies null — this read "NAIC null".
         el("div", { class: "sub", text: [policy.carrier, policy.naic ? `NAIC ${policy.naic}` : null].filter(Boolean).join(" · ") || "—" }),
+        el("div", { class: "sub" }, [
+          el("span", { text: "Covers " }), ilink(`#/keep/asset/${asset.id}`, asset.name),
+          el("span", { text: " · owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name),
+        ]),
       ]),
       expiryBadge(policy),
     ]),
     el("p", { class: "k-maint" }, [icon("lock", { size: 16 }), el("span", { text: `Maintained by your broker (${policy.agent}) · encrypted & private` })]),
     el("div", { class: "k-pactions" }, [
-      el("a", { class: "k-btn", attrs: { href: `#/keep/request/${policy.id}` } }, [icon("spark", { size: 18 }), el("span", { text: "Request enhancement" })]),
+      el("a", { class: "btn btn-primary", attrs: { href: `#/keep/request/${policy.id}` } }, [icon("spark", { size: 18 }), el("span", { text: "Request enhancement" })]),
       el("span", { class: "k-pactions__hint", text: "Ask your broker to add or change coverage on this policy." }),
     ]),
     grp("clipboard", "Policy", pg([
@@ -109,7 +112,7 @@ export function renderKeepPolicy(params, id) {
   ]);
   sections.push(grp("doc", "Documents & history", docs));
 
-  mount(page("list", sections, { narrow: true }));
+  mount(page("insurance", sections, { read: true }));
 }
 
 // Request a policy enhancement. Optional policyId pre-fills the context from a
@@ -139,7 +142,7 @@ export async function renderKeepRequest(policyId, params) {
   const messageInput = el("textarea", { attrs: { rows: "5", placeholder: "Describe the change you'd like — e.g. raise liability to $500K, add flood coverage, schedule a new appraisal…", maxlength: "4000" } });
   if (draft) messageInput.value = draft.message;
   const error = formError();
-  const submit = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
+  const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
 
   async function create() {
     error.textContent = "";
@@ -183,7 +186,7 @@ export async function renderKeepRequest(policyId, params) {
   form.addEventListener("submit", (e) => { e.preventDefault(); create(); });
 
   mount(page("requests", [found ? backLink(`#/keep/policy/${found.policy.id}`, found.policy.line)
-    : about ? backLink(`#/keep/asset/${about.asset.id}`, about.asset.name) : backLink("#/keep", "home"), form], { narrow: true }));
+    : about ? backLink(`#/keep/asset/${about.asset.id}`, about.asset.name) : backLink("#/keep", "home"), form], { read: true }));
 }
 
 // The client's enhancement requests, newest first, with live status. Brokers
@@ -202,12 +205,12 @@ export async function renderKeepRequests() {
   // routes through approveEnhancement (status flip + best-effort email).
   const NEXT_LABEL = { broker_review: "Mark received", underwriting: "Send to underwriter" };
   function stageButton(label, ic, run) {
-    const b = el("button", { class: "k-btn k-btn--sm", attrs: { type: "button" } }, [el("span", { text: label }), icon(ic, { size: 16 })]);
+    const b = el("button", { class: "btn btn-primary", attrs: { type: "button" } }, [el("span", { text: label }), icon(ic, { size: 16 })]);
     b.addEventListener("click", async () => { setButtonBusy(b, "Saving…"); await run(); renderKeepRequests(); });
     return b;
   }
   function declineButton(r) {
-    const b = el("button", { class: "k-btn k-btn--ghost k-btn--sm", attrs: { type: "button" } }, [el("span", { text: "Decline" })]);
+    const b = el("button", { class: "btn btn-danger", attrs: { type: "button" } }, [el("span", { text: "Decline" })]);
     b.addEventListener("click", async () => { setButtonBusy(b, "…"); await advanceRequest(r.id, "declined"); renderKeepRequests(); });
     return b;
   }
@@ -259,12 +262,12 @@ export async function renderKeepRequests() {
         el("h1", { class: "k-h1", text: head.h }),
         el("p", { class: "k-sub", text: head.s }),
       ]),
-      isStaff ? null : el("a", { class: "k-btn", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
+      isStaff ? null : el("a", { class: "btn btn-primary", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
     ]),
     requests.length
       ? el("div", { class: "k-reqlist" }, requests.map(card))
       : el("div", { class: "k-empty", text: emptyText }),
-  ], { narrow: true });
+  ], { read: true });
   mount(view);
 }
 

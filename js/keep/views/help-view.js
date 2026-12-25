@@ -201,7 +201,7 @@ export async function renderKeepHelp() {
     class: "k-help__input",
     attrs: { type: "text", placeholder: "Ask a question…", "aria-label": "Ask a question", autocomplete: "off" },
   });
-  const submit = el("button", { class: "k-btn k-help__ask", attrs: { type: "submit" } }, [el("span", { text: "Ask" })]);
+  const submit = el("button", { class: "btn btn-primary k-help__ask", attrs: { type: "submit" } }, [el("span", { text: "Ask" })]);
   const error = formError();
   const answerRegion = el("div", { class: "k-help__out", attrs: { "aria-live": "polite" } }, [
     el("p", { class: "k-help__ai", text: AI_NOTE }),
@@ -493,5 +493,5 @@ export async function renderKeepHelp() {
     form,
     error,
     answerRegion,
-  ], { mid: true }));
+  ], { read: true }));
 }
