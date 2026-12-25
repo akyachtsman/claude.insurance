@@ -23,13 +23,15 @@ export function assetPatch({ name, value, entityId }) {
 }
 
 // The account holder's own entity (`personal`) keeps its kind and has no type to
-// choose. Only a business has an industry.
+// choose. Only a business has an industry. A person has no owners, so one that
+// is owned (`owned`) can't become a person until its owners are removed.
 export function entityPatch(entity, { name, typeLabel, industry }) {
   const n = (name || "").trim();
   if (!n) return { ok: false, field: "name", error: "Give this entity a name." };
   if (entity.kind === "personal") return { ok: true, patch: { name: n } };
   // A type the picker does not list (an older record's), or none, is kept, with its kind.
   const kind = (typeLabel || "") === (entity.subtype || "") ? entity.kind : kindForType(typeLabel);
+  if (entity.owned && kind === "person" && entity.kind !== "person") return { ok: false, field: "type", error: "A person can't have owners. Remove them with Edit owners first, then change the type." };
   return { ok: true, patch: { name: n, kind, subtype: typeLabel || null, industry: kind === "business" ? (industry || "").trim() || null : null } };
 }
 

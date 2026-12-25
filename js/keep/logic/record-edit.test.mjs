@@ -25,6 +25,13 @@ test("your own entity keeps its kind; a new type moves the kind with it", () => 
   assert.deepEqual(entityPatch({ kind: "trust", subtype: "" }, { name: "B", typeLabel: "" }).patch, { name: "B", kind: "trust", subtype: null, industry: null });
 });
 
+test("an entity with owners can't become a person", () => {
+  const spouse = { name: "A", typeLabel: "Spouse" };
+  assert.equal(entityPatch({ kind: "business", subtype: "LLC", owned: true }, spouse).field, "type");
+  assert.equal(entityPatch({ kind: "business", subtype: "LLC", owned: false }, spouse).patch.kind, "person");
+  assert.equal(entityPatch({ kind: "business", subtype: "LLC", owned: true }, { name: "A", typeLabel: "Revocable Trust" }).ok, true);
+});
+
 test("a record with policies under it cannot be deleted by the client", () => {
   const policy = { id: "p" };
   assert.equal(assetDeletion({ name: "Home", policies: [policy] }).ok, false);

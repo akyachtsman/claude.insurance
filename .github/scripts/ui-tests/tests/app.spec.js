@@ -5993,6 +5993,12 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   const rows = dialog.locator('.k-own__row');
 
   await page.goto('./#/keep/entity/e2');
+  // It has an owner, so it can't be turned into a person, who can't have one.
+  await page.getByRole('button', { name: 'Edit entity' }).click();
+  await dialog.getByLabel('Type').selectOption('Spouse');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toContainText("A person can't have owners");
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
   const owners = page.locator('.k-eowners');
   await expect(owners).toContainText('Owner · 100%');
   await owners.getByRole('button', { name: 'Edit owners' }).click();

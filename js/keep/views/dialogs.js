@@ -4,7 +4,7 @@
 
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
-import { ensureData, getEntities, updateAsset, updateEntity, deleteAsset, deleteEntity } from "../../supabase.js";
+import { ensureData, getEntities, getOwners, updateAsset, updateEntity, deleteAsset, deleteEntity } from "../../supabase.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
 import { NAME_MAX, assetPatch, entityPatch, assetDeletion, entityDeletion } from "../logic/record-edit.js";
 
@@ -103,8 +103,8 @@ async function editEntity(entity, opener) {
     title: "Edit entity", submit: "Save", opener,
     body: [dialogField("Name", name, { required: true }), ...(own ? [] : [dialogField("Type", type), industryField])],
     save: async () => {
-      const v = entityPatch({ kind: entity.kind, subtype: current }, { name: name.value, typeLabel: type.value, industry: industry.value });
-      if (!v.ok) { name.focus(); return v.error; }
+      const v = entityPatch({ kind: entity.kind, subtype: current, owned: getOwners(entity.id).length > 0 }, { name: name.value, typeLabel: type.value, industry: industry.value });
+      if (!v.ok) { ({ name, type })[v.field].focus(); return v.error; }
       return (await updateEntity(entity.id, v.patch)).ok ? "" : OFFLINE;
     },
   });
