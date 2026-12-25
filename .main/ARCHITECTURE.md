@@ -25,6 +25,8 @@
   empty state, S7).
 - `js/content.js` — fetches and caches `content/*.json`; `findTopic` lookup.
 - `js/rules.js` — pure needs/gap engine; tests `js/rules.test.mjs` (`node --test js/rules.test.mjs`).
+- `js/lead.js` — pure: the questionnaire's result as one `public.leads` row (the only columns `anon`
+  may insert) and the contact length limits; `js/lead.test.mjs` reads both from the migration.
 - `js/test-settings.mjs` — test-only fixture reading `content/rule-defaults.json` so unit tests use
   the real seed values; never in `index.html`.
 
