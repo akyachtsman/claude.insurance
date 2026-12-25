@@ -224,3 +224,29 @@ test("asking about one of two policies of the same line leaves the other open", 
   assert.equal(askedAbout(item, "renew-u1", open), true);
   assert.equal(askedAbout(item, "renew-u2", open), false);
 });
+
+test("a limit below our minimum also says what the umbrella needs", () => {
+  const car = (limit) => ({ type: "auto", held: [], policies: [policy("Personal auto", [cov("Bodily injury liability", limit), cov("Collision", "ACV")])] });
+  const why = (asset, around) => reviewAsset(asset, SETTINGS, around).findings.find((f) => f.id === "limit-liability").why;
+  assert.match(why(car("$50K / $100K"), [policy("Umbrella")]), /at least \$100,000 per person.*umbrella.*\$250,000 per person and \$500,000 per accident underneath/);
+  assert.doesNotMatch(why(car("$50K / $100K"), []), /umbrella/);
+  assert.doesNotMatch(why(car("$100,000 CSL"), [policy("Umbrella")]), /umbrella/, "the same figure is not said twice");
+});
+
+test("a schedule's stated total is not added to its own items", () => {
+  const box = (...coverages) => ({ type: "valuables", value: 60000, held: [], policies: [policy("Scheduled personal property", coverages)] });
+  const ring = cov("Ring", "$20,000"), watch = cov("Watch", "$20,000");
+  assert.deepEqual(ids(box(ring, watch, cov("Total scheduled limit", "$40,000")), "fix"), ["limit-valuables"]);
+  assert.deepEqual(ids(box(ring, watch, cov("Painting", "$20,000")), "fix"), []);
+  assert.deepEqual(ids(box(ring, watch, cov("Deductible", "$20,000")), "fix"), ["limit-valuables"]);
+});
+
+test("an excess flood policy adds to the first, and a deductible is not read as a limit", () => {
+  const home = (...more) => ({ type: "home", value: 900000, held: [], policies: [
+    policy("Homeowners (HO-3)", [cov("Dwelling deductible", "$2,500"), cov("Dwelling", "$900,000"), cov("Personal liability", "$300,000"), cov("Personal property", "$100,000")]),
+    policy("Flood (NFIP)", [cov("Building", "$250,000")]), ...more] });
+  const flood = (asset) => ids(asset).filter((id) => /flood|dwelling/.test(id));
+  assert.deepEqual(flood(home()), ["excess-flood"]);
+  assert.deepEqual(flood(home(policy("Excess flood", [cov("Building", "$650,000")]))), []);
+  assert.match(reviewAsset(home(policy("Excess flood", [cov("Building", "$100,000")])), SETTINGS).findings.find((f) => f.id === "excess-flood").why, /policies cover \$350,000/);
+});

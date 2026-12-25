@@ -61,7 +61,8 @@ export function dollars(n) {
 }
 
 const key = (p) => policyPresentation(p).key;
-const rows = (p) => (p.coverages || []).filter((c) => c && typeof c.label === "string");
+// A deductible listed among the covers is not a limit.
+const rows = (p) => (p.coverages || []).filter((c) => c && typeof c.label === "string" && !/deductible/i.test(c.label));
 
 // Which half of a split limit a row with one amount states, if it says.
 const PER_PERSON = /person/i;
@@ -186,6 +187,15 @@ export function reviewAsset(asset, settings, around = []) {
   };
 }
 
+// What a valuables policy schedules in all: its own total where it states one,
+// otherwise the items added up.
+function scheduledFor(policy) {
+  const items = rows(policy).map((c) => ({ total: /\btotal\b|aggregate/i.test(c.label), amount: limitAmounts(c.limit)[0] || 0 }))
+    .filter((c) => c.amount);
+  const totals = items.filter((c) => c.total).map((c) => c.amount);
+  return totals.length ? Math.max(...totals) : items.reduce((sum, c) => sum + c.amount, 0);
+}
+
 // Limits against what the asset is worth.
 function amountFindings(asset, live, s) {
   const out = [];
@@ -199,16 +209,20 @@ function amountFindings(asset, live, s) {
       out.push(finding(far ? "fix" : "consider", "limit-dwelling", "Dwelling limit is below the home's value",
         `The policy covers ${d.limit} and the value on file is ${dollars(value)}. The right limit is the cost to rebuild, so ask for a rebuild estimate.`, d.policy));
     }
-    const f = findLimit(live, ["flood"], /building|dwelling/i);
+    // An excess flood policy adds to the first one.
+    const floods = live.map((p) => findLimit([p], ["flood"], /building|dwelling/i)).filter(Boolean);
+    const f = floods[0];
+    const flood = floods.reduce((sum, x) => sum + x.amounts[0], 0);
+    const covers = floods.length > 1 ? `The flood policies cover ${dollars(flood)}` : f && `The flood policy covers ${f.limit}`;
     const need = (d && d.amounts[0]) || value;
     if (f && need) {
       const cap = Math.min(need, s.floodProgramBuilding);
-      if (f.amounts[0] < cap) {
+      if (flood < cap) {
         out.push(finding("fix", "limit-flood", "Flood limit is below the home's value",
-          `The flood policy covers ${f.limit} for the building, and up to ${dollars(cap)} is available from the federal program.`, f.policy));
-      } else if (f.amounts[0] < need) {
+          `${covers} for the building, and up to ${dollars(cap)} is available from the federal program.`, f.policy));
+      } else if (flood < need) {
         out.push(finding("consider", "excess-flood", "Excess flood cover",
-          `The flood policy covers ${f.limit} for the building, less than the home's ${dollars(need)}. The federal program stops at ${dollars(s.floodProgramBuilding)}; excess flood covers the rest.`, f.policy));
+          `${covers} for the building, less than the home's ${dollars(need)}. The federal program stops at ${dollars(s.floodProgramBuilding)}; excess flood covers the rest.`, f.policy));
       }
     }
   }
@@ -221,7 +235,7 @@ function amountFindings(asset, live, s) {
   }
   if (asset.type === "valuables" && value) {
     const floaters = live.filter((p) => key(p) === "valuables");
-    const total = floaters.flatMap(rows).reduce((sum, c) => sum + (limitAmounts(c.limit)[0] || 0), 0);
+    const total = floaters.reduce((sum, p) => sum + scheduledFor(p), 0);
     if (total && total < value) {
       out.push(finding("fix", "limit-valuables", "Scheduled items are below their value",
         `Items are scheduled for ${dollars(total)} in all and the value on file is ${dollars(value)}. Ask for a new appraisal if it is out of date.`, floaters[0]));
@@ -242,8 +256,13 @@ function liabilityFindings(asset, live, around, s) {
     const min = liabilityMinimum(asset.type, s, false);
     const under = liabilityMinimum(asset.type, s, true);
     if (below(found, min)) {
+      // Every higher figure is named here, so meeting our minimum is not
+      // mistaken for meeting them all.
+      const base = minimums(found, min);
+      const more = umbrella && minimums(found, under).some((m, i) => m > base[i]);
+      const alsoUnder = more ? ` With your umbrella, its insurer usually asks for ${minimumText(under)} underneath.` : "";
       out.push(finding("fix", "limit-liability", `${rule.what} is below our minimum`,
-        `The policy covers ${found.limit}. We look for at least ${minimumText(min)}.${higherAdvice(found, min)}`, found.policy));
+        `The policy covers ${found.limit}. We look for at least ${minimumText(min)}.${alsoUnder}${higherAdvice(found, more ? under : min)}`, found.policy));
     } else if (umbrella && below(found, under)) {
       out.push(finding("fix", "limit-liability", `${rule.what} is too low for the umbrella`,
         `The policy covers ${found.limit}. Umbrella insurers usually ask for ${minimumText(under)} underneath, and you would pay the difference yourself.${higherAdvice(found, under)}`, found.policy));
