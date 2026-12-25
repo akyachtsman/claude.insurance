@@ -36,6 +36,7 @@
   color: var(--color-text-secondary);
   padding: var(--space-2) 0;
   border-bottom: 2px solid transparent;
+  white-space: nowrap;
 }
 .site-nav > a:not(.legacy-btn):hover { color: var(--color-text-primary); }
 .site-nav > a[aria-current="page"] {
@@ -209,6 +210,20 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 .site-footer__legal strong { color: var(--color-text-primary); }
 
 /* ── Responsive ──────────────────────────────────────────────────────────── */
+/* Two logins beside two sections and the call to action: tighten before the bar
+   runs out of room, then drop the brand's second word, then the two section
+   links (the page itself links both sections; nothing else on it is a login). */
+@media (max-width: 960px) {
+  .site-nav { gap: var(--space-4); }
+  .site-nav > a:not(.legacy-btn) { font-size: var(--font-sm); }
+  .site-nav__cta { white-space: nowrap; }
+}
+@media (max-width: 860px) {
+  .site-header .brand__name-accent { display: none; }
+}
+@media (max-width: 720px) {
+  .site-nav > a:not(.site-nav__login):not(.legacy-btn) { display: none; }
+}
 @media (max-width: 860px) {
   .card-grid--3 { grid-template-columns: repeat(2, 1fr); }
   .stat-strip { gap: var(--space-4); }

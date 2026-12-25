@@ -5299,3 +5299,86 @@ test('S35: the app bar search is the house type-ahead list: roles, keys, pick', 
 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 36 — The broker has their own way in (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S36)
+//
+// arash, 2026-12-25: "I noticed we don't have a broker login." Brokers could sign
+// in, but only through a link that said "Client login". The outcome is a person
+// on the public site finding a control that says Broker login and landing on a
+// card that is visibly for them; whether the credential works is S9's subject.
+// ─────────────────────────────────────────────────────────────────────────────
+
+test('S36: the public site has a visible Broker login that opens the broker login card', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const card = page.locator('.k-authcard');
+
+  // At every size the footer carries it; above the phone breakpoint so does the
+  // header, on one line and without pushing the page sideways.
+  await page.goto('./#/');
+  await expect(page.locator('.hero h1')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.site-footer').getByRole('link', { name: 'Broker login' })).toBeVisible();
+  const width = page.viewportSize().width;
+  const inHeader = page.locator('.site-header').getByRole('link', { name: 'Broker login' });
+  if (width > 620) await expect(inHeader).toBeVisible();
+
+  await (width > 620 ? inHeader : page.locator('.site-footer').getByRole('link', { name: 'Broker login' })).click();
+  await expect(card.locator('h1')).toHaveText('Broker login');
+  await expect(card.locator('.k-tag')).toHaveText('Broker desk');
+  // Linked from the public header, so it hands nobody a staff session: nothing
+  // is prefilled and no demo account is named.
+  await expect(card.locator('input[type=text]')).toHaveValue('');
+  await expect(card.locator('input[type=password]')).toHaveValue('');
+  await expect(card).not.toContainText(/demo/i);
+
+  // The switch goes to the client card and back, and marks where you are.
+  const ways = card.getByRole('navigation', { name: 'Log in as' });
+  await expect(ways.getByRole('link', { name: 'Broker' })).toHaveAttribute('aria-current', 'page');
+  await ways.getByRole('link', { name: 'Client' }).click();
+  await expect(card.locator('h1')).toHaveText('Welcome back');
+  await expect(card.locator('input[type=text]')).toHaveValue('user');
+  await expect(ways.getByRole('link', { name: 'Broker' })).not.toHaveAttribute('aria-current', 'page');
+
+  // While a sign-in is running the switch does nothing, so the person cannot end
+  // up in the account they turned away from. A refused sign-in gives it back.
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/auth/v1/token**', async (route) => {
+    await held;
+    await route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_grant","error_description":"Invalid login credentials"}' });
+  });
+  await card.getByRole('button', { name: 'Log in' }).click();
+  await expect(card.getByRole('button', { name: 'Signing in' })).toBeVisible();
+  const toBroker = await card.locator('.k-authseg a[href="#/keep/login/broker"]').boundingBox();
+  await page.mouse.click(toBroker.x + toBroker.width / 2, toBroker.y + toBroker.height / 2);
+  await expect(card.locator('h1')).toHaveText('Welcome back');
+  release();
+  await expect(card.getByRole('button', { name: 'Log in' })).toBeEnabled();
+  await ways.getByRole('link', { name: 'Broker' }).click();
+  await expect(card.locator('h1')).toHaveText('Broker login');
+
+  // The header holds two logins now. Swept, not sampled: every width from the
+  // phone breakpoint to where it has room to spare.
+  await page.goto('./#/');
+  await expect(page.locator('.hero h1')).toBeVisible();
+  const bad = [];
+  for (let w = 600; w <= 1000; w += 4) {
+    await page.setViewportSize({ width: w, height: 800 });
+    bad.push(...await page.evaluate((w) => {
+      const out = [];
+      const d = document.documentElement;
+      if (d.scrollWidth > d.clientWidth) out.push(`${w}px: page scrolls sideways`);
+      const link = document.querySelector('.site-header a[href="#/keep/login/broker"]');
+      const shown = link.getClientRects().length > 0;
+      if (w > 620 && !shown) out.push(`${w}px: Broker login is hidden`);
+      if (shown && link.getClientRects().length > 1) out.push(`${w}px: Broker login wraps`);
+      return out;
+    }, w));
+  }
+  expect(bad).toEqual([]);
+  test.info().annotations.push({ type: 'viewport-override' });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
