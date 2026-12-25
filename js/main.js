@@ -129,7 +129,7 @@ async function dispatch(parts, params, gen) {
 // user's data once before rendering so the views can read it synchronously.
 async function dispatchKeep(rest, gen) {
   const [sub, id] = rest;
-  if (sub === "login") return renderKeepLogin();
+  if (sub === "login") return renderKeepLogin(id);
 
   const session = await getSession();
   if (gen !== dispatchGen) return;
