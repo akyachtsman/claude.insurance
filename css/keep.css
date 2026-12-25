@@ -274,7 +274,7 @@ body.in-keep { background: var(--color-bg); }
 .k-wrap { max-width: var(--maxw-keep); margin: 0 auto; padding: var(--space-6) var(--space-6) var(--space-16); }
 .k-wrap--read > * { max-width: 880px; }
 /* .link-action is accent, which is 4.26:1 on this canvas; info passes. */
-.k-back { color: var(--color-info); }
+.k-back, .k-progress .link-action { color: var(--color-info); }
 .k-backrow { margin: calc(-1 * var(--space-3)) 0 var(--space-1) calc(-1 * var(--space-1)); }
 .k-h1 { font: 700 var(--font-3xl) var(--font-display); letter-spacing: -.01em; }
 .k-sub { font: 400 var(--font-base) var(--font-sans); color: var(--color-text-secondary); margin-top: var(--space-1); margin-bottom: var(--space-6); }
