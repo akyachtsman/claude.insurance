@@ -16,6 +16,7 @@ import { assetMeta } from "./keep/logic/asset-meta.js";
 import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
 import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink } from "./keep/logic/auth-link.js";
+import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -522,6 +523,39 @@ export async function loadClients() {
   if (notShared(error)) return { ok: true, clients: [] };
   if (error) { console.warn("loadClients failed —", error.message); return { ok: false, clients: [] }; }
   return { ok: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client", named: Boolean(c.full_name) })) };
+}
+
+// The brokerage's own underwriter list. `shared: false` means there is nowhere
+// to keep one yet, so the desk shows the sample and offers no editing.
+export async function loadDirectory() {
+  const [c, u] = await Promise.all(["desk_companies", "desk_underwriters"].map((t) => allRows(() => supabase.from(t).select("*").order("name").order("id"))));
+  if (notShared(c.error) || notShared(u.error)) return { ok: true, shared: false, companies: [], underwriters: [] };
+  if (c.error || u.error) { console.warn("loadDirectory failed —", (c.error || u.error).message); return { ok: false, shared: false, companies: [], underwriters: [] }; }
+  return { ok: true, shared: true, companies: (c.data || []).map(companyFrom), underwriters: (u.data || []).map(underwriterFrom) };
+}
+
+// Add an entry, or change the one `entry` was read as. `stale`: someone else has
+// changed or removed it since, and nothing was written.
+async function saveListed(table, row, entry) {
+  const { data, error } = entry
+    ? await supabase.from(table).update(row).eq("id", entry.id).eq("updated_at", entry.seen).select("*")
+    : await supabase.from(table).insert(row).select("*");
+  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505" }; }
+  return (data || []).length ? { ok: true, row: data[0] } : { ok: false, stale: true };
+}
+export const saveCompany = (row, entry) => saveListed("desk_companies", row, entry);
+export const saveUnderwriter = (row, entry) => saveListed("desk_underwriters", row, entry);
+
+// Take an underwriter off the list, and their company with the last of its people.
+export async function removeUnderwriter({ underwriter, company, last }) {
+  const { data, error } = await supabase.from("desk_underwriters").delete().eq("id", underwriter.id).select("id");
+  if (error || !(data || []).length) {
+    if (error) console.warn("removeUnderwriter failed —", error.message);
+    return { ok: false };
+  }
+  // Refused by the database when somebody has been added there since.
+  if (last) await supabase.from("desk_companies").delete().eq("id", company.id);
+  return { ok: true };
 }
 
 // True when the entities, assets or policies could not be read, so a view that

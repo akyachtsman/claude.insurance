@@ -14,7 +14,7 @@ One line each: what is wrong, where, what decides it.
 - **Shared Supabase account** reaches four projects ([SECURITY.md](SECURITY.md)). Decides: owner splits per project before production.
 
 ## Unverified
-- **No live broker or underwriter scenario:** S9 signs in as the client; S41–S44 and S49 drive the staff screens over faked sessions, so the live row policies and request lifecycle are exercised by nobody. Decides: a live scenario with a staff login.
+- **No live broker or underwriter scenario:** S9 signs in as the client; S41–S44, S49 and S54 drive the staff screens over faked sessions, so the live row policies and request lifecycle are exercised by nobody. Decides: a live scenario with a staff login.
 - **Enhancement emails:** whether `RESEND_API_KEY`, `BROKER_EMAIL`, `FROM_EMAIL` are set is unknown; no enhancement email is proven sent. Decides: owner reads the secrets and sends one test request.
 - **`function_logs` channel:** no handler `console.error` has been observed there. Decides: the first billed non-answer (query in [EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)); fallback is a column on `help_queries` (migration, owner).
 - **Publishable-key path through the `help-ask` gateway** has never been exercised live (egress blocked; the smoke probe sends no `apikey`).
