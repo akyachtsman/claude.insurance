@@ -22,8 +22,9 @@ const listing = (line, re) => (p) => line(p) && (p.coverages || []).some((c) => 
 
 // The cover for hurting someone else, best row first. Uninsured motorist cover is
 // for the client's own injuries, and property damage is not an injury.
-const OTHERS_HURT = [/^(?!.*(insured motorist|\bUI?M\b)).*bodily/i, /\bcsl\b|combined single/i, /^(?!.*(property damage|insured motorist)).*liability/i];
-const PREMISES = [/general liab|each occurrence/i, /^(?!.*(cyber|professional|employ|pollution|liquor|auto)).*liab/i];
+const OTHERS_HURT = [/^(?!.*(insured motorist|\bUI?M\b)).*bodily.*(per|each) person/i, /^(?!.*(insured motorist|\bUI?M\b)).*bodily/i, /\bcsl\b|combined single/i, /^(?!.*(property damage|insured motorist)).*liability/i];
+// An aggregate is the most for the whole year, not for one claim.
+const PREMISES = [/^(?!.*aggregate).*general liab|(each|per) occurrence/i, /^(?!.*(cyber|professional|employ|pollution|liquor|auto|aggregate)).*liab/i];
 
 // Rows that share a word with the cover but are something else, such as "Building
 // ordinance", "Boat trailer" or "Bodily injury and property damage", are left out.
@@ -65,7 +66,8 @@ const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 // the limit, a pattern or several tried in turn; `named` is the event in the
 // policy's own words, which a policy can turn down while carrying the building;
 // `deductible` the deductible, trying each pattern in turn, then `plain`, a pair of the
-// policies that cover nothing else and the row they may give no name to; `share` or `start` is
+// policies that cover nothing else and the row they may give no name to; on the `any`
+// policies any cover will do; `share` or `start` is
 // where the slider begins and `max` where it ends, from the asset's value.
 // `liability` events can reach an umbrella. `wide` ones are covered by a policy on any
 // asset of the same owner, as in analysis.js. `why` is said when nothing responds.
@@ -95,7 +97,7 @@ const EVENTS = {
     { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, deductible: PREMISES_DEDUCTIBLE, plain: [isLine("liability"), /^(deductible|self.insured|retention|(per|each|any one) (claim|occurrence))/i], liability: true, start: 750000, max: 4000000 },
     { id: "closed", label: "The business has to close for months", line: [business], cover: LOST_INCOME, deductible: [LOST_INCOME, /waiting/i], start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
-    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, /cyber|data breach/i)], cover: [/cyber|breach/i, /./], deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
+    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, /cyber|data breach/i)], cover: /cyber|breach/i, any: cyberPolicy, deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
 EVENTS["commercial-auto"] = EVENTS.auto;
@@ -145,7 +147,7 @@ function deductibleFor(policy, event, limit, loss) {
 // is under the next row's limit.
 const included = (c) => /^\s*(included|covered|yes)\b/i.test(c.limit || "");
 function coverRow(policy, event) {
-  const matches = [].concat(event.cover || []).flatMap((re) => (policy.coverages || []).filter((c) => re.test(c.label || "")));
+  const matches = [].concat(event.cover || [], event.any && event.any(policy) ? /./ : []).flatMap((re) => (policy.coverages || []).filter((c) => re.test(c.label || "")));
   const has = matches.filter(carried);
   return has.find((c) => !included(c)) || has[0] || matches[0] || null;
 }
@@ -211,10 +213,15 @@ function umbrellaReaches(policy, asset) {
   return !(policy.endorsements || []).some((e) => typeof e === "string" && kind.test(e) && TAKES_AWAY.test(e));
 }
 
-// The umbrella's own limit, not the part of each loss it leaves to the client.
-function umbrellaLimit(policy) {
-  const rows = (policy.coverages || []).filter((c) => !/retention|retained|deductible|motorist/i.test(c.label || ""));
-  return firstAmount((rows.find((c) => firstAmount(c.limit)) || {}).limit);
+// The umbrella's limit for this kind of asset, or else its general one. Not the part
+// of each loss it leaves to the client, the most for a year, or another kind's limit.
+const ONE_KIND = /home|residen|rental|auto|vehicle|motor|watercraft|boat|vessel|marine|employ|professional/i;
+function umbrellaLimit(policy, asset) {
+  const rows = (policy.coverages || []).filter((c) => !/retention|retained|deductible|motorist/i.test(c.label || "") && !/^(?!.*occurrence).*aggregate/i.test(c.label || ""));
+  const own = rows.filter((c) => SUED_OVER[asset.type].test(c.label || "") && carried(c) && !included(c));
+  const general = rows.filter((c) => !ONE_KIND.test(c.label || ""));
+  const row = own.length ? own.find((c) => firstAmount(c.limit)) : general.find((c) => firstAmount(c.limit));
+  return row ? firstAmount(row.limit) : null;
 }
 
 // → { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note }
@@ -264,7 +271,7 @@ export function whatIf({ asset, entity, event, loss }) {
     const all = (entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).filter((p) => isLine("umbrella")(p) && inForce(p));
     const umbrellas = all.filter((p) => umbrellaReaches(p, asset));
     if (all.length && !umbrellas.length) note = "Your umbrella policy is not counted: what is on file says it doesn't cover this.";
-    const top = umbrellaLimit;
+    const top = (p) => umbrellaLimit(p, asset);
     umbrella = umbrellas.find((p) => top(p) != null) || umbrellas[0] || null;
     if (umbrella && top(umbrella) == null) {
       const usd = (n) => `$${n.toLocaleString("en-US")}`;

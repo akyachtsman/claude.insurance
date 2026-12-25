@@ -262,6 +262,12 @@ test("an umbrella pays only for what it covers", () => {
   assert.equal(boat("Personal umbrella", [limit], ["Watercraft exclusion"]).you, 450000);
   assert.equal(boat("Commercial umbrella", [limit]).you, 450000);
   assert.equal(boat("Personal umbrella", [["Self-insured retention", "$10,000"], limit]).you, 0);
+  // Its own limit for boats comes first, and another kind's limit never counts.
+  assert.equal(boat("Personal umbrella", [limit, ["Watercraft liability", "$50,000"]]).you, 400000);
+  assert.equal(boat("Personal umbrella", [["Auto liability", "$50,000"], limit]).you, 0);
+  assert.equal(boat("Personal umbrella", [limit, ["Watercraft liability", "Included"]]).you, 0);
+  for (const row of [["Auto liability", "$50,000"], ["Annual aggregate", "$2,000,000"]]) assert.equal(boat("Personal umbrella", [row]).you, null);
+  assert.equal(boat("Personal umbrella", [limit, ["Watercraft liability", "See policy"]]).you, null);
 });
 
 test("a liability deductible is the client's, with or without an umbrella", () => {
@@ -286,4 +292,15 @@ test("a liability deductible is the client's, with or without an umbrella", () =
   assert.equal(run2("business", "worker", 80000, "Workers' compensation", ["Medical", "Statutory"], [["Per claim", "$1,000"]]).you, 1000);
   assert.equal(run2("business", "hack", 50000, "Business owner's policy (BOP)", ["Cyber", "$100,000"], [["Property", "$5,000"]]).you, 0);
   assert.equal(run2("business", "hack", 50000, "Cyber", ["Cyber", "$100,000"], [["Each event", "$5,000"]]).you, 5000);
+});
+
+test("a package policy's other limits never stand in for the cover", () => {
+  const run3 = (type, id, loss, line, coverages) => {
+    const a = { type, policies: [active({ line, coverages: coverages.map(([label, limit]) => ({ label, limit })) })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss });
+  };
+  assert.equal(run3("business", "hack", 120000, "Business owner's policy (BOP)", [["Building", "$500,000"], ["Cyber", "Included"]]).you, null);
+  assert.equal(run3("business", "hack", 120000, "Cyber", [["Each event", "$100,000"]]).you, 20000);
+  assert.equal(run3("business", "injury", 1500000, "General liability", [["General liability aggregate", "$2,000,000"], ["Each occurrence", "$1,000,000"]]).you, 500000);
+  assert.equal(run3("auto", "crash", 200000, "Personal auto", [["Bodily injury per accident", "$300,000"], ["Bodily injury per person", "$100,000"]]).you, 100000);
 });
