@@ -223,8 +223,8 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 
 /* ── Responsive ──────────────────────────────────────────────────────────── */
 /* Two logins beside two sections and the call to action: tighten before the bar
-   runs out of room, then drop the brand's second word, then the two section
-   links (the page itself links both sections; nothing else on it is a login). */
+   runs out of room, then drop the brand's second word and shorten the button,
+   then move the links into the menu, the logins last. */
 @media (max-width: 960px) {
   .site-nav { gap: var(--space-4); }
   .site-nav > a:not(.legacy-btn) { font-size: var(--font-sm); }
@@ -232,6 +232,8 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
 }
 @media (max-width: 860px) {
   .site-header .brand__name-accent { display: none; }
+  /* Clipped, not removed: the button is still read out in full. */
+  .site-nav__long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: pre; }
 }
 @media (max-width: 720px) {
   .site-nav > a:not(.site-nav__login):not(.legacy-btn) { display: none; }
@@ -247,8 +249,6 @@ a.coverage-card:hover .coverage-card__more .icon { transform: translateX(3px); }
   .site-nav > a:not(.legacy-btn) { display: none; }   /* the menu holds them; the call to action stays */
   .card-grid--2, .card-grid--3 { grid-template-columns: 1fr; }
   .stat-strip { grid-template-columns: 1fr; gap: var(--space-8); }
-  /* Clipped, not removed: the button is still read out in full. */
-  .site-nav__long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: pre; }
 }
 @media (max-width: 385px) {
   .site-header .brand__name { display: none; }

@@ -5385,6 +5385,8 @@ test('S36: the public site has a visible Broker login that opens the broker logi
       const shown = link.getClientRects().length > 0;
       if (w > 620 && !shown) out.push(`${w}px: Broker login is hidden`);
       if (shown && link.getClientRects().length > 1) out.push(`${w}px: Broker login wraps`);
+      const mark = document.querySelector('.site-header .brand svg').getBoundingClientRect();
+      if (mark.width < mark.height - 1) out.push(`${w}px: the logo is squeezed to ${Math.round(mark.width)}px`);
       return out;
     }, w));
   }
