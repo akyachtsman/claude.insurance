@@ -131,7 +131,7 @@ async function dispatch(parts, params, gen) {
 // user's data once before rendering so the views can read it synchronously.
 async function dispatchKeep(rest, gen) {
   const [sub, id] = rest;
-  if (sub === "login") return renderKeepLogin();
+  if (sub === "login") return renderKeepLogin(id);
   if (sub === "reset") return renderKeepReset();
   if (sub === "set-password") return openSetPassword(gen);
 

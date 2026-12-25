@@ -12,7 +12,8 @@
     `#/keep/insurance` (all policies), `#/keep/requests` (My requests), `#/keep/request/:id` (and
     bare `#/keep/request`, the general enhancement form), `#/keep/assets` (all assets),
     `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/account`, `#/keep/security`.
-  - `dispatchKeep` answers `login` with an early return above the session check; every other Keep
+  - `#/keep/login/broker` is the same sign-in with the broker card; `profiles.role`, not the page used,
+    decides what opens. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
     route goes through the route guard, which sends an unauthenticated visitor to login.
   - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` to swap site chrome.
 
