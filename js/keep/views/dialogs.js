@@ -89,11 +89,11 @@ async function editEntity(entity, opener) {
   const current = entity.subtype || entity.label || "";
   const listed = ENTITY_TYPE_GROUPS.some((g) => g.types.includes(current));
   const type = el("select", {}, [
-    // An older record's type that the list no longer has stays selected as it is.
-    listed || !current ? null : el("option", { attrs: { value: current }, text: current }),
+    // An older record's type that the list no longer has, or none, stays as it is.
+    listed ? null : el("option", { attrs: { value: current }, text: current || "Not set" }),
     ...ENTITY_TYPE_GROUPS.map((g) => el("optgroup", { attrs: { label: g.category } }, g.types.map((t) => el("option", { attrs: { value: t }, text: t })))),
   ]);
-  if (current) type.value = current;
+  type.value = current;
   const industry = el("input", { attrs: { type: "text", maxlength: "60", value: entity.industry || "", placeholder: "e.g. Restaurants" } });
   const industryField = dialogField("Industry", industry);
   const sync = () => { industryField.hidden = (type.value === current ? entity.kind : kindForType(type.value)) !== "business"; };

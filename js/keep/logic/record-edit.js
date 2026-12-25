@@ -28,8 +28,8 @@ export function entityPatch(entity, { name, typeLabel, industry }) {
   const n = (name || "").trim();
   if (!n) return { ok: false, field: "name", error: "Give this entity a name." };
   if (entity.kind === "personal") return { ok: true, patch: { name: n } };
-  // A type the picker does not list (an older record's) is kept, with its kind.
-  const kind = typeLabel === entity.subtype ? entity.kind : kindForType(typeLabel);
+  // A type the picker does not list (an older record's), or none, is kept, with its kind.
+  const kind = (typeLabel || "") === (entity.subtype || "") ? entity.kind : kindForType(typeLabel);
   return { ok: true, patch: { name: n, kind, subtype: typeLabel || null, industry: kind === "business" ? (industry || "").trim() || null : null } };
 }
 

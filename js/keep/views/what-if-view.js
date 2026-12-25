@@ -106,7 +106,7 @@ function outcome({ asset, entity, event, loss }) {
   const ask = `What if: ${event.label.toLowerCase()} (${asset.name}). `
     + (r.you == null ? "Can you tell me what my policy would pay for this?" : `On a ${usd(loss)} loss I could be left paying ${usd(r.you)}. What would close that?`);
   const askLink = el("a", { class: "btn btn-primary", text: "Ask your broker about this",
-    attrs: { href: `#/keep/request${r.policy ? `/${r.policy.id}` : ""}?${new URLSearchParams({ message: ask })}` } });
+    attrs: { href: r.policy ? `#/keep/request/${r.policy.id}?${new URLSearchParams({ message: ask })}` : `#/keep/request?${new URLSearchParams({ asset: asset.id, message: ask })}` } });
 
   if (r.policy && r.pays == null) {
     return [el("h2", { class: "k-wi__h", text: r.limitText ? "A policy covers this, but the amount isn't on file" : "A policy may cover this, but it isn't on file" }), el("p", {}, [link(r.policy)]), el("p", { text: r.note }), askLink];

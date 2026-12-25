@@ -5745,6 +5745,7 @@ test('S57: an entity and an asset can be edited and deleted, but not one with a 
     entities: [
       { id: 'e1', owner: u.uid, kind: 'personal', name: 'Me', created_at: at },
       { id: 'e2', owner: u.uid, kind: 'business', name: 'Costal Cafe', subtype: 'LLC', created_at: at },
+      { id: 'e3', owner: u.uid, kind: 'trust', name: 'Family trust', created_at: at },
     ],
     assets: [
       { id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', value: 900000, created_at: at },
@@ -5786,6 +5787,13 @@ test('S57: an entity and an asset can be edited and deleted, but not one with a 
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.k-eband h1')).toHaveText('Coastal Cafe');
   await expect(page.locator('.k-eband__sub')).toContainText('Restaurants');
+  // Renaming an entity with no type on file leaves it a trust.
+  await page.goto('./#/keep/entity/e3');
+  await page.getByRole('button', { name: 'Edit entity' }).click();
+  await dialog.getByLabel('Name').fill('Marina trust');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.k-eband h1')).toHaveText('Marina trust');
+  expect(writes.at(-1).body).toMatchObject({ name: 'Marina trust', kind: 'trust', subtype: null });
 
   // A policy is the broker's record, so what holds one is not deletable here.
   const count = writes.length;
@@ -6100,6 +6108,14 @@ test('S62: picking an event shows which policy pays and what is left, and starts
   await page.getByLabel('A flood').check();
   await expect(head).toHaveText('Nothing on file would pay for this');
   await expect(page.locator('.k-wi__result')).toContainText('no longer in force');
+  // With no policy to write about, the request is still about the asset.
+  const broker = page.getByRole('link', { name: 'Ask your broker about this' });
+  await expect(broker).toHaveAttribute('href', /^#\/keep\/request\?asset=a1&message=/);
+  await broker.click();
+  await expect(page.locator('.k-reqctx')).toBeVisible();
+  await expect(page.locator('textarea')).toHaveValue(/^What if: a flood/);
+  await page.goBack();
+  await expect(head).toHaveText('Nothing on file would pay for this');
 
   // A lawsuit past the limit: the arrow keys move the amount and the split follows.
   await page.getByLabel('Someone is hurt there and sues').check();
@@ -6109,7 +6125,7 @@ test('S62: picking an event shows which policy pays and what is left, and starts
   await expect(head).toHaveText('You would be left paying $225,000');
   for (const panel of await page.locator('.k-wi__panel').all()) expect(await fitProblems(panel)).toEqual([]);
 
-  await page.getByRole('link', { name: 'Ask your broker about this' }).click();
+  await broker.click();
   await expect(page.locator('textarea')).toHaveValue(/On a \$525,000 loss I could be left paying \$225,000/);
   await page.goBack();
   await expect(page.getByLabel('Someone is hurt there and sues')).toBeChecked();

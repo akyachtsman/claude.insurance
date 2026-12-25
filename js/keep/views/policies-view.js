@@ -133,8 +133,9 @@ export function renderKeepPolicy(params, id) {
 export async function renderKeepRequest(policyId, params) {
   const found = policyId ? findPolicy(policyId) : null;
   const about = !found && params && params.get("asset") ? findAsset(params.get("asset")) : null;
+  const written = (params && params.get("message")) || "";
   let draft = null;
-  if (about) {
+  if (about && !written) {
     const current = renderGuard();
     const settings = await fetchRules();
     if (!current()) return;
@@ -152,7 +153,7 @@ export async function renderKeepRequest(policyId, params) {
   const messageInput = el("textarea", { attrs: { rows: "5", placeholder: "Describe the change you'd like — e.g. raise liability to $500K, add flood coverage, schedule a new appraisal…", maxlength: "4000" } });
   // Another page can start the message (the "What if" page does); it is still the
   // person who reads it, edits it and sends it.
-  messageInput.value = draft ? draft.message : ((params && params.get("message")) || "").slice(0, 4000);
+  messageInput.value = draft ? draft.message : written.slice(0, 4000);
   const error = formError();
   const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
 

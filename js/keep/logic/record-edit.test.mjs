@@ -22,6 +22,7 @@ test("your own entity keeps its kind; a new type moves the kind with it", () => 
   assert.deepEqual(entityPatch({ kind: "business", subtype: "LLC" }, { name: "A", typeLabel: "Revocable Trust", industry: "Media" }).patch,
     { name: "A", kind: "trust", subtype: "Revocable Trust", industry: null });
   assert.deepEqual(entityPatch({ kind: "trust", subtype: "Old kind of trust" }, { name: "A", typeLabel: "Old kind of trust" }).patch.kind, "trust");
+  assert.deepEqual(entityPatch({ kind: "trust", subtype: "" }, { name: "B", typeLabel: "" }).patch, { name: "B", kind: "trust", subtype: null, industry: null });
 });
 
 test("a record with policies under it cannot be deleted by the client", () => {

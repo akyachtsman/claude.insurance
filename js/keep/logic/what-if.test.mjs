@@ -152,3 +152,30 @@ test("the parts always add up to the loss, across every event and size", () => {
   }
   assert.deepEqual(eventsFor({ type: "constructor" }), []);
 });
+
+const active = (over) => ({ id: "p", status: "active", renewalInDays: 100, deductibles: [], ...over });
+
+test("comprehensive cover written as 'Other than collision' pays for theft, never for a crash", () => {
+  const auto = { type: "auto", value: 40000, policies: [active({ line: "Auto", coverages: [{ label: "Other than collision", limit: "ACV" }], deductibles: [["Other than collision", "$500"]] })] };
+  const at = (id) => whatIf({ asset: auto, entity: { assets: [auto] }, event: eventsFor(auto).find((e) => e.id === id), loss: 20000 });
+  assert.deepEqual([at("stolen").pays, at("stolen").you], [19500, 500]);
+  assert.equal(at("damage").pays, null);
+});
+
+test("a fire or theft limit of its own comes before the general one; 'Included' and partial rows don't", () => {
+  const home = (coverages) => ({ type: "home", value: 500000, policies: [active({ line: "Home", coverages: [{ label: "Dwelling", limit: "$500,000" }, { label: "Personal property", limit: "$100,000" }, ...coverages] })] });
+  const pays = (id, loss, coverages) => { const a = home(coverages); return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss }).pays; };
+  assert.equal(pays("fire", 200000, [{ label: "Fire", limit: "$50,000" }]), 50000);
+  assert.equal(pays("fire", 200000, [{ label: "Fire", limit: "Included" }]), 200000);
+  assert.equal(pays("fire", 200000, [{ label: "Fire department service charge", limit: "$500" }]), 200000);
+  assert.equal(pays("theft", 25000, [{ label: "Theft", limit: "$5,000" }]), 5000);
+  assert.equal(pays("theft", 25000, [{ label: "Theft of jewelry", limit: "$1,500" }, { label: "Identity theft", limit: "Not covered" }]), 25000);
+});
+
+test("workers' compensation filed under another asset of the same owner pays, property cover there doesn't", () => {
+  const shop = { type: "commercial-space", policies: [] };
+  const firm = { type: "business", policies: [active({ line: "Workers' compensation", coverages: [] }), active({ id: "b", line: "Business owners policy", coverages: [{ label: "Business property", limit: "$900,000" }] })] };
+  const at = (id) => whatIf({ asset: shop, entity: { assets: [shop, firm] }, event: eventsFor(shop).find((e) => e.id === id), loss: 80000 });
+  assert.deepEqual([at("worker").policy.id, at("worker").you], ["p", 0]);
+  assert.equal(at("fire").policy, null);
+});
