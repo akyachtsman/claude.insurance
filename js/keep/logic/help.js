@@ -283,7 +283,7 @@ function labelList(v) {
 // Why there is no answer. `reason` arrives off a network payload, so the lookup
 // is hasOwnProperty, not a bare one: FAILURE_NOTICE["constructor"] is truthy and
 // would pass a plain guard while every field read came back undefined — the bug
-// class policies.js (policyPresentation) and requests.js (statusDisplay) both
+// class policies.js (policyPresentation) and requests.js both
 // document. An unknown or success-shaped reason with no answer behind it falls
 // to `unavailable`: the view's branch is the same, and the key stays one of ours.
 function failureKey(payload, rawAnswer, reason) {

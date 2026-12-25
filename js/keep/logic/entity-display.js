@@ -3,18 +3,18 @@
 // relationship map). Pure functions derived from the canonical record fields
 // (`kind` + `subtype`/`label` + `name`) so a label can never diverge between two
 // views — the class of bug where the map said "You · personal" while the table
-// said "UBO". Nothing here reads or invents identity that isn't on the record.
+// said something else. Nothing here reads or invents identity that isn't on the record.
 
 import { isNonprofitType } from "./entity-types.js";
 
 // Broad category shown as the Type pill. Derived purely from `kind`:
-//   personal → UBO (the account holder / ultimate beneficial owner)
+//   personal → You (the account holder)
 //   person   → Individual (spouse, partners, other people)
 //   business → Business · trust → Trust
 export function entityCategory(entity) {
   if (entity.kind === "business") return "Business";
   if (entity.kind === "trust") return "Trust";
-  if (entity.kind === "personal") return "UBO";
+  if (entity.kind === "personal") return "You";
   return "Individual";
 }
 
@@ -40,7 +40,7 @@ export function entitySubtype(entity) {
   for (const c of [entity.subtype, entity.label]) {
     if (c && !GENERIC_TYPE.has(c.trim().toLowerCase())) return c;
   }
-  return entity.kind === "personal" ? "You" : "—";
+  return "—";
 }
 
 // Business industry ("Media", "Real estate", …). Its own record column now,
@@ -62,9 +62,9 @@ export function entityAvatarIcon(entity) {
 }
 
 // Sub-label under an entity's name on the relationship map. The account holder
-// is the UBO; everyone else shows their specific subtype/role. Accepts either a
+// is "You"; everyone else shows their specific subtype/role. Accepts either a
 // full entity or a map node (which carries `subtype`/`sub`).
 export function entityMapSub(entity) {
-  if (entity.kind === "personal") return "You · UBO";
+  if (entity.kind === "personal") return "You";
   return entity.subtype || entity.label || entity.sub || "";
 }
