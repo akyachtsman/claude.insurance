@@ -36,6 +36,13 @@
 - The lit tab is the section the page belongs to: an asset lights Assets, a policy Policies.
 - Buttons are the house `.btn`, `.btn-primary`, `.btn-danger`; sort headers are `.th-sort`.
 
+## What needs the client comes first (owner, 2026-12-25)
+- Home: "Needs your attention", then requests, then totals, then the latest update. Each total links to its list.
+- What is wrong with an asset comes from `reviewEntities()` (`logic/standards.js`) on Home, the asset
+  page and the Coverage review alike; never judge it a second way in a view.
+- An asset or a policy opens with `noticePanel()`: `out` (no cover in force, red), `gap` (cover is
+  short, amber) or `ok`. Records follow in two columns (`.k-two`) from 960px.
+
 ## House page script
 - `styles/components.js` (`window.House`) is verbatim; `js/keep/views/shell.js` imports it for its
   side effect, so it is on the module graph and in `index.html`'s `MODULES`. Only `House.typeahead`

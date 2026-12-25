@@ -49,23 +49,14 @@ function activeSchedule() {
   return REMINDER_SCHEDULE.filter((d) => p.schedule.includes(d));
 }
 
-// Status banner shown on the policies list — reflects the saved preference and
-// links to Settings (the controls live there, not here).
-function reminderBanner() {
-  const p = getPrefs();
-  if (!p.email || !activeSchedule().length) {
-    return el("div", { class: "k-remind" }, [
-      el("span", { class: "k-cic" }, [icon("bell", { size: 22 })]),
-      el("p", {}, [el("b", { text: "Renewal reminders are off. " }), el("span", { text: "Turn them on in " }), el("a", { attrs: { href: "#/keep/account" }, text: "Settings" }), el("span", { text: "." })]),
-    ]);
-  }
-  return el("div", { class: "k-remind" }, [
-    el("span", { class: "k-cic" }, [icon("bell", { size: 22 })]),
-    el("p", {}, [
-      el("b", { text: "Renewal reminders are on. " }),
-      el("span", { text: `We email ${getUser().name.split(" ")[0]} ${activeSchedule().join(", ")} days before each renewal · ` }),
-      el("a", { attrs: { href: "#/keep/account" }, text: "Manage" }),
-    ]),
+// The renewal-reminder setting in one line, under an asset's policies. The
+// controls live on the Account page.
+function reminderNote() {
+  const days = getPrefs().email ? activeSchedule() : [];
+  return el("p", { class: "k-note" }, [
+    icon("bell", { size: 14 }),
+    el("span", { text: days.length ? ` Renewal reminders are on: ${days.join(", ")} days before each renewal. ` : " Renewal reminders are off. " }),
+    el("a", { class: "k-ilink", attrs: { href: "#/keep/account" }, text: days.length ? "Change" : "Turn them on" }),
   ]);
 }
 
@@ -139,7 +130,7 @@ function ilink(href, text) {
 // a heading over its content.
 function detailGroup(iconName, title, children) {
   return el("div", { class: "k-grp" }, [
-    el("div", { class: "k-grp__h" }, [icon(iconName, { size: 15 }), el("span", { text: title })]),
+    el("h2", { class: "k-grp__h" }, [icon(iconName, { size: 15 }), el("span", { text: title })]),
     ...[].concat(children),
   ]);
 }
@@ -160,6 +151,30 @@ function detailSection(title, sub, children) {
     el("h2", { text: title }),
     el("p", { class: "k-sub2", text: sub }),
     ...[].concat(children),
+  ]);
+}
+
+// The panel a detail page opens with: what is wrong and what to do about it.
+// `kind` is out (no cover in force), gap (cover is short) or ok; `rows` are its items.
+function noticePanel(kind, title, text, rows = []) {
+  return el("section", { class: `k-notice k-notice--${kind}` }, [
+    el("div", { class: "k-notice__h" }, [
+      icon(kind === "ok" ? "check" : "alert", { size: 22 }),
+      el("div", {}, [el("h2", { text: title }), el("p", { text })]),
+    ]),
+    ...rows,
+  ]);
+}
+
+// One of the home page's report panels: an icon and heading, a count (a
+// link or a plain label), and its rows.
+function reportCard(iconName, title, count, rows) {
+  return el("section", { class: "k-report" }, [
+    el("div", { class: "k-report__h" }, [
+      el("h2", {}, [icon(iconName, { size: 18 }), el("span", { text: title })]),
+      count,
+    ]),
+    el("div", { class: "k-report__list" }, rows),
   ]);
 }
 
@@ -942,16 +957,10 @@ function policySummaryCard(policy) {
 }
 
 function policiesSection(asset) {
-  const items = [
-    reminderBanner(),
-    el("p", { class: "k-maint" }, [icon("lock", { size: 16 }), el("span", { text: `Policies maintained by your broker (${BROKER_NAME})` })]),
-  ];
-  if (!asset.policies || !asset.policies.length) {
-    items.push(el("div", { class: "k-empty", text: "No policies on file — ask your broker to add one." }));
-  } else {
-    asset.policies.forEach((p) => items.push(policySummaryCard(p)));
-  }
-  return detailSection("Policies on file", "What's on record, with limits and renewal dates", items);
+  const policies = asset.policies || [];
+  return detailSection("Policies on file", `Maintained by your broker, ${BROKER_NAME}`, policies.length
+    ? [...policies.map(policySummaryCard), reminderNote()]
+    : el("div", { class: "k-empty", text: "No policies on file — ask your broker to add one." }));
 }
 
 // The client's own "Me" entity (kind personal) — the default landing for the
@@ -1037,7 +1046,6 @@ function sortableTable(columns, rows, opts = {}) {
     ths.forEach((th) => {
       if (!th._caret) return;
       const on = th._colIdx === state.idx;
-      th.classList.toggle("is-sorted", on);
       th.setAttribute("aria-sort", on ? (state.dir === 1 ? "ascending" : "descending") : "none");
       th._caret.textContent = on ? (state.dir === 1 ? "▲" : "▼") : "";
     });
@@ -1059,14 +1067,15 @@ function sortableTable(columns, rows, opts = {}) {
   return { wrap, entries };
 }
 
-function statTile(label, value, sub) {
-  return el("div", { class: "k-stat" }, [
-    el("div", { class: "k-stat__v", text: String(value) }),
-    el("div", { class: "k-stat__l", text: label }),
-    sub ? el("div", { class: "k-stat__s", text: sub }) : null,
+// One figure in a summary strip. With `href` the whole tile opens the list the
+// figure counts.
+function statTile(label, value, sub, href) {
+  return el(href ? "a" : "div", { class: "k-stat", attrs: href ? { href } : {} }, [
+    el("span", { class: "k-stat__v", text: String(value) }),
+    el("span", { class: "k-stat__l", text: label }),
+    sub ? el("span", { class: "k-stat__s", text: sub }) : null,
   ]);
 }
-
 
 // Horizontal progress tracker for a request's lifecycle (Submitted → Broker
 // review → Underwriting → Approved). Declined renders as a single off-track step.
@@ -1096,6 +1105,6 @@ export {
   money, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, dateShort, expiryBadge, policiesSection, primaryEntity,
-  entityAvatar, signOutButton, sortableTable, statTile, requestStepper,
-  setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection,
+  entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,
+  setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection, noticePanel,
 };
