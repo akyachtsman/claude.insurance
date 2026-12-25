@@ -48,6 +48,9 @@ const whole = (names, also = []) => ({
   },
 });
 const FIRE = whole(["fire"], ["lightning"]);
+// On a business policy "Fire damage" is the liability for premises it rents, so only
+// a plain fire limit is the property's.
+const BUSINESS_FIRE = { test: (text) => FIRE.test(text) && !/damage/i.test(text) };
 const THEFT = whole(["theft", "burglary", "stolen"], ["personal", "property", "belongings", "contents"]);
 const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes"], ["hail", "hailstorm", "named", "storm", "tropical"]);
 const COLLISION = /^(?!.*(other than collision|insured motorist)).*collision/i;
@@ -84,7 +87,7 @@ const EVENTS = {
     { id: "stolen", label: "They are lost or stolen", line: [isLine("valuables")], every: true, deductible: [THEFT, ALL_PERIL], share: 1, start: 10000, max: 100000, why: "Home policies often stop at a few thousand dollars for jewelry and collectibles." },
   ],
   business: [
-    { id: "fire", label: "A fire damages the premises", line: [business], named: FIRE, cover: PREMISES_PROPERTY, deductible: [FIRE, ALL_PERIL], start: 150000, max: 1000000 },
+    { id: "fire", label: "A fire damages the premises", line: [business], named: FIRE, cover: [BUSINESS_FIRE, PREMISES_PROPERTY], deductible: [FIRE, ALL_PERIL], start: 150000, max: 1000000 },
     { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, liability: true, start: 750000, max: 4000000 },
     { id: "closed", label: "The business has to close for months", line: [business], cover: LOST_INCOME, start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
