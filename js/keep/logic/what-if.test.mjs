@@ -80,6 +80,39 @@ test("a cover listed as not carried pays nothing, and the policy that says so is
   assert.equal(run("tesla-my", "damage", 20000, auto([{ label: "Collision", limit: "Included" }])).pays, null);
 });
 
+const on = (line, coverages, more = {}) => ({ id: line, line, status: "active", renewalInDays: 90, coverages, ...more });
+const row = (label, limit) => ({ label, limit });
+const building = row("Dwelling", "$500,000");
+
+test("an event the policy turns down by name is not paid from its building limit", () => {
+  const cases = [
+    ["storm", on("Homeowners (HO-3)", [building, row("Wind/hail", "Not carried")])],
+    ["storm", on("Homeowners (HO-3)", [building], { endorsements: ["Windstorm exclusion"] })],
+    ["fire", on("Homeowners (HO-3)", [building, row("Fire", "Excluded")])],
+    ["theft", on("Homeowners (HO-3)", [row("Personal property", "$100,000"), row("Theft", "Not covered")])],
+  ];
+  for (const [event, p] of cases) {
+    const r = run("home-marina", event, 200000, { policies: [p] });
+    assert.deepEqual([r.policy, r.refused?.id, r.pays], [null, p.id, 0], event);
+  }
+  const sublimit = run("home-marina", "storm", 200000, { policies: [on("Homeowners (HO-3)", [building, row("Wind/hail", "$50,000")])] });
+  assert.equal(sublimit.pays, 50000);
+});
+
+test("the policy that lists the cover is found behind one that says nothing about it", () => {
+  const policies = [on("Commercial property", [row("Building", "$2,000,000")]), on("Cyber liability", [row("Liability limit", "$250,000")]), on("General liability", [row("Each occurrence", "$1,000,000")])];
+  const hurt = run("harbor-dr", "injury", 750000, { policies });
+  assert.deepEqual([hurt.policy.id, hurt.pays], ["General liability", 750000]);
+  const silent = run("harbor-dr", "injury", 750000, { policies: policies.slice(0, 1) });
+  assert.deepEqual([silent.policy.id, silent.limitText, silent.pays], ["Commercial property", "", null]);
+});
+
+test("a home policy with its own earthquake or flood limit pays from that limit", () => {
+  const home = on("Homeowners (HO-3)", [building, row("Earthquake", "$100,000"), row("Flood", "Not carried")]);
+  assert.equal(run("home-marina", "quake", 200000, { policies: [home] }).pays, 100000);
+  assert.equal(run("home-marina", "flood", 200000, { policies: [home] }).policy, null);
+});
+
 test("a crash the client causes reads the injury limit, never uninsured motorist or property damage", () => {
   const um = [{ label: "Uninsured motorist bodily injury", limit: "$25K / $50K" }, { label: "Property damage liability", limit: "$100,000" }];
   assert.equal(run("tesla-my", "crash", 500000, auto([...um, { label: "Bodily injury", limit: "$250K / $500K" }])).pays, 250000);

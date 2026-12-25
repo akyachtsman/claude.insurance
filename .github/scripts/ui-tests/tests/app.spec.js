@@ -5924,6 +5924,10 @@ test('S58: lists filter by entity, carrier, status and month, and Back returns t
   const assets = page.locator('.k-atable tbody tr:visible');
   await expect(assets).toHaveCount(1);
   await expect(assets).toContainText('Van');
+  // A link to an asset that is gone shows the list.
+  await page.goto('./#/keep/asset/gone');
+  await expect(page.locator('h1')).toHaveText('Assets');
+  await expect(page.locator('.k-atable tbody tr:visible').first()).toBeVisible();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

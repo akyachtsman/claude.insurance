@@ -6,33 +6,42 @@
 // a limit or deductible that is missing or not an amount is said to be so, never
 // guessed, and a cover listed as not carried pays nothing. The policy wording decides a real claim, and the page says that too.
 
-import { NOT_COVERED } from "./analysis.js";
+import { NOT_COVERED, TAKES_AWAY } from "./analysis.js";
 import { policyKind, policyPresentation } from "./policies.js";
 
 const inForce = (p) => ["ok", "warn"].includes(policyKind(p));
 const isLine = (...keys) => (p) => keys.includes(policyPresentation(p).key);
 const property = isLine("home", "dwelling", "condo");
 const vehicle = isLine("auto", "commercial-auto");
-const business = isLine("business", "liability", "other");
+const business = (p) => isLine("business", "liability", "other")(p) && !/cyber|employment|director|pollution|liquor/i.test(p.line || "");
+
+const carried = (c) => !NOT_COVERED.test(c.limit || "");
+// A wider policy that lists this cover by name, such as a home policy with an
+// earthquake limit.
+const listing = (line, re) => (p) => line(p) && (p.coverages || []).some((c) => re.test(c.label || "") && carried(c));
 
 // The cover for hurting someone else, best row first. Uninsured motorist cover is
 // for the client's own injuries, and property damage is not an injury.
 const OTHERS_HURT = [/^(?!.*(insured motorist|\bUI?M\b)).*bodily/i, /\bcsl\b|combined single/i, /^(?!.*(property damage|insured motorist)).*liability/i];
 const PREMISES = [/general liab|each occurrence/i, /^(?!.*(cyber|professional|employ|pollution|liquor|auto)).*liab/i];
 
+const WIND = /wind|hail|hurricane/i;
+const FIRE = /^(?!.*(legal|liab))fire\b/i;
 const ALL_PERIL = /all.?(other.?)?peril|^property|^deductible|building/i;
 
 // Per event: `line` picks the policies that respond, best first; `cover` finds
-// the limit, a pattern or several tried in turn; `deductible` the deductible, trying each pattern in turn; `loss` is
-// what the slider starts at and `max` where it ends, from the asset's value.
+// the limit, a pattern or several tried in turn; `named` is the event in the
+// policy's own words, which a policy can turn down while carrying the building;
+// `deductible` the deductible, trying each pattern in turn; `share` or `start` is
+// where the slider begins and `max` where it ends, from the asset's value.
 // `liability` events can reach an umbrella. `why` is said when nothing responds.
 const EVENTS = {
   home: [
-    { id: "fire", label: "A fire", line: [property], cover: /dwelling|building/i, deductible: [ALL_PERIL], share: 0.35 },
-    { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], cover: /wind|hail|dwelling|building/i, deductible: [/hurricane|wind|hail/i, ALL_PERIL], share: 0.25, wind: true },
-    { id: "flood", label: "A flood", line: [isLine("flood")], cover: /building|dwelling/i, deductible: [/building|flood|^deductible/i], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
-    { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], cover: /personal property|contents|belongings/i, deductible: [ALL_PERIL], start: 25000, max: 250000 },
-    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || "")], cover: /dwelling|building/i, deductible: [/dwelling|quake/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
+    { id: "fire", label: "A fire", line: [property], named: FIRE, cover: /dwelling|building/i, deductible: [ALL_PERIL], share: 0.35 },
+    { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: WIND, cover: [WIND, /dwelling|building/i], deductible: [/hurricane|wind|hail/i, ALL_PERIL], share: 0.25, wind: true },
+    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], cover: [/^(?!.*content).*flood/i, /building|dwelling/i], deductible: [/building|flood|^deductible/i], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
+    { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: /theft|stolen/i, cover: /personal property|contents|belongings/i, deductible: [ALL_PERIL], start: 25000, max: 250000 },
+    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], cover: [/quake/i, /dwelling|building/i], deductible: [/dwelling|quake/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
     { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], cover: /liability/i, liability: true, start: 750000, max: 3000000 },
   ],
   auto: [
@@ -48,11 +57,11 @@ const EVENTS = {
     { id: "stolen", label: "They are lost or stolen", line: [isLine("valuables")], every: true, deductible: [ALL_PERIL], share: 1, start: 10000, max: 100000, why: "Home policies often stop at a few thousand dollars for jewelry and collectibles." },
   ],
   business: [
-    { id: "fire", label: "A fire damages the premises", line: [business], cover: /property|contents|building/i, deductible: [ALL_PERIL], start: 150000, max: 1000000 },
+    { id: "fire", label: "A fire damages the premises", line: [business], named: FIRE, cover: /^(?!.*liab).*(property|contents|building)/i, deductible: [ALL_PERIL], start: 150000, max: 1000000 },
     { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, liability: true, start: 750000, max: 4000000 },
     { id: "closed", label: "The business has to close for months", line: [business], cover: /business income|interruption/i, start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
-    { id: "hack", label: "Customer data is stolen online", line: [(p) => /cyber/i.test(p.line || "")], cover: /./, deductible: [/./], start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
+    { id: "hack", label: "Customer data is stolen online", line: [(p) => /cyber/i.test(p.line || ""), listing(business, /cyber|data breach/i)], cover: [/cyber|breach/i, /./], deductible: [/./], start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
 EVENTS["commercial-auto"] = EVENTS.auto;
@@ -85,32 +94,44 @@ function deductibleFor(policy, patterns, limit) {
   return null;
 }
 
-// The policy's row for this event. One that carries the cover wins over one that
-// says it doesn't.
+// The policy's row for this event, in the order the event asks. One that carries
+// the cover wins over one that says it doesn't.
 function coverRow(policy, event) {
-  const rows = policy.coverages || [];
-  const matches = [].concat(event.cover || []).flatMap((re) => rows.filter((c) => re.test(c.label || "")));
-  return matches.find((c) => !NOT_COVERED.test(c.limit || "")) || matches[0] || null;
+  const matches = [].concat(event.cover || []).flatMap((re) => (policy.coverages || []).filter((c) => re.test(c.label || "")));
+  return matches.find(carried) || matches[0] || null;
 }
-const refuses = (policy, event) => { const row = coverRow(policy, event); return Boolean(row) && Boolean(row.limit) && NOT_COVERED.test(row.limit); };
 
-// The policy that responds, and the closest one that would have: one that has
-// ended, or one that lists this cover as not carried.
+// Does the policy turn this down: the event by name, in a row or an endorsement, or
+// the cover it would come under?
+function refuses(policy, event) {
+  if (event.named) {
+    const rows = (policy.coverages || []).filter((c) => event.named.test(c.label || ""));
+    if (rows.length && !rows.some(carried)) return true;
+    if (!rows.length && (policy.endorsements || []).some((e) => typeof e === "string" && event.named.test(e) && TAKES_AWAY.test(e))) return true;
+  }
+  const row = coverRow(policy, event);
+  return Boolean(row) && !carried(row);
+}
+
+// The policy that responds: the first that lists the cover, or else the first that
+// might and says nothing about it. Also the closest one that would have: one that
+// has ended, or one that turns this down.
 function responding(asset, event) {
   const all = asset.policies || [];
   const wind = all.some(isLine("windstorm"));
-  let ended = null, refused = null;
+  let ended = null, refused = null, silent = null;
   for (const line of event.line) {
     for (const p of all.filter(line)) {
       // With a separate wind policy on file, a home policy covers wind only if
       // it names wind itself.
-      if (event.wind && wind && property(p) && !(p.deductibles || []).some(([l]) => /wind|hurricane/i.test(l || ""))) continue;
-      if (!inForce(p)) { ended = ended || p; continue; }
-      if (!refuses(p, event)) return { policy: p, ended, refused };
-      refused = refused || p;
+      if (event.wind && wind && property(p) && !(p.deductibles || []).some(([l]) => WIND.test(l || "")) && !listing(property, WIND)(p)) continue;
+      if (!inForce(p)) ended = ended || p;
+      else if (refuses(p, event)) refused = refused || p;
+      else if (!event.cover || coverRow(p, event)) return { policy: p, ended, refused };
+      else silent = silent || p;
     }
   }
-  return { policy: null, ended, refused };
+  return { policy: silent, ended, refused };
 }
 
 // Where the slider starts and ends for this asset.
@@ -124,7 +145,7 @@ export function lossRange(asset, event) {
 }
 
 // → { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note }
-// `pays` is null when the policy responds but what it pays for this isn't an amount on file.
+// `pays` is null when a policy responds, or may, but what it pays for this isn't an amount on file.
 export function whatIf({ asset, entity, event, loss }) {
   const { policy, ended, refused } = responding(asset, event);
   const none = { policy: null, ended, refused, umbrella: null, limit: null, limitText: "", deductible: null, pays: 0, umbrellaPays: 0, you: loss, note: event.why || "" };
