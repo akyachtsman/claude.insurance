@@ -30,6 +30,19 @@ export function ctaLink(text, href, opts = {}) {
   }, [el("span", { text }), opts.noArrow ? null : icon("arrow-right", { size: 20 })]);
 }
 
+// A coverage card: icon badge, title, optional blurb and extra row, and a
+// trailing "more" link line. The landing page, the section pages and a topic's
+// related list all draw this one shape, so it is built in one place.
+export function coverageCard({ href, iconName, large = false, title, blurb, extra, more }) {
+  return el("a", { class: "coverage-card", attrs: { href } }, [
+    iconBadge(iconName, large ? { lg: true } : {}),
+    el("h3", { class: "coverage-card__title", text: title }),
+    blurb === undefined ? null : el("p", { class: "coverage-card__blurb", text: blurb }),
+    extra || null,
+    el("span", { class: "coverage-card__more" }, [el("span", { text: more }), icon("arrow-right", { size: 18 })]),
+  ]);
+}
+
 // The recurring trust strip: anonymous · no data sale · lead not a quote.
 export function trustStrip() {
   return el("div", { class: "trust-strip reveal" }, [

@@ -11,7 +11,7 @@ import { entityCategory, entitySubtype, entityColorSuffix as colorSuffix, entity
 import { relationshipMap, relToolbar } from "./relmap-view.js";
 import { fetchRules, getEntities, getEntity, getMapData } from "../../supabase.js";
 import {
-  money, cic, page, backLink, originBackRow, sortableTable, statTile, sep,
+  money, cic, page, backLink, originBackRow, sortableTable, statTile, crumbs,
   entityAvatar, primaryEntity, saveCardOrder, loadCardOrder,
 } from "./shell.js";
 
@@ -433,7 +433,7 @@ export async function renderKeepEntity(params, id) {
   // a plain breadcrumb, no in-page view switch.
   const view = page("list", [
     backLink("#/keep/list", "entities"),
-    el("nav", { class: "k-crumbs" }, [el("a", { attrs: { href: "#/keep/list" }, text: "Entities" }), sep(), el("span", { text: entity.name })]),
+    crumbs([["Entities", "#/keep/list"], [entity.name]]),
     el("div", { class: "k-esplit" }, [entityFrame, assetsFrame]),
   ], { split: true });
   mount(view);

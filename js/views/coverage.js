@@ -2,10 +2,10 @@
 // all 14 (the mockup showcases this with the residential "home" topic).
 
 import { el, mount } from "../dom.js";
-import { icon, iconBadge, coverageIcon } from "../icons.js";
+import { iconBadge, coverageIcon } from "../icons.js";
 import { enhance } from "../motion.js";
 import { getCoverage, findTopic } from "../content.js";
-import { sectionHead, ctaBand, ctaLink, eyebrow } from "../components/ui.js";
+import { sectionHead, ctaBand, ctaLink, eyebrow, coverageCard } from "../components/ui.js";
 
 export async function renderCoverage(params, id) {
   const data = await getCoverage();
@@ -113,11 +113,7 @@ function related(data, section, topic) {
   const cards = ids.map((id) => {
     const f = findTopic(data, id);
     if (!f) return null;
-    return el("a", { class: "coverage-card", attrs: { href: `#/coverage/${id}` } }, [
-      iconBadge(coverageIcon(id)),
-      el("h3", { class: "coverage-card__title", text: f.topic.title }),
-      el("span", { class: "coverage-card__more" }, [el("span", { text: "Read more" }), icon("arrow-right", { size: 18 })]),
-    ]);
+    return coverageCard({ href: `#/coverage/${id}`, iconName: coverageIcon(id), title: f.topic.title, more: "Read more" });
   }).filter(Boolean);
   if (!cards.length) return null;
   return el("section", { class: "cov-section" }, [

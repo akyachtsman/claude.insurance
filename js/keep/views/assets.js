@@ -10,7 +10,7 @@ import { assetMeta } from "../logic/asset-meta.js";
 import { analyzeAsset } from "../logic/analysis.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
 import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities } from "../../supabase.js";
-import { BROKER_NAME, sep, page, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink } from "./shell.js";
+import { BROKER_NAME, crumbs, page, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection } from "./shell.js";
 
 // Assets — every asset across all entities in one table, sorted by clicking the
 // column headers (defaults to Entity). Assets whose entity didn't load (true
@@ -81,9 +81,7 @@ function depreciationSection(asset) {
   const d = depreciationFor(asset);
 
   if (!d.depreciates) {
-    return el("section", { class: "k-sec" }, [
-      el("h2", { text: "Value & depreciation" }),
-      el("p", { class: "k-sub2", text: "How this asset's insurable value changes over time" }),
+    return detailSection("Value & depreciation", "How this asset's insurable value changes over time", [
       el("div", { class: "k-depnote" }, [
         el("span", { class: "k-cic" }, [icon("shield", { size: 22 })]),
         el("p", { text: "This asset type typically holds its value or appreciates, so no actual-cash-value depreciation is applied. Coverage is written on a replacement-cost or agreed-value basis." }),
@@ -101,9 +99,7 @@ function depreciationSection(asset) {
     el("td", { class: "k-depnum k-depdown", text: row.dep ? `−${money(row.dep)}` : "—" }),
   ]));
 
-  return el("section", { class: "k-sec" }, [
-    el("h2", { text: "Value & depreciation" }),
-    el("p", { class: "k-sub2", text: "Estimated actual cash value (ACV) as this asset ages — replacement cost minus depreciation" }),
+  return detailSection("Value & depreciation", "Estimated actual cash value (ACV) as this asset ages — replacement cost minus depreciation", [
     el("div", { class: "k-itable-wrap k-deptable" }, [
       el("table", { class: "k-itable" }, [el("thead", {}, [head]), el("tbody", {}, body)]),
     ]),
@@ -135,16 +131,9 @@ export async function renderKeepAsset(params, id) {
   const sections = [
     // An orphan asset (entity didn't load) falls back to the Assets list.
     backLink(entity ? `#/keep/entity/${entity.id}` : "#/keep/assets", entity ? entity.name : "assets"),
-    el("nav", { class: "k-crumbs" }, entity
-      ? [
-        el("a", { attrs: { href: "#/keep/list" }, text: "Entities" }), sep(),
-        el("a", { attrs: { href: `#/keep/entity/${entity.id}` }, text: entity.name }), sep(),
-        el("span", { text: asset.name }),
-      ]
-      : [
-        el("a", { attrs: { href: "#/keep/assets" }, text: "Assets" }), sep(),
-        el("span", { text: asset.name }),
-      ]),
+    crumbs(entity
+      ? [["Entities", "#/keep/list"], [entity.name, `#/keep/entity/${entity.id}`], [asset.name]]
+      : [["Assets", "#/keep/assets"], [asset.name]]),
     el("div", { class: "k-ahero" }, [
       el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 34 })]),
       el("div", {}, [
@@ -170,16 +159,12 @@ export async function renderKeepAsset(params, id) {
   }
 
   if (mustHave.length) {
-    sections.push(el("section", { class: "k-sec" }, [
-      el("h2", { text: "Must have" }),
-      el("p", { class: "k-sub2", text: "Core coverage this asset should carry" }),
+    sections.push(detailSection("Must have", "Core coverage this asset should carry", [
       el("div", { class: "k-list" }, mustHave.map(covRow)),
     ]));
   }
   if (recommended.length) {
-    sections.push(el("section", { class: "k-sec" }, [
-      el("h2", { text: "Recommended" }),
-      el("p", { class: "k-sub2", text: "Based on value, location and risk" }),
+    sections.push(detailSection("Recommended", "Based on value, location and risk", [
       el("div", { class: "k-list" }, recommended.map(covRow)),
     ]));
   }
@@ -324,7 +309,7 @@ export function renderKeepAddAsset(preselectEntityId) {
       ...entities.map((e) => el("option", { attrs: { value: e.id }, text: e.name })),
     ].filter(Boolean));
     if (preselect) entSelect.value = preselect;
-    const error = el("p", { class: "k-error", attrs: { role: "alert" } });
+    const error = formError();
     const submit = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: `Add ${lower}` }), icon("arrow-right", { size: 20 })]);
 
     async function create() {
@@ -348,9 +333,9 @@ export function renderKeepAddAsset(preselectEntityId) {
     const form = el("form", {}, [
       el("h1", { class: "k-h1", text: `Add a ${lower}` }),
       el("p", { class: "k-sub", text: "Just the basics for now — your broker fills in the policy details." }),
-      el("label", { class: "k-fld" }, [el("span", { text: "Name" }), nameInput]),
-      el("label", { class: "k-fld" }, [el("span", { text: "Estimated value" }), valueInput]),
-      entities.length > 1 ? el("label", { class: "k-fld" }, [el("span", { text: "Belongs to" }), entSelect]) : null,
+      field("Name", nameInput),
+      field("Estimated value", valueInput),
+      entities.length > 1 ? field("Belongs to", entSelect) : null,
       submit, error,
     ]);
     form.addEventListener("submit", (e) => { e.preventDefault(); create(); });

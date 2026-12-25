@@ -18,10 +18,11 @@ export function withGlossary(text, glossary) {
   const sorted = terms.sort((a, b) => b.length - a.length).map(escapeRegExp);
   const re = new RegExp(`\\b(${sorted.join("|")})\\b`, "gi");
 
+  const keyOf = lowerKeys(glossary);
   let last = 0, m;
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-    const key = lookupKey(glossary, m[0]);
+    const key = keyOf.get(m[0].toLowerCase());
     frag.appendChild(key ? termButton(m[0], glossary[key]) : document.createTextNode(m[0]));
     last = m.index + m[0].length;
   }
@@ -68,9 +69,13 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeOpen(); });
 }
 
-function lookupKey(glossary, word) {
-  const lower = word.toLowerCase();
-  return Object.keys(glossary).find((k) => k.toLowerCase() === lower);
+// Lower-cased term → the glossary's own key, built once per text rather than
+// scanning every key on every match. The first key wins on a case collision,
+// as the old per-match `find` did.
+function lowerKeys(glossary) {
+  const map = new Map();
+  for (const k of Object.keys(glossary)) if (!map.has(k.toLowerCase())) map.set(k.toLowerCase(), k);
+  return map;
 }
 
 function escapeRegExp(s) {

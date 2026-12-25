@@ -14,7 +14,7 @@ import { askHelp, loadHelpGuide, getUser, authEpoch, onAuthChange} from "../../s
 import {
   cleanQuestion, validateQuestion, suggestionChips, answerShape, creditedTopics,
 } from "../logic/help.js";
-import { page, originBackRow, keepSubRoute } from "./shell.js";
+import { page, originBackRow, keepSubRoute, formError } from "./shell.js";
 import { helpModelLabel } from "../logic/help-model.js";
 
 // FR-10's sentence, in ONE place. It is shown up front (before any question, so
@@ -202,7 +202,7 @@ export async function renderKeepHelp() {
     attrs: { type: "text", placeholder: "Ask a question…", "aria-label": "Ask a question", autocomplete: "off" },
   });
   const submit = el("button", { class: "k-btn k-help__ask", attrs: { type: "submit" } }, [el("span", { text: "Ask" })]);
-  const error = el("p", { class: "k-error", attrs: { role: "alert" } });
+  const error = formError();
   const answerRegion = el("div", { class: "k-help__out", attrs: { "aria-live": "polite" } }, [
     el("p", { class: "k-help__ai", text: AI_NOTE }),
   ]);
