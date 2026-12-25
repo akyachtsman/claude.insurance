@@ -542,7 +542,11 @@ export async function loadDirectory() {
   const [c, u] = await Promise.all(["desk_companies", "desk_underwriters"].map((t) => allRows(() => supabase.from(t).select("*").order("name").order("id"))));
   if (notShared(c.error) || notShared(u.error)) return { ok: true, shared: false, companies: [], underwriters: [] };
   if (c.error || u.error) { console.warn("loadDirectory failed —", (c.error || u.error).message); return { ok: false, shared: false, companies: [], underwriters: [] }; }
-  return { ok: true, shared: true, companies: (c.data || []).map(companyFrom), underwriters: (u.data || []).map(underwriterFrom) };
+  // Whether approval can be kept for each state: a column a database may lack. An
+  // empty list cannot show it, so it is asked for.
+  const rows = c.data || [];
+  const perState = rows.length ? "by_state" in rows[0] : !(await supabase.from("desk_companies").select("by_state").limit(1)).error;
+  return { ok: true, shared: true, perState, companies: rows.map(companyFrom), underwriters: (u.data || []).map(underwriterFrom) };
 }
 
 // Add an entry, or change the one `entry` was read as. `stale`: someone else has

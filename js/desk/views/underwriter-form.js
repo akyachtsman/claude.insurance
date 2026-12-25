@@ -8,7 +8,8 @@ import { loadDirectory, removeUnderwriter, saveCompany, saveUnderwriter } from "
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { TRAIT_ASKS } from "../../keep/logic/underwriting.js";
 import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES } from "../logic/markets.js";
-import { companyFrom, companyRow, traitChoices, traitsForTypes, underwriterRow } from "../logic/directory.js";
+import { approvalScopes, companyFrom, companyRow, sameCompany, scoped, traitChoices, traitsForTypes, underwriterRow } from "../logic/directory.js";
+import { TERRITORY, approvalIn, panelName } from "../logic/territory.js";
 import { deskPage, emptyState, loadFailed, section, selectField } from "./shell.js";
 
 const LIST = "#/desk/underwriters";
@@ -33,7 +34,7 @@ function choiceField(label, options, value, onChange = () => {}) {
 
 // Back when the page before is where this leads, so Back never returns to a
 // finished form.
-const finishAt = (href) => (previousRoute() === href ? history.back() : go(href));
+const finishAt = (href) => ((previousRoute() || "").split("?")[0] === href ? history.back() : go(href));
 
 export async function renderUnderwriterForm(id, alive) {
   const saved = await loadDirectory();
@@ -50,23 +51,40 @@ export async function renderUnderwriterForm(id, alive) {
   let company = null; // the one chosen; null is a new one
   const c = {
     name: textField("Company name", "", { max: 120 }),
-    network: choiceField("In network?", [["", "Choose an answer"], ...labels(NETWORK)], "", () => showRoute()),
-    partner: textField("Partner you submit through", "", { max: 120 }),
-    since: textField("Since", "", { max: 20, hint: "The year your appointment or the partner's contract began." }),
     kind: choiceField("Company type", labels(COMPANY_KINDS), "insurer"),
     market: choiceField("Market", labels(MARKET_NAMES), "standard"),
     states: textField("States", "", { hint: "Codes or names, with commas: CA, NV, Arizona." }),
     strength: textField("Financial strength", "", { max: 20, hint: "The rating as published, such as A or A-." }),
   };
+  // The approval, asked for each state with its own panel and once for the rest.
+  const { perState } = saved;
+  const scopes = perState ? [...TERRITORY.map((t) => t.code), ""] : [""];
+  const routes = scopes.map((code) => {
+    const place = code ? ` in ${panelName(code)}` : perState ? " in other states" : "";
+    const f = {
+      network: choiceField(`In network${place}?`, [["", "Choose an answer"], ...labels(NETWORK)], "", () => showRoute()),
+      partner: textField(`Partner you submit through${place}`, "", { max: 120 }),
+      since: textField(`Since${place && ","}${place}`, "", { max: 20, hint: "The year your appointment or the partner's contract began." }),
+    };
+    return { code, f, node: el("div", { class: "d-formgrid" }, Object.values(f).map((x) => x.node)) };
+  });
+  const routeFields = Object.fromEntries(routes.flatMap(({ code, f }) => Object.entries(f).map(([k, x]) => [scoped(k, code), x])));
   const others = el("p", { class: "card-sub" });
   const showRoute = () => {
-    c.partner.node.hidden = c.network.input.value !== "partner";
-    c.since.node.hidden = !["in", "partner"].includes(c.network.input.value);
+    const asked = approvalScopes(c.states.input.value, perState);
+    for (const { code, f, node } of routes) {
+      node.hidden = !asked.includes(code);
+      f.partner.node.hidden = f.network.input.value !== "partner";
+      f.since.node.hidden = !["in", "partner"].includes(f.network.input.value);
+    }
   };
+  c.states.input.addEventListener("input", showRoute);
   const showCompany = (chosen) => {
     company = companies.find((x) => x.id === chosen) || null;
     const v = company || { name: "", network: "", partner: "", since: "", kind: "insurer", market: "standard", states: [], strength: "" };
-    for (const k of Object.keys(c)) { c[k].input.value = k === "states" ? v.states.join(", ") : v[k]; window.House.message(c[k].input, ""); }
+    const put = (field, value) => { field.input.value = value; window.House.message(field.input, ""); };
+    for (const k of Object.keys(c)) put(c[k], k === "states" ? v.states.join(", ") : v[k]);
+    for (const { code, f } of routes) for (const k of Object.keys(f)) put(f[k], (code ? approvalIn(v, code) : v)[k]);
     const shared = company ? saved.underwriters.filter((x) => x.company === company.id && x !== u).map((x) => x.name) : [];
     others.textContent = shared.length ? `A change to the company also applies to ${shared.join(", ")}.` : "";
     showRoute();
@@ -123,12 +141,13 @@ export async function renderUnderwriterForm(id, alive) {
   async function submit(e) {
     e.preventDefault();
     say("");
-    const companyRes = companyRow(typed(c), companies.filter((x) => x !== company));
+    const companyFields = { ...c, ...routeFields };
+    const companyRes = companyRow(typed(companyFields), companies.filter((x) => x !== company), perState);
     const personRes = underwriterRow({ ...typed(p), writes: chosen(), traits });
-    if (!check([[c, companyRes], [{ ...p, writes: { input: writesSet } }, personRes]])) return;
+    if (!check([[companyFields, companyRes], [{ ...p, writes: { input: writesSet } }, personRes]])) return;
     const done = window.House.busy(save, "Saving…");
     const stop = (text) => { done(); say(text); };
-    const same = company && Object.entries(companyRes.row).every(([k, v]) => String(v) === String(company[k]));
+    const same = sameCompany(companyRes.row, company);
     if (!same) {
       const res = await saveCompany(companyRes.row, company);
       if (!alive()) return;
@@ -176,7 +195,7 @@ export async function renderUnderwriterForm(id, alive) {
   const grid = (...fields) => el("div", { class: "d-formgrid" }, fields.map((f) => f.node));
   page(id ? `Edit ${u.name}` : "Add an underwriter", [
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
-      section("Company", [pick.node, others, grid(c.name, c.network, c.partner, c.since, c.states, c.kind, c.market, c.strength)]),
+      section("Company", [pick.node, others, grid(c.name, c.states), ...routes.map((r) => r.node), grid(c.kind, c.market, c.strength)]),
       section("Underwriter", [grid(p.name, p.title, p.email, p.phone), p.about.node]),
       section("What they write", [writesSet, traitTitle, traitHost, grid(p.min, p.max)]),
       section("Sending them work", [grid(p.days), p.submit.node, p.needs.node]),
