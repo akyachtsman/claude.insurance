@@ -1,4 +1,4 @@
--- Checks for 20261225230000_approval_by_state.sql. Run on a LOCAL copy of the
+-- Checks for migrations/20261225230633_approval_by_state.sql (applied). Run on a LOCAL copy of the
 -- schema only: it writes rows. Every line of output must start with "ok".
 \t on
 begin;

@@ -107,8 +107,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 - A page that differs by state passes `deskPage({ states: (code) => content })` and gets the California / Florida switch
   and one panel at a time (`js/desk/logic/territory.js`: `TERRITORY`, the panel in `?state=` and in `localStorage`
   `desk.state`). A page about one asset has no switch and follows the asset's own state. Approval is held
-  for each state (`by_state`, read through `approvalIn`), once `supabase/proposed/20261225230000_approval_by_state.sql` is
-  applied; until then the form asks once for all states (`loadDirectory().perState`).
+  for each state (`by_state`, read through `approvalIn`). On a database without that column the form asks once for all
+  states (`loadDirectory().perState`).
 
 ## Shared modules
 - `js/supabase.js` — live data client, `@supabase/supabase-js` vendored at

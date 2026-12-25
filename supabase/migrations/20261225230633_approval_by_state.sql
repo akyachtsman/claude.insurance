@@ -1,6 +1,11 @@
 -- A brokerage's approval with a company, answered for each state on its own.
 --
--- NOT APPLIED. Waits for the owner. Builds on 20261225184704_underwriter_list.
+-- APPLIED 2026-12-25 on the owner's explicit approval, as version 20261225230633.
+-- Every statement as below; most of this header and the footer were left out of the
+-- call. Probed live and rolled back: the broker adds, reads and changes answers, and
+-- a wrong answer or state is refused; the client and underwriter logins cannot add
+-- and see 0 rows; anon is refused. get_advisors unchanged. Builds on
+-- 20261225184704_underwriter_list.
 --
 -- Why: an insurer appoints a broker state by state, and the owner asked for
 -- "completely separate panels for California and Florida" (2026-12-25). Today
@@ -15,7 +20,7 @@
 -- One column, not a table: the answers save together with the company under the
 -- `updated_at` check, so a change can never be half saved.
 --
--- No DROP: the Supabase connector hangs on it (README.md in this directory).
+-- No DROP: the Supabase connector hangs on it (supabase/proposed/README.md).
 
 begin;
 
@@ -34,5 +39,4 @@ grant insert (by_state), update (by_state) on public.desk_companies to authentic
 commit;
 
 -- ── Checks ───────────────────────────────────────────────────────────────────
--- tests/approval_by_state.sql, inside begin; … rollback;, then get_advisors
--- (security): no new WARN.
+-- supabase/proposed/tests/approval_by_state.sql, on a local copy of the schema.
