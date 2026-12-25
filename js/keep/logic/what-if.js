@@ -57,6 +57,9 @@ const FIRE = whole(["fire"], ["lightning"]);
 const BUSINESS_FIRE = { test: (text) => FIRE.test(text) && !/damage/i.test(text) };
 const THEFT = whole(["theft", "burglary", "stolen"], ["personal", "property", "belongings", "contents"]);
 const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes"], ["hail", "hailstorm", "named", "storm", "tropical"]);
+const FLOOD = whole(["flood", "floods", "flooding"]);
+const QUAKE = whole(["earthquake", "earthquakes", "quake"], ["earth", "movement"]);
+const CYBER = whole(["cyber", "breach"], ["data", "liability", "security"]);
 const COLLISION = /^(?!.*(other than collision|insured motorist)).*collision/i;
 const NOT_COLLISION = /\bcomp\b|comprehensive|other than collision/i;
 const VEHICLE_DAMAGE = /^(?!.*(hired|liab)).*physical damage/i;
@@ -75,9 +78,9 @@ const EVENTS = {
   home: [
     { id: "fire", label: "A fire", line: [property], named: FIRE, cover: [FIRE, DWELLING], deductible: [FIRE, ALL_PERIL], share: 0.35 },
     { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: STORM, cover: [STORM, DWELLING], deductible: [/hurricane|wind|hail/i, ALL_PERIL], share: 0.25, wind: true },
-    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], cover: [/^(?!.*content).*flood/i, DWELLING], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
+    { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], named: FLOOD, cover: [/^(?!.*content).*flood/i, DWELLING], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
     { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT, BELONGINGS], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
-    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], cover: [/quake/i, DWELLING], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
+    { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], named: QUAKE, cover: [/quake/i, DWELLING], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
     { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], cover: HOME_LIABILITY, deductible: HOME_LIABILITY, liability: true, start: 750000, max: 3000000 },
   ],
   auto: [
@@ -97,7 +100,7 @@ const EVENTS = {
     { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, deductible: PREMISES_DEDUCTIBLE, plain: [isLine("liability"), /^(deductible|self.insured|retention|(per|each|any one) (claim|occurrence))/i], liability: true, start: 750000, max: 4000000 },
     { id: "closed", label: "The business has to close for months", line: [business], cover: LOST_INCOME, deductible: [LOST_INCOME, /waiting/i], start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
-    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, /cyber|data breach/i)], cover: /cyber|breach/i, any: cyberPolicy, deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
+    { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, /cyber|data breach/i)], named: CYBER, cover: /cyber|breach/i, any: cyberPolicy, deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],
 };
 EVENTS["commercial-auto"] = EVENTS.auto;
@@ -152,13 +155,16 @@ function coverRow(policy, event) {
   return has.find((c) => !included(c)) || has[0] || matches[0] || null;
 }
 
+const takenAway = (policy, re) => (policy.endorsements || []).some((e) => typeof e === "string" && re.test(e) && TAKES_AWAY.test(e));
+
 // Does the policy turn this down: the event by name, in a row or an endorsement, or
 // the cover it would come under?
 function refuses(policy, event) {
   if (event.named) {
     const rows = (policy.coverages || []).filter((c) => event.named.test(c.label || ""));
     if (rows.length && !rows.some(carried)) return true;
-    if (!rows.length && (policy.endorsements || []).some((e) => typeof e === "string" && event.named.test(e) && TAKES_AWAY.test(e))) return true;
+    // An endorsement changes the policy, so it stands over a row that still lists the cover.
+    if (takenAway(policy, event.named)) return true;
   }
   const row = coverRow(policy, event);
   return Boolean(row) && !carried(row);
@@ -201,6 +207,10 @@ const SUED_OVER = {
   home: /home|premises|residen|rental/i, auto: /^(?!.*motorist).*(auto|vehicle|motor)/i, "commercial-auto": /^(?!.*motorist).*(auto|vehicle|motor)/i,
   watercraft: /watercraft|boat|vessel|marine/i, business: /general|premises|business/i, "commercial-space": /general|premises|business/i,
 };
+const KIND_WORDS = {
+  home: ["home", "premises", "residence", "rental"], auto: ["auto", "automobile", "vehicle", "motor"], "commercial-auto": ["auto", "automobile", "vehicle", "motor"],
+  watercraft: ["watercraft", "boat", "vessel", "marine"], business: ["general", "premises", "business"], "commercial-space": ["general", "premises", "business"],
+};
 const isCommercial = (type) => /^(business|commercial)/.test(type);
 
 // An umbrella is for the household or for the business, and it may turn down one
@@ -209,8 +219,9 @@ function umbrellaReaches(policy, asset) {
   if (isCommercial(asset.type) ? /personal/i.test(policy.line) : /commercial|business/i.test(policy.line)) return false;
   const kind = SUED_OVER[asset.type];
   const rows = (policy.coverages || []).filter((c) => kind.test(c.label || ""));
-  if (rows.length) return rows.some(carried);
-  return !(policy.endorsements || []).some((e) => typeof e === "string" && kind.test(e) && TAKES_AWAY.test(e));
+  // Beside a row that covers it, only an endorsement about all of it takes it away.
+  if (rows.length) return rows.some(carried) && !takenAway(policy, whole(KIND_WORDS[asset.type], ["liability", "aircraft", "personal", "commercial", "owned"]));
+  return !takenAway(policy, kind);
 }
 
 // The umbrella's limit for this kind of asset, or else its general one. Not the part

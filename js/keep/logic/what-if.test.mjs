@@ -260,6 +260,8 @@ test("an umbrella pays only for what it covers", () => {
   assert.deepEqual([refused.umbrellaPays, refused.you], [0, 450000]);
   assert.match(refused.note, /umbrella policy is not counted/);
   assert.equal(boat("Personal umbrella", [limit], ["Watercraft exclusion"]).you, 450000);
+  assert.equal(boat("Personal umbrella", [limit, ["Watercraft liability", "Included"]], ["Watercraft exclusion"]).you, 450000);
+  assert.equal(boat("Personal umbrella", [limit, ["Watercraft liability", "Included"]], ["Watercraft racing exclusion"]).you, 0);
   assert.equal(boat("Commercial umbrella", [limit]).you, 450000);
   assert.equal(boat("Personal umbrella", [["Self-insured retention", "$10,000"], limit]).you, 0);
   // Its own limit for boats comes first, and another kind's limit never counts.
@@ -303,4 +305,16 @@ test("a package policy's other limits never stand in for the cover", () => {
   assert.equal(run3("business", "hack", 120000, "Cyber", [["Each event", "$100,000"]]).you, 20000);
   assert.equal(run3("business", "injury", 1500000, "General liability", [["General liability aggregate", "$2,000,000"], ["Each occurrence", "$1,000,000"]]).you, 500000);
   assert.equal(run3("auto", "crash", 200000, "Personal auto", [["Bodily injury per accident", "$300,000"], ["Bodily injury per person", "$100,000"]]).you, 100000);
+});
+
+test("an endorsement that excludes the event stands over a row that lists it", () => {
+  const you = (endorsement, id = "storm", label = "Wind / hail") => {
+    const a = { type: "home", policies: [active({ line: "Home", endorsements: [endorsement], coverages: [{ label: "Dwelling", limit: "$500,000" }, { label, limit: "Included" }] })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss: 200000 }).you;
+  };
+  assert.equal(you("Wind exclusion"), 200000);
+  assert.equal(you("Cosmetic hail exclusion"), 0);
+  assert.equal(you("Flood exclusion", "flood", "Flood"), 200000);
+  assert.equal(you("Earthquake exclusion", "quake", "Earthquake"), 200000);
+  assert.equal(you("Wind exclusion", "flood", "Flood"), 0);
 });
