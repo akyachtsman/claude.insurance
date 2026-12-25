@@ -113,6 +113,10 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
   ladder grades browser startup only.
 - S5–S8 and every scenario from S11 up run locally on all four projects (S5 and S6 fall back to the bundled rules).
   S9 needs live Supabase Auth, which the sandbox browser cannot reach; S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
+- In `qa-live` each worker downloads a published file once and reuses it (`_siteFiles`): a load is about 94 files, and
+  GitHub Pages answers "Rate limit exceeded" when every scenario downloads them again. A new scenario needs nothing for this.
+- After `goto` to another record, wait for its heading before clicking: the last record, and its buttons, stay on screen until
+  the new one loads.
 - Re-check this record if the sandbox gains browser egress, the proxy changes, or the ladder stops reporting LAUNCHES.
 - "curl 200 + browser failure" proves nothing about the environment, and neither does failure
   duration: read the log and name the assertion.

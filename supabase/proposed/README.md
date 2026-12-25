@@ -35,8 +35,8 @@ privileges here. Two true observations ("deployed and ACTIVE", "the endpoint
 404s") were joined by a false inference. **A 404 is evidence about a response,
 not about a deployment.**
 
-⚠️ **Deployed is still not the same as SENDING.** `RESEND_API_KEY`,
-`BROKER_EMAIL` and `FROM_EMAIL` cannot be confirmed from a session (no MCP tool
+⚠️ **Deployed is still not the same as SENDING.** `SMTP_USER`,
+`SMTP_PASS` and `BROKER_EMAIL` cannot be confirmed from a session (no MCP tool
 lists Edge Function secrets, and HTTPS egress to the project is blocked), and the
 smoke probes are unauthenticated so they cannot reach the send path. With the key
 unset the function returns 200 `{sent:false, reason:"no_provider_key"}` — and,

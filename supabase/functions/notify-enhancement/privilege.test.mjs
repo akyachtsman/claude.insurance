@@ -738,11 +738,11 @@ for (const b of BRANCHES) {
 
     const claimAt = branch.indexOf(b.claim);
     const firstSendAt = branch.indexOf("await sendEmail(");
-    const keyGuardAt = branch.search(/if\s*\(\s*!RESEND_API_KEY\s*\)/);
+    const keyGuardAt = branch.search(/if\s*\(\s*!mailer\s*\)/);
 
     assert.ok(claimAt >= 0, `the ${b.name} branch no longer claims (${b.claim})`);
     assert.ok(firstSendAt >= 0, `no sendEmail in the ${b.name} branch — did the scan lose it?`);
-    assert.ok(keyGuardAt >= 0, `the ${b.name} branch lost its !RESEND_API_KEY early return`);
+    assert.ok(keyGuardAt >= 0, `the ${b.name} branch lost its !mailer early return`);
 
     assert.ok(
       claimAt < firstSendAt,
@@ -750,7 +750,7 @@ for (const b of BRANCHES) {
     );
     assert.ok(
       keyGuardAt < claimAt,
-      `${b.name}: the !RESEND_API_KEY return must precede the claim, or a keyless deploy marks rows it never emailed`,
+      `${b.name}: the !mailer return must precede the claim, or a keyless deploy marks rows it never emailed`,
     );
 
     // A refused claim must answer without sending. Asserted inside the branch,
