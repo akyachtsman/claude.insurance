@@ -43,7 +43,7 @@ const LOST_INCOME = /^(?!.*(contingent|dependent)).*(business income|interruptio
 const WIND = /wind|hail|hurricane/i;
 // Words that only frame an event's name: "Theft exclusion endorsement" is still about
 // all theft, and "Theft of jewelry" or "Cosmetic hail exclusion" about a part of it.
-const FRAME = "a all and any by coverage cover covered damage endorsement excluded excludes exclusion for from limit loss losses no not of on or peril policy sub sublimit the to waiver".split(" ");
+const FRAME = "a declined rejected waived all and any by coverage cover covered damage endorsement excluded excludes exclusion for from limit loss losses no not of on or peril policy sub sublimit the to waiver".split(" ");
 // Does a cover, deductible or endorsement name the whole event: one of `names`,
 // and nothing beside it but `also` and the words above?
 const whole = (names, also = []) => ({
@@ -61,6 +61,7 @@ const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes"], ["hail", "
 const FLOOD = whole(["flood", "floods", "flooding"]);
 const QUAKE = whole(["earthquake", "earthquakes", "quake"], ["earth", "movement"]);
 const CYBER = whole(["cyber", "breach"], ["data", "liability", "security"]);
+const liabilityFor = (...kind) => whole(["liability", "bodily"], ["injury", "third", "party", ...kind]);
 const COLLISION = /^(?!.*(other than collision|insured motorist)).*collision/i;
 const NOT_COLLISION = /\bcomp\b|comprehensive|other than collision/i;
 const VEHICLE_DAMAGE = /^(?!.*(hired|liab)).*physical damage/i;
@@ -82,24 +83,24 @@ const EVENTS = {
     { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, /flood/i)], named: FLOOD, cover: [/^(?!.*content).*flood/i, DWELLING], deductible: [/flood/i, /building/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
     { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT, BELONGINGS], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
     { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, /quake/i)], named: QUAKE, cover: [/quake/i, DWELLING], deductible: [/quake/i, /dwelling/i, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
-    { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], cover: HOME_LIABILITY, deductible: HOME_LIABILITY, liability: true, start: 750000, max: 3000000 },
+    { id: "injury", label: "Someone is hurt there and sues", line: [property, isLine("renters")], named: liabilityFor("personal", "premises", "home"), cover: HOME_LIABILITY, deductible: HOME_LIABILITY, liability: true, start: 750000, max: 3000000 },
   ],
   auto: [
-    { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], cover: OTHERS_HURT, deductible: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
-    { id: "damage", label: "It is damaged in a crash", line: [vehicle], cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 0.4, start: 15000, max: 80000 },
-    { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 1, start: 30000, max: 80000 },
+    { id: "crash", label: "You cause a crash and someone is hurt", line: [vehicle], named: liabilityFor("auto", "automobile", "vehicle", "commercial"), cover: OTHERS_HURT, deductible: OTHERS_HURT, liability: true, start: 500000, max: 3000000 },
+    { id: "damage", label: "It is damaged in a crash", line: [vehicle], named: whole(["collision"], ["auto", "vehicle"]), cover: [COLLISION, VEHICLE_DAMAGE], deductible: [COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 0.4, start: 15000, max: 80000 },
+    { id: "stolen", label: "It is stolen, or damaged by hail", line: [vehicle], named: whole(["comprehensive", "comp", "theft"], ["auto", "vehicle"]), cover: [NOT_COLLISION, VEHICLE_DAMAGE], deductible: [NOT_COLLISION, VEHICLE_DAMAGE, /^deductible/i], share: 1, start: 30000, max: 80000 },
   ],
   watercraft: [
-    { id: "damage", label: "It is damaged or sinks", line: [isLine("watercraft")], cover: HULL, deductible: [/hull|physical/i, ALL_PERIL], share: 0.5, start: 40000, max: 200000, why: "Most home policies cover a boat for very little, if at all." },
-    { id: "injury", label: "Someone is hurt on the water", line: [isLine("watercraft")], cover: BOAT_LIABILITY, deductible: BOAT_LIABILITY, liability: true, start: 500000, max: 3000000 },
+    { id: "damage", label: "It is damaged or sinks", line: [isLine("watercraft")], named: whole(["hull"], ["physical", "boat", "vessel"]), cover: HULL, deductible: [/hull|physical/i, ALL_PERIL], share: 0.5, start: 40000, max: 200000, why: "Most home policies cover a boat for very little, if at all." },
+    { id: "injury", label: "Someone is hurt on the water", line: [isLine("watercraft")], named: liabilityFor("watercraft", "boat", "vessel", "marine", "personal"), cover: BOAT_LIABILITY, deductible: BOAT_LIABILITY, liability: true, start: 500000, max: 3000000 },
   ],
   valuables: [
-    { id: "stolen", label: "They are lost or stolen", line: [isLine("valuables")], every: true, deductible: [THEFT, ALL_PERIL], share: 1, start: 10000, max: 100000, why: "Home policies often stop at a few thousand dollars for jewelry and collectibles." },
+    { id: "stolen", label: "They are lost or stolen", line: [isLine("valuables")], named: THEFT, every: true, deductible: [THEFT, ALL_PERIL], share: 1, start: 10000, max: 100000, why: "Home policies often stop at a few thousand dollars for jewelry and collectibles." },
   ],
   business: [
     { id: "fire", label: "A fire damages the premises", line: [business], named: BUSINESS_FIRE, cover: [BUSINESS_FIRE, PREMISES_PROPERTY], deductible: [BUSINESS_FIRE, ALL_PERIL], start: 150000, max: 1000000 },
-    { id: "injury", label: "A customer is hurt and sues", line: [business], cover: PREMISES, deductible: PREMISES_DEDUCTIBLE, plain: [isLine("liability"), /^(deductible|self.insured|retention|(per|each|any one) (claim|occurrence))/i], liability: true, start: 750000, max: 4000000 },
-    { id: "closed", label: "The business has to close for months", line: [business], cover: LOST_INCOME, deductible: [LOST_INCOME, /waiting/i], start: 60000, max: 500000 },
+    { id: "injury", label: "A customer is hurt and sues", line: [business], named: liabilityFor("general", "premises", "commercial", "public"), cover: PREMISES, deductible: PREMISES_DEDUCTIBLE, plain: [isLine("liability"), /^(deductible|self.insured|retention|(per|each|any one) (claim|occurrence))/i], liability: true, start: 750000, max: 4000000 },
+    { id: "closed", label: "The business has to close for months", line: [business], named: whole(["income", "interruption"], ["business"]), cover: LOST_INCOME, deductible: [LOST_INCOME, /waiting/i], start: 60000, max: 500000 },
     { id: "worker", label: "An employee is hurt at work", line: [isLine("workers")], statutory: true, deductible: [/./], wide: true, start: 80000, max: 1000000, why: "Workers' compensation pays for this, and nearly every state requires it." },
     { id: "hack", label: "Customer data is stolen online", line: [cyberPolicy, listing(business, /cyber|data breach/i)], named: CYBER, cover: /cyber|breach/i, any: cyberPolicy, deductible: [/cyber|breach/i], plain: [cyberPolicy, /./], wide: true, start: 120000, max: 1000000, why: "General liability policies usually exclude data breaches." },
   ],

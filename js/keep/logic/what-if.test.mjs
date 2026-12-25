@@ -323,3 +323,25 @@ test("an endorsement that excludes the event stands over a row that lists it", (
   assert.equal(you("Earthquake exclusion", "quake", "Earthquake"), 200000);
   assert.equal(you("Wind exclusion", "flood", "Flood"), 0);
 });
+
+test("a policy whose endorsement excludes its own cover pays nothing", () => {
+  const pays = (type, id, line, [label, limit], endorsement) => {
+    const a = { type, policies: [active({ line, endorsements: [endorsement], coverages: [{ label, limit }] })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss: 10000 }).pays;
+  };
+  const boat = ["Watercraft liability", "$500,000"], gl = ["General liability", "$1,000,000"], bop = "Business owner's policy (BOP)";
+  for (const [type, id, line, cover, all, part] of [
+    ["watercraft", "injury", "Watercraft", boat, "Watercraft liability exclusion", "Pollution liability exclusion"],
+    ["watercraft", "damage", "Watercraft", ["Hull", "$50,000"], "Hull damage exclusion", "Racing hull damage exclusion"],
+    ["home", "injury", "Homeowners (HO-3)", ["Personal liability", "$300,000"], "Personal liability exclusion", "Watercraft liability exclusion"],
+    ["auto", "crash", "Personal auto", ["Bodily injury", "$100,000"], "Bodily injury liability excluded", "Property damage liability excluded"],
+    ["auto", "damage", "Personal auto", ["Collision", "$40,000"], "Collision coverage waived", "Other than collision coverage waived"],
+    ["auto", "stolen", "Personal auto", ["Comprehensive", "$40,000"], "Comprehensive coverage declined", "Collision coverage declined"],
+    ["valuables", "stolen", "Scheduled personal property", ["Ring", "$20,000"], "Theft exclusion", "Theft from vehicles exclusion"],
+    ["business", "injury", bop, gl, "General liability exclusion", "Professional liability exclusion"],
+    ["business", "closed", bop, ["Business income", "$200,000"], "Business income exclusion", "Dependent business income exclusion"],
+  ]) {
+    assert.equal(pays(type, id, line, cover, all), 0, all);
+    assert.equal(pays(type, id, line, cover, part), 10000, part);
+  }
+});
