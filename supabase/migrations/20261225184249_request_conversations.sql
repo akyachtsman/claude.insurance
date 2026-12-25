@@ -1,5 +1,6 @@
--- Requests become conversations. NOT APPLIED: needs the owner's approval.
--- Apply after 20261225100000_broker_desk_access.sql, whose private.broker_for it uses.
+-- Requests become conversations. APPLIED 2026-12-25 as version 20261225184249, with the
+-- owner's approval, after 20261225184155_broker_desk_access.sql, whose
+-- private.broker_for it uses. Applied with some comments left out, every statement as here.
 --
 -- 1. A request has a kind: a change to cover, a claim, or a certificate.
 -- 2. The client and the staff who can already read a request can write to each
@@ -88,15 +89,18 @@ create policy "request_files_insert" on storage.objects for insert to authentica
 -- ── 4. Live updates ─────────────────────────────────────────────────────────
 alter publication supabase_realtime add table public.enhancement_requests, public.request_messages;
 
--- ── After applying ──────────────────────────────────────────────────────────
+-- ── Checked ─────────────────────────────────────────────────────────────────
 -- supabase/proposed/tests/request_conversations.sql passed on a local copy of the
--- schema. On the live database, read back: the grants on request_messages, the two
--- storage policies, and `select * from pg_publication_tables`.
+-- schema before this was applied. On the live database, after: the grants, column
+-- grants, policies, constraints, bucket and publication read back as written; the demo
+-- client and broker read the one request, the underwriter does not, and a visitor
+-- is refused (42501). Nothing was written live, so writing a message was checked
+-- on the local copy only. The security advisors show nothing new.
 --
 -- ── Inverse ─────────────────────────────────────────────────────────────────
 --   alter publication supabase_realtime drop table public.enhancement_requests, public.request_messages;
 --   drop policy "request_files_select" on storage.objects; drop policy "request_files_insert" on storage.objects;
 --   drop table public.request_messages; drop function public.stamp_message_author();
---   restore er_broker_update from 20261225100000_broker_desk_access.sql
+--   restore er_broker_update from 20261225184155_broker_desk_access.sql
 --   alter table public.enhancement_requests drop column kind;
 -- The bucket is removed in the dashboard once it is empty.

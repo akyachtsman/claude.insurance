@@ -69,7 +69,7 @@ as $$
   )
 $$;
 
--- Apply last, after 20261225110000_request_conversations.sql, and after the underwriter
+-- Apply last, after migrations/20261225184249_request_conversations.sql, and after the underwriter
 -- list and outreach files. If one of those was not applied, leave its lines out here and
 -- add them to that file. Any table added later that a signed-in
 -- person can reach needs the same "second_step" policy: the last check in
