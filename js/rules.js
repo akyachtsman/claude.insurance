@@ -6,7 +6,7 @@
 // broker-configurable from v1 and lets the same engine power v2 asset gaps.
 //
 // profile shape:
-//   { domain: "residential" | "commercial",
+//   { domain: "residential" | "commercial" | "both",
 //     answers: { [stepId]: { value, amount?, professional? } } }
 //
 // A "need" is { id, title, why, priority }, priority in {"high","medium"}.
@@ -18,13 +18,18 @@ export function computeNeeds(profile, settings) {
   const s = settings || {};  // documented as pure for (profile, settings); an
   // omitted second argument used to throw on `settings.residential` even though
   // the sub-objects already defaulted one level down.
-  const needs =
-    profile.domain === "residential"
-      ? residentialNeeds(profile.answers, s.residential || {})
-      : profile.domain === "commercial"
-        ? commercialNeeds(profile.answers, settings.commercial || {})
-        : [];
-  return dedupeAndSort(needs);
+  const covers = domainsOf(profile.domain);
+  return dedupeAndSort([
+    ...(covers.includes("residential") ? residentialNeeds(profile.answers, s.residential || {}) : []),
+    ...(covers.includes("commercial") ? commercialNeeds(profile.answers, s.commercial || {}) : []),
+  ]);
+}
+
+// The halves of the questionnaire a visit covers: a household, a business, or
+// both. Their questions have different ids, so one set of answers holds both.
+export function domainsOf(domain) {
+  if (domain === "both") return ["residential", "commercial"];
+  return domain === "residential" || domain === "commercial" ? [domain] : [];
 }
 
 function residentialNeeds(a, s) {
@@ -67,6 +72,15 @@ function residentialNeeds(a, s) {
         : "Multiple vehicles raise your liability exposure beyond standard policy limits.", "medium"));
   }
 
+  const quake = value(a.quake_risk);
+  if (quake === "yes" || quake === "unsure") {
+    out.push(need("earthquake", "Earthquake insurance",
+      quake === "yes"
+        ? "You live where earthquakes happen, and standard home and renters policies exclude them."
+        : "It's worth checking your earthquake risk, because standard home and renters policies exclude it.",
+      "medium", quake === "unsure"));
+  }
+
   if (flood === "unsure") {
     out.push(need("flood", "Flood insurance",
       "It's worth checking your flood risk — flooding is excluded from standard policies and can occur outside mapped zones.", "medium", true));
@@ -98,6 +112,11 @@ function commercialNeeds(a, s) {
       "You have employees, and workers' compensation is legally required in nearly every state.", "high"));
   }
 
+  if (value(a.serves_alcohol) === "yes") {
+    out.push(need("liquor-liability", "Liquor liability",
+      "You make, sell or serve alcohol, and general liability excludes claims that come from it.", "high"));
+  }
+
   if (professional) {
     out.push(need("professional-liability", "Professional liability (errors & omissions)",
       "Your industry advises or serves clients, exposing you to claims of professional error.", "high"));
@@ -113,6 +132,16 @@ function commercialNeeds(a, s) {
   if (hasProperty && (!hasPremises || meets(revenue, s.umbrellaRevenue))) {
     out.push(need("commercial-property", "Commercial property insurance",
       "You own significant equipment or inventory that would be costly to replace if damaged or stolen.", "medium"));
+  }
+
+  if (employees >= 1) {
+    out.push(need("employment-practices", "Employment practices liability",
+      "You have employees, and a claim of unfair treatment is not covered by general liability or workers' compensation.", "medium"));
+  }
+
+  if (value(a.has_board) === "yes") {
+    out.push(need("directors-officers", "Directors and officers liability",
+      "The people who run the business can be sued personally over decisions they make for it.", "medium"));
   }
 
   if (hasVehicles) {

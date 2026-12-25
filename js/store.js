@@ -1,25 +1,19 @@
 // store.js — tiny in-memory state shared across views within a session.
-// Holds the qualification profile + computed result so summary can read what
-// qualify produced. Module singletons persist across hash navigations.
+// Holds what the questionnaire produced so the summary can read it. Module
+// singletons persist across hash navigations.
 
 const state = {
   profile: null,   // { domain, answers: { [stepId]: {value, amount?, professional?} } }
-  contact: null,   // { name, email, phone }
   submitted: false,
 };
 
-export function setProfile(domain, answers, contact) {
+export function setProfile(domain, answers) {
   state.profile = { domain, answers };
-  state.contact = contact;
   state.submitted = false;
 }
 
 export function getProfile() {
   return state.profile;
-}
-
-export function getContact() {
-  return state.contact;
 }
 
 export function hasProfile() {
