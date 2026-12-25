@@ -221,3 +221,14 @@ test("a percentage deductible keeps to its minimum or maximum", () => {
   for (const unclear of ["2% or $1,000", "2% maximum"]) assert.equal(amount(unclear), null);
   assert.equal(amount("$1,000 minimum"), 1000);
 });
+
+test("an umbrella or a listed item with no amount leaves the answer unknown", () => {
+  const { asset } = findAsset("home-marina");
+  const umbrella = (limit) => active({ id: `u${limit}`, line: "Umbrella", coverages: [{ label: "Umbrella", limit }] });
+  const unclear = run("home-marina", "injury", 750000, { policies: [...asset.policies, umbrella("See policy")] });
+  assert.deepEqual([unclear.pays, unclear.umbrellaPays, unclear.you], [300000, null, null]);
+  assert.match(unclear.note, /other \$450,000/);
+  assert.equal(run("home-marina", "injury", 750000, { policies: [...asset.policies, umbrella("See policy"), umbrella("$1,000,000")] }).you, 0);
+  const ring = { type: "valuables", policies: [active({ line: "Valuables", coverages: [{ label: "Ring", limit: "$20,000" }, { label: "Painting", limit: "Agreed value" }] })] };
+  assert.equal(whatIf({ asset: ring, entity: { assets: [ring] }, event: eventsFor(ring)[0], loss: 50000 }).pays, null);
+});

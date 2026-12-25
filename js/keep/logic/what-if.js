@@ -177,7 +177,8 @@ export function lossRange(asset, event) {
 }
 
 // → { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note }
-// `pays` is null when a policy responds, or may, but what it pays for this isn't an amount on file.
+// `you` is null when a policy or an umbrella responds, or may, but what it pays isn't an
+// amount on file; `pays` or `umbrellaPays` is null too, for the one that isn't known.
 export function whatIf({ asset, entity, event, loss }) {
   const { policy, ended, refused } = responding(asset, entity, event);
   const none = { policy: null, ended, refused, umbrella: null, limit: null, limitText: "", deductible: null, pays: 0, umbrellaPays: 0, you: loss, note: event.why || "" };
@@ -187,7 +188,9 @@ export function whatIf({ asset, entity, event, loss }) {
   if (event.statutory) {
     limitText = "Set by state law";
   } else if (event.every) {
-    limit = rows.reduce((s, c) => s + (firstAmount(c.limit) || 0), 0) || null;
+    // One item without an amount leaves the total unknown.
+    const amounts = rows.filter(carried).map((c) => firstAmount(c.limit));
+    limit = amounts.length && amounts.every((n) => n != null) ? amounts.reduce((s, n) => s + n, 0) : null;
     limitText = limit == null ? "" : `$${limit.toLocaleString("en-US")} for everything listed`;
   } else {
     const row = coverRow(policy, event);
@@ -216,9 +219,14 @@ export function whatIf({ asset, entity, event, loss }) {
   const pays = event.statutory ? after : Math.min(after, limit);
   let you = loss - pays, umbrellaPays = 0, umbrella = null;
   if (event.liability && you > 0) {
-    umbrella = (entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).find((p) => isLine("umbrella")(p) && inForce(p)) || null;
-    const top = umbrella && firstAmount(((umbrella.coverages || []).find((c) => firstAmount(c.limit)) || {}).limit);
-    umbrellaPays = Math.min(you, top || 0);
+    const top = (p) => firstAmount(((p.coverages || []).find((c) => firstAmount(c.limit)) || {}).limit);
+    const umbrellas = (entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).filter((p) => isLine("umbrella")(p) && inForce(p));
+    umbrella = umbrellas.find((p) => top(p) != null) || umbrellas[0] || null;
+    if (umbrella && top(umbrella) == null) {
+      const usd = (n) => `$${n.toLocaleString("en-US")}`;
+      return { ...none, policy, umbrella, limit, limitText, pays, umbrellaPays: null, you: null, note: `Your ${policy.line} policy would pay ${usd(pays)}. The limit of your umbrella policy isn't on file, so how much of the other ${usd(you)} it would pay isn't known.` };
+    }
+    umbrellaPays = umbrella ? Math.min(you, top(umbrella)) : 0;
     you -= umbrellaPays;
   }
   return { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note };

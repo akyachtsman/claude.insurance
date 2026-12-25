@@ -108,8 +108,8 @@ function outcome({ asset, entity, event, loss }) {
   const askLink = el("a", { class: "btn btn-primary", text: "Ask your broker about this",
     attrs: { href: r.policy ? `#/keep/request/${r.policy.id}?${new URLSearchParams({ message: ask })}` : `#/keep/request?${new URLSearchParams({ asset: asset.id, message: ask })}` } });
 
-  if (r.policy && r.pays == null) {
-    return [el("h2", { class: "k-wi__h", text: r.limitText ? "A policy covers this, but the amount isn't on file" : "A policy may cover this, but it isn't on file" }), el("p", {}, [link(r.policy)]), el("p", { text: r.note }), askLink];
+  if (r.policy && r.you == null) {
+    return [el("h2", { class: "k-wi__h", text: r.pays != null ? "What your umbrella policy would pay isn't on file" : r.limitText ? "A policy covers this, but the amount isn't on file" : "A policy may cover this, but it isn't on file" }), el("p", {}, [link(r.pays != null ? r.umbrella : r.policy)]), el("p", { text: r.note }), askLink];
   }
 
   const share = (n) => Math.round((n / loss) * 1000) / 10;
