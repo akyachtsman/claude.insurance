@@ -102,6 +102,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `loadDirectory()`). `content/markets.json` is an invented sample (`sample: true` shows the banner), shown while
   the list is empty. Never put a real
   insurer or underwriter in it: the repo is public.
+- The list shows approved, through a partner and not approved as separate parts (`byApproval`); all three are the
+  company's `network` answer.
 
 ## Shared modules
 - `js/supabase.js` — live data client, `@supabase/supabase-js` vendored at

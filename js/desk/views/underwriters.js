@@ -6,14 +6,18 @@ import { getMarkets } from "../../content.js";
 import { findAsset, loadDirectory, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import {
-  NETWORK, RISK_TYPES, TRAITS, US_STATES, companyKind, directoryRows, filterDirectory, findMarkets,
+  NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, companyKind, directoryRows, filterDirectory, findMarkets,
   findUnderwriter, marketName, networkInfo, traitsFor, valueRange,
 } from "../logic/markets.js";
+import { linkParts } from "../logic/directory.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
 import { dataTable, deskPage, emptyState, facts, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 const typeName = (t) => assetMeta(t).label;
 const networkPill = (c) => pill(networkInfo(c).label, networkInfo(c).pill);
+const linked = (note) => (note ? el("span", {}, linkParts(note).map((p) => (p.href
+  ? el("a", { attrs: { href: p.href, target: "_blank", rel: "noopener noreferrer" }, text: p.text })
+  : el("span", { text: p.text })))) : "");
 const daysText = (d) => (d == null ? "" : `${d} day${d === 1 ? "" : "s"}`);
 
 function sampleNote(directory) {
@@ -38,25 +42,33 @@ export async function renderUnderwriters(alive) {
   const results = el("div", { class: "d-results", attrs: { "aria-live": "polite" } });
   const count = el("p", { class: "card-sub" });
 
+  const table = (shown, title) => dataTable([
+    { label: "Underwriter", sort: (r) => r.underwriter.name, cell: (r) => rowLink(`#/desk/underwriter/${r.underwriter.id}`, r.underwriter.name) },
+    { label: "Company", sort: (r) => r.company.name, cell: (r) => r.company.name },
+    { label: "Network", cell: (r) => networkPill(r.company) },
+    { label: "Writes", cell: (r) => r.underwriter.writes.map(typeName).join(", ") },
+    { label: "Insured value", sort: (r) => r.underwriter.min, cell: (r) => valueRange(r.underwriter) },
+    { label: "Usual answer", sort: (r) => r.underwriter.days, cell: (r) => daysText(r.underwriter.days) },
+  ], shown, title);
+  // Approved is always headed, even with nobody in it: a list that opened on
+  // the not approved would read as if they were ready to use.
+  const noneApproved = (filtered) => el("p", { class: "d-none", text: filtered ? "None of your approved underwriters match."
+    : "None yet. When a company appoints you, open its underwriter, choose Edit and set the network answer to In network." });
   const draw = () => {
-    const shown = filterDirectory(rows, st);
+    const shown = filterDirectory(rows, st), filtered = Boolean(st.query.trim() || st.network || st.type);
     count.textContent = `${shown.length} of ${rows.length} underwriters`;
-    results.replaceChildren(shown.length ? dataTable([
-      { label: "Underwriter", sort: (r) => r.underwriter.name, cell: (r) => rowLink(`#/desk/underwriter/${r.underwriter.id}`, r.underwriter.name) },
-      { label: "Company", sort: (r) => r.company.name, cell: (r) => r.company.name },
-      { label: "Network", sort: (r) => networkInfo(r.company).rank, cell: (r) => networkPill(r.company) },
-      { label: "Writes", cell: (r) => r.underwriter.writes.map(typeName).join(", ") },
-      { label: "Insured value", sort: (r) => r.underwriter.min, cell: (r) => valueRange(r.underwriter) },
-      { label: "Usual answer", sort: (r) => r.underwriter.days, cell: (r) => daysText(r.underwriter.days) },
-    ], shown, "Underwriters") : emptyState({
+    const groups = byApproval(shown).filter((g) => g.rows.length || (g.key === "in" && !st.network));
+    results.replaceChildren(...(shown.length ? groups.map((g) => el("section", { class: "d-group", attrs: { "data-group": g.key } }, [
+      el("h2", { text: `${g.title} (${g.rows.length})` }), g.rows.length ? table(g.rows, g.title) : noneApproved(filtered),
+    ])) : [emptyState({
       title: "No underwriters match.", text: "Try a different name, network or asset type.",
       action: { label: "Clear filters", onClick: () => { Object.assign(st, { query: "", network: "", type: "" }); renderUnderwriters(alive); } },
-    }));
+    })]));
   };
   const set = (k) => (v) => { st[k] = v; draw(); };
 
   draw();
-  deskPage({ active: "underwriters", title: "Underwriters", sub: "Who you can send work to, what they write, and whether they are in network.",
+  deskPage({ active: "underwriters", title: "Underwriters", sub: "Who you are approved with, who you could approach, and what each one writes.",
     actions: directory.canAdd ? [el("a", { class: "btn btn-primary", attrs: { href: "#/desk/underwriter/new" }, text: "Add an underwriter" })] : [] }, [
     sampleNote(directory),
     el("div", { class: "toolbar d-toolbar" }, [
@@ -87,7 +99,7 @@ export async function renderUnderwriter(id, alive) {
   deskPage({ active: "underwriters", title: u.name, sub: [u.title, c.name].filter(Boolean).join(", "), back,
     actions: directory.sample ? [] : [el("a", { class: "btn", attrs: { href: `#/desk/underwriter/${u.id}/edit` }, text: "Edit" })] }, [
     sampleNote(directory),
-    u.about ? el("p", { class: "d-lead", text: u.about }) : null,
+    u.about ? el("p", { class: "d-lead" }, [linked(u.about)]) : null,
     el("div", { class: "grid d-two" }, [
       section("In network?", [
         el("p", {}, [networkPill(c)]),
@@ -97,7 +109,7 @@ export async function renderUnderwriter(id, alive) {
       ], { id: "network" }),
       section("Contact", ![u.email, u.phone, u.submit].some(Boolean) && u.days == null ? el("p", { text: "No contact details on file." }) : facts([
         ["Email", u.email ? el("a", { attrs: { href: `mailto:${u.email}` }, text: u.email }) : ""], ["Phone", u.phone],
-        ["How to submit", u.submit], ["Usual answer", daysText(u.days)],
+        ["How to submit", linked(u.submit)], ["Usual answer", daysText(u.days)],
       ])),
       section("What they write", [
         facts([["Assets", u.writes.map(typeName).join(", ")], ["Insured value", valueRange(u)]]),
@@ -144,6 +156,8 @@ export async function renderFinder(params, alive) {
     results.replaceChildren(
       el("h2", { text: matches.length ? `${matches.length} underwriter${matches.length === 1 ? "" : "s"} to try, best first` : "Nobody on the list fits" }),
       unsure.length ? el("p", { class: "inline-msg", text: `Not checked yet: ${unsure.join(" and ")}. Fill in the form to narrow the list.` }) : el("span", {}),
+      matches.length && matches.every((m) => networkInfo(m.company) === NETWORK.none)
+        ? el("p", { class: "inline-msg", text: "None of these companies has approved you yet. Ask for an appointment first, or go through a wholesaler." }) : el("span", {}),
       matches.length
         ? el("ol", { class: "d-matches" }, matches.map((m) => el("li", { class: "card d-match" }, [
           el("div", { class: "d-match__head" }, [
