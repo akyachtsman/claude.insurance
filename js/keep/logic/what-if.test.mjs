@@ -232,3 +232,15 @@ test("an umbrella or a listed item with no amount leaves the answer unknown", ()
   const ring = { type: "valuables", policies: [active({ line: "Valuables", coverages: [{ label: "Ring", limit: "$20,000" }, { label: "Painting", limit: "Agreed value" }] })] };
   assert.equal(whatIf({ asset: ring, entity: { assets: [ring] }, event: eventsFor(ring)[0], loss: 50000 }).pays, null);
 });
+
+test("a row that only shares a word with the cover is not used for it", () => {
+  const pays = (type, id, loss, line, coverages, deductibles = []) => {
+    const a = { type, policies: [active({ line, deductibles, coverages: coverages.map(([label, limit]) => ({ label, limit })) })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss }).pays;
+  };
+  assert.equal(pays("watercraft", "damage", 60000, "Watercraft", [["Boat liability", "$500,000"], ["Boat trailer", "$3,000"], ["Hull", "$40,000"]], [["Hull", "$1,000"]]), 40000);
+  assert.equal(pays("watercraft", "injury", 500000, "Watercraft", [["Uninsured boater liability", "$100,000"], ["Watercraft liability", "$300,000"]]), 300000);
+  assert.equal(pays("home", "fire", 200000, "Home", [["Building ordinance or law", "$50,000"], ["Dwelling", "$500,000"]]), 200000);
+  assert.equal(pays("home", "injury", 200000, "Home", [["Dog liability", "$25,000"], ["Personal liability", "$300,000"]]), 200000);
+  assert.equal(pays("business", "fire", 200000, "General liability", [["Bodily injury and property damage", "$1,000,000"]]), null);
+});
