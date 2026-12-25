@@ -221,9 +221,9 @@ function umbrellaReaches(policy, asset) {
   if (isCommercial(asset.type) ? /personal/i.test(policy.line) : /commercial|business/i.test(policy.line)) return false;
   const kind = SUED_OVER[asset.type];
   const rows = (policy.coverages || []).filter((c) => kind.test(c.label || ""));
-  // Beside a row that covers it, only an endorsement about all of it takes it away.
-  if (rows.length) return rows.some(carried) && !takenAway(policy, whole(KIND_WORDS[asset.type], ["liability", "aircraft", "personal", "commercial", "owned"]));
-  return !takenAway(policy, kind);
+  if (rows.length && !rows.some(carried)) return false;
+  // Only an endorsement about all of it takes it away.
+  return !takenAway(policy, whole(KIND_WORDS[asset.type], ["liability", "aircraft", "personal", "commercial", "owned"]));
 }
 
 // The umbrella's limit for this kind of asset, or else its general one. Not the part
