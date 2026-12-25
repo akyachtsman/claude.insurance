@@ -2804,7 +2804,7 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
   return { row: model === null ? null : { id: true, model, updated_at: '2026-10-14T00:00:00Z', updated_by: null }, deny, patches: [] };
 }
 
-async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null } = {}) {
+async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null, outreach = {} } = {}) {
   const u = KEEP_USERS[who];
   await page.addInitScript(([key, session]) => {
     try { window.localStorage.setItem(key, JSON.stringify(session)); } catch { /* private mode */ }
@@ -2860,6 +2860,26 @@ async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore()
       requests.unshift(row);
       return route.fulfill({ status: 201, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(row) });
     }
+
+    if (outreach.down && /^outreach_/.test(table)) {
+      return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+    }
+    if (['outreach_messages', 'outreach_decisions'].includes(table) && req.method() !== 'GET') {
+      const body = JSON.parse(req.postData());
+      (outreach.sent ||= []).push({ table, method: req.method(), body });
+      if (req.method() === 'PATCH') { for (const m of outreach.outreach_messages) m.read_at = body.read_at; return route.fulfill({ status: 204, headers: CORS }); }
+      outreach[table].push(...body.map((r) => ({ id: `d${outreach[table].length + 1}`, decided_at: new Date().toISOString(), ...r })));
+      return route.fulfill({ status: 201, headers: CORS });
+    }
+    if (table === 'profiles' && req.method() === 'PATCH' && outreach.prefs) {
+      const body = JSON.parse(req.postData());
+      (outreach.sent ||= []).push({ table, method: 'PATCH', body });
+      if (outreach.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+      Object.assign(outreach.prefs, body);
+      return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify([{ id: sub }]) });
+    }
+    if (outreach.prefs) Object.assign(rows.profiles[0], outreach.prefs);
+    if (outreach[table]) rows[table] = outreach[table].filter((r) => !/read_at=is\.null/.test(req.url()) || !r.read_at);
 
     const list = rows[table] ?? [];
     // `.maybeSingle()` sets an Accept of application/vnd.pgrst.object+json and
@@ -6509,6 +6529,20 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       body: JSON.stringify({ code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` }),
     });
     if (table === 'desk_clients') return shared ? answer(DESK_CLIENTS) : missing(table);
+    if (['outreach_messages', 'outreach_decisions'].includes(table)) {
+      const list = (tables[table] ||= []);
+      if (req.method() === 'GET') return answer(list);
+      const body = JSON.parse(req.postData());
+      sent.push({ table, method: req.method(), body });
+      if (table === 'outreach_decisions') { list.push(...body.map((r) => ({ id: `d${sent.length}`, decided_at: new Date().toISOString(), ...r }))); return answer([]); }
+      // The database refuses a client who turned this kind of message off.
+      if ((tables.optedOut || []).includes(body.owner)) {
+        return route.fulfill({ status: 403, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '42501', message: 'new row violates row-level security policy' }) });
+      }
+      const row = { id: `m${sent.length}`, sent_at: new Date().toISOString(), read_at: null, ...body };
+      list.push(row);
+      return answer(row);
+    }
     if (table === 'enhancement_requests' && req.method() === 'PATCH') {
       const id = (req.url().match(/id=eq\.([\w-]+)/) || [])[1];
       const from = (req.url().match(/status=eq\.(\w+)/) || [])[1];
@@ -6831,7 +6865,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   await seedDesk(page);
   const width = page.viewportSize().width;
   const pages = { '': 0, '/pipeline': 0, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
-    '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
+    '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
     '/asset/home1': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
   const problems = [];
   for (const [path, backs] of Object.entries(pages)) {
@@ -7099,7 +7133,7 @@ for (const how of ['signed in from another tab', 'a new session this tab has not
 // out to all the clients, upsell, or make sure that their coverage meets the
 // minimum standard for that type of asset."
 // ─────────────────────────────────────────────────────────────────────────────
-test('S48: outreach lists who to contact and writes the message, and sends nothing', async ({ page, renderWitness }) => {
+test('S48: outreach lists who to contact and writes the message, and sends nothing by itself', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -7112,7 +7146,7 @@ test('S48: outreach lists who to contact and writes the message, and sends nothi
 
   // Each count is a filter that shows exactly that many.
   const rows = page.locator('.table tbody tr');
-  for (const name of ['Missing cover', 'Needs fixing', 'Worth offering', 'Client already asked']) {
+  for (const name of ['Missing cover', 'Needs fixing', 'Worth offering', 'Client already asked', 'Message sent', 'Settled']) {
     const tile = page.locator('.d-stat').filter({ hasText: name });
     const n = Number(await tile.locator('.d-stat__n').textContent());
     await tile.click();
@@ -7136,11 +7170,12 @@ test('S48: outreach lists who to contact and writes the message, and sends nothi
   await message.fill('Hello Avery, call me.');
   await expect(page.locator('.d-blanks')).toBeHidden();
   await page.getByRole('button', { name: 'Copy message' }).click();
-  await expect(page.locator('.d-section [role="status"]')).toHaveText('Message copied.');
+  const said = page.locator('.d-section').filter({ hasText: 'Copy message' }).locator('[role="status"]');
+  await expect(said).toHaveText('Message copied.');
   expect(await page.evaluate(() => window.copied)).toBe('Hello Avery, call me.');
   await page.evaluate(() => { window.denyCopy = true; });
   await page.getByRole('button', { name: 'Copy message' }).click();
-  await expect(page.locator('.d-section [role="status"]')).toHaveText(/did not allow copying/);
+  await expect(said).toHaveText(/did not allow copying/);
 
   // Back keeps the client that was picked.
   await page.locator('.d-back').click();
@@ -7285,5 +7320,184 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await page.route(/desk_companies/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
   await page.reload();
   await expect(page.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 70 — A broker sends one message, and settles a gap (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S70)
+// ─────────────────────────────────────────────────────────────────────────────
+const confirmSend = (page) => page.getByRole('dialog').getByRole('button', { name: 'Send', exact: true }).click();
+const deskTile = (page, name) => page.locator('.d-stat').filter({ hasText: name }).locator('.d-stat__n');
+
+test('S70: a broker sends a message to one client, and marks a gap as not needed', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = { ...deskTables(), enhancement_requests: [] };
+  const sent = await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk/outreach/draft?asset=boat1&about=uninsured');
+  const send = page.getByRole('button', { name: 'Send to their account' });
+  const said = page.locator('.d-section').filter({ hasText: 'Copy message' }).locator('[role="status"]');
+  const body = page.getByLabel('Message', { exact: true });
+  await expect(send).toBeVisible({ timeout: 15_000 });
+
+  // An unfilled blank stops it, and so does saying no.
+  const words = await body.inputValue();
+  await body.fill('Hello {first_name}');
+  await send.click();
+  await expect(said).toHaveText('Fill in the blanks first.');
+  await body.fill(words);
+  await send.click();
+  await expect(page.getByRole('dialog')).toContainText('Send this to Avery Harlow?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  expect(sent).toEqual([]);
+
+  await send.click();
+  await confirmSend(page);
+  await expect(page.locator('.banner')).toContainText('The client has not read it yet.');
+  expect(sent).toHaveLength(1);
+  expect(sent[0].body).toMatchObject({ owner: KEEP_USERS.a.uid, asset_id: 'boat1', campaign: 'uninsured', body: words });
+  await page.locator('.d-back').click();
+  await expect(deskTile(page, 'Message sent')).toHaveText('1');
+
+  // Not needed: a reason first, since the client reads it. It can be raised again.
+  await page.goto('./#/desk/outreach/draft?asset=van1&about=ended-p2');
+  await page.getByRole('button', { name: 'Not needed' }).click();
+  const about = page.locator('.d-section').filter({ hasText: 'Not needed for this client?' });
+  await expect(about.locator('[role="status"]')).toHaveText(/Say why first/);
+  await page.getByLabel('Reason').fill('The van was sold.');
+  await page.getByRole('button', { name: 'Not needed' }).click();
+  await expect(page.locator('.d-section').filter({ hasText: 'The van was sold.' })).toBeVisible();
+  const row = sent.at(-1).body[0];
+  expect(row).toMatchObject({ owner: KEEP_USERS.b.uid, asset_id: 'van1', decision: 'dismissed', reason: 'The van was sold.' });
+  await page.locator('.d-back').click();
+  await expect(deskTile(page, 'Settled')).toHaveText('1');
+  await deskTile(page, 'Settled').click();
+  await page.locator('.table tbody tr').getByRole('link').first().click();
+  await page.getByRole('button', { name: 'Raise it again' }).click();
+  await expect(page.locator('.d-section').filter({ hasText: 'Not needed for this client?' })).toBeVisible();
+  expect(sent.at(-1).body[0].decision).toBe('reopened');
+
+  // A client who turned this kind off is not sent it, and the desk says why.
+  tables.optedOut = [KEEP_USERS.b.uid];
+  await page.reload();
+  await page.getByRole('button', { name: 'Send to their account' }).click();
+  await confirmSend(page);
+  await expect(page.locator('.d-section').filter({ hasText: 'Copy message' }).locator('[role="status"]')).toHaveText(/Pell Dental has chosen not to get this kind of message/);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 71 — A broker writes to all clients at once (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S71)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S71: one message goes to every client picked, each with their own words', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  const sent = await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk/outreach');
+  await page.getByRole('link', { name: 'Write to all clients' }).click();
+  await expect(deskH1(page)).toHaveText('Write to all clients', { timeout: 15_000 });
+  const row = (name) => page.locator('.d-pick__row').filter({ hasText: name });
+  const log = page.locator('.d-sendlog');
+
+  // Only the clients who hold the asset are offered.
+  await page.getByLabel('Clients who hold').selectOption('watercraft');
+  await expect(page.locator('.d-pick__row')).toHaveCount(1);
+  await page.getByLabel('Clients who hold').selectOption('');
+  await expect(page.locator('.d-pick__row')).toHaveCount(2);
+
+  // A blank the broker must write stops it.
+  await page.getByLabel('Message', { exact: true }).first().selectOption('special');
+  await page.getByRole('button', { name: 'Send to 2 clients' }).click();
+  await expect(log).toHaveText('Fill in the blanks first.');
+
+  await page.getByLabel('Message', { exact: true }).first().selectOption('briefing');
+  await expect(page.locator('.d-msg__body')).toContainText('Avery');
+  await expect(page.locator('.d-msg__body')).not.toContainText('{');
+  tables.optedOut = [KEEP_USERS.b.uid];
+  await page.getByRole('button', { name: 'Send to 2 clients' }).click();
+  await confirmSend(page);
+  await expect(log).toContainText('Sent to 1 of 2 clients.');
+  await expect(log).toContainText('they chose not to get this kind of message: Pell Dental');
+  expect(sent.map((s) => s.body.owner)).toEqual([KEEP_USERS.a.uid, KEEP_USERS.b.uid]);
+  expect(sent[0].body.body).toMatch(/Avery/);
+  expect(sent[1].body.body).toMatch(/Pell/);
+  for (const s of sent) expect(`${s.body.subject}${s.body.body}`).not.toMatch(/\{/);
+  // The one who has it is marked and no longer picked.
+  await expect(row('Avery Harlow')).toContainText('Sent on');
+  await expect(row('Avery Harlow').getByRole('checkbox')).not.toBeChecked();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 72 — A client reads messages, turns kinds off, keeps a gap (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S72)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S72: a client reads a message, replies, turns a kind off, and keeps a gap as it is', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const outreach = {
+    prefs: { outreach_reviews: true, outreach_offers: true, outreach_updates: true },
+    outreach_messages: [{ id: 'm1', owner: KEEP_USERS.a.uid, asset_id: 'a1', asset_name: 'Harbour House', campaign: 'flood', subject: 'Flood cover for Harbour House', body: 'Hello,\nYour flood policy ended.', sent_at: '2026-12-24T18:00:00Z', read_at: null }],
+    outreach_decisions: [],
+  };
+  await seedKeepSession(page, 'a', { assets: S47_ASSETS, policies: s47Policies(), requests: [], outreach });
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-newmsg')).toContainText('1 new message', { timeout: 15_000 });
+  await page.locator('.k-newmsg').click();
+  await expect(page.locator('.k-h1')).toHaveText('Messages');
+  const card = page.locator('[data-message="m1"]');
+  await expect(card).toContainText('New');
+  await expect(card).toContainText('Your flood policy ended.');
+  await expect.poll(() => Boolean(outreach.outreach_messages[0].read_at)).toBe(true);
+  expect(Object.keys(outreach.sent[0].body), 'only the read mark is written').toEqual(['read_at']);
+  await card.getByRole('link', { name: /Reply/ }).click();
+  await expect(page.locator('textarea')).toHaveValue(/About your message "Flood cover for Harbour House"/);
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-welcome__h')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.k-newmsg'), 'a read message is still announced').toHaveCount(0);
+
+  // Choices: saved one at a time, and a failed save puts the switch back.
+  await page.goto('./#/keep/account');
+  const offers = page.getByRole('switch', { name: 'Offers' });
+  await expect(offers).toHaveAttribute('aria-checked', 'true', { timeout: 15_000 });
+  await offers.click();
+  await expect(offers).toHaveAttribute('aria-checked', 'false');
+  expect(outreach.sent.at(-1).body).toEqual({ outreach_offers: false });
+  outreach.refuse = true;
+  await page.getByRole('switch', { name: 'Insurance updates' }).click();
+  await expect(page.getByText("This wasn't saved. Please try again.")).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Insurance updates' })).toHaveAttribute('aria-checked', 'true');
+
+  // Keep a gap as it is: recorded, still counted, and it can be looked at again.
+  await page.goto('./#/keep/review');
+  const flood = page.locator('.k-rev[data-asset="a1"] .k-find').filter({ hasText: 'Flood insurance' });
+  const missing = page.locator('.k-stat').filter({ hasText: 'Missing cover' }).locator('.k-stat__v');
+  await expect(missing).toHaveText('2', { timeout: 15_000 });
+  await flood.getByRole('button', { name: /Keep as it is/ }).click();
+  await expect(flood).toContainText('You chose this on');
+  await expect(missing).toHaveText('2');
+  expect(outreach.sent.at(-1).body[0]).toMatchObject({ owner: KEEP_USERS.a.uid, asset_id: 'a1', finding: 'missing/flood', decision: 'declined' });
+  await flood.getByRole('button', { name: /Look at this again/ }).click();
+  await expect(flood.getByRole('link', { name: /Ask my broker/ })).toBeVisible();
+
+  // The broker's reason is shown to the client.
+  outreach.outreach_decisions.push({ id: 'z', owner: KEEP_USERS.a.uid, asset_id: 'a1', asset_name: 'Harbour House', finding: 'missing/flood', title: 'Flood', decision: 'dismissed', reason: 'The house is on a hill.', decided_at: new Date(Date.now() + 1000).toISOString() });
+  await page.reload();
+  await expect(flood).toContainText('The house is on a hill.', { timeout: 15_000 });
+
+  // When messages cannot be read, the page says so and the rest still works.
+  outreach.down = true;
+  await page.goto('./#/keep/messages');
+  await expect(page.locator('.k-empty')).toContainText("couldn't be loaded", { timeout: 15_000 });
+  await page.goto('./#/keep/review');
+  await expect(missing).toHaveText('2', { timeout: 15_000 });
+  await expect(page.getByRole('button', { name: /Keep as it is/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

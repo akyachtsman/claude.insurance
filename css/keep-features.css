@@ -156,3 +156,12 @@ button.k-year__tile[aria-pressed="true"] { border-color: var(--color-accent); ba
 .k-shop__set { border: 0; margin: 0; padding: 0; min-width: 0; }
 .k-shop__check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
 .k-shop__acts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+
+/* ── Messages from the broker (views/messages-view.js) ────────────────────── */
+.k-msg__t { font: 700 17px var(--font-display); }
+.k-upd .k-msg__body { white-space: pre-line; margin-bottom: var(--space-4); }
+.k-newmsg { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-4) var(--space-5); margin-bottom: var(--space-5); border-radius: var(--radius-lg); background: var(--color-info-bg); color: var(--color-info); text-decoration: none; }
+.k-newmsg .icon { flex: none; }
+.k-newmsg b, .k-newmsg b + span { display: block; }
+.k-newmsg b { font: 700 var(--font-base) var(--font-display); }
+.k-notif__dot--msg { background: var(--color-info-bg); color: var(--color-info); }

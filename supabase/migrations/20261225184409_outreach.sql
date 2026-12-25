@@ -1,9 +1,9 @@
 -- Client outreach: messages a broker sends into the Keep, the client's choice of
 -- what they receive, and a record of cover they turned down.
 --
--- NOT APPLIED. Needs the owner's approval of these exact statements.
--- Runs AFTER 20261225100000_broker_desk_access.sql, which creates the `private`
--- schema and private.broker_for(client).
+-- APPLIED 2026-12-25 on the owner's approval, after broker_desk_access, which
+-- creates the `private` schema and private.broker_for(client). Read back from the
+-- catalog, then 23 of 23 access checks passed as the three demo logins.
 --
 -- Sends nothing outside the app: a "sent" message is a row its client can read.
 -- Email is a later step and needs a sending domain.

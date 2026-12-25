@@ -2,9 +2,10 @@
 // held to the minimum standard, and each thing that falls short is paired with
 // a message from the library. Pure (outreach.test.mjs).
 import { followsEntity } from "../../keep/logic/analysis.js";
+import { decisionOn, decisionRow } from "../../keep/logic/decisions.js";
 import { askedAbout, reviewEntities } from "../../keep/logic/standards.js";
 import { isPending } from "../../keep/logic/requests.js";
-import { fill } from "./messages.js";
+import { fill, firstName } from "./messages.js";
 
 // The message for a finding: by its id, by how its id starts, then by its group,
 // so a finding added to the standard later still has one.
@@ -36,60 +37,103 @@ const ABOUT_POLICY = {
   unclear: (line, covers) => [`Confirm that ${line} is in force`, `The records don't say whether it is in force, and no other policy on file carries: ${covers}.`],
 };
 
-// The filters over the list, which are also its counts.
+// The filters over the list, which are also its counts. A line is in one of them:
+// settled first, then what the client asked about, then what was written to them.
 export const JOB_FILTERS = [
-  { key: "missing", label: "Missing cover", test: (j) => !j.asked && j.group === "missing" },
-  { key: "fix", label: "Needs fixing", test: (j) => !j.asked && j.group === "fix" },
-  { key: "consider", label: "Worth offering", test: (j) => !j.asked && j.group === "consider" },
-  { key: "asked", label: "Client already asked", test: (j) => j.asked },
+  { key: "missing", label: "Missing cover", test: (j) => j.state === "open" && j.group === "missing" },
+  { key: "fix", label: "Needs fixing", test: (j) => j.state === "open" && j.group === "fix" },
+  { key: "consider", label: "Worth offering", test: (j) => j.state === "open" && j.group === "consider" },
+  { key: "asked", label: "Client already asked", test: (j) => j.state === "asked" },
+  { key: "sent", label: "Message sent", test: (j) => j.state === "sent" },
+  { key: "settled", label: "Settled", test: (j) => j.state === "settled" },
 ];
 const RANK = { missing: 0, fix: 1, consider: 2 };
+const STATES = ["open", "sent", "asked", "settled"];
+// After this long with nothing changed, a client who was written to is listed again.
+const FOLLOW_UP_DAYS = 30;
 
 // One line for each thing worth a message, worst first. An asset with no policy
 // at all gets one message, not one for every cover it lacks. So does a policy, and
 // so does a cover that follows the household or company rather than one asset.
-export function outreachJobs({ entities = [], clients = [], requests = [], settings } = {}) {
+// `subjectOf(job)` is the subject its message would have: it tells apart two lines
+// that share a message and an asset.
+export function outreachJobs({ entities = [], clients = [], requests = [], decisions = [], messages = [], settings, subjectOf = () => "", now = Date.now() } = {}) {
   const byId = new Map(clients.map((c) => [c.id, c]));
-  const open = requests.filter((r) => isPending(r.status));
+  const asking = requests.filter((r) => isPending(r.status));
   const { items } = reviewEntities(entities.filter((e) => byId.has(e.owner)), settings);
   const jobs = new Map();
-  const add = (job, scope) => {
-    const key = `${scope}|${job.id}`;
-    const had = jobs.get(key);
-    if (!had) { jobs.set(key, job); return; }
-    const asked = had.asked || job.asked;
-    jobs.set(key, { ...(RANK[job.group] < RANK[had.group] ? job : had), asked });
-  };
   for (const item of items) {
-    const { asset, entity, findings } = item;
-    const jobFor = (f, extra) => ({
-      client: byId.get(entity.owner), entity, asset, finding: f, id: f.id, group: f.group, title: f.title,
-      messageId: messageIdFor(f), asked: askedAbout(item, f.id, open), ...extra,
-    });
-    const lacking = findings.filter((f) => f.group === "missing" || f.id === "no-policy");
-    if (!(asset.policies || []).length && lacking.length) {
-      add(jobFor(lacking[0], {
-        id: "uninsured", group: "missing", title: "No policy on file", messageId: "uninsured",
-        asked: lacking.some((f) => askedAbout(item, f.id, open)),
-      }), asset.id);
-      continue;
-    }
-    for (const f of findings) {
-      const about = f.policyId && Object.hasOwn(ABOUT_POLICY, f.basis || "") ? ABOUT_POLICY[f.basis] : null;
-      if (about) {
-        const same = findings.filter((x) => x.basis === f.basis && x.policyId === f.policyId);
-        const { policy, holder } = policyIn(entity, f.policyId);
-        const [title, why] = about(policy.line, same.map((x) => x.title).join(", "));
-        const whole = { id: `${f.basis}-${f.policyId}`, group: same.some((x) => x.group === "missing") ? "missing" : f.group, title, why, policyId: f.policyId };
-        add(jobFor(whole, { asset: holder, asked: same.some((x) => askedAbout(item, x.id, open)) }), entity.id);
-      } else {
-        // An id that names its policy ("ended-<id>") may also be raised from another asset.
-        add(jobFor(f), followsEntity(f.id) || (f.policyId && f.id.endsWith(f.policyId)) ? entity.id : asset.id);
+    const settled = new Map(item.findings.map((f) => [f, decisionOn(item, f, decisions, now)]));
+    for (const done of [false, true]) {
+      for (const { scope, ...job } of jobsOn(item, item.findings.filter((f) => Boolean(settled.get(f)) === done), asking)) {
+        const key = `${done}|${scope}|${job.id}`;
+        const had = jobs.get(key);
+        const lead = !had || RANK[job.group] < RANK[had.group] ? job : had;
+        jobs.set(key, {
+          ...lead, client: byId.get(item.entity.owner), parts: [...(had ? had.parts : []), ...job.parts],
+          asked: Boolean((had && had.asked) || job.asked), decision: settled.get(job.parts[0].finding),
+        });
       }
     }
   }
-  return [...jobs.values()].sort((a, b) => Number(a.asked) - Number(b.asked) || RANK[a.group] - RANK[b.group]
+  const all = [...jobs.values()];
+  for (const job of all) {
+    job.sent = job.decision ? null : lastSent(job, all, messages, subjectOf, now);
+    job.state = job.decision ? "settled" : job.asked ? "asked" : job.sent ? "sent" : "open";
+  }
+  return all.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || RANK[a.group] - RANK[b.group]
     || a.client.name.localeCompare(b.client.name) || a.asset.name.localeCompare(b.asset.name));
+}
+
+// The lines one asset's findings make. `parts` are the findings a line stands for;
+// `scope` is what it may be raised for twice.
+function jobsOn(item, findings, asking) {
+  const { asset, entity } = item;
+  const asked = (fs) => fs.some((f) => askedAbout(item, f.id, asking));
+  const line = (f, fs, scope, extra) => ({
+    scope, entity, asset, finding: f, id: f.id, group: f.group, title: f.title, messageId: messageIdFor(f),
+    parts: fs.map((x) => ({ item, finding: x })), asked: asked(fs), ...extra,
+  });
+  const lacking = findings.filter((f) => f.group === "missing" || f.id === "no-policy");
+  if (!(asset.policies || []).length && lacking.length) {
+    return [line(lacking[0], lacking, asset.id, { id: "uninsured", group: "missing", title: "No policy on file", messageId: "uninsured" })];
+  }
+  const out = [];
+  const told = new Set();
+  for (const f of findings) {
+    const about = f.policyId && Object.hasOwn(ABOUT_POLICY, f.basis || "") ? ABOUT_POLICY[f.basis] : null;
+    if (!about) {
+      // An id that names its policy ("ended-<id>") may also be raised from another asset.
+      out.push(line(f, [f], followsEntity(f.id) || (f.policyId && f.id.endsWith(f.policyId)) ? entity.id : asset.id));
+      continue;
+    }
+    const id = `${f.basis}-${f.policyId}`;
+    if (told.has(id)) continue;
+    told.add(id);
+    const same = findings.filter((x) => x.basis === f.basis && x.policyId === f.policyId);
+    const { policy, holder } = policyIn(entity, f.policyId);
+    const [title, why] = about(policy.line, same.map((x) => x.title).join(", "));
+    const whole = { id, group: same.some((x) => x.group === "missing") ? "missing" : f.group, title, why, policyId: f.policyId };
+    out.push(line(whole, same, entity.id, { asset: holder }));
+  }
+  return out;
+}
+
+// The latest message about a line, while it is recent.
+function lastSent(job, all, messages, subjectOf, now) {
+  const assets = (j) => (followsEntity(j.finding.id) ? j.entity.assets.map((a) => a.id) : [j.asset.id]);
+  const mine = messages.filter((m) => m.clientId === job.client.id && m.campaign === job.messageId
+    && assets(job).includes(m.assetId) && now - m.at < FOLLOW_UP_DAYS * 86400000);
+  // Two lines that would use the same message on the same asset: only the subject
+  // says which one a message was about.
+  const twins = all.filter((j) => j !== job && !j.decision && j.client === job.client && j.messageId === job.messageId && j.asset === job.asset);
+  const about = twins.length ? mine.filter((m) => m.subject === subjectOf(job)) : mine;
+  return about.reduce((last, m) => (!last || m.at > last.at ? m : last), null);
+}
+
+// The rows that settle a line, or raise it again: one for each finding it stands for.
+export function settleRows(job, decision, reason) {
+  return job.parts.map(({ item, finding }) => decisionRow(item, finding, decision, reason));
 }
 
 // A policy anywhere in the entity, and the asset it is filed under.
@@ -112,7 +156,7 @@ export function draftFor(job, message, options = {}) {
   const { policy } = policyIn(job.entity, job.finding.policyId);
   const day = policy && (job.id.startsWith("pending-") ? policy.effectiveInDays : policy.renewalInDays);
   const facts = {
-    first_name: job.client.named === false ? "" : job.client.name.trim().split(/\s+/)[0],
+    first_name: firstName(job.client),
     entity: job.entity.name, asset: job.asset.name, broker: options.broker || "",
     // "Your {policy} policy" in the messages, so a line that ends in the word loses it.
     policy: policy ? policy.line.replace(/\s+policy$/i, "") : "", date: Number.isFinite(day) && options.dateOf ? options.dateOf(day) : "",

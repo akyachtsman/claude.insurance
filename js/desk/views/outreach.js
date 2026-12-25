@@ -1,40 +1,51 @@
 // desk/views/outreach.js — reaching out to clients: who to contact and about
 // what, the message written for each, the message library, the minimum standard,
-// and the insurance updates clients see. Nothing here sends anything: the broker
-// copies a message into their own email.
+// and the insurance updates clients see. Writing to many clients at once is
+// outreach-write.js. A message is sent into the client's account, where they read
+// it when they next sign in; nothing is emailed.
 import { el } from "../../dom.js";
 import { getBriefings, getOutreachMessages } from "../../content.js";
-import { fetchRules, getEntities, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
+import { authEpoch, fetchRules, getEntities, getUser, loadClients, loadDecisions, loadMessages, loadRequests, refreshData, saveDecisions, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issueDate, issuesFor } from "../../keep/logic/briefings.js";
 import { standardRows } from "../../keep/logic/standards.js";
 import { EXAMPLE, MESSAGE_KINDS, blanksIn, fill, messagesByKind } from "../logic/messages.js";
-import { JOB_FILTERS, draftFor, filterJobs, outreachJobs } from "../logic/outreach.js";
-import { dataTable, dayText, deskPage, emptyState, facts, loadFailed, pill, rowLink, section, selectField, viewState } from "./shell.js";
+import { JOB_FILTERS, draftFor, filterJobs, outreachJobs, settleRows } from "../logic/outreach.js";
+import { renderWrite } from "./outreach-write.js";
+import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, rowLink, section, selectField, viewState } from "./shell.js";
 
 const HOME = "#/desk/outreach";
 const BACK = { href: HOME, label: "Outreach" };
 const GROUP_PILL = { missing: ["Missing cover", "pill-danger"], fix: ["Needs fixing", "pill-warning"], consider: ["Worth offering", "pill-info"] };
-const jobPill = (j) => (j.asked ? pill("Client asked") : pill(...GROUP_PILL[j.group]));
-const draftHref = (j) => `${HOME}/draft?asset=${encodeURIComponent(j.asset.id)}&about=${encodeURIComponent(j.id)}`;
+const SETTLED = { declined: "Client declined", dismissed: "Not needed" };
+const jobPill = (j) => (j.state === "settled" ? pill(SETTLED[j.decision.decision])
+  : j.state === "asked" ? pill("Client asked")
+    : j.state === "sent" ? pill(j.sent.readAt ? "Sent, read" : "Sent, not read", j.sent.readAt ? "pill-success" : "") : pill(...GROUP_PILL[j.group]));
+const draftHref = (j) => `${HOME}/draft?asset=${encodeURIComponent(j.asset.id)}&about=${encodeURIComponent(j.id)}${j.decision ? "&settled=1" : ""}`;
 
 export function renderOutreach(sub, params, alive) {
   if (sub === "draft") return renderDraft(params, alive);
   if (sub === "messages") return renderMessages(alive);
+  if (sub === "write") return renderWrite(params, alive);
   if (sub === "standard") return renderStandard(alive);
   if (sub === "updates") return renderUpdates(alive);
   return renderJobs(alive);
 }
 
+const DRAFT = () => ({ broker: getUser().name, dateOf: dayText });
+
 async function loadJobs() {
-  const [library, { ok: clientsOk, clients }, { ok: requestsOk, requests }, settings, tree] = await Promise.all([
+  const [library, { ok: clientsOk, clients }, { ok: requestsOk, requests }, settings, tree, sent, settled] = await Promise.all([
     getOutreachMessages().catch((e) => { console.warn("messages failed to load —", e.message); return null; }),
-    loadClients(), loadRequests(), fetchRules(), refreshData(),
+    loadClients(), loadRequests(), fetchRules(), refreshData(), loadMessages(), loadDecisions(),
   ]);
   const messages = new Map(((library && library.campaigns) || []).map((m) => [m.id, m]));
   return {
-    ok: Boolean(library) && clientsOk && requestsOk && tree.ok, clients, messages,
-    jobs: outreachJobs({ entities: getEntities(), clients, requests, settings }),
+    ok: Boolean(library) && clientsOk && requestsOk && tree.ok && sent.ok && settled.ok, clients, messages, sent: sent.messages,
+    jobs: outreachJobs({
+      entities: getEntities(), clients, requests, settings, messages: sent.messages, decisions: settled.decisions,
+      subjectOf: (job) => { const m = messages.get(job.messageId); return m ? draftFor(job, m, DRAFT()).subject : ""; },
+    }),
   };
 }
 
@@ -45,7 +56,7 @@ async function renderJobs(alive) {
   const link = (to, text) => el("a", { class: "btn", attrs: { href: `${HOME}/${to}` } }, [el("span", { text })]);
   const page = {
     active: "outreach", title: "Outreach", sub: "Who to contact, about what, with the message already written.",
-    actions: [link("messages", "Message library"), link("standard", "Minimum standard"), link("updates", "Insurance updates")],
+    actions: [link("write", "Write to all clients"), link("messages", "Message library"), link("standard", "Minimum standard"), link("updates", "Insurance updates")],
   };
   if (!d.ok) { deskPage(page, [loadFailed(() => renderJobs(alive))]); return; }
   if (!d.clients.length) {
@@ -81,7 +92,7 @@ async function renderJobs(alive) {
   }
   draw();
   deskPage(page, [
-    el("div", { class: "d-stats", attrs: { role: "group", "aria-label": "Show only" } }, tiles.map((t) => t.btn)),
+    el("div", { class: "d-stats d-stats--six", attrs: { role: "group", "aria-label": "Show only" } }, tiles.map((t) => t.btn)),
     el("div", { class: "toolbar d-toolbar" }, [
       selectField("Client", [["", "All clients"], ...d.clients.map((c) => [c.id, c.name])], st.clientId, (v) => { st.clientId = v; draw(); }),
     ]),
@@ -99,50 +110,103 @@ async function renderDraft(params, alive) {
   if (!alive()) return;
   const page = { active: "outreach", back: BACK };
   if (!d.ok) { deskPage({ ...page, title: "Message" }, [loadFailed(() => renderDraft(params, alive))]); return; }
-  const job = d.jobs.find((j) => j.asset.id === params.get("asset") && j.id === params.get("about"));
+  // A line can be half settled: the client turned down one of the covers it stands
+  // for. Just after settling or reopening, only the other half may be left.
+  const same = d.jobs.filter((j) => j.asset.id === params.get("asset") && j.id === params.get("about"));
+  const job = same.find((j) => Boolean(j.decision) === params.has("settled")) || same[0];
   const message = job && d.messages.get(job.messageId);
   if (!message) {
     deskPage({ ...page, title: "Nothing to send" }, [emptyState({ title: "This no longer needs a message.", text: "The cover may have been fixed, or the asset removed." })]);
     return;
   }
-  const user = getUser();
-  const draft = draftFor(job, message, { broker: user.name, dateOf: dayText });
-  const subject = el("input", { class: "input", attrs: { id: "d-subject", type: "text" } });
-  const body = el("textarea", { class: "input d-body", attrs: { id: "d-body", rows: "14" } });
+  const epoch = authEpoch();
+  const draft = draftFor(job, message, DRAFT());
+  const subject = el("input", { class: "input", attrs: { id: "d-subject", type: "text", maxlength: "200" } });
+  const body = el("textarea", { class: "input d-body", attrs: { id: "d-body", rows: "14", maxlength: "4000" } });
   subject.value = draft.subject;
   body.value = draft.body;
   const status = el("p", { class: "card-sub", attrs: { role: "status", "aria-live": "polite" } });
   const blanks = el("p", { class: "d-blanks" });
+  const missing = () => blanksIn(`${subject.value}\n${body.value}`);
   const check = () => {
-    const left = blanksIn(`${subject.value}\n${body.value}`);
+    const left = missing();
     blanks.hidden = !left.length;
     blanks.textContent = left.length ? `Fill in before sending: ${left.map((b) => `{${b}}`).join(", ")}` : "";
   };
   for (const f of [subject, body]) f.addEventListener("input", () => { check(); status.textContent = ""; });
   check();
-  const copy = (cls, label, field, done) => el("button", { class: cls, attrs: { type: "button" }, on: { click: async () => {
+  const button = (cls, label, onClick) => el("button", { class: cls, attrs: { type: "button" }, on: { click: onClick } }, [el("span", { text: label })]);
+  const copy = (label, field, done) => button("btn", label, async () => {
     status.textContent = (await copyText(field.value, field)) ? done : "Your browser did not allow copying. The text is selected: copy it from there.";
-  } } }, [el("span", { text: label })]);
+  });
   const kind = MESSAGE_KINDS[message.kind];
 
+  const send = button("btn btn-primary", "Send to their account", async () => {
+    const words = { subject: subject.value.trim(), body: body.value.trim() };
+    if (missing().length) { status.textContent = "Fill in the blanks first."; return; }
+    if (!words.subject || !words.body) { status.textContent = "Write a subject and a message first."; return; }
+    if (!(await window.House.confirm({
+      title: `Send this to ${job.client.name}?`, body: "They will see it the next time they sign in. It cannot be taken back.", confirm: "Send", kind: "primary", opener: send,
+    }))) return;
+    send.disabled = true;
+    status.textContent = "Sending…";
+    const res = await sendToClient({ clientId: job.client.id, asset: job.asset, campaign: message.id, ...words, epoch });
+    if (!alive()) return;
+    if (res.ok) return renderDraft(params, alive);
+    send.disabled = false;
+    status.textContent = res.refused ? `Not sent. ${job.client.name} has chosen not to get this kind of message.` : res.error;
+  });
+
+  // Settling a line records it for good; raising it again adds to the record.
+  const settleStatus = el("p", { class: "card-sub", attrs: { role: "status", "aria-live": "polite" } });
+  const settle = async (btn, decision, reason) => {
+    btn.disabled = true;
+    const res = await saveDecisions(settleRows(job, decision, reason), epoch);
+    if (!alive()) return;
+    if (res.ok) return renderDraft(params, alive);
+    btn.disabled = false;
+    settleStatus.textContent = res.error;
+  };
+  const reason = el("input", { class: "input", attrs: { id: "d-reason", type: "text", maxlength: "1000" } });
+  const dismiss = button("btn", "Not needed", () => {
+    if (!reason.value.trim()) { settleStatus.textContent = "Say why first. The client can read it."; reason.focus(); return; }
+    settle(dismiss, "dismissed", reason.value);
+  });
+  const reopen = button("btn", "Raise it again", () => settle(reopen, "reopened", ""));
+
+  const before = d.sent.filter((m) => m.clientId === job.client.id && m.assetId === job.asset.id);
   deskPage({ ...page, title: job.title, sub: [...new Set([job.client.name, job.entity.name, job.asset.name])].join(" · ") }, [
     job.asked ? el("div", { class: "banner d-banner", attrs: { role: "note" } }, [
       el("span", { text: "The client has already asked about this. " }), el("a", { attrs: { href: "#/desk/pipeline" }, text: "Answer it in the pipeline" }),
     ]) : null,
+    job.sent ? el("div", { class: "banner d-banner", attrs: { role: "note" }, text: `Sent on ${dateOf(job.sent.at)}. ${job.sent.readAt ? "The client has read it." : "The client has not read it yet."}` }) : null,
     el("div", { class: "grid d-two" }, [
       section("Message", [
         el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-subject" }, text: "Subject" }), subject]),
         el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-body" }, text: "Message" }), body]),
         blanks,
-        el("div", { class: "d-req__acts" }, [copy("btn btn-primary", "Copy message", body, "Message copied."), copy("btn", "Copy subject", subject, "Subject copied.")]),
+        el("div", { class: "d-req__acts" }, [send, copy("Copy message", body, "Message copied."), copy("Copy subject", subject, "Subject copied.")]),
         status,
-      ], { sub: "Read it, change what you need, then copy it into your own email. The desk does not send it or keep a record." }),
-      section("Why this client", [
-        jobPill(job),
-        el("p", { text: job.finding.why }),
-        facts([["Kind", kind.label], ["Asset", el("a", { attrs: { href: `#/desk/asset/${encodeURIComponent(job.asset.id)}` }, text: job.asset.name })]]),
-        kind.optOut ? el("p", { class: "card-sub", text: "Do not send this to a client who has asked not to get offers or reviews." })
-          : el("p", { class: "card-sub", text: "This is about cover the client already has, so it goes to every client. Keep offers out of it." }),
+      ], { sub: "Read it and change what you need. It goes to the client's account and is not emailed: to email it, copy it into your own email." }),
+      el("div", { class: "d-stack" }, [
+        section("Why this client", [
+          jobPill(job),
+          el("p", { text: job.finding.why }),
+          facts([["Kind", kind.label], ["Asset", el("a", { attrs: { href: `#/desk/asset/${encodeURIComponent(job.asset.id)}` }, text: job.asset.name })]]),
+          kind.optOut ? el("p", { class: "card-sub", text: "A client who has turned off this kind of message is not sent it. If you email it, leave them out yourself." })
+            : el("p", { class: "card-sub", text: "This is about cover the client already has, so it goes to every client. Keep offers out of it." }),
+        ]),
+        job.decision ? section(SETTLED[job.decision.decision], [
+          el("p", { text: `${job.decision.decision === "declined" ? "The client chose to keep things as they are" : "Marked as not needed"} on ${dateOf(job.decision.at)}.${job.decision.reason ? ` Reason: ${job.decision.reason}` : ""}` }),
+          el("div", { class: "d-req__acts" }, [reopen]), settleStatus,
+        ], { sub: "It stays settled for a year, then comes back to the list." }) : section("Not needed for this client?", [
+          el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-reason" }, text: "Reason" }), reason]),
+          el("div", { class: "d-req__acts" }, [dismiss]), settleStatus,
+        ], { sub: "This takes it off the list. The client sees the reason in their coverage review." }),
+        before.length ? section("Sent about this asset", before.map((m) => el("details", { class: "d-ruled d-msg" }, [
+          el("summary", { text: `${dateOf(m.at)}: ${m.subject}` }),
+          el("p", { class: "d-msg__body", text: m.body }),
+        ]))) : null,
       ]),
     ]),
   ]);
@@ -178,7 +242,10 @@ async function renderStandard(alive) {
 async function renderUpdates(alive) {
   const data = await getBriefings().catch((e) => { console.warn("updates failed to load —", e.message); return null; });
   if (!alive()) return;
-  const page = { active: "outreach", title: "Insurance updates", sub: "What clients see in their account now. Each client gets the items about the assets they hold first.", back: BACK };
+  const page = {
+    active: "outreach", title: "Insurance updates", sub: "What clients see in their account now. Each client gets the items about the assets they hold first.", back: BACK,
+    actions: [el("a", { class: "btn", attrs: { href: `${HOME}/write?message=briefing` } }, [el("span", { text: "Tell clients about it" })])],
+  };
   if (!data) { deskPage(page, [loadFailed(() => renderUpdates(alive))]); return; }
   deskPage(page, issuesFor(data, []).map((issue) => section(issue.title, [
     issue.reviewedBy ? null : el("div", { class: "banner d-banner", attrs: { role: "note" }, text: "No broker has checked this update yet. Please read it against its sources." }),

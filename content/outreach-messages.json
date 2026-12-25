@@ -56,7 +56,7 @@
       "who": "Clients who have just added an asset", "starts": "The day after it is added",
       "subject": "Cover for your {asset}",
       "body": "Hello {first_name},\n\nYou added {asset} to your account. Adding it does not insure it. Tell me when you bought it and how you use it, and I will set out what it needs.\n\n{broker}" },
-    { "id": "annual", "kind": "review", "name": "Annual review",
+    { "id": "annual", "to": "everyone", "kind": "review", "name": "Annual review",
       "who": "Every client", "starts": "Once a year, on the client's anniversary",
       "subject": "Your yearly coverage review",
       "body": "Hello {first_name},\n\nIt is time for your yearly review. Please open your coverage review and check three things: the assets are complete, the values are right, and nothing has changed about how you use them.\n\nReply with any change, or tell me it is all correct so I can record it.\n\n{broker}" },
@@ -76,13 +76,13 @@
       "who": "Assets with an optional cover that often makes sense for them", "starts": "Coverage review, at most once a year",
       "subject": "Worth considering for {asset}: {cover}",
       "body": "Hello {first_name},\n\nYour cover for {asset} does not include this, and it may be worth adding.\n\n{cover}. {why}\n\nIt is optional. Would you like to know what it costs?\n\n{broker}" },
-    { "id": "briefing", "kind": "update", "name": "Monthly insurance update",
+    { "id": "briefing", "to": "everyone", "kind": "update", "name": "Monthly insurance update",
       "who": "Every client who has not opted out, with items chosen by the assets they hold", "starts": "The first week of each month",
       "subject": "{issue}",
       "body": "Hello {first_name},\n\nHere is what changed in insurance this month and what it means for what you own:\n\n{items}\n\nRead the full update, with its sources, in your account.\n\n{broker}" },
-    { "id": "special", "kind": "update", "name": "Special update",
+    { "id": "special", "to": "everyone", "kind": "update", "name": "Special update",
       "who": "Clients who hold the kind of asset concerned", "starts": "A change in the law or the market, or the start of hurricane season",
-      "subject": "What {change} means for {asset}",
-      "body": "Hello {first_name},\n\n{change} affects how {asset} is insured. In short: {summary}\n\nWhat you can do now: {action}\n\n{broker}" }
+      "subject": "What {change} means for you",
+      "body": "Hello {first_name},\n\n{change} can affect your cover. In short: {summary}\n\nWhat you can do now: {action}\n\n{broker}" }
   ]
 }

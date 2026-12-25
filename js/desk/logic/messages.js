@@ -41,3 +41,37 @@ export function messagesByKind(data) {
     .map((kind) => ({ kind, ...MESSAGE_KINDS[kind], messages: all.filter((m) => m.kind === kind) }))
     .filter((g) => g.messages.length);
 }
+
+// ── Writing to many clients at once ──────────────────────────────────────────
+// The blanks filled for each client; any other must be written before sending.
+const PER_CLIENT = ["first_name", "items"];
+export const sharedBlanks = (text) => blanksIn(text).filter((b) => !PER_CLIENT.includes(b));
+
+// The messages meant for everyone rather than for one finding.
+export const everyoneMessages = (data) => ((data && data.campaigns) || []).filter((m) => m.to === "everyone");
+
+export const firstName = (client) => (client.named === false ? "" : client.name.trim().split(/\s+/)[0]);
+
+// Who a message to many would go to: clients holding an asset of `type` (any, when
+// empty), with what stops or cautions each. `sent` is when they last got the same
+// subject, if recently: an update has a new subject each month, the yearly review
+// the same one each year.
+const SAME_SUBJECT_DAYS = 300;
+export function recipients({ clients = [], entities = [], messages = [], campaign, subject, type = "", now = Date.now() }) {
+  return clients.map((client) => {
+    const assets = entities.filter((e) => e.owner === client.id).flatMap((e) => e.assets || []);
+    const sent = messages.filter((m) => m.clientId === client.id && m.campaign === campaign && m.subject === subject
+      && now - m.at < SAME_SUBJECT_DAYS * 86400000)
+      .reduce((last, m) => Math.max(last, m.at), 0);
+    return { client, assets, nameless: !firstName(client), sent: sent || null };
+  }).filter((r) => !type || r.assets.some((a) => a.type === type));
+}
+
+// The words one client gets. `issue` is the update being written about, already
+// split for this client (issuesFor).
+export function personal(text, client, issue) {
+  return fill(text, {
+    first_name: firstName(client),
+    items: issue ? (issue.mine.length ? issue.mine : issue.others).map((i) => `- ${i.title}`).join("\n") : "",
+  });
+}
