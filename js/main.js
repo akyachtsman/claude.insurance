@@ -18,6 +18,7 @@ import {
 import { renderKeepHelp } from "./keep/views/help-view.js";
 import { renderKeepWhatIf } from "./keep/views/what-if-view.js";
 import { renderKeepSummary } from "./keep/views/schedule.js";
+import { renderKeepShop } from "./keep/views/shop-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
@@ -151,7 +152,7 @@ async function dispatch(parts, params, gen) {
 
 // The Keep sub-router. All 22 routes: #/keep (landing), /login, /list (My
 // Entities), /entities (relationships map), /grid, /entity/:id, /assets,
-// /asset/:id, /insurance (all policies), /summary (the same to print), /what-if
+// /asset/:id, /shop/:id, /insurance (all policies), /summary (the same to print), /what-if
 // (who pays for a loss), /policy/:id, /requests (My requests),
 // /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
 // Coverage review), /add-asset, /add-entity, /documents, /account, /security,
@@ -204,6 +205,8 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepAssets(params);
     case "asset":
       return renderKeepAsset({}, id);
+    case "shop":
+      return renderKeepShop(id);
     case "policy":
       return renderKeepPolicy({}, id);
     case "request":
@@ -281,6 +284,20 @@ function setActiveNav(path) {
 function focusMain() {
   const app = document.getElementById("app");
   if (app) app.focus({ preventScroll: true });
+}
+
+// The public header's phone menu is a native <details>; this closes it when a
+// link in it is followed, on a tap elsewhere, and on Escape (focus goes back).
+const siteMenu = document.querySelector(".site-menu");
+if (siteMenu) {
+  document.addEventListener("click", (e) => {
+    if (e.target.closest(".site-menu__panel a") || !siteMenu.contains(e.target)) siteMenu.open = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !siteMenu.open) return;
+    siteMenu.open = false;
+    siteMenu.querySelector("summary").focus();
+  });
 }
 
 // Delegated navigation for non-anchor controls (e.g. the nav CTA button).

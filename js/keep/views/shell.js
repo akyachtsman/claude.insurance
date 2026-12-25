@@ -765,6 +765,7 @@ const BACK_ELIGIBLE = {
   policy: true,
   request: false,        // ⚠️ single-use form; returning duplicates a request
   requests: true,        // the LIST is an ordinary page — not the form
+  shop: false,           // ⚠️ single-use form
   "add-asset": false,    // ⚠️ single-use form
   "add-entity": false,   // ⚠️ single-use form
   documents: true,

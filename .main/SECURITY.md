@@ -36,7 +36,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `supabase/proposed/20261225100000_broker_desk_access.sql` narrows both to the staff member's own
   brokerage and adds the Broker desk's read of client records. Access goes by brokerage because the
   demo staff logins are published. Staff get no policy on `policies` (it would expose `interests`);
-  they read `desk_policies`.
+  they read `desk_policies`. Nor on `profiles` (it would expose reminder settings): they read
+  `desk_clients`, id and name only.
   There is still no lead-reading UI: brokers get leads via Supabase and email.
 - **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
   SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.
@@ -88,7 +89,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   number (secret); `policies.number` is borderline, treated as secret. Only the owning client reads
   either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; `anon` INSERT-only, nobody
   SELECT), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). No view in
-  `public`; no definer function reads `policies`; `help-ask` sends `number`, not `interests`.
+  `public`; no definer function reads `policies` (once `20261225100000_broker_desk_access.sql` is
+  applied, `private.desk_policy_rows()` does, without `interests` and with the last four characters
+  of `number`, for the client's own broker); `help-ask` sends `number`, not `interests`.
   Check 3 (column grant / definer reader) is **not applied, accepted**: a household is one login,
   and a column revoke would break `loadTree`'s `select("*")`. **Revisit trigger:** any staff SELECT
   policy on `policies`, a second login on one client's records, or a new credential column; any of
@@ -129,7 +132,10 @@ A session asks the owner for the reading and never claims the setting from this 
    `insert into auth.users`: NULL `confirmation_token`, `recovery_token`, `email_change_token_new`
    or `email_change` make GoTrue answer HTTP 500 "Database error querying schema".
 2. Create the `profiles` row with the right `role` as `postgres` (dashboard SQL editor). Nothing
-   else creates it; without it the Keep works and the Help desk refuses every question.
+   else creates it; without it the Keep works and the Help desk refuses every question. Once
+   `20261225100000_broker_desk_access.sql` is applied, set `brokerage_id` too, for clients and
+   staff: without it the person sees nothing of a brokerage and no staff member sees them. Never
+   place a real client in the demo brokerage: its staff logins are published.
 3. Before the first real client: rotate the broker and underwriter passwords out of the repo, or
    move the demo accounts to a separate project ([OPEN.md](OPEN.md)). Staff roles read every
    client's enhancement requests.

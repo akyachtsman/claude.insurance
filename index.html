@@ -61,7 +61,17 @@
         <a href="#/commercial" data-nav="/commercial">Commercial</a>
         <a href="#/keep/login" data-nav="/keep" class="site-nav__login">Client login</a>
         <a href="#/keep/login/broker" class="site-nav__login">Broker login</a>
-        <button type="button" class="legacy-btn legacy-btn-primary btn-sm site-nav__cta" data-go="/qualify">Find what coverage I need</button>
+        <button type="button" class="legacy-btn legacy-btn-primary btn-sm site-nav__cta" data-go="/qualify"><span>Find <span class="site-nav__long">what </span>coverage<span class="site-nav__long"> I need</span></span></button>
+        <!-- Phones: the links the bar has no room for. js/main.js closes it. -->
+        <details class="site-menu">
+          <summary aria-label="Menu"><svg class="icon" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-menu"></use></svg></summary>
+          <div class="site-menu__panel">
+            <a href="#/residential" data-nav="/residential">Residential</a>
+            <a href="#/commercial" data-nav="/commercial">Commercial</a>
+            <a href="#/keep/login">Client login</a>
+            <a href="#/keep/login/broker">Broker login</a>
+          </div>
+        </details>
       </nav>
     </div>
   </header>
@@ -171,11 +181,11 @@
           "js/keep/logic/entity-types.js", "js/keep/logic/filters.js", "js/keep/logic/help-model.js", "js/keep/logic/help.js",
           "js/keep/logic/ownership.js", "js/keep/logic/policies.js", "js/keep/logic/record-edit.js", "js/keep/logic/relmap.js",
           "js/keep/logic/renewals.js", "js/keep/logic/requests.js", "js/keep/logic/schedule.js", "js/keep/logic/search.js",
-          "js/keep/logic/standards.js", "js/keep/logic/what-if.js",
+          "js/keep/logic/standards.js", "js/keep/logic/underwriting.js", "js/keep/logic/what-if.js",
           "js/keep/views/keep.js", "js/keep/views/entities.js", "js/keep/views/assets.js", "js/keep/views/policies-view.js",
           "js/keep/views/shell.js", "js/keep/views/relmap-view.js", "js/keep/views/help-view.js", "js/keep/views/access.js",
           "js/keep/views/browse.js", "js/keep/views/owners.js", "js/keep/views/install.js", "js/keep/views/what-if-view.js",
-          "js/keep/views/schedule.js", "js/keep/views/dialogs.js", "js/keep/views/outreach-view.js",
+          "js/keep/views/schedule.js", "js/keep/views/dialogs.js", "js/keep/views/outreach-view.js", "js/keep/views/shop-view.js",
           "js/desk/logic/coverage.js", "js/desk/logic/markets.js", "js/desk/logic/messages.js",
           "js/desk/logic/outreach.js", "js/desk/logic/pipeline.js",
           "js/desk/views/shell.js", "js/desk/views/coverage.js", "js/desk/views/pipeline.js",

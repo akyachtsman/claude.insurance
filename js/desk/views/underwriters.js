@@ -3,12 +3,13 @@
 // a sample of invented people and companies).
 import { el } from "../../dom.js";
 import { getMarkets } from "../../content.js";
-import { findAsset } from "../../supabase.js";
+import { findAsset, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import {
   NETWORK, RISK_TYPES, TRAITS, US_STATES, companyKind, directoryRows, dollars, filterDirectory, findMarkets,
   findUnderwriter, marketName, networkInfo, traitsFor,
 } from "../logic/markets.js";
+import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
 import { dataTable, deskPage, emptyState, facts, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 const typeName = (t) => assetMeta(t).label;
@@ -95,19 +96,30 @@ export async function renderUnderwriter(id, alive) {
   ]);
 }
 
+// What the client has already answered about the asset.
+function known(asset) {
+  if (!asset) return { state: "", traits: [] };
+  const { values, traits } = answersOf(asset);
+  return { state: values.state, traits };
+}
+
 export async function renderFinder(params, alive) {
-  const directory = await getMarkets();
+  const [directory] = await Promise.all([getMarkets(), refreshData()]);
   if (!alive()) return;
   // Arriving from an asset starts from what its record knows. Each asset, and
   // the menu's blank form, keeps its own answers, so Back restores them and one
-  // asset's page never shows another's.
+  // asset's page never shows another's. When the client's answers have changed
+  // since, the form starts again from the new ones.
   const fromAsset = params && params.get("asset");
   const found = fromAsset ? findAsset(fromAsset) : null;
-  const st = viewState(found ? `finder:${fromAsset}` : "finder", {
+  const start = {
     type: found ? (RISK_TYPES.includes(found.asset.type) ? found.asset.type : "other") : "home",
     value: found && found.asset.value != null ? String(found.asset.value) : "",
-    state: "", traits: [],
-  });
+    ...known(found && found.asset),
+  };
+  const startedFrom = JSON.stringify(start);
+  const st = viewState(found ? `finder:${fromAsset}` : "finder", { ...start, startedFrom });
+  if (st.startedFrom !== startedFrom) Object.assign(st, start, { startedFrom });
   const results = el("div", { class: "d-results", attrs: { "aria-live": "polite" } });
   const traitBox = el("fieldset", { class: "d-traits" });
 
@@ -143,7 +155,7 @@ export async function renderFinder(params, alive) {
         const box = el("input", { class: "checkbox", attrs: { type: "checkbox", value: k } });
         box.checked = st.traits.includes(k);
         box.addEventListener("change", () => { st.traits = box.checked ? [...st.traits, k] : st.traits.filter((t) => t !== k); draw(); });
-        return el("label", { class: "d-check" }, [box, el("span", { text: TRAITS[k].ask })]);
+        return el("label", { class: "d-check" }, [box, el("span", { text: TRAIT_ASKS[k] })]);
       }));
   };
 
