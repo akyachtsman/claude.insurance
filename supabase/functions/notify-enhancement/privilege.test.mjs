@@ -1071,6 +1071,10 @@ function classifyTarget(raw) {
   // reach public.*, so they are safely out of scope — but say so explicitly
   // rather than letting them fall into `unknown` and cry wolf.
   if (/^all\s+(?:tables|functions|routines|procedures)\s+in\s+schema\s+\w+$/i.test(t)) return { kind: "other", what: t };
+  // A routine NAMED in another schema is a different object from any public one,
+  // so its ACL cannot open or close a public routine. What such a function DOES
+  // is still read: statementKind reports one whose body touches a protected table.
+  if (/^(?:function|routine|procedure)\s+(?!public\.)\w+\.\w+\s*\([^)]*\)$/i.test(t)) return { kind: "other", what: t };
   if (IGNORED_TARGET.test(t)) return { kind: "other", what: t };
   return { kind: "unknown", what: t };
 }
@@ -1205,6 +1209,9 @@ const BENIGN_STATEMENT = new RegExp(
   // ALTER TABLE: only the subforms that cannot move ownership or RLS bypass.
   // ⚠️ `owner to` is deliberately NOT here, and neither is `force row level
   // security` — those are the round-22 finding and its nearest neighbour.
+  // A new schema holds nothing and grants nobody anything. `authorization` hands
+  // it to another role, so only the plain form is here.
+  "create\\s+schema\\s+(?:if\\s+not\\s+exists\\s+)?\\w+\\s*$|" +
   "alter\\s+table\\s+[\\w.]+\\s+(?:enable|disable)\\s+row\\s+level\\s+security\\b|" +
   // ⚠️ `rename` IS DELIBERATELY ABSENT. Codex round 23: the privilege replay
   // is keyed on the table NAME, so a migration can create an open table,
@@ -1912,6 +1919,9 @@ test("every GRANT/REVOKE in every migration is one this suite can account for", 
     ["all sequences in schema public", "other"],
     ["schema public", "other"],
     ["all tables in schema auth", "other"],
+    ["function private.broker_for(uuid)", "other"],
+    // Unqualified, so it may well be public: still refused.
+    ["function claim_notification(uuid, text)", "unknown"],
     // The fail-closed arm. An UNQUALIFIED table name resolves through
     // search_path and is a real spelling this parser deliberately refuses to
     // guess at, rather than assuming `public`.
@@ -2078,6 +2088,8 @@ test("every STATEMENT in every migration is a kind this suite has reasoned about
     ["grant insert on public.x to anon", "modelled"],
     ["revoke all on public.x from anon", "modelled"],
     ["alter table public.x enable row level security", "benign"],
+    ["create schema if not exists private", "benign"],
+    ["create schema private authorization authenticated", "unknown"],
     ["alter table public.x add column y text", "benign"],
     ["create policy p on public.x for select using (true)", "benign"],
     ["create or replace function public.f() returns void language sql as $$ select 1 $$", "benign"],

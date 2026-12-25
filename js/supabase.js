@@ -67,9 +67,13 @@ export async function submitLead(lead) {
 }
 
 // ── Auth ────────────────────────────────────────────────────────────────────
+// A login that has ended here never comes back. Another tab's sign-out reaches
+// this one by message, which can arrive before the browser has shared the removed
+// session (measured in Chromium): storage then still answers with the old one,
+// and the page would draw itself signed in again.
 export async function getSession() {
   const { data } = await supabase.auth.getSession();
-  return data.session;
+  return data.session && loginKeyOf(data.session) === endedLogin ? null : data.session;
 }
 
 // ── Login generation ────────────────────────────────────────────────────────
@@ -151,8 +155,10 @@ function loginKeyOf(session) {
 }
 let loginKey = null;
 let seenLogin = false;
+let endedLogin = null; // the key of the last login that ended (getSession)
 
 function announceLogin(key) {
+  if (!key && loginKey) endedLogin = loginKey;
   loginKey = key;
   if (key) seenLogin = true;
   loginEpoch += 1;
@@ -280,6 +286,7 @@ export async function requestPasswordReset(email) {
 
 // ── Keep data: load once, assemble the nested shape the views expect ─────────
 let cache = null;
+let cachedAt = 0;
 // Moves on EVERY invalidation, which is what the fill guard in `ensureData`
 // compares — not `loginEpoch`. It covers the login case for free, because
 // `announceLogin` invalidates; and it covers the case the login epoch alone
@@ -321,18 +328,48 @@ export async function ensureData(user) {
   // conclusion and wrong about the reason is the kind this PR keeps producing.
   if (cacheGen !== gen) return tree;
   cache = tree;
+  cachedAt = Date.now();
   return cache;
+}
+
+// Load the tree again once it is older than `maxAge`. The Keep changes only by
+// its own client's hand and needs none of this; the desk watches other people's
+// records. A failed reload keeps the rows on screen and says so, and a tree that
+// failed to load is never fresh: "Try again" must read it again.
+export async function refreshData(maxAge = 60_000) {
+  if (!cache || (!cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
+  const gen = cacheGen;
+  let tree;
+  try { tree = await loadTree(); } catch { return { ok: false }; }
+  if (tree.failed || cacheGen !== gen) return { ok: !tree.failed };
+  cache = tree;
+  cachedAt = Date.now();
+  return { ok: true };
+}
+
+// Every row of a query. One response stops at the project's row limit (1,000 by
+// default) without saying so, and a brokerage's books are longer than that.
+// `query` must build a fresh, fully ordered select each call.
+const PAGE = 1000;
+async function allRows(query) {
+  const data = [];
+  for (let from = 0; ; from += PAGE) {
+    const res = await query().range(from, from + PAGE - 1);
+    if (res.error) return { data: [], error: res.error };
+    data.push(...(res.data || []));
+    if ((res.data || []).length < PAGE) return { data, error: null };
+  }
 }
 
 async function loadTree(knownUser) {
   const user = knownUser || (await supabase.auth.getUser()).data.user;
   const uid = user ? user.id : null;
 
-  const [profileRes, entRes, assetRes, polRes, relRes] = await Promise.all([
+  let [profileRes, entRes, assetRes, polRes, relRes] = await Promise.all([
     supabase.from("profiles").select("full_name, role, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
-    supabase.from("entities").select("*").order("created_at"),
-    supabase.from("assets").select("*").order("created_at"),
-    supabase.from("policies").select("*").order("renewal_date"),
+    allRows(() => supabase.from("entities").select("*").order("created_at").order("id")),
+    allRows(() => supabase.from("assets").select("*").order("created_at").order("id")),
+    allRows(() => supabase.from("policies").select("*").order("renewal_date").order("id")),
     supabase.from("entity_relationships").select("*"),
   ]);
 
@@ -341,7 +378,19 @@ async function loadTree(knownUser) {
     if (res.error) console.warn(`loadTree: ${label} query failed —`, res.error.message);
   }
 
+  // The role comes from this row and picks the portal, so a failed read must not
+  // be guessed as "client" and kept for the whole login. The router shows its
+  // could-not-load page, and the next visit reads again.
+  if (profileRes.error) throw new Error(`profile could not be read: ${profileRes.error.message}`);
   const profile = profileRes.data || {};
+  // Staff read their clients' policies through desk_policies, which leaves out
+  // the lender's loan number. Until the migration that creates it is applied
+  // (supabase/proposed/), it is simply not there: nothing shared, not a failure.
+  if (STAFF.includes(profile.role)) {
+    polRes = await allRows(() => supabase.from("desk_policies").select("*").order("renewal_date").order("id"));
+    if (polRes.error && ["PGRST205", "42P01"].includes(polRes.error.code)) polRes = { data: [], error: null };
+    if (polRes.error) console.warn("loadTree: desk_policies query failed —", polRes.error.message);
+  }
   const entityRows = entRes.data || [];
   const assetRows = assetRes.data || [];
   const policyRows = polRes.data || [];
@@ -384,6 +433,7 @@ async function loadTree(knownUser) {
 function adaptEntity(row, assets) {
   return {
     id: row.id,
+    owner: row.owner,
     kind: row.kind,
     name: row.name,
     // Type label shown on the pill — the specific entity type (e.g. "LLC",
@@ -455,6 +505,20 @@ function adaptPolicy(row) {
 
 // ── Accessors over the loaded cache (sync; call ensureData() first) ──────────
 export function getUser() { return cache ? cache.user : null; }
+
+// Which portal this login belongs in: the broker desk (#/desk) for brokers and
+// underwriters, the Keep for everyone else. Decides what to SHOW; what a staff
+// login may read or write is the row policies' decision.
+const STAFF = ["broker", "underwriter"];
+export function isStaff() { return STAFF.includes(getUser()?.role); }
+
+// The clients this login may see, by name. Row policies decide who they are:
+// until brokers are given read access, the answer is an empty list.
+export async function loadClients() {
+  const { data, error } = await allRows(() => supabase.from("profiles").select("id, full_name").eq("role", "client").order("full_name").order("id"));
+  if (error) { console.warn("loadClients failed —", error.message); return { ok: false, clients: [] }; }
+  return { ok: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client" })) };
+}
 
 // True when the entities, assets or policies could not be read, so a view that
 // judges cover can say so instead of reporting everything as missing.
@@ -646,6 +710,7 @@ export async function addAsset({ entityId, type, name, meta, value }) {
 function adaptRequest(row) {
   return {
     id: row.id,
+    owner: row.owner,
     policyId: row.policy_id || null,
     assetId: row.asset_id || null,
     entityId: row.entity_id || null,
@@ -724,10 +789,14 @@ export async function loadHelpGuide() {
   }
 }
 
-export async function loadEnhancementRequests() {
-  const { data, error } = await supabase.from("enhancement_requests").select("*").order("created_at", { ascending: false });
-  if (error) { console.warn("loadEnhancementRequests failed —", error.message); return []; }
-  return (data || []).map(adaptRequest);
+export async function loadEnhancementRequests() { return (await loadRequests()).requests; }
+
+// The same list, saying whether it could be read: an empty pipeline and an
+// unreadable one look alike otherwise.
+export async function loadRequests() {
+  const { data, error } = await allRows(() => supabase.from("enhancement_requests").select("*").order("created_at", { ascending: false }).order("id"));
+  if (error) { console.warn("loadRequests failed —", error.message); return { ok: false, requests: [] }; }
+  return { ok: true, requests: data.map(adaptRequest) };
 }
 
 // Invoke the Edge Function to email everyone for an event ("requested" |
@@ -755,20 +824,22 @@ export async function notifyEnhancement(requestId, event) {
 // migration, written and waiting for owner approval in
 // supabase/proposed/20261005_enhancement_request_stage_guard.sql. Hardening the
 // function alone does NOT close this path.
-export async function approveEnhancement(requestId) {
-  const res = await advanceRequest(requestId, "approved");
-  notifyEnhancement(requestId, "approved"); // best-effort email; don't block the UI on it
+export async function approveEnhancement(requestId, from) {
+  const res = await advanceRequest(requestId, "approved", from);
+  if (res.ok) notifyEnhancement(requestId, "approved"); // best-effort email; don't block the UI on it
   return res;
 }
 
 // Broker/underwriter stage change (broker_review, underwriting, approved,
-// declined). RLS enforces the role; sets approved_at when approving.
-export async function advanceRequest(requestId, status) {
+// declined). RLS enforces the role; sets approved_at when approving. `from` is
+// the stage on the person's screen: if someone else has moved the request since,
+// nothing is written and the answer is `{ ok: false, stale: true }`.
+export async function advanceRequest(requestId, status, from) {
   const patch = { status };
   if (status === "approved") patch.approved_at = new Date().toISOString();
-  const { error } = await supabase.from("enhancement_requests").update(patch).eq("id", requestId);
+  const { data, error } = await supabase.from("enhancement_requests").update(patch).eq("id", requestId).eq("status", from).select("id");
   if (error) { console.warn("advanceRequest failed —", error.message); return { ok: false, error: error.message }; }
-  return { ok: true };
+  return (data || []).length ? { ok: true } : { ok: false, stale: true };
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
