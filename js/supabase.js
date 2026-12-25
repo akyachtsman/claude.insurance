@@ -912,12 +912,12 @@ function adaptRequest(row) {
 // that has changed sends nothing. The user is compared as well because another
 // tab's new session can be in storage before this tab hears of it. After this
 // check the row names the user, and the insert rule refuses any other login.
+const LOGIN_CHANGED = "Your sign-in changed, so this was not sent. Reload the page and try again.";
+const loginChanged = (user, epoch) => !user || epoch !== loginEpoch || !loginKey || !loginKey.startsWith(`${user.id}:`);
 export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context, kind = "change", epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
-  if (epoch !== loginEpoch || !loginKey || !loginKey.startsWith(`${user.id}:`)) {
-    return { ok: false, error: "Your sign-in changed, so this was not sent. Reload the page and try again." };
-  }
+  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   const { data, error } = await supabase.from("enhancement_requests")
     .insert({
       owner: user.id, subject, message,
@@ -941,24 +941,38 @@ const adaptMessage = (row) => ({
 // One request's messages, or every message the caller can see, oldest first.
 // null when they could not be read, which is not the same as having none.
 export async function loadMessages(requestId) {
-  let q = supabase.from("request_messages").select("*").order("created_at", { ascending: true });
-  if (requestId) q = q.eq("request_id", requestId);
-  const { data, error } = await q;
+  const { data, error } = await allRows(() => {
+    const q = supabase.from("request_messages").select("*").order("created_at").order("id");
+    return requestId ? q.eq("request_id", requestId) : q;
+  });
   if (error) { console.warn("loadMessages failed —", error.message); return null; }
   return data.map(adaptMessage);
 }
 
-// The file goes up first, so a message never names a file that is not there.
-export async function sendMessage(requestId, { body, file }) {
+// The file goes up first, so a message never names a file that is not there. Where a
+// file went is kept until a message names it: nothing can delete a file, so trying
+// again after the message failed must not send a second copy.
+// `epoch` is the login the form was drawn under, as in addEnhancementRequest. It is
+// asked again after the upload, which can take a while.
+const uploadedTo = new WeakMap();
+export async function sendMessage(requestId, { body, file, epoch }) {
+  const changed = async () => loginChanged((await supabase.auth.getUser()).data.user, epoch);
+  if (await changed()) return { ok: false, error: LOGIN_CHANGED };
   const row = { request_id: requestId, body: (body || "").trim() };
   if (file) {
     row.file_name = file.name.slice(-200);
-    row.file_path = `${requestId}/${crypto.randomUUID()}/${storageName(file.name)}`;
-    const { error } = await supabase.storage.from(FILE_BUCKET).upload(row.file_path, file, { contentType: file.type });
-    if (error) { console.warn("upload failed —", error.message); return { ok: false, error: "That file could not be sent. Please try again." }; }
+    row.file_path = uploadedTo.get(file);
+    if (!row.file_path?.startsWith(`${requestId}/`)) {
+      row.file_path = `${requestId}/${crypto.randomUUID()}/${storageName(file.name)}`;
+      const { error } = await supabase.storage.from(FILE_BUCKET).upload(row.file_path, file, { contentType: file.type });
+      if (error) { console.warn("upload failed —", error.message); return { ok: false, error: "That file could not be sent. Please try again." }; }
+      uploadedTo.set(file, row.file_path);
+    }
+    if (await changed()) return { ok: false, error: LOGIN_CHANGED };
   }
   const { data, error } = await supabase.from("request_messages").insert(row).select().single();
   if (error) { console.warn("sendMessage failed —", error.message); return { ok: false, error: "Your message could not be sent. Please try again." }; }
+  if (file) uploadedTo.delete(file);
   return { ok: true, message: adaptMessage(data) };
 }
 

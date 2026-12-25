@@ -398,10 +398,10 @@ function collectDocuments() {
 // Documents — a flat table: one row per document, with the entity, asset and
 // policy it belongs to, plus a download button. Sort by clicking the columns.
 export async function renderKeepDocuments() {
-  const here = location.hash;
+  const current = renderGuard();
   const rows = collectDocuments();
   const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadMessages()]);
-  if (location.hash !== here) return;
+  if (!current()) return;
   const files = (messages || []).filter((m) => m.filePath).reverse();
 
   const columns = [

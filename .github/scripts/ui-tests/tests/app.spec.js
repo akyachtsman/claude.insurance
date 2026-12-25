@@ -6308,7 +6308,7 @@ async function routeRealtime(page) {
 const requestRow = (uid, over = {}) => ({ id: 'q1', owner: uid, kind: 'claim', status: 'broker_review', subject: 'Claim on Home', message: 'Happened on December 20, 2026.',
   context: 'Home · Harbour House', policy_id: 'p1', asset_id: 'a1', entity_id: 'e1', created_at: '2026-12-21T10:00:00Z', ...over });
 
-test('S64: a client and a broker talk on a request, with a file, and a reply appears by itself', async ({ page, renderWitness }) => {
+test('S64: a client and a broker talk on a request, with a file, and a reply appears by itself', async ({ page, context, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6343,7 +6343,23 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
 
   await page.locator('#msg-file').setInputFiles({ name: 'Kitchen floor.png', mimeType: 'image/png', buffer: Buffer.from('x') });
   await page.getByLabel('Write a message').fill('Here it is.');
+  // The message fails after its file went up: nothing is lost, what is being sent
+  // can't be edited meanwhile, and trying again does not send the file twice.
+  let fail = null;
+  await page.route(/\/rest\/v1\/request_messages/, async (route) => {
+    if (route.request().method() !== 'POST' || fail) return route.fallback();
+    await new Promise((done) => { fail = done; });
+    return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' });
+  });
   await send.click();
+  await expect.poll(() => Boolean(fail)).toBe(true);
+  await expect(page.getByLabel('Write a message')).not.toBeEditable();
+  await expect(page.locator('#msg-file')).toBeDisabled();
+  fail();
+  await expect(page.locator('.k-compose .k-error')).toContainText('could not be sent');
+  await expect(page.getByLabel('Write a message')).toHaveValue('Here it is.');
+  await expect(page.getByLabel('Write a message')).toBeEditable();
+  await page.locator('.k-compose').getByRole('button', { name: 'Send', exact: true }).click();
   await expect(bubbles).toHaveCount(3);
   await expect(bubbles.nth(2)).toContainText('You');
   await expect(bubbles.nth(2).getByRole('button', { name: 'Kitchen floor.png' })).toBeVisible();
@@ -6364,6 +6380,32 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   // The file is also under Documents.
   await page.goto('./#/keep/documents');
   await expect(page.locator('.k-files').getByRole('button', { name: 'Download Kitchen floor.png' })).toBeVisible();
+
+  // Another login begins in another tab while the messages load: what comes back for
+  // the last one never reaches the screen.
+  let release = null;
+  await page.route(/\/rest\/v1\/request_messages/, async (route) => {
+    if (route.request().method() !== 'GET' || release) return route.fallback();
+    await new Promise((done) => { release = done; });
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' },
+      body: JSON.stringify([{ ...tables.request_messages[0], body: 'For the last login only.' }]) });
+  });
+  await page.goto('./#/keep/conversation/q1');
+  await expect.poll(() => Boolean(release)).toBe(true);
+  const other = await context.newPage();
+  await seedKeepSession(other, 'a');
+  await other.goto('./#/keep/account');
+  await other.getByRole('button', { name: /sign out/i }).first().click();
+  await other.locator('.k-authcard input[type=text]').fill('user');
+  await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
+  await other.getByRole('button', { name: /log in/i }).click();
+  await expect(bubbles).toHaveCount(4);
+  const late = page.waitForResponse(/request_messages/);
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 100); }));
+  await expect(bubbles).toHaveCount(4);
+  await expect(page.locator('#app')).not.toContainText('For the last login only.');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

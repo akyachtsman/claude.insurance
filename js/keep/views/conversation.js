@@ -15,17 +15,17 @@ import {
 } from "../logic/requests.js";
 import { policyRows } from "../logic/policies.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { backLink, formError, page, requestStepper, setButtonBusy } from "./shell.js";
+import { backLink, formError, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-// Redraws while `hash` is the page on screen, whenever a request or message changes.
+// Redraws whenever a request or message changes, while this page and login last.
 let stop = null;
 export function keepLive(redraw) {
   if (stop) stop();
-  const here = location.hash;
-  const unwatch = watchRequests(() => { if (location.hash === here) redraw(); });
+  const here = location.hash, epoch = authEpoch();
+  const unwatch = watchRequests(() => { if (location.hash === here && authEpoch() === epoch) redraw(); });
   const leave = () => { if (location.hash !== here && stop === end) end(); };
   const end = () => { unwatch(); window.removeEventListener("hashchange", leave); stop = null; };
   window.addEventListener("hashchange", leave);
@@ -33,9 +33,9 @@ export function keepLive(redraw) {
 }
 
 export async function renderKeepConversation(id) {
-  const here = location.hash;
+  const current = renderGuard();
   const [requests, first] = await Promise.all([loadEnhancementRequests(), loadMessages(id)]);
-  if (location.hash !== here) return;
+  if (!current()) return;
   let request = requests.find((r) => r.id === id);
   if (!request) {
     mount(page("requests", [backLink("#/keep/requests", "my requests"), el("h1", { class: "k-h1", text: "Request not found" })], { read: true }));
@@ -45,7 +45,7 @@ export async function renderKeepConversation(id) {
   const head = el("div");
   const refresh = async () => {
     const [rs, ms] = await Promise.all([loadEnhancementRequests(), loadMessages(id)]);
-    if (location.hash !== here) return;
+    if (!current()) return;
     request = rs.find((r) => r.id === id) || request;
     head.replaceChildren(summary(request));
     thread.draw(ms);
@@ -113,6 +113,7 @@ export async function openFile({ filePath, fileName }, opener) {
 }
 
 function composer(requestId, done) {
+  const epoch = authEpoch();
   const text = el("textarea", { class: "input", attrs: { id: "msg-text", rows: "3", maxlength: String(MESSAGE_MAX) } });
   const picker = el("input", { class: "visually-hidden", attrs: { type: "file", id: "msg-file", accept: FILE_TYPES.join(",") } });
   const chosen = el("span", { class: "k-compose__file" });
@@ -147,7 +148,11 @@ function composer(requestId, done) {
     const file = picker.files[0] || null;
     if (!text.value.trim() && !file) { error.textContent = "Write a message or attach a file."; text.focus(); return; }
     const ready = setButtonBusy(send, "Sending…");
-    const res = await sendMessage(requestId, { body: text.value, file });
+    // What is being sent can't be changed until it has gone, or has failed.
+    const hold = (on) => { text.readOnly = on; picker.disabled = on; clear.disabled = on; };
+    hold(true);
+    const res = await sendMessage(requestId, { body: text.value, file, epoch });
+    hold(false);
     ready();
     if (!res.ok) { error.textContent = res.error; return; }
     text.value = "";
