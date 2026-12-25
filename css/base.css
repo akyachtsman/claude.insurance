@@ -25,7 +25,7 @@ main { flex: 1 0 auto; outline: none; }
 
 img, svg { display: block; max-width: 100%; }
 
-a { color: var(--color-accent); text-decoration: none; }
+a { color: var(--color-info); text-decoration: none; }
 a:hover { color: var(--color-accent-hover); }
 
 h1, h2, h3, h4 { margin: 0; color: var(--color-text-primary); font-family: var(--font-display); }
@@ -59,7 +59,7 @@ p { margin: 0; }
   letter-spacing: 0.08em;
   font-size: var(--font-sm);
   font-weight: 700;
-  color: var(--color-accent);
+  color: var(--color-info);
 }
 
 .lede {
@@ -88,7 +88,19 @@ p { margin: 0; }
   border-radius: var(--radius-sm);
 }
 
-.icon { display: inline-block; vertical-align: middle; }
+/* The view container takes focus when the route changes, for a screen reader. It
+   is not a control, so it draws no ring around the whole page. */
+#app:focus-visible { outline: none; }
+
+.icon { display: inline-block; flex: none; vertical-align: middle; }
+/* Every sprite icon is a line drawing. The stroke has to be set on the <svg> that
+   uses the symbol: the sprite's own <g> sits in the document, not in the copy
+   <use> makes, so nothing is inherited from it and a path falls back to a black
+   fill, or to nothing at all where it is a bare line. */
+.icon, .brand__mark, .k-mark {
+  fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round;
+}
 
 /* Sprite host (hidden, holds <symbol> defs). */
 .svg-sprite { position: absolute; width: 0; height: 0; }

@@ -30,7 +30,7 @@ export function renderKeepPolicy(params, id) {
     : (kind === "ended" || kind === "unknown") ? statusText(policy.status)
     : kind === "pending" ? "Cover not started"
     : kind == null ? "Renewal date not on file"
-    : kind === "exp" ? (policy.billingStatus === "Lapsed" ? "Lapsed" : "Expired")
+    : kind === "exp" ? (Number(policy.renewalInDays) === 0 ? "Due today" : "Lapsed")
     : (kind === "warn" ? "Expiring soon" : "Active");
   const rinfo = reminderInfo(policy.renewalInDays, activeSchedule());
 

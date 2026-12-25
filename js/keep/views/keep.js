@@ -113,7 +113,7 @@ function collectPolicies() {
 }
 
 // Columns the Policies and Documents tables share, so the two cannot drift.
-const ENTITY_COLUMN = { label: "Entity", get: (r) => r.entity.name, cell: (r) => ilink(`#/keep/entity/${r.entity.id}`, r.entity.name) };
+const ENTITY_COLUMN = { label: "Entity", phone: false, get: (r) => r.entity.name, cell: (r) => ilink(`#/keep/entity/${r.entity.id}`, r.entity.name) };
 const ASSET_COLUMN = { label: "Asset", get: (r) => r.asset.name, cell: (r) => ilink(`#/keep/asset/${r.asset.id}`, r.asset.name) };
 const POLICY_COLUMN = { label: "Policy", get: (r) => r.policy.line, cell: (r) => [
   ilink(`#/keep/policy/${r.policy.id}`, r.policy.line),
@@ -269,7 +269,7 @@ export function renderKeepInsurance() {
     POLICY_COLUMN,
     ENTITY_COLUMN,
     ASSET_COLUMN,
-    { label: "Carrier", get: (r) => r.policy.carrier || "", cell: (r) => el("span", { text: r.policy.carrier || "—" }) },
+    { label: "Carrier", phone: false, get: (r) => r.policy.carrier || "", cell: (r) => el("span", { text: r.policy.carrier || "—" }) },
     { label: "Renewal", get: (r) => r.policy.renewalInDays, cell: (r) => expiryBadge(r.policy) },
     { label: "Premium", get: (r) => annualPremium(r.policy) || 0, cell: (r) => el("span", { text: formatPremium(r.policy) }) },
     { label: "Documents", cell: (r) => docCell(r.policy, r.asset, r.entity) },
