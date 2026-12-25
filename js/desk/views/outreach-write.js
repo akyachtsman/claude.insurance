@@ -42,8 +42,8 @@ export async function renderWrite(params, alive) {
   const send = el("button", { class: "btn btn-primary", attrs: { type: "button" }, on: { click: sendAll } }, [label]);
 
   const wordsIn = (field, client, assets) => personal(field.value.trim(), client, issuesFor(briefings, assets)[0]);
-  const who = () => recipients({ clients, entities, messages: sent.messages, campaign: st.message.id, type: st.type },
-    (client, assets) => wordsIn(subject, client, assets));
+  const who = () => recipients((client, assets) => wordsIn(subject, client, assets),
+    { clients, entities, messages: sent.messages, campaign: st.message.id, type: st.type });
   const wordsFor = (r) => ({ subject: wordsIn(subject, r.client, r.assets), body: wordsIn(body, r.client, r.assets) });
 
   function choose() {

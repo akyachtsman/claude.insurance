@@ -42,7 +42,7 @@ const DAY = 86400000;
 const now = Date.UTC(2026, 11, 25);
 const ana = { id: "c1", name: "Ana Reyes", named: true }, bo = { id: "c2", name: "Bo Lund", named: true }, blank = { id: "c3", name: "Client", named: false };
 const holding = [{ owner: "c1", assets: [{ type: "home" }, { type: "auto" }] }, { owner: "c2", assets: [{ type: "auto" }] }];
-const to = (over, subjectFor = () => "December") => recipients({ clients: [ana, bo, blank], entities: holding, campaign: "briefing", now, ...over }, subjectFor);
+const to = (over, subjectFor = () => "December") => recipients(subjectFor, { clients: [ana, bo, blank], entities: holding, campaign: "briefing", now, ...over });
 
 test("a message to many goes to every client, or to those who hold a kind of asset", () => {
   assert.deepEqual(to().map((r) => r.client.id), ["c1", "c2", "c3"]);
