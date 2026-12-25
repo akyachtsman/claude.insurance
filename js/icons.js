@@ -8,6 +8,7 @@ const COVERAGE_ICONS = new Set([
   "home", "auto", "renters", "umbrella", "life", "flood",
   "bop", "general-liability", "commercial-property", "professional-liability",
   "workers-comp", "cyber", "commercial-auto", "commercial-umbrella",
+  "earthquake", "employment-practices", "liquor-liability", "directors-officers",
 ]);
 
 // Return an <svg> referencing #icon-<name>. Falls back to the shield mark.

@@ -43,16 +43,16 @@ export function coverageCard({ href, iconName, large = false, title, blurb, extr
   ]);
 }
 
-// The recurring trust strip: anonymous · no data sale · lead not a quote.
+// The recurring trust strip: list before contact · no data sale · not a quote.
 export function trustStrip() {
   return el("div", { class: "trust-strip reveal" }, [
     iconBadge("lock", { lg: true }),
     el("p", {}, [
-      el("strong", { text: "Anonymous, and a lead — not a quote. " }),
+      el("strong", { text: "Your list first. Your name only if you want. " }),
       el("span", {
         text:
-          "Browse and answer without signing in. We never sell your data. Finishing the " +
-          "guide creates a summary for a licensed broker to follow up — not a price or a bound policy.",
+          "Browse and answer without signing in, and we never sell your data. If you send your " +
+          "list to a licensed broker, they follow up about it. It is not a price or a bound policy.",
       }),
     ]),
   ]);

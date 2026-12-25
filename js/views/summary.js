@@ -1,43 +1,50 @@
 // summary.js — the lead summary (rebuilt). Reads the profile produced by qualify,
 // computes prioritized needs from the broker-editable rules, frames them as
-// Essential vs Recommended with the rationale shown, and saves the lead.
-// Explicitly a lead summary — never a quote or bound policy.
+// Essential vs Recommended with the rationale shown, and offers to send them to
+// a broker.
+// Explicitly a summary for a broker — never a quote or bound policy.
 
-import { clear, el, mount } from "../dom.js";
+import { el, mount } from "../dom.js";
 import { icon, iconBadge, coverageIcon } from "../icons.js";
-import { enhance } from "../motion.js";
+import { enhance, prefersReduced } from "../motion.js";
 import { computeNeeds } from "../rules.js";
-import { leadRow } from "../lead.js";
+import { leadRow, contactProblem, CONTACT_LIMITS } from "../lead.js";
 import { fetchRules, submitLead } from "../supabase.js";
-import { getProfile, getContact, isSubmitted, markSubmitted, hasProfile } from "../store.js";
-import { getCoverage, findTopic } from "../content.js";
+import { getProfile, isSubmitted, markSubmitted, hasProfile } from "../store.js";
+import { getCoverage, getQuestionnaire, findTopic } from "../content.js";
 import { sectionHead, ctaLink, eyebrow } from "../components/ui.js";
 
 export async function renderSummary() {
   if (!hasProfile()) return renderEmpty();
 
   const profile = getProfile();
-  const contact = getContact() || {};
-  const [settings, coverage] = await Promise.all([fetchRules(), getCoverage()]);
+  const [settings, coverage, questionnaire] = await Promise.all([fetchRules(), getCoverage(), getQuestionnaire()]);
   const needs = computeNeeds(profile, settings);
 
   const essential = needs.filter((n) => n.priority === "high");
   const recommended = needs.filter((n) => n.priority !== "high");
 
-  const submitState = el("div", { class: "submit-state" });
+  const share = shareCard(profile, needs, questionnaire.contactStep);
+  const toShare = el("button", { class: "legacy-btn legacy-btn-primary", text: "Send to a broker", attrs: { type: "button" }, on: { click: () => {
+    share.scrollIntoView({ block: "start", behavior: prefersReduced() ? "auto" : "smooth" });
+    share.querySelector("h2").focus({ preventScroll: true });
+  } } });
 
   const view = el("div", {}, [
     el("section", { class: "band band--tint band--tight" }, [
       el("div", { class: "container summary-head reveal" }, [
         eyebrow("Your coverage summary", "spark"),
-        el("h1", { class: "display display-4xl u-mt-sm", text: heading(contact.name) }),
+        el("h1", { class: "display display-4xl u-mt-sm", text: "Here's what to protect" }),
         el("p", { class: "disclaimer u-mt-md" }, [
-          el("strong", { text: "This is a lead summary, not a quote. " }),
+          el("strong", { text: "This is a summary, not a quote. " }),
           el("span", { text:
             "It highlights coverage worth discussing — there's no price, policy, or " +
-            "obligation here. A licensed broker will follow up to confirm details and options." }),
+            "obligation here. It stays on this page unless you send it." }),
         ]),
-        submitState,
+        el("div", { class: "btn-row u-mt-md" }, [
+          toShare,
+          ctaLink("Change my answers", "#/qualify?edit=1", { variant: "legacy-btn-secondary", noArrow: true }),
+        ]),
       ]),
     ]),
     el("div", { class: "container summary-body" }, [
@@ -47,17 +54,13 @@ export async function renderSummary() {
             needsGroup("Worth considering", "Coverage that may close gaps as your situation grows.", recommended, coverage),
           ])
         : noNeeds(),
-      nextSteps(),
+      share,
+      el("p", { class: "summary-back" }, [el("a", { attrs: { href: "#/" }, text: "Back to the coverage guide" })]),
     ]),
   ]);
 
   mount(view);
   enhance();
-  doSubmit(profile, contact, needs, submitState);
-}
-
-function heading(name) {
-  return name ? `Here's what to protect, ${name}` : "Here's what to protect";
 }
 
 function needsGroup(title, blurb, items, coverage) {
@@ -92,49 +95,71 @@ function noNeeds() {
   ]);
 }
 
-function nextSteps() {
-  return el("section", { class: "band band--deep summary-next" }, [
-    el("div", { class: "container cta-band__inner reveal" }, [
-      el("div", { class: "cta-band__copy" }, [
-        el("h2", { class: "cta-band__title", text: "What happens next" }),
-        el("p", { class: "u-mt-sm", text:
-          "A licensed broker reviews your summary and reaches out to talk options — no pressure, " +
-          "no obligation, and your details are never sold." }),
-      ]),
-      ctaLink("Back to coverage guide", "#/", { variant: "legacy-btn-secondary", noArrow: true }),
-    ]),
+// Sending the list to a broker is the visitor's choice, made after seeing it.
+// Nothing leaves the page until this form is sent.
+function shareCard(profile, needs, contact) {
+  const host = el("div", { class: "share__body" });
+  const card = el("section", { class: "share", attrs: { "aria-labelledby": "share-h" } }, [
+    el("h2", { class: "share__h", text: contact.question, attrs: { id: "share-h", tabindex: "-1" } }),
+    el("p", { class: "share__sub", text: contact.hint }),
+    host,
   ]);
-}
+  if (isSubmitted()) { host.appendChild(submittedNote()); return card; }
 
-async function doSubmit(profile, contact, needs, host) {
-  if (isSubmitted()) {
-    host.appendChild(submittedNote());
-    return;
-  }
-  try {
-    await submitLead(leadRow({ ...profile, needs, contact }));
-    markSubmitted();
-    clear(host);
-    host.appendChild(submittedNote());
-  } catch (err) {
-    console.error("submitLead failed:", err);
-    clear(host);
-    host.appendChild(el("p", { class: "error", attrs: { role: "alert" }, text:
-      "We couldn't share your summary with a broker. Your needs are shown below." }));
-    // The answers live only in this page's memory, so a reload would lose them:
-    // the way to try again has to be here.
-    const retry = el("button", {
-      class: "legacy-btn legacy-btn-secondary u-mt-md", text: "Try again", attrs: { type: "button" },
-      on: { click: () => { retry.disabled = true; retry.textContent = "Sending…"; doSubmit(profile, contact, needs, host); } },
-    });
-    host.appendChild(retry);
-  }
+  const inputs = {};
+  const error = el("p", { class: "error", attrs: { role: "alert" } });
+  const btn = el("button", { class: "legacy-btn legacy-btn-primary btn-lg", attrs: { type: "submit" } }, [
+    el("span", { text: "Send to a broker" }), icon("arrow-right", { size: 20 }),
+  ]);
+  const form = el("form", { class: "contact-form", attrs: { novalidate: "novalidate" } }, [
+    ...contact.fields.map((f) => {
+      const input = inputs[f.id] = el("input", {
+        attrs: {
+          id: `contact-${f.id}`, name: f.id, type: f.type,
+          autocomplete: f.id === "phone" ? "tel" : f.id,
+          ...(CONTACT_LIMITS[f.id] ? { maxlength: String(CONTACT_LIMITS[f.id]) } : {}),
+          ...(f.required ? { required: "required" } : {}),
+        },
+      });
+      return el("label", { class: "legacy-field" }, [el("span", { class: "field-label", text: f.label }), input]);
+    }),
+    // Honeypot — visually hidden; real users never fill it.
+    el("div", { class: "hp-field", attrs: { "aria-hidden": "true" } }, [
+      el("label", { text: "Company website" }),
+      el("input", { attrs: { id: "contact-website", name: "website", type: "text", tabindex: "-1", autocomplete: "off" } }),
+    ]),
+    error,
+    btn,
+  ]);
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (form.querySelector("#contact-website").value) return; // silently drop bots
+    const typed = Object.fromEntries(Object.entries(inputs).map(([id, input]) => [id, input.value.trim()]));
+    error.textContent = contactProblem(typed);
+    if (error.textContent) return;
+    const label = btn.querySelector("span");
+    btn.disabled = true;
+    label.textContent = "Sending…";
+    try {
+      await submitLead(leadRow({ ...profile, needs, contact: typed }));
+      markSubmitted();
+      form.replaceWith(submittedNote());
+    } catch (err) {
+      console.error("submitLead failed:", err);
+      error.textContent = "We couldn't send your list just now. Nothing you typed is lost, so please try again.";
+      btn.disabled = false;
+      label.textContent = "Try again";
+    }
+  });
+  host.appendChild(form);
+  return card;
 }
 
 function submittedNote() {
-  return el("p", { class: "submit-ok" }, [
+  return el("p", { class: "submit-ok", attrs: { role: "status" } }, [
     icon("check", { size: 18 }),
-    el("span", { text: "Shared with your broker — they'll be in touch." }),
+    el("span", { text: "Sent to a broker. They'll be in touch." }),
   ]);
 }
 

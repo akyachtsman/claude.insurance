@@ -70,6 +70,17 @@
           "consider": "There is typically a 30-day waiting period before a new flood policy takes effect, so buying ahead of storm season matters. Check whether your area participates in the National Flood Insurance Program and compare it with private flood options.",
           "scenario": "Six inches of water from a nearby creek ruins flooring, drywall, and your HVAC — roughly $45,000 in damage. Because flooding is excluded from standard home policies, only a separate flood policy pays; without it, that repair comes straight out of pocket.",
           "related": ["home", "renters"]
+        },
+        {
+          "id": "earthquake",
+          "title": "Earthquake insurance",
+          "definition": "Coverage for damage caused by the ground shaking. Standard home, condo, and renters policies exclude earthquakes, so it is bought as its own policy or as an addition to one you already have.",
+          "covers": "Repairing or rebuilding the house after a quake; your belongings, up to a limit you choose; and extra living costs if you have to move out while repairs are made. Some policies also pay toward bringing the building up to current code.",
+          "doesntCover": "Flooding or a tsunami that follows a quake (that is flood insurance), fire that follows it (usually your home policy), damage to vehicles (comprehensive auto coverage), and often fences, pools, and masonry veneer.",
+          "whoNeeds": "Homeowners, condo owners, and renters in or near an active earthquake area. Older homes, brick homes, and homes not bolted to their foundation are the most exposed.",
+          "consider": "The deductible is a percentage of the coverage limit, commonly between 5% and 25%, not a flat dollar amount. On a home insured for $600,000, a 15% deductible means the first $90,000 is yours to pay. Ask whether strengthening the foundation earns a discount.",
+          "scenario": "A quake cracks the foundation of a home insured for $600,000 and repairs come to $210,000. The homeowners policy pays nothing, because earthquakes are excluded. With an earthquake policy and a 15% deductible, the owner pays $90,000 and the insurer pays the remaining $120,000.",
+          "related": ["home", "flood", "renters"]
         }
       ]
     },
@@ -131,7 +142,7 @@
           "whoNeeds": "Almost any business with employees. It is legally required in nearly every state once you have one or more employees, with rules that vary by state.",
           "consider": "Misclassifying employees as contractors to avoid premiums can lead to serious penalties. Premiums are based on payroll and job risk, so accurate job classifications and a focus on workplace safety keep costs down.",
           "scenario": "A warehouse employee injures their back lifting stock and is out for two months. Workers' compensation pays the roughly $28,000 in medical care and lost wages, and shields the business from being sued over the injury.",
-          "related": ["general-liability", "bop"]
+          "related": ["general-liability", "bop", "employment-practices"]
         },
         {
           "id": "cyber",
@@ -165,6 +176,39 @@
           "consider": "Contracts and landlords frequently require $1M or more in combined liability; an umbrella is usually the most cost-effective way to reach those limits. The insurer will require specified minimum limits on the underlying policies.",
           "scenario": "A serious customer injury results in a $2 million judgment, but your general liability tops out at $1 million. A commercial umbrella absorbs the remaining $1 million that would otherwise threaten the business's assets.",
           "related": ["general-liability", "commercial-property", "commercial-auto"]
+        },
+        {
+          "id": "employment-practices",
+          "title": "Employment practices liability",
+          "definition": "Coverage for claims that the business treated an employee, a former employee, or a job applicant unlawfully. It pays for the legal defense as well as any settlement or judgment.",
+          "covers": "Claims of wrongful termination, discrimination, harassment, retaliation, and failure to hire or promote. Many policies can also be extended to claims made by customers and vendors.",
+          "doesntCover": "On-the-job injuries (workers' compensation), unpaid wages and overtime beyond a small defense amount, criminal acts, and incidents you knew about before the policy began.",
+          "whoNeeds": "Any business with employees. Smaller companies are often the least prepared, since they rarely have a human resources team or written procedures.",
+          "consider": "Most policies are 'claims-made': they respond only if the policy is in force when the claim is made, so avoid gaps when changing insurers. Check whether defense costs use up the limit, and ask about the free HR help line many insurers include.",
+          "scenario": "A manager lets an employee go two weeks after she asks for medical leave, and she claims retaliation. The case settles for $75,000 after $40,000 in legal fees. Employment practices coverage pays both, less the deductible. A general liability policy would have paid neither.",
+          "related": ["workers-comp", "directors-officers", "general-liability"]
+        },
+        {
+          "id": "liquor-liability",
+          "title": "Liquor liability",
+          "definition": "Coverage for injury or damage caused by someone your business served alcohol to. General liability policies exclude this for businesses that make, sell, or serve alcohol.",
+          "covers": "Injuries and property damage caused by an intoxicated customer, such as a crash on the way home or a fight on the premises, along with the cost of defending the claim.",
+          "doesntCover": "Injuries to your own employees (workers' compensation), damage to your own property, fines and license penalties, and usually serving someone who is under age where the law forbids it.",
+          "whoNeeds": "Restaurants, bars, breweries, caterers, event venues, and shops that sell alcohol. Many states and landlords require it before a license or lease is granted.",
+          "consider": "Check whether assault and battery is included, because many claims start that way and some policies leave it out. Server training often lowers the price. A business that only hosts an occasional event may need just 'host liquor' coverage, which many general liability policies include.",
+          "scenario": "A bar serves a customer who then causes a crash, badly injuring another driver, and the injured driver sues the bar for $900,000. General liability excludes the claim because the bar sells alcohol. A liquor liability policy with a $1 million limit covers the settlement and the defense.",
+          "related": ["general-liability", "commercial-umbrella", "bop"]
+        },
+        {
+          "id": "directors-officers",
+          "title": "Directors and officers liability",
+          "definition": "Coverage for the people who run an organization when they are sued personally over decisions they made for it. It protects their own savings as well as the organization that has to defend them.",
+          "covers": "Claims of mismanagement, misleading investors or lenders, breach of duty, or breaking rules that apply to the organization, including legal defense for the individuals and repayment to the company when it covers them.",
+          "doesntCover": "Fraud or personal profit once proven, bodily injury and property damage (general liability), professional errors (professional liability), and disputes that began before the policy did.",
+          "whoNeeds": "Companies with investors, a board, or several owners, and nonprofits of any size. Investors and outside board members often ask for it before they join.",
+          "consider": "Look for 'Side A' coverage, which pays the individuals directly when the company cannot. For smaller companies it is often sold in one package with employment practices coverage.",
+          "scenario": "A company raises money, misses its forecast, and an investor sues two directors personally, claiming they overstated sales. Defending the case costs $160,000 before it is dismissed. Directors and officers coverage pays the lawyers. Without it, the directors would be paying from their own accounts if the company could not.",
+          "related": ["employment-practices", "professional-liability", "commercial-umbrella"]
         }
       ]
     }
