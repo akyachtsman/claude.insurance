@@ -502,7 +502,19 @@ test("the provider call carries no hardcoded model literal", () => {
 // arguments in the order the precedence depends on. Only a scan can.
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("index.ts reads both generations of API key variable", () => {
+// Both functions resolve their keys the same way, so each check runs on both.
+const keySources = {
+  "help-ask": idxSrc,
+  "notify-enhancement":
+    codeOnly(readFileSync(join(here, "../notify-enhancement/index.ts"), "utf8")),
+};
+function testEachFunction(name, check) {
+  for (const [fn, source] of Object.entries(keySources)) {
+    test(`${fn}: ${name}`, () => check(source));
+  }
+}
+
+testEachFunction("index.ts reads both generations of API key variable", (idxSrc) => {
   // The new names are PLURAL. A singular spelling reads as absent, which makes
   // HAS_KEYS false at the cutover — the quiet death this fallback exists to stop.
   for (const name of [
@@ -522,7 +534,7 @@ test("index.ts reads both generations of API key variable", () => {
   }
 });
 
-test("both keys go through resolveSupabaseKey, KEY SET argument FIRST", () => {
+testEachFunction("both keys go through resolveSupabaseKey, KEY SET argument FIRST", (idxSrc) => {
   // ⚠️ THE ARGUMENT ORDER IS THE DECISION, AND THIS IS THE ONLY GATE ON IT.
   // Swapping the two arguments inverts the precedence and EVERY executed
   // resolver test still passes, because the resolver itself is unchanged.
@@ -547,7 +559,7 @@ test("both keys go through resolveSupabaseKey, KEY SET argument FIRST", () => {
   }
 });
 
-test("the resolver is not bypassed for either key", () => {
+testEachFunction("the resolver is not bypassed for either key", (idxSrc) => {
   // A bare `?? ""` read back into SERVICE_KEY/ANON_KEY restores the original
   // behaviour with the resolver still present and every other assertion green.
   for (const binding of ["SERVICE_KEY", "ANON_KEY"]) {
@@ -557,7 +569,9 @@ test("the resolver is not bypassed for either key", () => {
       `${binding} reads the environment directly, bypassing the fallback — ` +
       `it must come from a resolveSupabaseKey result`);
   }
-  // HAS_KEYS must still be what decides, from those two bindings.
+});
+
+test("help-ask: HAS_KEYS still decides, from both resolved keys", () => {
   const at = idxSrc.search(/const HAS_KEYS\s*=/);
   const hk = idxSrc.slice(at, idxSrc.indexOf(";", at) + 1);
   for (const binding of ["SERVICE_KEY", "ANON_KEY"]) {
@@ -565,7 +579,7 @@ test("the resolver is not bypassed for either key", () => {
   }
 });
 
-test("the key-source log carries a cause, never a key", () => {
+testEachFunction("the key-source log carries a cause, never a key", (idxSrc) => {
   // These lines are emitted from inside the safety boundary, so the rule is the
   // same as `where: "answer"`: a cause, never content. A key value in a log is a
   // credential in a log.
