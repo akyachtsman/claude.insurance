@@ -2,8 +2,148 @@
    block names the feature it belongs to. Loads after keep.css. */
 
 /* ── Password setup and reset (views/access.js) ──────────────────────────── */
-.k-hint { color: var(--color-text-secondary); font: 600 14px var(--font-sans); margin: calc(-1 * var(--space-2)) 0 var(--space-2); }
-.k-check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; margin-bottom: var(--space-4); font: 600 15px var(--font-sans); cursor: pointer; }
+.k-hint { color: var(--color-text-secondary); font: 400 var(--font-sm) var(--font-sans); margin: calc(-1 * var(--space-2)) 0 var(--space-2); }
+.k-check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; margin-bottom: var(--space-4); font: 400 var(--font-base) var(--font-sans); cursor: pointer; }
 .k-check input { width: 20px; height: 20px; accent-color: var(--color-accent); }
-.k-sent { display: flex; gap: var(--space-3); padding: var(--space-4); background: var(--color-accent-light); border-radius: var(--radius-md); font: 600 15px/1.5 var(--font-sans); overflow-wrap: anywhere; }
+.k-sent { display: flex; gap: var(--space-3); padding: var(--space-4); background: var(--color-accent-light); border-radius: var(--radius-md); font: 400 var(--font-base)/1.5 var(--font-sans); overflow-wrap: anywhere; }
 .k-sent .icon { flex: none; color: var(--color-accent); margin-top: 2px; }
+
+/* ── Edit and delete on an entity or asset (views/dialogs.js) ────────────── */
+.k-rechead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-3); }
+.k-rechead .k-backrow { margin: 0; min-width: 0; }
+.k-recactions { display: flex; flex: none; gap: var(--space-2); }
+.k-dlgform { display: flex; flex-direction: column; min-height: 0; }
+.k-dlgfields { display: grid; gap: var(--space-4); }
+
+/* ── Filters above a list, and a year of renewals (views/browse.js) ──────── */
+.k-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3) var(--space-4); margin-bottom: var(--space-5); }
+.k-filters .field { flex: 1 1 180px; max-width: 260px; min-width: 0; }
+.k-filters .input { width: 100%; }
+.k-filters__clear { min-height: var(--size-input-min); padding: 0 var(--space-2); border: 0; background: none; color: var(--color-accent-hover); font: 700 var(--font-base) var(--font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.k-filters__count { display: flex; align-items: center; min-height: var(--size-input-min); margin: 0 0 0 auto; color: var(--color-text-secondary); font: 700 var(--font-sm) var(--font-sans); }
+.k-year { margin-bottom: var(--space-5); padding: var(--space-5); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.k-year__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3) var(--space-4); margin-bottom: var(--space-3); }
+.k-year__head h2 { margin: 0; font: 700 var(--font-lg)/1.3 var(--font-display); }
+.k-year__head p { margin: 2px 0 0; color: var(--color-text-secondary); font: 400 var(--font-sm) var(--font-sans); }
+.k-year__months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.k-year__tile { display: block; width: 100%; padding: var(--space-2) 2px; border: 2px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--color-text-secondary); font: 700 var(--font-sm)/1.4 var(--font-sans); text-align: center; }
+button.k-year__tile { color: var(--color-text-primary); cursor: pointer; }
+button.k-year__tile:hover { background: var(--color-accent-light); }
+button.k-year__tile[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-accent-light); }
+.k-year__plot { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 104px; padding-top: 20px; border-bottom: 1px solid var(--color-border-hover); }
+.k-year__v { font-size: var(--font-xs); white-space: nowrap; }
+.k-year__bar { flex: none; width: 24px; border-radius: 4px 4px 0 0; background: var(--color-accent); }
+.k-year__m, .k-year__n { display: block; }
+.k-year__m { margin-top: var(--space-1); }
+.k-year__n { font-weight: 600; color: var(--color-text-secondary); }
+
+/* ── Summary of insurance, on screen and on paper (views/schedule.js) ────── */
+.k-sched__bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3) var(--space-5); margin-bottom: var(--space-5); }
+.k-sched__bar .field { flex: 0 1 260px; }
+.k-sched__bar .k-check { margin: 0; min-height: var(--size-input-min); }
+.k-sched__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+.k-sched__sheet { padding: var(--space-6); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.k-sched__group { margin-bottom: var(--space-6); }
+.k-sched__group h2 { margin: 0 0 var(--space-2); font: 700 var(--font-lg)/1.3 var(--font-display); }
+.k-sched__table { width: 100%; table-layout: fixed; border-collapse: collapse; font: 400 var(--font-sm)/1.45 var(--font-sans); }
+.k-sched__table th { padding: var(--space-2); border-bottom: 2px solid var(--color-border-hover); color: var(--color-text-secondary); font-weight: 700; text-align: left; }
+.k-sched__table td { padding: var(--space-2); border-bottom: 1px solid var(--color-border); vertical-align: top; overflow-wrap: anywhere; }
+.k-sched__table th:nth-child(4), .k-sched__table th:nth-child(6) { width: 13%; }
+.k-sched__table th:nth-child(5) { width: 26%; }
+.k-sched__total { margin: var(--space-3) 0 0; font: 700 var(--font-base) var(--font-sans); text-align: right; }
+.k-sched__total--all { padding-top: var(--space-3); border-top: 2px solid var(--color-border-hover); }
+.k-sched__note { margin: var(--space-5) 0 0; color: var(--color-text-secondary); font: 400 var(--font-sm)/1.5 var(--font-sans); }
+
+@media (max-width: 700px) {
+  .k-filters .field { flex-basis: 140px; max-width: none; }
+  .k-year { padding: var(--space-4); }
+  .k-year__months { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: var(--space-3); }
+  .k-year__plot { height: 84px; }
+  .k-sched__sheet { padding: var(--space-4); }
+  .k-sched__acts { margin-left: 0; }
+  .k-sched__table thead { display: none; }
+  .k-sched__table tr { display: block; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-border-hover); }
+  .k-sched__table td { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 0 var(--space-3); padding: 2px 0; border: 0; }
+  .k-sched__table td::before { content: attr(data-label); grid-row: 1 / span 20; color: var(--color-text-secondary); font-weight: 700; }
+  .k-sched__table td > div { grid-column: 2; }
+}
+@media print {
+  body:has(.k-sched__sheet), .k-page:has(.k-sched__sheet) { background: none; }
+  body:has(.k-sched__sheet) :is(.k-ribbon, .k-bar, .k-backrow, .k-sched__bar, .site-footer) { display: none; }
+  .k-sched__sheet { padding: 0; border: 0; }
+  .k-sched__table tr, .k-sched__group h2 { break-inside: avoid; break-after: auto; }
+  .k-sched__group h2 { break-after: avoid; }
+}
+
+/* ── Owners of an entity (views/owners.js) ───────────────────────────────── */
+.k-eowners__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-2); }
+.k-eowners__head .k-lbl { margin-bottom: 0; }
+.k-eowners__none { margin: 0; color: var(--color-text-secondary); font: 400 var(--font-base) var(--font-sans); }
+.k-reltools > .btn:last-child { margin-left: auto; }
+.dialog .k-own { margin-top: 0; }
+.k-own__row { align-items: end; }
+.k-own__f { display: grid; gap: var(--space-1); min-width: 0; color: var(--color-text-secondary); font: 600 var(--font-sm) var(--font-sans); }
+.k-own__row .k-own__f :is(select, input) { font-size: var(--font-input-min); }
+
+/* ── What if this happened? (views/what-if-view.js) ──────────────────────── */
+.k-headacts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.k-note + .k-headacts { margin-top: var(--space-4); }
+.k-wilink { margin: var(--space-4) 0 var(--space-6); }
+.k-wi { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--space-5); align-items: start; }
+.k-wi__panel { padding: var(--space-6); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.k-wi__panel .input { width: 100%; }
+.k-wi__set { margin: var(--space-5) 0; padding: 0; border: 0; min-width: 0; }
+.k-wi__events { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.k-wi__event { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-border-input); border-radius: var(--radius-md); font: 600 var(--font-base)/1.35 var(--font-sans); cursor: pointer; }
+.k-wi__event input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--color-accent); }
+.k-wi__event:has(:checked) { border-color: var(--color-accent); background: var(--color-accent-light); }
+.k-wi__event:has(:focus-visible) { outline: 3px solid var(--color-accent); outline-offset: 1px; }
+.k-wi__cost { display: flex; align-items: baseline; justify-content: space-between; }
+.k-wi__amount { font: 700 var(--font-2xl) var(--font-display); font-variant-numeric: tabular-nums; }
+.k-wi__slider { width: 100%; height: 44px; margin: 0; accent-color: var(--color-accent); cursor: pointer; }
+.k-wi__result { display: grid; justify-items: start; gap: var(--space-4); font: 400 var(--font-base)/1.5 var(--font-sans); }
+.k-wi__result p { margin: 0; }
+.k-wi__h { margin: 0; font: 700 var(--font-2xl)/1.25 var(--font-display); }
+.k-wi__h.is-short { color: var(--color-danger); }
+.k-wi__bar { display: flex; gap: 2px; width: 100%; height: 28px; }
+.k-wi__seg { flex: 0 1 0; min-width: 4px; border-radius: 2px; transition: flex-grow .2s ease; }
+.k-wi__seg:first-child { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+.k-wi__seg:last-child { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+.k-wi__seg--policy { background: var(--color-accent-hover); }
+.k-wi__seg--umbrella { background: #7BA4FA; }
+.k-wi__seg--you { background: var(--color-danger); }
+.k-wi__split { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.k-wi__split :is(th, td) { padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); text-align: right; }
+.k-wi__split th { text-align: left; font-weight: 600; }
+.k-wi__split td { font-weight: 700; }
+.k-wi__split td:last-child { width: 64px; color: var(--color-text-secondary); font-weight: 500; }
+.k-wi__dot { display: inline-block; width: 12px; height: 12px; margin-right: var(--space-2); border-radius: 3px; }
+.k-wi__facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0; }
+.k-wi__facts dt { color: var(--color-text-secondary); }
+.k-wi__facts dd { margin: 0; font-weight: 600; }
+.k-wi__note { margin: var(--space-5) 0 0; color: var(--color-text-secondary); font: 400 var(--font-sm)/1.5 var(--font-sans); }
+@media (max-width: 860px) { .k-wi { grid-template-columns: minmax(0, 1fr); } .k-wi__panel { padding: var(--space-4); } }
+@media (prefers-reduced-motion: reduce) { .k-wi__seg { transition: none; } }
+
+/* ── Help desk: earlier questions (views/help-view.js) ───────────────────── */
+.k-help__earlier:not(:empty) { margin-top: var(--space-6); }
+.k-help__earlierhead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.k-help__earlierhead .k-lbl { margin: 0; }
+.k-help__turn { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.k-help__turn + .k-help__turn { margin-top: var(--space-2); }
+.k-help__turn summary { padding: var(--space-3) var(--space-4); font: 600 var(--font-base)/1.4 var(--font-sans); cursor: pointer; }
+.k-help__turn p { margin: 0; padding: 0 var(--space-4) var(--space-4); font: 400 var(--font-base)/1.6 var(--font-sans); white-space: pre-line; }
+
+/* ── Account: On your phone (views/install.js) ───────────────────────────── */
+.k-install { display: grid; justify-items: start; gap: var(--space-3); font: 400 var(--font-base)/1.5 var(--font-sans); }
+.k-install p { margin: 0; }
+
+/* ── Add an asset: the cover it should carry (views/assets.js) ───────────── */
+.k-preview { margin-top: var(--space-8); }
+.k-preview h2 { margin: 0; font: 700 var(--font-xl) var(--font-display); }
+.k-preview .k-sub { margin: var(--space-1) 0 var(--space-4); }
+@media (max-width: 520px) {
+  .k-preview .k-crow { flex-wrap: wrap; }
+  .k-preview .k-crow__main { flex: 1 1 60%; }
+  .k-preview .k-crow__r { flex: 1 0 100%; text-align: left; }
+}

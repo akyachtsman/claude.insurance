@@ -42,29 +42,15 @@ function saveCardOrder(ids) {
   catch (e) { /* storage unavailable — ignore */ }
 }
 
-// Reminder preferences live on the user's profile (loaded with the Keep data).
-// activeSchedule reflects the saved set; changes persist via savePrefs().
-function activeSchedule() {
-  const p = getPrefs();
-  return REMINDER_SCHEDULE.filter((d) => p.schedule.includes(d));
-}
-
-// Status banner shown on the policies list — reflects the saved preference and
-// links to Settings (the controls live there, not here).
+// Nothing sends reminder emails yet (OPEN.md), so this says so and points at what
+// does work.
 function reminderBanner() {
-  const p = getPrefs();
-  if (!p.email || !activeSchedule().length) {
-    return el("div", { class: "k-remind" }, [
-      el("span", { class: "k-cic" }, [icon("bell", { size: 22 })]),
-      el("p", {}, [el("b", { text: "Renewal reminders are off. " }), el("span", { text: "Turn them on in " }), el("a", { attrs: { href: "#/keep/account" }, text: "Settings" }), el("span", { text: "." })]),
-    ]);
-  }
   return el("div", { class: "k-remind" }, [
     el("span", { class: "k-cic" }, [icon("bell", { size: 22 })]),
     el("p", {}, [
-      el("b", { text: "Renewal reminders are on. " }),
-      el("span", { text: `We email ${getUser().name.split(" ")[0]} ${activeSchedule().join(", ")} days before each renewal · ` }),
-      el("a", { attrs: { href: "#/keep/account" }, text: "Manage" }),
+      el("b", { text: "Reminder emails haven't started yet. " }),
+      el("span", { text: "Add your renewals to your calendar from " }),
+      el("a", { attrs: { href: "#/keep/insurance" }, text: "Policies" }), el("span", { text: "." }),
     ]),
   ]);
 }
@@ -105,7 +91,7 @@ function buildReminderSettings() {
 
   return detailGroup("bell", "Renewal reminders", [
     el("div", { class: "k-setrow" }, [
-      el("div", {}, [el("div", { class: "k-setrow__t", text: "Email reminders" }), el("div", { class: "k-setrow__s", text: "Get an email before each policy renews" })]),
+      el("div", {}, [el("div", { class: "k-setrow__t", text: "Email reminders" }), el("div", { class: "k-setrow__s", text: "Get an email before each policy renews. These haven't started yet; your choices are saved for when they do." })]),
       sw,
     ]),
     el("div", { class: "k-setlabel", text: "Remind me before each renewal at:" }),
@@ -187,8 +173,13 @@ function downloadDocument(name, context) {
   const bytes = buildPdf(docLines(name, context));
   const arr = new Uint8Array(bytes.length);
   for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i) & 0xff;
-  const url = URL.createObjectURL(new Blob([arr], { type: "application/pdf" }));
-  const a = el("a", { attrs: { href: url, download: `${name}.pdf` } });
+  saveFile(`${name}.pdf`, "application/pdf", arr);
+}
+
+// Hand the person a file made in the page.
+function saveFile(name, type, content) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = el("a", { attrs: { href: url, download: name } });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -665,6 +656,8 @@ const KEEP_LABELS = {
   "#/keep/list": "entities",
   "#/keep/grid": "entities",
   "#/keep/insurance": "policies",
+  "#/keep/summary": "the summary",
+  "#/keep/what-if": "what if",
   // Absent until 2026-10-08, so a back control pointing AT the assets table read
   // a bare "Back" instead of naming it. The two add-* forms are deliberately
   // still absent: pointing a user back INTO a half-filled form is not a
@@ -740,6 +733,8 @@ const BACK_ELIGIBLE = {
   reset: false,          // ⚠️ auth, like login
   "set-password": false, // ⚠️ auth, and it opens only from an emailed link
   insurance: true,
+  summary: true,
+  "what-if": true,
   list: true,
   grid: true,
   entities: true,
@@ -799,7 +794,7 @@ function backLink(fallbackHref, fallbackLabel) {
   if (href !== fallbackHref) {
     // Came from somewhere other than the parent — use a known route name, or a
     // plain "Back" for dynamic routes (entity/asset).
-    label = KEEP_LABELS[href] || null;
+    label = KEEP_LABELS[href.split("?")[0]] || null;
   }
   return backRow(href, label);
 }
@@ -817,7 +812,8 @@ function backRow(href, label) {
 // Friendly label for a route, resolving a dynamic entity route to its name so a
 // back control reads "← Jordan Mercer" rather than a bare "Back".
 function routeLabel(hash) {
-  if (KEEP_LABELS[hash]) return KEEP_LABELS[hash];
+  const named = KEEP_LABELS[hash.split("?")[0]];
+  if (named) return named;
   const m = hash.match(/^#\/keep\/entity(?:\/([^/]+))?$/);
   if (m) { const e = m[1] ? getEntity(m[1]) : primaryEntity(); return e ? e.name : "entity"; }
   return null;
@@ -863,9 +859,9 @@ function policyTypeIcon(policy) {
   return el("span", { class: "k-aicon" }, [icon(policyType(policy).icon, { size: 30 })]);
 }
 
-function coveragePill(status) {
+function coveragePill(status, gapLabel = "Gap") {
   if (status === "in-place") return el("span", { class: "k-pill k-pill--ok" }, [icon("check", { size: 15 }), el("span", { text: "In place" })]);
-  if (status === "gap") return el("span", { class: "k-pill k-pill--gap" }, [icon("alert", { size: 15 }), el("span", { text: "Gap" })]);
+  if (status === "gap") return el("span", { class: "k-pill k-pill--gap" }, [icon("alert", { size: 15 }), el("span", { text: gapLabel })]);
   return el("span", { class: "k-pill k-pill--rec" }, [icon("spark", { size: 15 }), el("span", { text: "Suggested" })]);
 }
 
@@ -1092,8 +1088,8 @@ function requestStepper(status) {
 
 
 export {
-  BROKER_NAME, loadCardOrder, saveCardOrder, activeSchedule, buildReminderSettings,
-  money, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
+  BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
+  money, saveFile, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, dateShort, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, requestStepper,

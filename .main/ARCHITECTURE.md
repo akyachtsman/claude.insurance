@@ -9,7 +9,7 @@
   - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),
     `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`,
     `#/keep/policy/:id`, `#/keep/add-asset`, `#/keep/add-entity`, `#/keep/documents`,
-    `#/keep/insurance` (all policies), `#/keep/requests` (My requests), `#/keep/request/:id` (and
+    `#/keep/insurance` (all policies), `#/keep/summary` (the same to print), `#/keep/what-if`, `#/keep/requests` (My requests), `#/keep/request/:id` (and
     bare `#/keep/request`, the general enhancement form; `?asset=<id>&cover=<finding id>` prefills it
     from the Coverage review), `#/keep/assets` (all assets),
     `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/review` (Coverage review), `#/keep/updates` (insurance updates), `#/keep/account`, `#/keep/security`.
@@ -45,6 +45,12 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
   - `shell.js` — shared chrome: app frame, header menus, search, back-nav, doc download,
     formatters, `KEEP_NAV`, `originRoute()`, `BACK_ELIGIBLE`.
   - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.
+  - `browse.js` — filters above the Policies and Assets tables (choices live in the address, through
+    `replaceRoute`) and the 12-month renewals chart. `schedule.js` — the summary of insurance (print, CSV).
+  - `owners.js` — the ownership editor (Add entity, and the "Edit owners" dialog on an entity and the map).
+  - `what-if-view.js` — "What if this happened?" (`logic/what-if`): who pays for a loss, from the limits on file.
+  - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. There is no service worker: nothing works offline and nothing is cached.
+  - `dialogs.js` — edit and delete dialogs for entities and assets, on `window.House`.
   - `outreach-view.js` — Coverage review, insurance updates, and the home page's notice of both
     (clients only).
   - `access.js` — password reset by email and "Choose your password"; both render before the guard.
@@ -59,6 +65,8 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
   `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
   `docfile`, `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
+  `filters`, `renewals` (months and the calendar file), `schedule` (the summary's rows and CSV), `entity-mark` (the map's gap and renewal marks),
+  `record-edit` (what an edit saves; a record with a policy under it is never client-deletable),
   `auth-link` (what an emailed link put in the hash; auth refusals in plain words),
   `asset-meta` (`ASSET_META`: asset-type icon/colour/label; the only one on the render path).
 - `js/keep/fixtures/sample.mjs` — the offline test fixture, Node-only and deliberately outside

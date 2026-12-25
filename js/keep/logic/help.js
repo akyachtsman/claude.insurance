@@ -352,6 +352,8 @@ export function answerShape(payload) {
     // claim — the point is that a client's payload never carries it, because a
     // payload field reaches devtools.
     model: str(p.model),
+    // True only from a function that reads the earlier turns (see historyFor).
+    followUps: p.followUps === true,
   };
 }
 
@@ -359,6 +361,25 @@ export function answerShape(payload) {
 // help topic it used (FR-11) with the corpus's own title and nav path. Unknown
 // ids are dropped rather than shown: an id with no topic behind it is not
 // something to put in front of a client. Order follows the ids given.
+// The earlier turns to send with the next question, so a follow-up ("and when does
+// it renew?") can be understood. Nothing is sent to a function that has not said it
+// reads them. The function applies its own limits; these keep the request small.
+export const HISTORY_TURNS = 3;
+export function historyFor(turns) {
+  const answered = (Array.isArray(turns) ? turns : []).filter((t) => t && t.shaped && t.shaped.ok);
+  const last = answered[answered.length - 1];
+  if (!last || !last.shaped.followUps) return [];
+  return answered.slice(-HISTORY_TURNS).map((t) => ({ question: t.question, answer: t.shaped.answer }));
+}
+
+// The question the policy page starts for the client. It asks for facts on file,
+// which the desk may read back, and not for a judgement on them.
+export function explainPolicyQuestion(policy) {
+  const { line, carrier, number } = policy || {};
+  const name = [`${line || "insurance"} policy`, carrier && `with ${carrier}`, number && `(${number})`].filter(Boolean).join(" ");
+  return `Explain my ${name} in plain words: its status, dates, premium and limits.`.slice(0, QUESTION_MAX);
+}
+
 export function creditedTopics(guide, ids) {
   const byId = new Map();
   for (const t of topicList(guide)) {

@@ -23,7 +23,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   only from an emailed link (`setupFlag` in `js/supabase.js`), never for a session alone; the reset form
   gives one reply whether or not the account exists (a repeat within Supabase's per-address wait can still answer differently).
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
-  read-only to clients (broker-written, the system of record).
+  read-only to clients (broker-written, the system of record). Deleting an asset or entity cascades to
+  its policies, so the app refuses while any is on file; RLS itself does not.
 - **Keys:** the publishable key ships in the browser (RLS is the guard). The `service_role` key is
   the `DB_SERVICE_KEY` GitHub secret, server-side only; `DB_URL` = the project URL. Never ship a
   service-role key. `ANTHROPIC_API_KEY` and the email provider key are Edge Function secrets only.

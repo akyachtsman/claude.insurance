@@ -355,7 +355,7 @@ async function loadTree(knownUser) {
 
   const entityById = new Map(entities.map((e) => [e.id, e]));
   const relationships = relRows.map((r) => ({
-    from: r.from_entity, to: r.to_entity, role: r.role, stake: r.stake,
+    id: r.id, from: r.from_entity, to: r.to_entity, role: r.role, stake: r.stake,
   }));
 
   const name = profile.full_name || (user && user.email) || "Member";
@@ -625,6 +625,30 @@ export async function addRelationship({ fromEntity, toEntity, role, stake }) {
   return { ok: true };
 }
 
+// The stored owners of one entity: [{ id, from, role, stake }].
+export function getOwners(entityId) {
+  return cache ? cache.relationships.filter((r) => r.to === entityId) : [];
+}
+export function getRelationships() { return cache ? cache.relationships : []; }
+
+// Apply `ownershipChanges` (logic/ownership.js). Removals go last, so a failure
+// part-way leaves an owner too many to see and correct, never one missing.
+export async function saveOwners(entityId, { add, update, remove }) {
+  const table = () => supabase.from("entity_relationships");
+  const steps = [
+    ...update.map((u) => () => table().update({ from_entity: u.from, role: u.role, stake: u.stake }).eq("id", u.id).select("id")),
+    ...add.map((a) => () => addRelationship({ fromEntity: a.from, toEntity: entityId, role: a.role, stake: a.stake })),
+    ...remove.map((id) => () => table().delete().eq("id", id).select("id")),
+  ];
+  let ok = true;
+  for (const step of steps) {
+    const res = await step();
+    if (res.ok === false || res.error || (res.data && !res.data.length)) { ok = false; break; }
+  }
+  invalidate();
+  return { ok };
+}
+
 export async function addAsset({ entityId, type, name, meta, value }) {
   const { error, data } = await supabase.from("assets")
     .insert({
@@ -636,6 +660,44 @@ export async function addAsset({ entityId, type, name, meta, value }) {
   if (error) return { ok: false, error: error.message };
   invalidate();
   return { ok: true, id: data.id };
+}
+
+// Edits and deletions of the client's own records. RLS answers a row that isn't
+// theirs, or is gone, with zero rows and no error, so each one asks for the row
+// back and treats none as a failure.
+async function changed(query, label) {
+  const { data, error } = await query.select("id");
+  if (error || !data || !data.length) {
+    console.warn(`${label} failed —`, error ? error.message : "no row matched");
+    return { ok: false };
+  }
+  invalidate();
+  return { ok: true };
+}
+
+export const updateAsset = (id, patch) => changed(supabase.from("assets").update(patch).eq("id", id), "updateAsset");
+export const updateEntity = (id, patch) => changed(supabase.from("entities").update(patch).eq("id", id), "updateEntity");
+
+// A policy is the broker's record and would be deleted with its asset, so the
+// live table is asked first: the page may have been open since before one was added.
+async function hasPolicies(assetIds) {
+  if (!assetIds.length) return { ok: true, any: false };
+  const { data, error } = await supabase.from("policies").select("id").in("asset_id", assetIds).limit(1);
+  return error ? { ok: false } : { ok: true, any: data.length > 0 };
+}
+
+export async function deleteAsset(id) {
+  const p = await hasPolicies([id]);
+  if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
+  return changed(supabase.from("assets").delete().eq("id", id), "deleteAsset");
+}
+
+export async function deleteEntity(id) {
+  const { data, error } = await supabase.from("assets").select("id").eq("entity_id", id);
+  if (error) return { ok: false };
+  const p = await hasPolicies(data.map((a) => a.id));
+  if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
+  return changed(supabase.from("entities").delete().eq("id", id), "deleteEntity");
 }
 
 // ── Policy enhancement requests ──────────────────────────────────────────────
@@ -681,10 +743,12 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
 // Returns the RAW payload; js/keep/logic/help.js → answerShape() normalises it.
 // Every failure returns that same shape rather than throwing, so the view has
 // one path (FR-17) and a null answer can never render as text.
-export async function askHelp(question, { signal } = {}) {
+// `history` is the earlier questions and answers of this visit, so "and when does
+// it renew?" can be understood. The function bounds it and treats it as data.
+export async function askHelp(question, { signal, history = [] } = {}) {
   try {
     const { data, error } = await supabase.functions.invoke("help-ask", {
-      body: { question },
+      body: history.length ? { question, history } : { question },
       ...(signal ? { signal } : {}),
     });
     // An aborted request is the user navigating away or asking again — not a

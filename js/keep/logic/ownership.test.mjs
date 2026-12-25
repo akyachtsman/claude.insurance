@@ -1,7 +1,7 @@
 // node --test js/keep/logic/ownership.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePct, totalStake, validateOwnership, stakeLabel, OWNERSHIP_ROLES } from "./ownership.js";
+import { parsePct, totalStake, validateOwnership, stakeLabel, OWNERSHIP_ROLES, ownedBelow, ownershipChanges } from "./ownership.js";
 
 test("parsePct: numbers, percents, blanks, junk", () => {
   assert.equal(parsePct("60"), 60);
@@ -70,4 +70,22 @@ test("validateOwnership rejects the same owner listed twice", () => {
 
 test("validateOwnership still accepts distinct owners totalling 100", () => {
   assert.deepEqual(validateOwnership([{ ownerId: "X", pct: "50" }, { ownerId: "Y", pct: "50" }]), { ok: true });
+});
+
+test("nobody below an entity can be offered as its owner, through any chain", () => {
+  const rel = [{ from: "a", to: "b" }, { from: "b", to: "c" }, { from: "c", to: "b" }, { from: "x", to: "a" }];
+  assert.deepEqual([...ownedBelow(rel, "a")].sort(), ["b", "c"]);
+  assert.deepEqual([...ownedBelow(rel, "zzz")], []);
+});
+
+test("an edit stores only what changed", () => {
+  const before = [{ id: "1", from: "me", role: "Owner", stake: "60%" }, { id: "2", from: "sam", role: "Member", stake: "40%" }, { id: "3", from: "t", role: "Trustee", stake: null }];
+  const same = [{ id: "1", ownerId: "me", role: "Owner", pct: "60" }, { id: "2", ownerId: "sam", role: "Member", pct: "40" }, { id: "3", ownerId: "t", role: "Trustee", pct: "" }];
+  assert.deepEqual(ownershipChanges(before, same), { add: [], update: [], remove: [] });
+  const edited = [{ ...same[0], pct: "50" }, { id: "", ownerId: "new", role: "Member", pct: "50" }, same[2]];
+  assert.deepEqual(ownershipChanges(before, edited), {
+    add: [{ from: "new", role: "Member", stake: "50%" }],
+    update: [{ id: "1", from: "me", role: "Owner", stake: "50%" }],
+    remove: ["2"],
+  });
 });

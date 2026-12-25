@@ -62,6 +62,20 @@ export function statusText(status) {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
 }
 
+// The policy's state as a short label, for a detail page or a printed summary.
+// (`expiryBadge` in shell.js says the same with its date.)
+export function policyStatusLabel(policy) {
+  switch (policyKind(policy)) {
+    case "nostatus": return "Status not on file";
+    case "ended": case "unknown": return statusText(policy.status);
+    case "pending": return "Cover not started";
+    case "exp": return Number(policy.renewalInDays) === 0 ? "Due today" : "Lapsed";
+    case "warn": return "Expiring soon";
+    case "ok": return "Active";
+    default: return "Renewal date not on file";
+  }
+}
+
 // Badge state for a policy.
 //
 // ⚠️ IT TAKES THE POLICY, NOT A NUMBER, SINCE 2026-10-14 — AND THAT IS THE FIX.
@@ -255,18 +269,6 @@ export function formatPremium(policy) {
     return `$${Math.round(policy.premiumAmount).toLocaleString("en-US")} / ${policy.premiumPeriod || "yr"}`;
   }
   return (policy && policy.premium) || "—";
-}
-
-// Which reminders have already fired and which is next, for a given lead-time
-// schedule (default 60/30/14/7/1 days before renewal).
-export function reminderInfo(renewalInDays, schedule = REMINDER_SCHEDULE) {
-  // Unknown renewal date: nothing has been sent and nothing is scheduled.
-  // Without this, `d > null` coerces to `d > 0` and every lead time reads as
-  // already fired — telling the client all five reminders had gone out.
-  if (renewalInDays == null) return { sent: [], next: null };
-  const sent = schedule.filter((d) => d > renewalInDays).sort((a, b) => b - a);
-  const upcoming = schedule.filter((d) => d <= renewalInDays).sort((a, b) => b - a);
-  return { sent, next: upcoming.length ? upcoming[0] : null };
 }
 
 // The three numbers the Policies summary tiles report, from a list of

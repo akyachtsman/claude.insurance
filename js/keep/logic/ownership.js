@@ -53,3 +53,33 @@ export function stakeLabel(pct) {
   const n = parsePct(pct);
   return (n != null && !Number.isNaN(n)) ? `${n}%` : null;
 }
+
+// Who would be owned, directly or through others, by `entityId`: none of them
+// can also be its owner, or the chain would never end.
+export function ownedBelow(relationships, entityId) {
+  const below = new Set(), queue = [entityId];
+  while (queue.length) {
+    const from = queue.pop();
+    for (const r of relationships) {
+      if (r.from !== from || below.has(r.to)) continue;
+      below.add(r.to);
+      queue.push(r.to);
+    }
+  }
+  return below;
+}
+
+// What to store after editing the owners of one entity. `before` are its stored
+// relationships [{ id, from, role, stake }]; `rows` are the form's, each with the
+// `id` it came from, if any. A row given a different owner keeps its record.
+export function ownershipChanges(before, rows) {
+  const kept = new Set(rows.map((r) => r.id).filter(Boolean));
+  const out = { add: [], update: [], remove: before.filter((b) => !kept.has(b.id)).map((b) => b.id) };
+  for (const r of rows) {
+    const next = { from: r.ownerId, role: r.role || "Owner", stake: stakeLabel(r.pct) };
+    const was = r.id && before.find((b) => b.id === r.id);
+    if (!was) out.add.push(next);
+    else if (was.from !== next.from || was.role !== next.role || (was.stake || null) !== next.stake) out.update.push({ id: r.id, ...next });
+  }
+  return out;
+}

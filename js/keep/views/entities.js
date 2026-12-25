@@ -9,7 +9,9 @@ import { assetStatus, entityPolicies, entitySummary } from "../logic/analysis.js
 import { parsePct } from "../logic/ownership.js";
 import { entityCategory, entitySubtype, entityColorSuffix as colorSuffix, entityIndustry, isIndividual } from "../logic/entity-display.js";
 import { relationshipMap, relToolbar } from "./relmap-view.js";
-import { fetchRules, getEntities, getEntity, getMapData } from "../../supabase.js";
+import { fetchRules, getEntities, getEntity, getMapData, getOwners } from "../../supabase.js";
+import { entityActions } from "./dialogs.js";
+import { canHaveOwners, editOwners } from "./owners.js";
 import {
   renderGuard,
   money, cic, page, backLink, originBackRow, sortableTable, statTile,
@@ -291,13 +293,15 @@ export function renderKeepEntities() {
   // Redraw only the chart on a control change; the toolbar keeps its own state.
   const host = el("div", { class: "k-relhost" });
   const drawMap = () => { host.textContent = ""; host.appendChild(relationshipMap()); };
-  const tools = relToolbar(drawMap, host);
+  const edit = getEntities().some(canHaveOwners) && el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Edit owners" });
+  if (edit) edit.addEventListener("click", () => editOwners({ opener: edit }));
+  const tools = relToolbar(drawMap, host, edit);
   drawMap();
   const view = page("list", [
     ...entitiesHead("map"),
     tools,
     host,
-    el("p", { class: "k-relcaption", text: "Each arrow points from an owner to what it owns; the bar on an entity shows its ownership split, coloured by owner type (blue people, red businesses, amber trusts). Use the controls above to re-orient, regroup, focus on one entity, or declutter. Drag anywhere to move the map; tap an entity you manage to open it." }),
+    el("p", { class: "k-relcaption", text: "Each arrow points from an owner to what it owns; the bar on an entity shows its ownership split, coloured by owner type (blue people, red businesses, amber trusts). Use the controls above to re-orient, regroup, focus on one entity, declutter, or mark each entity's coverage gaps or next renewal. Drag anywhere to move the map; tap an entity you manage to open it." }),
   ]);
   mount(view);
 }
@@ -393,8 +397,21 @@ export async function renderKeepEntity(params, id) {
         : el("div", { class: "k-ownrow" }, kids);
     })),
   ]) : null;
-  // The whole entity frame, unchanged: identity, metrics, coverage bar, entities owned.
-  const entityFrame = el("section", { class: `k-epanel k-eoverview k-panel--${suffix}` }, [band, metrics, alloc, ownedBlock]);
+  // Who owns this one, with the control to change it.
+  const editOwnersButton = canHaveOwners(entity) && el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Edit owners" });
+  if (editOwnersButton) editOwnersButton.addEventListener("click", () => editOwners({ entityId: entity.id, opener: editOwnersButton }));
+  const owners = canHaveOwners(entity) ? getOwners(entity.id).map((r) => ({ ...r, ent: getEntity(r.from) })).filter((r) => r.ent) : [];
+  const ownersBlock = canHaveOwners(entity) ? el("div", { class: "k-eowned k-eowners" }, [
+    el("div", { class: "k-eowners__head" }, [el("div", { class: "k-lbl", text: "Owned by" }), editOwnersButton]),
+    owners.length
+      ? el("div", { class: "k-owned" }, owners.map((r) => el("a", { class: "k-ownrow k-ilink", attrs: { href: `#/keep/entity/${r.ent.id}` } }, [
+        entityAvatar(r.ent), el("span", { class: "k-ownrow__name", text: r.ent.name }),
+        el("span", { class: "k-ownrow__pct", text: [r.role, r.stake].filter(Boolean).join(" · ") }),
+      ])))
+      : el("p", { class: "k-eowners__none", text: "No owners recorded yet." }),
+  ]) : null;
+  // The whole entity frame: identity, metrics, coverage bar, entities owned.
+  const entityFrame = el("section", { class: `k-epanel k-eoverview k-panel--${suffix}` }, [band, metrics, alloc, ownersBlock, ownedBlock]);
 
   // The assets frame — Option B, grouped by protection — placed NEXT TO the entity
   // frame. Needs attention (gaps / uninsured, tinted) first, then protected.
@@ -437,7 +454,7 @@ export async function renderKeepEntity(params, id) {
   // Reached from the Owner tab / a drill-in, so it carries an origin-aware back;
   // a plain breadcrumb, no in-page view switch.
   const view = page("list", [
-    backLink("#/keep/list", "entities"),
+    el("div", { class: "k-rechead" }, [backLink("#/keep/list", "entities"), entityActions(entity)]),
     el("div", { class: "k-esplit" }, [entityFrame, assetsFrame]),
   ]);
   mount(view);
