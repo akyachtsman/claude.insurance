@@ -697,7 +697,7 @@ function relToolbar(drawMap, host) {
   ]);
   sel.addEventListener("change", () => set({ focus: sel.value || null }));
 
-  const fit = el("button", { class: "k-relbtn", attrs: { type: "button" } }, [el("span", { text: "Fit to screen" })]);
+  const fit = el("button", { class: "btn", attrs: { type: "button" } }, [el("span", { text: "Fit to screen" })]);
   fit.addEventListener("click", () => { const w = host.querySelector(".k-relmap"); if (w && w.__relfit) w.__relfit(); });
 
   return el("div", { class: "k-reltools", attrs: { role: "toolbar", "aria-label": "Chart view controls" } }, [

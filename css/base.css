@@ -26,7 +26,8 @@ main { flex: 1 0 auto; outline: none; }
 img, svg { display: block; max-width: 100%; }
 
 a { color: var(--color-info); text-decoration: none; }
-a:hover { color: var(--color-accent-hover); }
+/* :where() leaves a house button its own colour without adding weight. */
+a:where(:not(.btn, .card)):hover { color: var(--color-accent-hover); }
 
 h1, h2, h3, h4 { margin: 0; color: var(--color-text-primary); font-family: var(--font-display); }
 

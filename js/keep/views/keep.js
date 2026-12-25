@@ -45,7 +45,7 @@ export function renderKeepLogin(audience) {
   const emailInput = el("input", { attrs: { type: "text", value: as.demo.email, autocomplete: "username" } });
   const pwInput = el("input", { attrs: { type: "password", value: as.demo.password, autocomplete: "current-password" } });
   const error = formError();
-  const btn = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: "Log in" }), icon("arrow-right", { size: 20 })]);
+  const btn = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: "Log in" }), icon("arrow-right", { size: 20 })]);
 
   async function submit() {
     error.textContent = "";
@@ -273,7 +273,7 @@ export function renderKeepInsurance() {
     ASSET_COLUMN,
     { label: "Carrier", phone: false, get: (r) => r.policy.carrier || "", cell: (r) => el("span", { text: r.policy.carrier || "—" }) },
     { label: "Renewal", get: (r) => r.policy.renewalInDays, cell: (r) => expiryBadge(r.policy) },
-    { label: "Premium", get: (r) => annualPremium(r.policy) || 0, cell: (r) => el("span", { text: formatPremium(r.policy) }) },
+    { label: "Premium", tdClass: "k-td--fig", get: (r) => annualPremium(r.policy) || 0, cell: (r) => el("span", { text: formatPremium(r.policy) }) },
     { label: "Documents", cell: (r) => docCell(r.policy, r.asset, r.entity) },
   ];
 
@@ -318,7 +318,7 @@ export function renderKeepAddEntity() {
   const typeSelect = el("select", {}, ENTITY_TYPE_GROUPS.map((g) =>
     el("optgroup", { attrs: { label: g.category } }, g.types.map((t) => el("option", { attrs: { value: t }, text: t })))));
   const error = formError();
-  const submit = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: "Add entity" }), icon("arrow-right", { size: 20 })]);
+  const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: "Add entity" }), icon("arrow-right", { size: 20 })]);
 
   // ── Ownership: who owns this new entity, and at what stake ──────────────────
   const owners = getEntities(); // existing entities the client manages (You, businesses, trusts)
@@ -343,14 +343,14 @@ export function renderKeepAddEntity() {
     const roleSel = el("select", { class: "k-own__role" }, OWNERSHIP_ROLES.map((r) => el("option", { attrs: { value: r }, text: r })));
     if (role) roleSel.value = role;
     const pctInput = el("input", { class: "k-own__pct", attrs: { type: "number", min: "1", max: "100", placeholder: "%", value: pct != null ? String(pct) : "" } });
-    const rm = el("button", { class: "k-own__rm", attrs: { type: "button", "aria-label": "Remove owner" } }, [icon("x", { size: 16 })]);
+    const rm = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Remove owner" } }, [icon("x", { size: 16 })]);
     const row = el("div", { class: "k-own__row" }, [ownerSel, roleSel, pctInput, rm]);
     rm.addEventListener("click", () => { row.remove(); refreshTotal(); });
     pctInput.addEventListener("input", refreshTotal);
     ownRows.appendChild(row);
     refreshTotal();
   }
-  const addOwnerBtn = el("button", { class: "k-own__add", attrs: { type: "button" } }, [icon("plus", { size: 16 }), el("span", { text: "Add owner" })]);
+  const addOwnerBtn = el("button", { class: "btn", attrs: { type: "button" } }, [icon("plus", { size: 16 }), el("span", { text: "Add owner" })]);
   addOwnerBtn.addEventListener("click", () => addRow());
   const me = owners.find((e) => e.kind === "personal") || owners[0];
   if (me) addRow(me.id, "Owner", 100); else refreshTotal();
@@ -414,9 +414,9 @@ export function renderKeepAddEntity() {
   ]);
   form.addEventListener("submit", (e) => { e.preventDefault(); create(); });
   mount(page("list", [
-    backLink("#/keep", "home"),
+    backLink("#/keep/list", "entities"),
     form,
-  ], { narrow: true }));
+  ], { read: true }));
 }
 
 // Every document flattened to one row, with its policy/asset/entity context.
@@ -454,7 +454,7 @@ export function renderKeepDocuments() {
   });
 
   const view = page("documents", [
-    backLink("#/keep", "home"),
+    originBackRow(),
     el("h1", { class: "k-h1", text: "Documents" }),
     el("p", { class: "k-sub", text: rows.length ? `Every document across your policies — ${rows.length} on file.` : "Your documents will appear here." }),
     rows.length ? search : null,
@@ -485,8 +485,8 @@ export function renderKeepAccount() {
           ["Role", roleLabel(user.role)], ["Broker", BROKER_NAME]]),
     ]),
     buildReminderSettings(),
-    el("div", { class: "k-btn-row" }, [signOutButton("k-btn k-btn--ghost")]),
-  ], { narrow: true });
+    el("div", { class: "k-btn-row" }, [signOutButton("btn")]),
+  ], { read: true });
   mount(view);
 }
 
@@ -650,7 +650,7 @@ export function renderKeepSecurity() {
   // 2FA is not live on the stub yet — the button reveals an honest explanation
   // rather than pretending to enable it.
   const note = el("div", { class: "twofa-note", text: "Two-factor setup unlocks once your account goes live: you'll scan a QR code with an authenticator app and enter a 6-digit code at login." });
-  const twofaBtn = el("button", { class: "k-btn", attrs: { type: "button", "aria-expanded": "false" } }, [
+  const twofaBtn = el("button", { class: "btn btn-primary", attrs: { type: "button", "aria-expanded": "false" } }, [
     el("span", { text: "Turn on 2FA" }),
     icon("arrow-right", { size: 18, class: "k-chev" }),
   ]);
@@ -692,6 +692,6 @@ export function renderKeepSecurity() {
       icon("shield", { size: 14 }),
       el("span", {}, [el("b", { text: " Questions about how your data is handled? " }), el("span", { text: `Your licensed broker (${BROKER_NAME}) can walk you through it, or see our privacy policy.` })]),
     ]),
-  ], { narrow: true });
+  ], { read: true });
   mount(view);
 }
