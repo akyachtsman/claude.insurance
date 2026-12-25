@@ -302,7 +302,9 @@ export function invalidate() { cache = null; cacheGen += 1; }
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
 export async function ensureData(user) {
-  if (cache && !cache.linksFailed) return cache;
+  // Dates are kept as days from the day they were read, so a tab left open
+  // overnight reads them again.
+  if (cache && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
   const gen = cacheGen;
   const tree = await loadTree(user);
   // ⚠️ A FILL THAT OUTLIVED ITS LOGIN IS NEVER CACHED. `invalidate()` runs on
@@ -487,6 +489,7 @@ function adaptPolicy(row) {
     number: row.number,
     status: row.status,
     autoRenew: row.auto_renew,
+    renewalDate: row.renewal_date,
     renewalInDays: daysFromToday(row.renewal_date),
     effectiveInDays: daysFromToday(row.effective_date),
     namedInsured: row.named_insured,

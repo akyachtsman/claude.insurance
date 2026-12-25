@@ -119,7 +119,7 @@ function renewalStrip({ rows, filters, chosen, choose }) {
 // The Policies list: filters, the year ahead, and the table.
 export function policyBrowser(columns, rows, params, tableOpts) {
   const now = new Date();
-  const monthOf = (r) => (renews(r.policy) ? monthKey(renewalDate(r.policy.renewalInDays, now)) : "");
+  const monthOf = (r) => (renews(r.policy) ? monthKey(renewalDate(r.policy, now)) : "");
   const filters = [...policyFilters(rows), {
     key: "month", hidden: true, test: (r, v) => monthOf(r) === v,
     options: renewalMonths(rows, now).filter((m) => m.rows.length).map((m) => [m.key, m.name]),

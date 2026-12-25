@@ -18,8 +18,12 @@ test("twelve months start with this one and carry count and premium", () => {
 });
 
 test("a renewal date is a calendar day, whatever the time now", () => {
-  assert.equal(monthKey(renewalDate(6, today)), "2026-12");
-  assert.equal(monthKey(renewalDate(7, today)), "2027-01");
+  assert.equal(monthKey(renewalDate({ renewalInDays: 6 }, today)), "2026-12");
+  assert.equal(monthKey(renewalDate({ renewalInDays: 7 }, today)), "2027-01");
+  // Read yesterday, downloaded today: the date on file, not one day later.
+  const ics = renewalsCalendar([row({ renewalInDays: 8, renewalDate: "2027-01-01" })], today);
+  assert.match(ics, /UID:p1-20270101@harborline\r\n/);
+  assert.match(ics, /DTSTART;VALUE=DATE:20270101\r\nDTEND;VALUE=DATE:20270102\r\n/);
 });
 
 test("the calendar file has one all-day event per renewal, with alerts", () => {

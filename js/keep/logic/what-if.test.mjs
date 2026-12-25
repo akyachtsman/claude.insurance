@@ -207,6 +207,17 @@ test("an exclusion for a part of the event does not refuse all of it", () => {
   assert.equal(pays("storm", [], ["Windstorm or hail exclusion"]), 0);
 });
 
+test("a deductible named for the event wins over the general one", () => {
+  const you = (id, label, endorsements = []) => {
+    const a = { type: "home", policies: [active({ line: "Home", endorsements, coverages: [{ label: "Dwelling", limit: "$500,000" }, { label: "Personal property", limit: "$250,000" }], deductibles: [["All other perils", "$1,000"], [label, "$5,000"]] })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === id), loss: 20000 }).you;
+  };
+  for (const label of ["Fire", "Fire deductible", "Fire deductible per occurrence"]) assert.equal(you("fire", label), 5000, label);
+  assert.equal(you("theft", "Theft deductible"), 5000);
+  assert.equal(you("fire", "Theft deductible"), 1000);
+  assert.equal(you("fire", "Fire deductible", ["Fire deductible waiver"]), 5000);
+});
+
 test("a percentage deductible keeps to its minimum or maximum", () => {
   const amount = (text) => {
     const a = { type: "home", policies: [active({ line: "Home", coverages: [{ label: "Dwelling", limit: "$500,000" }], deductibles: [["Wind / hail", text]] })] };

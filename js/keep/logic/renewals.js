@@ -6,9 +6,13 @@ import { annualPremium, policyKind } from "./policies.js";
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const pad = (n) => String(n).padStart(2, "0");
 
-// The calendar date `days` after `today`. Noon, so a clock change can't move it.
-export function renewalDate(days, today) {
-  return new Date(today.getFullYear(), today.getMonth(), today.getDate() + Number(days), 12);
+// The policy's renewal date, plus `later` days. The date on file wins over the count
+// of days, which goes stale on a page left open overnight. Noon, so a clock change
+// can't move it.
+export function renewalDate(policy, today, later = 0) {
+  const [y, m, d] = policy.renewalDate ? policy.renewalDate.slice(0, 10).split("-").map(Number)
+    : [today.getFullYear(), today.getMonth() + 1, today.getDate() + Number(policy.renewalInDays)];
+  return new Date(y, m - 1, d + later, 12);
 }
 export const monthKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 
@@ -24,7 +28,7 @@ export function renewalMonths(rows, today) {
   });
   for (const row of rows) {
     if (!renews(row.policy)) continue;
-    const m = months.find((x) => x.key === monthKey(renewalDate(row.policy.renewalInDays, today)));
+    const m = months.find((x) => x.key === monthKey(renewalDate(row.policy, today)));
     if (!m) continue;
     const p = annualPremium(row.policy);
     m.rows.push(row);
@@ -54,8 +58,8 @@ function fold(line) {
 export function renewalsCalendar(rows, today, leadDays = [30, 7]) {
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Harborline//The Keep//EN", "CALSCALE:GREGORIAN"];
   for (const { policy, asset, entity } of rows.filter((r) => renews(r.policy))) {
-    const on = renewalDate(policy.renewalInDays, today);
-    const next = renewalDate(Number(policy.renewalInDays) + 1, today);
+    const on = renewalDate(policy, today);
+    const next = renewalDate(policy, today, 1);
     const title = `${policy.line} renews: ${asset.name}`;
     lines.push("BEGIN:VEVENT", `UID:${policy.id}-${day(on)}@harborline`, `DTSTAMP:${stamp(today)}`,
       `DTSTART;VALUE=DATE:${day(on)}`, `DTEND;VALUE=DATE:${day(next)}`, `SUMMARY:${esc(title)}`,

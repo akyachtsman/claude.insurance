@@ -43,7 +43,7 @@ const LOST_INCOME = /^(?!.*(contingent|dependent)).*(business income|interruptio
 const WIND = /wind|hail|hurricane/i;
 // Words that only frame an event's name: "Theft exclusion endorsement" is still about
 // all theft, and "Theft of jewelry" or "Cosmetic hail exclusion" about a part of it.
-const FRAME = "a declined rejected waived all and any by coverage cover covered damage endorsement excluded excludes exclusion for from limit loss losses no not of on or peril policy sub sublimit the to waiver".split(" ");
+const FRAME = "a declined rejected waived all and any by claim coverage cover covered damage each endorsement excluded excludes exclusion for from limit loss losses no not occurrence of on or per peril policy sub sublimit the to waiver".split(" ");
 // Does a cover, deductible or endorsement name the whole event: one of `names`,
 // and nothing beside it but `also` and the words above?
 const whole = (names, also = []) => ({
@@ -130,7 +130,10 @@ function deductibleFor(policy, event, limit, loss) {
   const plain = event.plain && event.plain[0](policy) ? [event.plain[1]] : [];
   // The event's own deductible stands even when it is unclear: the general one is
   // not what applies.
-  const row = [...(event.deductible || []), ...plain].map((re) => (policy.deductibles || []).find(([label]) => re.test(label || ""))).find(Boolean);
+  // "Fire deductible" is the fire's, but a "Fire deductible waiver" endorsement is not
+  // about the cover, so the word is dropped here and not in the names above.
+  const about = (label) => String(label || "").replace(/(?!^)\bdeductible\b/gi, "");
+  const row = [...(event.deductible || []), ...plain].map((re) => (policy.deductibles || []).find(([label]) => re.test(about(label)))).find(Boolean);
   if (!row) return null;
   const text = String(row[1] == null ? "" : row[1]), dollars = firstAmount(text), pct = text.match(/([\d.]+)\s*%/);
   const least = /minimum|\bmin\b|at least|greater|higher|not less/i.test(text), most = /maximum|\bmax\b|at most|up to|lesser|lower|not more/i.test(text);

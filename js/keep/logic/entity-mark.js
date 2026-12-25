@@ -20,8 +20,8 @@ export function renewalMark(entity, today) {
   if (!policies.length) return { text: "No policies", tone: "none" };
   const lapsed = policies.filter((p) => ["exp", "ended"].includes(policyKind(p))).length;
   if (lapsed) return { text: `${lapsed} lapsed`, tone: "bad" };
-  const days = policies.filter(renews).map((p) => Number(p.renewalInDays)).sort((a, b) => a - b)[0];
-  if (days == null) return { text: "No renewal date", tone: "none" };
-  const d = renewalDate(days, today), date = `${SHORT[d.getMonth()]} ${d.getDate()}`;
-  return days <= 30 ? { text: `Renews ${date}`, tone: "warn" } : { text: `Next renewal ${date}`, tone: "ok" };
+  const next = policies.filter(renews).sort((a, b) => a.renewalInDays - b.renewalInDays)[0];
+  if (!next) return { text: "No renewal date", tone: "none" };
+  const d = renewalDate(next, today), date = `${SHORT[d.getMonth()]} ${d.getDate()}`;
+  return next.renewalInDays <= 30 ? { text: `Renews ${date}`, tone: "warn" } : { text: `Next renewal ${date}`, tone: "ok" };
 }
