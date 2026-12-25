@@ -11,7 +11,7 @@
   through one shared module (`js/keep/logic/entity-display.js` for entities; `ASSET_META`, `money`,
   `dateShort`, `formatPremium` for the rest; reference: `docs/data-model.md`). Never re-synthesize
   a label per view.
-- **Non-overlapping connectors.** `design.md` → *Diagrams & connectors* is the rule, including
+- **Non-overlapping connectors.** claude.directives `.main/design/LOOK_AND_COLOURS.md` is the rule, including
   edge labels on their own lane ([DESIGN.md](DESIGN.md)).
 - No third-party code on the render path: dependencies are vendored ([SECURITY.md](SECURITY.md)).
 

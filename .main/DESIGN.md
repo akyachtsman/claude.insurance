@@ -53,6 +53,6 @@
   names against `id="icon-…"` in `index.html`.
 
 ## Diagrams
-- The Relationships map follows `design.md` → *Diagrams & connectors* (the authority) and the native
+- The Relationships map follows claude.directives `.main/design/LOOK_AND_COLOURS.md` (the authority) and the native
   `artifact-diagramming` skill. Verify connector geometry programmatically against the served build.
 - `.k-relmap` and its ancestors keep `touch-action` including `pan-y` and `pinch-zoom`.

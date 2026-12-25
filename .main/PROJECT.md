@@ -15,6 +15,7 @@
   ([RULINGS.md](RULINGS.md)).
 - **Build:** none
 - **Branch policy:** Develop on a `claude/<name>` feature branch; PRs target `main`; squash merge.
+- **Release gate:** merge to `main` (Pages, and `functions-deploy.yml` when a function's source moves).
 - **Visibility:** the repository is **public**, and branch-source Pages also serves every
   committed file (`.main/` included) at the live URL. Nothing private goes in a commit.
 
@@ -47,19 +48,19 @@ Full map: [ARCHITECTURE.md](ARCHITECTURE.md).
   files: `.github/scripts/package.json` declares `"type": "commonjs"`, so an ESM file there must be `.mjs`.
 
 ## Opus-Start List (owner ruling, 2026-11-16)
-Per `global.md` → *Token Cost and Session Models*: every thread starts on level 1
-unless its job is on this list, and whoever starts the thread picks its model then.
-- Security audits
-- Database access rules
+This project's own level-2 list (claude.directives `.main/TOKEN_OPTIMIZATION.md` section 3): work
+that starts on level 2 here besides `investigate`, `design` and `negotiate`.
+- `security`: security audits
+- `database`: database access rules
 
-Everything else (refresh PRs, UI moves, docs, config, PR upkeep) stays on Sonnet.
+Everything else (refresh PRs, UI moves, docs, config, PR upkeep) starts on level 1.
 
 ## Accepted security residuals
 Details and revisit triggers in [SECURITY.md](SECURITY.md).
 - Anonymous lead capture: `anon` holds INSERT-only on `leads` (shape checks, no SELECT) and
   SELECT-only on `rule_settings`; a honeypot field; revisit a CAPTCHA if abused.
 - `policies.interests` (loan number) and `policies.number` are guarded by the row policy alone, no
-  column grant (`data.md` → *Secret Columns* check 3 not applied).
+  column grant (claude.directives `.main/SUPABASE_AUDIT.md`, *Secret Columns* check 3, not applied).
 - `supabase_admin`'s own default privileges in `public` still grant both client roles everything
   on tables it creates; `postgres` cannot revoke them; it owns no table in `public`.
 - One Supabase account reaches four projects through the session's Management API grant; split

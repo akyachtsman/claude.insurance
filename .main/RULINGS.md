@@ -6,7 +6,7 @@
 - **Palette** (2026-10-29). The project keeps its own colours and fonts, "Direction C" (Soft
   consumer): Quicksand display + Nunito body, blue accent `--color-accent: #2F6AF6`, soft tints,
   large radii. Token names, components, words, icons and patterns are the house's
-  (`design.md` → *Import a palette*, 1b) ([DESIGN.md](DESIGN.md)).
+  (claude.directives `.main/design/LOOK_AND_COLOURS.md`) ([DESIGN.md](DESIGN.md)).
 - **Single-project scope.** From this repo's sessions touch only the `insurance` Supabase project
   (`bdsegmjcgfmgzuxwiplj`). Never read from or write to `apfp` (`qnjrwbgxywkdfbfuzwas`) or the
   other projects the credential lists. Best enforced with `--project-ref=bdsegmjcgfmgzuxwiplj`

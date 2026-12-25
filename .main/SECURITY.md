@@ -73,11 +73,11 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - A SECURITY DEFINER function that authorizes on `auth.uid()` cannot be called with a service-role
   client: `auth.uid()` is NULL there and every predicate matches nothing.
 - Narrow a `select` when its last consumer disappears.
-- After any new table, re-run both `data.md` → *Supabase Defaults* check queries (in the footer of
+- After any new table, re-run both `.main/SUPABASE_AUDIT.md` (claude.directives) *Supabase Defaults* check queries (in the footer of
   `20261029231313_revoke_unused_table_privileges.sql`).
 
 ## Audits on record
-- **Secret columns** (`data.md` → *Secret Columns*): `policies.interests` holds a mortgagee loan
+- **Secret columns** (claude.directives `.main/SUPABASE_AUDIT.md`): `policies.interests` holds a mortgagee loan
   number (secret); `policies.number` is borderline, treated as secret. Only the owning client reads
   either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; `anon` INSERT-only, nobody
   SELECT), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). No view in

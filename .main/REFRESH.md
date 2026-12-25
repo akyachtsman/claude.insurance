@@ -1,6 +1,6 @@
 # Refresh, CI and settings — claude.insurance
 
-For `cmd refresh-repo` (owner-only, `global.md` → *Owner-Only Commands*), CI callers,
+For `cmd refresh repo` (only on the user's own ask: claude.directives `.main/COMMANDS.md`), CI callers,
 `.claude/settings.json`, and merging. Stamp: `.claude/directive-sync.json` → `upstream.sha`.
 
 ## CI
@@ -75,7 +75,6 @@ For `cmd refresh-repo` (owner-only, `global.md` → *Owner-Only Commands*), CI c
 - `allow_auto_merge` is a repo setting nothing checks; re-read it from the API (`/env-chk`).
 
 ## Upstream findings
-- Reports for claude.directives go to an issue there (`global.md` → *Projects and
-  claude.directives Talk in Issues*). `docs/upstream-findings/` is storage, not delivery; its
-  README holds the lifecycle. Quote upstream files at a named head, re-read before sending, and fix
-  every pointer when a note moves.
+- A finding about a shared file goes to the project `code.DIR` as a direct message, never an issue:
+  claude.directives `.main/PROJECT_MESSAGES.md`. Quote upstream files at a named head and re-read
+  them before sending.

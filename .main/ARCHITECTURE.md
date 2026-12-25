@@ -111,7 +111,6 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
 - `.github/scripts/` — project guards (`check-asset-manifest.js`, `check-undefined-calls.js`,
   `check-keep-back-routes.mjs`), `check-contrast.js`, `browser-ladder.js`, `package.json`, `ui-tests/`.
 - `docs/data-model.md` — the canonical label/field reference behind "one canonical label".
-- `docs/upstream-findings/` — reports for claude.directives (see its README) ([REFRESH.md](REFRESH.md)).
 - `specs/` — frozen SDD records (001, 003-help-desk), not current architecture; `specs/README.md`
   lists known divergences.
 - `DESIGN-GAPS.md` — screens not yet moved to the house style.
