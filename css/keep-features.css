@@ -1,0 +1,9 @@
+/* keep-features.css — behaviour added to the Keep after its first design: each
+   block names the feature it belongs to. Loads after keep.css. */
+
+/* ── Password setup and reset (views/access.js) ──────────────────────────── */
+.k-hint { color: var(--color-text-secondary); font: 600 14px var(--font-sans); margin: calc(-1 * var(--space-2)) 0 var(--space-2); }
+.k-check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; margin-bottom: var(--space-4); font: 600 15px var(--font-sans); cursor: pointer; }
+.k-check input { width: 20px; height: 20px; accent-color: var(--color-accent); }
+.k-sent { display: flex; gap: var(--space-3); padding: var(--space-4); background: var(--color-accent-light); border-radius: var(--radius-md); font: 600 15px/1.5 var(--font-sans); overflow-wrap: anywhere; }
+.k-sent .icon { flex: none; color: var(--color-accent); margin-top: 2px; }

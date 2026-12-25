@@ -19,7 +19,9 @@ narrower; report anything wider (superuser, a fifth project, another `app_name`)
 Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → single-project scope).
 
 ## Model
-- **Auth:** Supabase Auth, broker invite + password. RLS keys on `auth.uid()`.
+- **Auth:** Supabase Auth, broker invite + password. RLS keys on `auth.uid()`. The password form opens
+  only from an emailed link (`setupFlag` in `js/supabase.js`), never for a session alone; the reset form
+  gives one reply whether or not the account exists (a repeat within Supabase's per-address wait can still answer differently).
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
   read-only to clients (broker-written, the system of record).
 - **Keys:** the publishable key ships in the browser (RLS is the guard). The `service_role` key is
@@ -109,6 +111,7 @@ A session asks the owner for the reading and never claims the setting from this 
 | Public sign-up | off | Owner opens `https://bdsegmjcgfmgzuxwiplj.supabase.co/auth/v1/settings?apikey=<publishable key from js/supabase.js>` at each `/refresh-repo`, before any invite and before deploying `help-ask` (its daily cap assumes a bounded account count): `disable_signup: true` and `external.email: true` (also `external.anonymous_users: false`). The toggle is Authentication → Sign In / Up → User Signups → "Allow new users to sign up". Never the Email provider's "Enable email provider" switch: it disables login too. |
 | Custom SMTP | on, sender not a personal mailbox | Owner: Authentication → Emails → SMTP Settings, before any real invite. Built-in SMTP refuses non-team addresses ("Email address not authorized"). `auth_logs` can corroborate a send (`/invite` 200), not the toggle. |
 | Leaked-password protection | on | `get_advisors` (security) lists no `auth_leaked_password_protection`; only the owner can set it. |
+| Auth URL configuration | Site URL and redirect list both hold `https://akyachtsman.github.io/claude.insurance/` | Owner: Authentication → URL Configuration. Invite links open the Site URL; a reset returns to the app only when its address is listed. |
 | Auth email templates | the rewritten invite | Owner, dashboard; source `supabase/templates/invite.html`. |
 
 - A row in `auth.users` outside the three `@example.com` demo accounts shows sign-up **was**
