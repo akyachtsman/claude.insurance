@@ -5392,19 +5392,19 @@ test('S36: the public site has a visible Broker login that opens the broker logi
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 38 — Coverage review: gaps read from the policies, and asked about (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S38)
+// SCENARIO 47 — Coverage review: gaps read from the policies, and asked about (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S47)
 //
 // The `held` list below says flood is in place while its only policy has ended:
 // the hand-kept list and the policies disagree on purpose, because trusting the
 // list is the defect this page replaced.
 // ─────────────────────────────────────────────────────────────────────────────
-const S38_ASSETS = [
+const S47_ASSETS = [
   { id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', value: 900000,
     attrs: { floodZone: true }, held: ['dwelling', 'home-liability', 'home-contents', 'flood'] },
   { id: 'a2', entity_id: 'e1', type: 'auto', name: 'Blue Wagon', value: null, attrs: {}, held: [] },
 ];
-const s38Policies = () => [
+const s47Policies = () => [
   { id: 'p-ho', asset_id: 'a1', line: 'Homeowners (HO-3)', carrier: 'Acme', status: 'active', auto_renew: true,
     effective_date: dayOffset(-100), renewal_date: dayOffset(200), coverages: [
       { label: 'Dwelling', limit: '$900,000' }, { label: 'Personal property', limit: '$400,000' },
@@ -5416,11 +5416,11 @@ const s38Policies = () => [
       { label: 'Bodily injury liability', limit: '$250K / $500K' }, { label: 'Collision', limit: 'ACV' }] },
 ];
 
-test('S38: the coverage review reads the policies, and a gap becomes a request', async ({ page, renderWitness }) => {
+test('S47: the coverage review reads the policies, and a gap becomes a request', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
-  await seedKeepSession(page, 'a', { assets: S38_ASSETS, policies: s38Policies(), requests: [] });
+  await seedKeepSession(page, 'a', { assets: S47_ASSETS, policies: s47Policies(), requests: [] });
 
   // From home: the notice counts what needs doing, and the tile the gaps alone.
   await page.goto('./#/keep');
