@@ -38,6 +38,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   demo staff logins are published. Staff get no policy on `policies` (it would expose `interests`);
   they read `desk_policies`. Nor on `profiles` (it would expose reminder settings): they read
   `desk_clients`, id and name only.
+  `desk_companies` and `desk_underwriters` hold the names and contact details of real people: only the
+  brokers of that brokerage read or change them (`20261225184704_underwriter_list.sql`). Anyone can
+  change the demo brokerage's list, so no real person goes in it.
   There is still no lead-reading UI: brokers get leads via Supabase and email.
 - **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
   SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.

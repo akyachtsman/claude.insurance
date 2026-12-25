@@ -95,7 +95,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   brokerage's clients. Where the views are missing it says "not shared with the desk yet" rather than showing zeros.
 - The underwriter list is the brokerage's own (`desk_companies`, `desk_underwriters`, through
   `loadDirectory()`). `content/markets.json` is an invented sample (`sample: true` shows the banner), shown while
-  the list is empty or the tables do not exist yet. Never put a real
+  the list is empty. Never put a real
   insurer or underwriter in it: the repo is public.
 
 ## Shared modules
