@@ -11,10 +11,10 @@
 -- The stamp trigger runs on (2): updated_at moves and updated_by becomes null,
 -- because auth.uid() is null for `postgres`. A null there means "a migration".
 --
--- Apply in the same sitting as the merge that ships HELP_MODELS and
--- HELP_MODEL_CHOICES with the new id. In between nothing breaks: the function
--- treats an id it does not list as its own default (an Opus), and a broker's
--- click on the old Opus id is refused by the CHECK and reverted on screen.
+-- ✅ APPLIED 2026-12-25 through the Supabase connector (`apply_migration`) on the
+-- owner's approval of the switch, as version 20261225074749, and read back with
+-- the check in the footer. Until the function and browser code naming the new id
+-- deploy, the function treats it as its own default (an Opus).
 --
 -- INVERSE:
 --   alter table public.help_settings drop constraint help_settings_model_check;
@@ -32,7 +32,7 @@ alter table public.help_settings add constraint help_settings_model_check
 
 alter table public.help_settings alter column model set default 'claude-opus-5-6';
 
--- CHECK (read-only). Expect: claude-opus-5-6 | the three ids above | 'claude-opus-5-6'::text
+-- CHECK (read-only), run after apply and as expected: claude-opus-5-6 | the three ids above | 'claude-opus-5-6'::text
 --   select (select model from public.help_settings) as stored,
 --          (select pg_get_constraintdef(oid) from pg_constraint
 --            where conrelid = 'public.help_settings'::regclass
