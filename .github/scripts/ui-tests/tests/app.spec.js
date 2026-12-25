@@ -6091,6 +6091,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   await seedDesk(page);
   const width = page.viewportSize().width;
   const pages = { '': 0, '/pipeline': 0, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
+    '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
     '/asset/home1': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
   const problems = [];
   for (const [path, backs] of Object.entries(pages)) {
@@ -6099,7 +6100,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
     await expect(page.locator('.d-back'), `${path}: ways back`).toHaveCount(backs);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (over > 0) problems.push(`${path || '/'}: ${over}px sideways`);
-    const small = await page.evaluate(() => [...document.querySelectorAll('.d-frame button, .d-nav a, .d-back, .d-frame select, .d-frame input:not([type=checkbox])')]
+    const small = await page.evaluate(() => [...document.querySelectorAll('.d-frame button, .d-nav a, .d-back, .d-frame select, .d-frame input:not([type=checkbox]), .d-frame summary, .d-head__acts a')]
       .filter((e) => e.getClientRects().length).filter((e) => e.getBoundingClientRect().height < 43.5).map((e) => e.textContent.trim() || e.tagName));
     if (small.length) problems.push(`${path || '/'}: under 44px: ${small.join(', ')}`);
   }
@@ -6117,5 +6118,84 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
     await menu.getByRole('link', { name: 'Pipeline' }).click();
     await expect(deskH1(page)).toHaveText('Pipeline');
   }
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 48 — Outreach: who to contact, and the message written for them (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S48)
+//
+// arash, 2026-12-25: "broker needs to have a marketing campaign program to reach
+// out to all the clients, upsell, or make sure that their coverage meets the
+// minimum standard for that type of asset."
+// ─────────────────────────────────────────────────────────────────────────────
+test('S48: outreach lists who to contact and writes the message, and sends nothing', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { if (window.denyCopy) throw new Error('denied'); window.copied = t; } } });
+  });
+  const sent = await seedDesk(page);
+  await page.goto('./#/desk/outreach');
+  await expect(deskH1(page)).toHaveText('Outreach', { timeout: 15_000 });
+
+  // Each count is a filter that shows exactly that many.
+  const rows = page.locator('.table tbody tr');
+  for (const name of ['Missing cover', 'Needs fixing', 'Worth offering', 'Client already asked']) {
+    const tile = page.locator('.d-stat').filter({ hasText: name });
+    const n = Number(await tile.locator('.d-stat__n').textContent());
+    await tile.click();
+    await expect(tile).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows, name).toHaveCount(n);
+    await tile.click();
+  }
+  // The uninsured boat is one line, not one for each cover it lacks.
+  await expect(rows.filter({ hasText: 'Cruiser' })).toHaveCount(1);
+  await page.getByLabel('Client', { exact: true }).selectOption({ label: 'Avery Harlow' });
+  await expect(rows.filter({ hasText: 'Delivery van' })).toHaveCount(0);
+
+  await rows.filter({ hasText: 'Cruiser' }).getByRole('link').click();
+  await expect(deskH1(page)).toHaveText('No policy on file');
+  const message = page.getByLabel('Message', { exact: true });
+  await expect(page.getByLabel('Subject')).toHaveValue('Your Cruiser has no policy on file');
+  await expect(message).toHaveValue(/^Hello Avery,/);
+  await expect(message).not.toHaveValue(/\{/);
+  await message.fill('Hello {first_name}');
+  await expect(page.locator('.d-blanks')).toHaveText(/\{first_name\}/);
+  await message.fill('Hello Avery, call me.');
+  await expect(page.locator('.d-blanks')).toBeHidden();
+  await page.getByRole('button', { name: 'Copy message' }).click();
+  await expect(page.locator('.d-section [role="status"]')).toHaveText('Message copied.');
+  expect(await page.evaluate(() => window.copied)).toBe('Hello Avery, call me.');
+  await page.evaluate(() => { window.denyCopy = true; });
+  await page.getByRole('button', { name: 'Copy message' }).click();
+  await expect(page.locator('.d-section [role="status"]')).toHaveText(/did not allow copying/);
+
+  // Back keeps the client that was picked.
+  await page.locator('.d-back').click();
+  await expect(page.getByLabel('Client', { exact: true })).toHaveValue(KEEP_USERS.a.uid);
+
+  await page.getByRole('link', { name: 'Message library' }).click();
+  await expect(deskH1(page)).toHaveText('Message library');
+  const account = page.locator('.d-msg').filter({ hasText: 'no longer in force' });
+  await account.locator('summary').click();
+  await expect(account.locator('.d-msg__body')).toBeVisible();
+  await expect(page.locator('.d-msg__body').filter({ hasText: '{' }), 'a preview has an unfilled blank').toHaveCount(0);
+
+  await page.goto('./#/desk/outreach/standard');
+  await expect(page.locator('.table tbody tr')).toHaveCount(7, { timeout: 15_000 });
+  await page.goto('./#/desk/outreach/updates');
+  await expect(page.locator('.d-update').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.banner')).toContainText('No broker has checked this update');
+  expect(sent, 'outreach wrote to the database').toEqual([]);
+
+  // With no client records shared, it says so and the library still opens.
+  const blank = await page.context().newPage();
+  await seedDesk(blank, 'k', { shared: false });
+  await blank.goto('./#/desk/outreach');
+  await expect(blank.locator('.empty-state')).toContainText('not shared with the desk yet', { timeout: 15_000 });
+  await expect(blank.getByRole('link', { name: 'Message library' })).toBeVisible();
+  await blank.close();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

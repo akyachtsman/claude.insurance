@@ -85,12 +85,13 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 | S45 | Home and business in one visit (offline) | "Both my household and my business" asks both sets of questions under their own heading, gives one list with needs from each, and sends one lead (`domain: commercial`, `profile.domains` naming both); the liquor liability guide opens from its card | Half the answers lost, or a lead the table refuses |
 | S49 | Desk fits every screen (offline) | Every desk page: no sideways scroll, targets 44px, one back control on detail pages and none on menu pages; below 1024px the Menu button opens a list that passes `fitProblems()` | Overflow, a small target, two ways back, or an unreachable menu |
 | S47 | Coverage review (offline) | Fixture where `held` says flood is in place and its only policy has ended. Home notice "3 things to review", gaps tile 2; on `#/keep/review` flood is Missing cover, a $100,000 liability limit is Needs fixing, the car meets the standard; "How we check" toggles `aria-expanded`; no sideways scroll; "Ask my broker" prefills the form and POSTs `asset_id`, `entity_id`, `policy_id`; the row then reads "Asked" | An ended policy counts as cover, counts disagree, the request is blank or untied, or a second request is invited |
+| S48 | Outreach (offline) | Broker with two clients: each count filters to exactly that many rows; an uninsured boat is one row; the draft opens filled in, names any blank left, copies, and says so when copying is refused; Back keeps the picked client; library, standard and updates open; no write or function call is made | A count that disagrees with its rows, a `{blank}` in a message, or anything sent |
 
 ## Running the suite locally
 - Webkit and firefox run here after one `playwright install --with-deps webkit` (firefox:
   `install`); decide with `.github/scripts/browser-ladder.js`, never by listing a directory. The
   ladder grades browser startup only.
-- S5–S8, S11–S45, S47 and S49 run locally on all four projects (S5 and S6 fall back to the bundled rules).
+- S5–S8, S11–S45 and S47–S49 run locally on all four projects (S5 and S6 fall back to the bundled rules).
   S9 needs live Supabase Auth, which the sandbox browser cannot reach; S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
 - Re-check this record if the sandbox gains browser egress, the proxy changes, or the ladder stops reporting LAUNCHES.
 - "curl 200 + browser failure" proves nothing about the environment, and neither does failure

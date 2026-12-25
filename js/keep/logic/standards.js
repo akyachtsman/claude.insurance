@@ -147,7 +147,7 @@ export function reviewAsset(asset, settings, around = []) {
 
   for (const c of covers.filter((x) => x.status === "gap")) {
     const reason = WHY_NOT[c.basis] ? `${WHY_NOT[c.basis](c)} ` : "";
-    out.push(finding("missing", c.id, c.title, `${reason}${c.why}`, c.policy));
+    out.push({ ...finding("missing", c.id, c.title, `${reason}${c.why}`, c.policy), basis: c.basis });
   }
 
   // An ended policy nothing replaced, unless a missing cover already says so.
@@ -174,8 +174,9 @@ export function reviewAsset(asset, settings, around = []) {
   // Marked in place by hand, with no policy on file that shows it.
   const marked = covers.filter((c) => c.basis === "marked" && c.id !== "valuables-appraisal");
   if (marked.length) {
-    out.push(finding("fix", "no-policy", "Marked in place, but not on a policy we hold",
-      `No policy on file shows: ${marked.map((c) => c.title).join(", ")}. Ask your broker to add the policy, or to confirm the cover.`));
+    const covers = marked.map((c) => c.title).join(", ");
+    out.push({ ...finding("fix", "no-policy", "Marked in place, but not on a policy we hold",
+      `No policy on file shows: ${covers}. Ask your broker to add the policy, or to confirm the cover.`), covers });
   }
 
   for (const c of covers.filter((x) => x.status === "suggested")) out.push(finding("consider", c.id, c.title, c.why));
