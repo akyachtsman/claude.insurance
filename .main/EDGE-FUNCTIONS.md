@@ -44,6 +44,8 @@ Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `not
   from their own JWT. Callers: `js/keep/views/policies-view.js` (`requested`, as the client) and
   `approveEnhancement()` in `js/supabase.js` (`approved`, as the underwriter). There is no
   service-role caller path.
+- Its API keys resolve through `resolveSupabaseKey`, imported from `../help-ask/handler.ts`: new key
+  set first, legacy as the fallback ([HELP-DESK.md](HELP-DESK.md)). A missing key fails at boot.
 - One service-key use remains, not a table: `auth.admin.getUserById` on the `approved` path
   (`profiles` has no email). `privilege.test.mjs` pins it and fails on any `authAdmin.from(`.
 - Dedup: `public.claim_notification(uuid, text)` (SECURITY DEFINER, `search_path` pinned, EXECUTE

@@ -10,8 +10,9 @@
     `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`,
     `#/keep/policy/:id`, `#/keep/add-asset`, `#/keep/add-entity`, `#/keep/documents`,
     `#/keep/insurance` (all policies), `#/keep/requests` (My requests), `#/keep/request/:id` (and
-    bare `#/keep/request`, the general enhancement form), `#/keep/assets` (all assets),
-    `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/account`, `#/keep/security`.
+    bare `#/keep/request`, the general enhancement form; `?asset=<id>&cover=<finding id>` prefills it
+    from the Coverage review), `#/keep/assets` (all assets),
+    `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/review` (Coverage review), `#/keep/updates` (insurance updates), `#/keep/account`, `#/keep/security`.
   - `#/keep/login/broker` is the same sign-in with the broker card; `profiles.role`, not the page used,
     decides what opens. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
     route goes through the route guard, which sends an unauthenticated visitor to login.
@@ -44,10 +45,15 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
   - `shell.js` — shared chrome: app frame, header menus, search, back-nav, doc download,
     formatters, `KEEP_NAV`, `originRoute()`, `BACK_ELIGIBLE`.
   - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.
+  - `outreach-view.js` — Coverage review, insurance updates, and the home page's notice of both
+    (clients only).
   - `access.js` — password reset by email and "Choose your password"; both render before the guard.
     `supabase.js` takes an emailed link's tokens out of the hash before `main.js` runs and signs in with them.
 - `js/keep/logic/` (pure, unit-tested, no DOM): `analysis` (asset → coverage analysis, reuses
-  `rules.js`), `depreciation` (per-asset-type straight-line ACV to a per-type salvage floor;
+  `rules.js`; an in-force policy proves a cover, `assets.held` only fills in where the policies are
+  silent, and pass `entityPolicies(entity)` so an umbrella filed elsewhere counts), `standards` (the
+  minimum standard, limits and dates included; broker overrides in
+  `rule_settings.settings.standards`), `briefings` (which updates concern a client), `depreciation` (per-asset-type straight-line ACV to a per-type salvage floor;
   property/land/valuables do not depreciate; shown as an Assets-table column and a "Value &
   depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
   `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
@@ -75,7 +81,9 @@ demo account. Styles: `css/keep.css` (`k-` prefixed).
 ## Content
 - `content/coverage.json` (hub topics), `questionnaire.json` (branched schema + glossary),
   `rule-defaults.json` (seed thresholds mirroring `rule_settings`).
-- `content/help-guide.json` — the Help desk's 15-topic corpus, read by both halves: the browser
+- `content/briefings.json` — the insurance updates; a new issue is a new entry in `issues`, and every
+  item needs a source.
+- `content/help-guide.json` — the Help desk's 17-topic corpus, read by both halves: the browser
   (suggestion chips, credited-source titles) and `help-ask` (the prompt, fetched from the served
   Pages copy at `${APP_URL}/content/help-guide.json`). Every topic's `route` must resolve to a real
   `case` in `dispatchKeep`.

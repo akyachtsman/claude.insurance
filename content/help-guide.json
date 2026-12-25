@@ -81,6 +81,22 @@
       "ask": "How do I look at one policy?"
     },
     {
+      "id": "review",
+      "title": "Coverage review",
+      "route": "#/keep/review",
+      "nav": "The Keep \u2192 account menu \u2192 Coverage review",
+      "body": "Each of your assets checked against the minimum cover it should carry, using the policies on file. It lists missing cover, policies that have ended or end soon, limits that are too low, and optional cover worth considering. Each one has an Ask my broker button that starts a request for you.",
+      "ask": "Where can I see gaps in my coverage?"
+    },
+    {
+      "id": "updates",
+      "title": "Insurance updates",
+      "route": "#/keep/updates",
+      "nav": "The Keep \u2192 account menu \u2192 Insurance updates",
+      "body": "Short, dated notes on what is changing in insurance, chosen for the kinds of asset you hold, each with what you can do and where it came from.",
+      "ask": "Where can I read insurance news?"
+    },
+    {
       "id": "requests",
       "title": "Your requests",
       "route": "#/keep/requests",

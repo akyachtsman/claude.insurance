@@ -8,9 +8,10 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
 import { policyKind, reminderInfo, formatPremium, statusText } from "../logic/policies.js";
+import { requestFor, reviewEntities } from "../logic/standards.js";
 import { validateRequest, statusDisplay, defaultSubject, stageInfo, nextStage } from "../logic/requests.js";
-import { findPolicy, getUser, getPrefs, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement, approveEnhancement, advanceRequest } from "../../supabase.js";
-import { crumbs, page, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError } from "./shell.js";
+import { fetchRules, findAsset, findPolicy, getEntities, getUser, getPrefs, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement, approveEnhancement, advanceRequest } from "../../supabase.js";
+import { crumbs, cic, page, renderGuard, backLink, dateFromDays, expiryBadge, docItem, activeSchedule, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError } from "./shell.js";
 
 export function renderKeepPolicy(params, id) {
   const found = findPolicy(id);
@@ -113,16 +114,30 @@ export function renderKeepPolicy(params, id) {
 
 // Request a policy enhancement. Optional policyId pre-fills the context from a
 // specific policy (the "Modify" button on a policy page); without it, it's a
-// general request (e.g. from the home smart prompt).
-export function renderKeepRequest(policyId) {
+// general request (e.g. from the home smart prompt). `?asset=<id>` starts it from
+// an asset, and `&cover=<finding id>` writes the words from that asset's
+// coverage review; ids that match nothing give the plain form.
+export async function renderKeepRequest(policyId, params) {
   const found = policyId ? findPolicy(policyId) : null;
+  const about = !found && params && params.get("asset") ? findAsset(params.get("asset")) : null;
+  let draft = null;
+  if (about) {
+    const current = renderGuard();
+    const settings = await fetchRules();
+    if (!current()) return;
+    const item = reviewEntities(getEntities(), settings).items.find((i) => i.asset.id === about.asset.id);
+    draft = item ? requestFor(item, params.get("cover")) : null;
+  }
   const ctx = found
     ? { policyId: found.policy.id, assetId: found.asset.id, entityId: found.entity.id,
         label: `${found.policy.line} · ${found.asset.name}`, line: found.policy.line }
+    : about
+    ? { policyId: draft ? draft.policyId : null, assetId: about.asset.id, entityId: about.entity ? about.entity.id : null, label: draft ? draft.context : about.asset.name, line: "" }
     : { policyId: null, assetId: null, entityId: null, label: "", line: "" };
 
-  const subjectInput = el("input", { attrs: { type: "text", value: defaultSubject(ctx.line), maxlength: "200" } });
+  const subjectInput = el("input", { attrs: { type: "text", value: draft ? draft.subject : defaultSubject(ctx.line), maxlength: "200" } });
   const messageInput = el("textarea", { attrs: { rows: "5", placeholder: "Describe the change you'd like — e.g. raise liability to $500K, add flood coverage, schedule a new appraisal…", maxlength: "4000" } });
+  if (draft) messageInput.value = draft.message;
   const error = formError();
   const submit = el("button", { class: "k-btn k-btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
 
@@ -153,6 +168,12 @@ export function renderKeepRequest(policyId) {
         el("div", { class: "k-reqctx__t", text: found.policy.line }),
         el("div", { class: "k-reqctx__s", text: `${found.asset.name}${found.policy.carrier ? ` · ${found.policy.carrier}` : ""}` }),
       ]),
+    ]) : about ? el("div", { class: "k-reqctx" }, [
+      cic(about.asset),
+      el("div", {}, [
+        el("div", { class: "k-reqctx__t", text: about.asset.name }),
+        el("div", { class: "k-reqctx__s", text: about.entity ? about.entity.name : "" }),
+      ]),
     ]) : null,
     field("Subject", subjectInput),
     field("What would you like to change?", messageInput),
@@ -161,13 +182,16 @@ export function renderKeepRequest(policyId) {
   ]);
   form.addEventListener("submit", (e) => { e.preventDefault(); create(); });
 
-  mount(page("requests", [backLink(found ? `#/keep/policy/${found.policy.id}` : "#/keep", found ? found.policy.line : "home"), form], { narrow: true }));
+  mount(page("requests", [found ? backLink(`#/keep/policy/${found.policy.id}`, found.policy.line)
+    : about ? backLink(`#/keep/asset/${about.asset.id}`, about.asset.name) : backLink("#/keep", "home"), form], { narrow: true }));
 }
 
 // The client's enhancement requests, newest first, with live status. Brokers
 // additionally see an Approve control on pending requests.
 export async function renderKeepRequests() {
+  const current = renderGuard();
   const requests = await loadEnhancementRequests();
+  if (!current()) return;
   const role = (getUser() && getUser().role) || "client";
   const isStaff = role === "broker" || role === "underwriter";
 
