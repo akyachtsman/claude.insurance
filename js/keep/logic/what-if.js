@@ -189,6 +189,29 @@ export function lossRange(asset, event) {
   return { step, start: round(start), max: round(max) };
 }
 
+// What an umbrella policy may call the thing each kind of asset can be sued over.
+const SUED_OVER = {
+  home: /home|premises|residen|rental/i, auto: /^(?!.*motorist).*(auto|vehicle|motor)/i, "commercial-auto": /^(?!.*motorist).*(auto|vehicle|motor)/i,
+  watercraft: /watercraft|boat|vessel|marine/i, business: /general|premises|business/i, "commercial-space": /general|premises|business/i,
+};
+const isCommercial = (type) => /^(business|commercial)/.test(type);
+
+// An umbrella is for the household or for the business, and it may turn down one
+// kind of asset in a row or an endorsement while covering the rest.
+function umbrellaReaches(policy, asset) {
+  if (isCommercial(asset.type) ? /personal/i.test(policy.line) : /commercial|business/i.test(policy.line)) return false;
+  const kind = SUED_OVER[asset.type];
+  const rows = (policy.coverages || []).filter((c) => kind.test(c.label || ""));
+  if (rows.length) return rows.some(carried);
+  return !(policy.endorsements || []).some((e) => typeof e === "string" && kind.test(e) && TAKES_AWAY.test(e));
+}
+
+// The umbrella's own limit, not the part of each loss it leaves to the client.
+function umbrellaLimit(policy) {
+  const rows = (policy.coverages || []).filter((c) => !/retention|retained|deductible|motorist/i.test(c.label || ""));
+  return firstAmount((rows.find((c) => firstAmount(c.limit)) || {}).limit);
+}
+
 // → { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note }
 // `you` is null when a policy or an umbrella responds, or may, but what it pays isn't an
 // amount on file; `pays` or `umbrellaPays` is null too, for the one that isn't known.
@@ -232,8 +255,10 @@ export function whatIf({ asset, entity, event, loss }) {
   const pays = event.statutory ? after : Math.min(after, limit);
   let you = loss - pays, umbrellaPays = 0, umbrella = null;
   if (event.liability && you > 0) {
-    const top = (p) => firstAmount(((p.coverages || []).find((c) => firstAmount(c.limit)) || {}).limit);
-    const umbrellas = (entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).filter((p) => isLine("umbrella")(p) && inForce(p));
+    const all = (entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).filter((p) => isLine("umbrella")(p) && inForce(p));
+    const umbrellas = all.filter((p) => umbrellaReaches(p, asset));
+    if (all.length && !umbrellas.length) note = "Your umbrella policy is not counted: what is on file says it doesn't cover this.";
+    const top = umbrellaLimit;
     umbrella = umbrellas.find((p) => top(p) != null) || umbrellas[0] || null;
     if (umbrella && top(umbrella) == null) {
       const usd = (n) => `$${n.toLocaleString("en-US")}`;

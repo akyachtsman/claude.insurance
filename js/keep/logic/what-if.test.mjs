@@ -247,3 +247,19 @@ test("a row that only shares a word with the cover is not used for it", () => {
   assert.equal(pays("business", "fire", 200000, "Business owners policy", [["Building", "$500,000"], ["Fire damage", "Not covered"]]), 200000);
   assert.equal(pays("business", "fire", 200000, "General liability", [["Bodily injury and property damage", "$1,000,000"]]), null);
 });
+
+test("an umbrella pays only for what it covers", () => {
+  const boat = (line, coverages, endorsements = []) => {
+    const a = { type: "watercraft", policies: [active({ line: "Watercraft", coverages: [{ label: "Watercraft liability", limit: "$300,000" }] }),
+      active({ id: "u", line, endorsements, coverages: coverages.map(([label, limit]) => ({ label, limit })) })] };
+    return whatIf({ asset: a, entity: { assets: [a] }, event: eventsFor(a).find((e) => e.id === "injury"), loss: 750000 });
+  };
+  const limit = ["Personal liability", "$1,000,000"];
+  assert.equal(boat("Personal umbrella", [limit]).you, 0);
+  const refused = boat("Personal umbrella", [limit, ["Watercraft liability", "Not covered"]]);
+  assert.deepEqual([refused.umbrellaPays, refused.you], [0, 450000]);
+  assert.match(refused.note, /umbrella policy is not counted/);
+  assert.equal(boat("Personal umbrella", [limit], ["Watercraft exclusion"]).you, 450000);
+  assert.equal(boat("Commercial umbrella", [limit]).you, 450000);
+  assert.equal(boat("Personal umbrella", [["Self-insured retention", "$10,000"], limit]).you, 0);
+});
