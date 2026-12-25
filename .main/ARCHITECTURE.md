@@ -17,7 +17,7 @@
     decides what opens. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
     route goes through the route guard, which sends an unauthenticated visitor to login.
   - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/underwriters`,
-    `/underwriter/:id`, `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
+    `/underwriter/:id` (`/edit`, and `/underwriter/new`), `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
     `/outreach` (with `/draft?asset=&about=`, `/messages`, `/standard`, `/updates`), `/settings`. `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
     `#/desk`; `mayOpen` (`js/desk/views/shell.js`) holds which pages each staff role has.
   - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` / `body.in-desk` to swap site chrome.
@@ -76,15 +76,18 @@ The staff portal: its own frame, menu and pages, sharing no screen with the Keep
 components (`styles/components.css`, `window.House`); `css/desk.css` only places them (`d-` prefixed).
 - `js/desk/views/`: `shell.js` (frame, `DESK_NAV`, `mayOpen`, one back control, remembered filters, table and
   field helpers), `coverage.js` (board, asset file, clients), `pipeline.js`, `underwriters.js` (list, profile,
-  market finder), `outreach.js` (who to contact, the draft, message library, minimum standard,
+  market finder), `underwriter-form.js` (add, change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates; it copies text and sends nothing), `settings.js` (profile, Help desk model tier).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons),
+  `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
   message and lists the blanks left).
 - The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS. Staff can read no
   client records yet, so it says "not shared with the desk yet" rather than showing zeros.
-- `content/markets.json` is an invented sample list (`sample: true` shows the banner). Never put a real
+- The underwriter list is the brokerage's own (`desk_companies`, `desk_underwriters`, through
+  `loadDirectory()`). `content/markets.json` is an invented sample (`sample: true` shows the banner), shown while
+  the list is empty or the tables do not exist yet. Never put a real
   insurer or underwriter in it: the repo is public.
 
 ## Shared modules

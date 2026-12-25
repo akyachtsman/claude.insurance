@@ -22,6 +22,7 @@ import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
 import { renderPipeline } from "./desk/views/pipeline.js";
 import { renderUnderwriters, renderUnderwriter, renderFinder } from "./desk/views/underwriters.js";
+import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
 import { renderSettings } from "./desk/views/settings.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
@@ -212,13 +213,13 @@ async function dispatchKeep(rest, params, gen) {
 }
 
 // The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,
-// /underwriters, /underwriter/:id, /finder, /clients, /client/:id,
+// /underwriters, /underwriter/:id, /underwriter/new, /underwriter/:id/edit, /finder, /clients, /client/:id,
 // /outreach (with /draft, /messages, /standard, /updates), /settings. Same guard
 // as the Keep, then the role: a client goes to the Keep,
 // and a route this role does not have goes to where the role starts. This picks
 // screens; the row policies decide what any of them can read.
 async function dispatchDesk(rest, params, gen) {
-  const [sub, id] = rest;
+  const [sub, id, act] = rest;
   const session = await getSession();
   if (gen !== dispatchGen) return;
   if (!session) {
@@ -239,7 +240,7 @@ async function dispatchDesk(rest, params, gen) {
     case "asset": return renderAssetFile(id, alive);
     case "pipeline": return renderPipeline(alive);
     case "underwriters": return renderUnderwriters(alive);
-    case "underwriter": return renderUnderwriter(id, alive);
+    case "underwriter": return id === "new" ? renderUnderwriterForm(null, alive) : act === "edit" ? renderUnderwriterForm(id, alive) : renderUnderwriter(id, alive);
     case "finder": return renderFinder(params, alive);
     case "clients": return renderClients(alive);
     case "client": return renderClient(id, alive);
