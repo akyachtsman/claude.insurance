@@ -1,7 +1,12 @@
 -- Broker desk access: let a brokerage's staff read their own clients' records,
 -- and stop every other staff account from reading any.
 --
--- NOT APPLIED. Needs the owner's approval of these exact statements.
+-- APPLIED 2026-12-25 on the owner's explicit approval, as version 20261225184155.
+-- Every statement as below; part of this header and the footer were left out of the
+-- call. Probed live as client, broker, underwriter, an account with no profile and
+-- anon, and rolled back: every result as the footer lists, get_advisors unchanged.
+--
+-- `er_broker_update` was replaced the same day by 20261225184249_request_conversations.
 --
 -- Access goes by BROKERAGE, never by role alone. The public repository and
 -- .main/TESTING.md publish a working broker login, so a rule that says "any
@@ -156,7 +161,7 @@ where u.id = p.id and u.email in ('user@example.com', 'broker@example.com', 'und
 
 commit;
 
--- ── After applying ───────────────────────────────────────────────────────────
+-- ── The checks that were run ───────────────────────────────────────────────────────────
 -- As `postgres`, inside begin; … rollback; with `set local role authenticated`
 -- and request.jwt.claims set to each demo account in turn:
 --   broker       public.policies 0 rows; public.desk_policies = the demo client's

@@ -1,8 +1,10 @@
 -- The brokerage's own underwriter list, kept by its brokers in the Broker desk.
 --
--- NOT APPLIED. Needs the owner's approval of these exact statements. Apply after
--- 20261225100000_broker_desk_access.sql, which creates public.brokerages and the
--- `private` schema.
+-- APPLIED 2026-12-25 on the owner's explicit approval, as version 20261225184704.
+-- Every statement as below; part of this header and the footer were left out of the
+-- call. Probed live as client, broker, underwriter, an account with no profile and
+-- anon, and rolled back: only the broker reads or changes the list, never another
+-- brokerage's. get_advisors unchanged. Builds on 20261225184155_broker_desk_access.
 --
 -- What it does:
 --   1. public.desk_companies: insurers, managing general agents and wholesalers,
@@ -104,7 +106,7 @@ create policy "desk underwriters own brokerage" on public.desk_underwriters for 
 
 commit;
 
--- ── After applying ───────────────────────────────────────────────────────────
+-- ── The checks that were run ───────────────────────────────────────────────────────────
 -- As `postgres`, inside begin; … rollback; with `set local role authenticated`
 -- and request.jwt.claims set to each demo account in turn:
 --   broker                  adds a company and an underwriter, changes and removes them

@@ -64,7 +64,7 @@ test("a saved entry works in the finder, also when its size range and answer tim
 });
 
 test("the database accepts exactly the choices the form offers", () => {
-  const sql = ["proposed", "migrations"].map((d) => { try { return readFileSync(new URL(`../../../supabase/${d}/20261225130000_underwriter_list.sql`, import.meta.url), "utf8"); } catch { return ""; } }).join("");
+  const sql = readFileSync(new URL("../../../supabase/migrations/20261225184704_underwriter_list.sql", import.meta.url), "utf8");
   const listed = (col) => sql.match(new RegExp(`check \\(${col} in \\(([^)]*)\\)`))[1].split(",").map((s) => s.trim().replace(/'/g, "")).sort();
   assert.deepEqual(listed("kind"), Object.keys(COMPANY_KINDS).sort());
   assert.deepEqual(listed("market"), Object.keys(MARKET_NAMES).sort());
