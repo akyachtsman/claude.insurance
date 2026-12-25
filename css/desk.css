@@ -1,0 +1,118 @@
+/* desk.css — the Broker desk's frame and layout. Every control, card, table,
+   pill and field on the desk is a house component (styles/components.css); this
+   sheet only places them. The dark side menu is what tells a broker at a glance
+   that they are not in the client portal. */
+body.in-desk .site-header,
+body.in-desk .site-footer { display: none; }
+
+.d-frame { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; }
+.d-side {
+  background: var(--color-text-primary); color: var(--color-surface);
+  display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-6) var(--space-4);
+  position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto;
+}
+.d-brand { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); color: inherit; text-decoration: none; }
+.d-brand:hover { color: inherit; }
+.d-brand b, .d-brand b + span { display: block; line-height: 1.25; }
+.d-brand b { font: 700 var(--font-lg) var(--font-display); }
+.d-brand b + span { font-size: var(--font-sm); }
+.d-nav { display: flex; flex-direction: column; gap: var(--space-2); }
+.d-nav__link {
+  display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); padding: 0 var(--space-3);
+  border-radius: var(--radius-sm); color: var(--color-surface); font-weight: 600; text-decoration: none;
+}
+.d-nav__link:hover { color: var(--color-surface); text-decoration: underline; }
+.d-nav__link[aria-current="page"] { background: var(--color-surface); color: var(--color-text-primary); }
+.d-side a:focus-visible, .d-side button:focus-visible, .d-top .d-brand:focus-visible { outline: 3px solid var(--color-surface); outline-offset: 2px; }
+.d-who { margin-top: auto; display: flex; flex-direction: column; font-size: var(--font-sm); }
+.d-who__out {
+  align-self: flex-start; min-height: var(--size-target-min); padding: 0; border: 0; background: none; cursor: pointer;
+  color: inherit; font: 600 var(--font-sm) var(--font-sans); text-decoration: underline;
+}
+/* The sprite's strokes do not reach through <use>, so the desk's icons say it. */
+.d-frame .icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+.d-top { display: none; }
+@media (max-width: 1023px) {
+  .d-frame { display: block; }
+  .d-side { display: none; }
+  .d-top {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+    background: var(--color-text-primary); color: var(--color-surface);
+    padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-4), env(safe-area-inset-left, 0px));
+  }
+}
+.d-menuitem { text-decoration: none; }
+.d-menuitem[aria-current="page"] { background: var(--color-info-bg); color: var(--color-info); }
+
+.d-main { min-width: 0; }
+.d-page { display: flex; flex-direction: column; gap: var(--space-4); max-width: 1320px; margin: 0; }
+.d-back { align-self: flex-start; }
+.d-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.d-head h1 { margin-bottom: var(--space-1); }
+.d-sub { color: var(--color-text-secondary); }
+.d-lead { font-size: var(--font-lg); max-width: var(--maxw-content); }
+.d-banner { border-radius: var(--radius-md); }
+.d-h2 { margin-top: var(--space-4); }
+
+/* Filters: the label sits over its dropdown, level with the search box. */
+.d-toolbar { align-items: flex-end; }
+
+@media (max-width: 620px) { .d-toolbar .field, .d-toolbar .field .input { width: 100%; } }
+
+/* A table keeps readable columns and scrolls inside its own frame. */
+.d-frame .table .pill { white-space: nowrap; }
+.d-frame .table th, .d-frame .table td { min-width: 112px; }
+.d-frame .table th:first-child, .d-frame .table td:first-child { min-width: 136px; }
+
+/* Counts, which on the coverage board are also its filters. */
+.d-stats { display: grid; gap: var(--space-4); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.card.d-stat { padding: var(--space-4); text-decoration: none; }
+.d-stat > * { display: block; }
+.d-stat__n { font: 700 var(--font-2xl) var(--font-display); }
+.d-stat .card-title { font-size: var(--font-base); }
+.d-stat[aria-pressed="true"] { background: var(--color-info-bg); box-shadow: inset 0 0 0 2px var(--color-info); }
+@media (max-width: 1199px) { .d-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.grid.d-two { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+@media (max-width: 899px) { .grid.d-two { grid-template-columns: minmax(0, 1fr); } }
+.d-section h2 { margin-bottom: var(--space-2); }
+.d-section h3 { margin: var(--space-4) 0 var(--space-1); font-size: var(--font-base); }
+.d-section .pill + p { margin-top: var(--space-2); }
+.d-facts { max-width: 720px; margin: var(--space-2) 0 0; display: grid; gap: var(--space-2); }
+.d-facts > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
+.d-facts dt { color: var(--color-text-secondary); font-size: var(--font-sm); }
+.d-facts dd { margin: 0; }
+.d-bullets { margin: 0; padding-left: var(--space-5); }
+.d-list { list-style: none; margin: 0; padding: 0; }
+.d-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--color-border); }
+.d-list li:last-child { border-bottom: 0; }
+.d-list .card-sub { display: block; }
+.d-list .pill { flex: none; }
+
+/* Pipeline: one column a stage, stacked on a phone. */
+.d-board { display: grid; gap: var(--space-4); grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+@media (max-width: 899px) { .d-board { grid-template-columns: minmax(0, 1fr); } }
+.d-col { display: flex; flex-direction: column; gap: var(--space-3); background: var(--color-neutral-bg); border-radius: var(--radius-lg); padding: var(--space-4); min-width: 0; }
+.d-col__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.d-col__head h2 { margin: 0; font-size: var(--font-lg); }
+.d-col__none { color: var(--color-text-secondary); }
+.card.d-req { padding: var(--space-4); }
+.d-req h3 { margin-bottom: var(--space-1); }
+.d-req__msg { margin: var(--space-2) 0; }
+.d-req__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+
+/* Market finder: the questions beside the answers. */
+.d-finder { display: grid; gap: var(--space-6); grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); align-items: start; }
+@media (max-width: 899px) { .d-finder { grid-template-columns: minmax(0, 1fr); } }
+.d-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.d-traits { border: 0; margin: 0; padding: 0; min-width: 0; }
+.d-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
+.d-matches { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-3); }
+.card.d-match { padding: var(--space-4); }
+.d-match__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); font-weight: 600; }
+.d-why { margin: var(--space-2) 0 0; padding-left: var(--space-5); font-size: var(--font-sm); }
+.d-ruled { margin-top: var(--space-4); }
+.d-ruled summary { min-height: var(--size-target-min); display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--color-accent-hover); }
+.d-ruled summary:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.k-tier.d-tier { margin-bottom: 0; }

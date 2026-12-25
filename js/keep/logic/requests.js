@@ -41,20 +41,6 @@ export function isPending(status) {
   return status !== "approved" && status !== "declined";
 }
 
-// The next stage in the lifecycle, or null once there is none.
-//
-// NOT a role guard, despite the name. nextStage("underwriting") returns
-// "approved" — the underwriting -> approved decision CLAUDE.md assigns to the
-// UNDERWRITER, not the broker. An earlier version of this comment said "null
-// at/after underwriting", which would have let a caller trust this function
-// alone for authorization. Callers must gate on role themselves, as
-// policies-view.js does.
-export function nextStage(status) {
-  const i = REQUEST_STAGES.findIndex((s) => s.key === status);
-  if (i < 0 || i >= REQUEST_STAGES.length - 1) return null; // unknown, or already approved
-  return REQUEST_STAGES[i + 1].key;
-}
-
 // Status → pill treatment for the requests list.
 const STATUS = {
   requested:     { label: "Submitted", cls: "k-pill--rec", icon: "spark" },
