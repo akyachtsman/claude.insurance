@@ -890,7 +890,7 @@ export const updateEntity = (id, patch) => changed(supabase.from("entities").upd
 
 // A policy is the broker's record and would be deleted with its asset, so the
 // live table is asked first: the page may have been open since before one was added.
-// supabase/proposed/20261225140000_keep_assets_with_policies.sql closes the moment
+// supabase/migrations/20261226222317_keep_assets_with_policies.sql closes the moment
 // between that answer and the delete.
 async function hasPolicies(query) {
   const { data, error } = await query.limit(1);

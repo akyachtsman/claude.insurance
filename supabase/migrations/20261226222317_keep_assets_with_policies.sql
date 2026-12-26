@@ -1,4 +1,5 @@
--- A client cannot delete an asset that has a policy. NOT APPLIED: needs the owner's approval.
+-- A client cannot delete an asset that has a policy. APPLIED 2026-12-26
+-- as version 20261226222317, with the owner's approval.
 --
 -- `policies.asset_id` cascades, so deleting an asset deletes the broker's policy
 -- with it. The Keep asks "are there policies?" first and refuses, but a policy added
