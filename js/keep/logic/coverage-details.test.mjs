@@ -130,6 +130,21 @@ test("a deductible does not outweigh an exclusion on the same policy", () => {
   assert.deepEqual(r.other[0].text, ["Collision deductible: $500"]);
 });
 
+test("an exclusion in force outranks a policy that has ended, and both are shown", () => {
+  const no = live("Homeowners (HO-3)", { id: "now", coverages: [cover("Water backup", "Excluded"), cover("Flood", "Excluded")] });
+  const was = live("Homeowners (HO-3)", { id: "was", renewalInDays: -90, coverages: [cover("Water backup", "$10,000")] });
+  const row = list("home", "FL", [was, no]).row("home.water_backup");
+  assert.deepEqual([said(row), row.from.map((f) => f.policy.id)], [["denied", ""], ["now", "was"]]);
+  const flood = live("Flood (NFIP)", { status: null, coverages: [cover("Building", "$250,000")] });
+  assert.deepEqual(said(list("home", "FL", [no, flood]).row("home.flood")), ["unclear", "$250,000"]);
+});
+
+test("an amount of nothing is not covered, as a coverage or an endorsement", () => {
+  const r = list("home", "FL", [live("Homeowners (HO-3)", { coverages: [cover("Mold", "$0"), cover("Inflation guard", "0%")], endorsements: ["Water backup $0", "Ordinance or law 0%", "Loss assessment $1,000"] })]);
+  for (const key of ["home.mold", "home.inflation_guard", "home.water_backup", "home.ordinance_law"]) assert.equal(r.row(key).status, "denied", key);
+  assert.deepEqual(said(r.row("home.loss_assessment")), ["carried", "$1,000"]);
+});
+
 test("ended, not started and unconfirmed policies are not carried", () => {
   const flood = (over) => list("home", "FL", [live("Flood (NFIP)", { coverages: [cover("Building", "$250,000")], ...over })]);
   assert.equal(flood({ renewalInDays: -40 }).row("home.flood").status, "ended");

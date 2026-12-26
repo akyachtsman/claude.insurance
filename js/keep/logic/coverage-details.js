@@ -100,14 +100,20 @@ const isAmount = (text) => /\d/.test(text || "") || /^\s*none\s*$/i.test(text ||
 const NO_DEDUCTIBLE = /^\s*(?:\$?0+(?:\.0+)?|none)\s*$/i;
 const asDeductible = (text) => (NO_DEDUCTIBLE.test(text) ? "No deductible" : /deductible/i.test(text) ? text : `${text} deductible`);
 
+// An amount of nothing is no cover, however it is typed.
+const isNothing = (text) => NOT_COVERED.test(text) || /^\s*0+(?:\.0+)?\s?%\s*$/.test(text);
+
 // Every line typed on a policy, each a coverage, an endorsement or a deductible.
 function linesOf(policy) {
   return [
     ...(policy.coverages || []).filter(Boolean).map((c) => {
       const limit = String(c.limit || "").trim();
-      return { from: "coverage", label: normal(c.label), value: limit, denied: NOT_COVERED.test(limit), text: [c.label, limit].filter(Boolean).join(": ") };
+      return { from: "coverage", label: normal(c.label), value: limit, denied: isNothing(limit), text: [c.label, limit].filter(Boolean).join(": ") };
     }),
-    ...(policy.endorsements || []).filter((e) => typeof e === "string").map((e) => ({ from: "endorsement", ...readEndorsement(e), text: e })),
+    ...(policy.endorsements || []).filter((e) => typeof e === "string").map((e) => {
+      const read = readEndorsement(e);
+      return { from: "endorsement", ...read, denied: read.value !== "" && isNothing(read.value), text: e };
+    }),
     ...(policy.deductibles || []).filter(Array.isArray).map(([label, amount]) => ({
       from: "deductible", label: normal(String(label || "").replace(/(.)\s+deductible\s*$/i, "$1")), value: String(amount || "").trim(),
       text: `${label}${/deductible/i.test(label) ? "" : " deductible"}: ${amount}`,
@@ -142,8 +148,10 @@ function readPolicy(def, policy, lines, groups) {
   return { policy, carries: true, value, used };
 }
 
-// Best first. Only a policy in force can say that a cover is absent.
-const ORDER = ["carried", "pending", "unclear", "ended", "denied"];
+// Best first. Only a policy in force can say that a cover is absent, and that says
+// more than a policy that has ended. One that may be running, or is about to, comes
+// first: a home policy that leaves flood out says nothing about a flood policy.
+const ORDER = ["carried", "pending", "unclear", "denied", "ended"];
 function statusOf({ policy, carries }) {
   if (inForce(policy)) return carries ? "carried" : "denied";
   if (!carries) return null;
@@ -154,10 +162,12 @@ function readRow(def, entry, read) {
   const said = read.map((r) => ({ ...r, says: readPolicy(def, r.policy, r.lines, r.groups) })).filter((r) => r.says)
     .map((r) => ({ ...r.says, status: statusOf(r.says) })).filter((r) => r.status);
   const status = ORDER.find((s) => said.some((r) => r.status === s)) || "none";
-  const from = said.filter((r) => r.status === status);
+  const best = said.filter((r) => r.status === status);
+  // Where the cover is not in place, every policy that speaks of it is shown.
+  const from = status === "carried" ? best : [...best, ...said.filter((r) => r.status !== status)];
   return {
     key: def.key, name: def.name, pays: def.pays, note: entry.note || "", source: entry.source || null, status,
-    value: [...new Set(from.map((r) => r.value).filter(Boolean))].join(" and "),
+    value: [...new Set(best.map((r) => r.value).filter(Boolean))].join(" and "),
     from: from.map((r) => ({ policy: r.policy, text: r.used.map((l) => l.text) })),
     used: said.flatMap((r) => r.used),
   };
