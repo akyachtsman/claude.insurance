@@ -138,7 +138,7 @@ export function withRecorded(policy, defs) {
     // "Windstorm on a separate policy" says nothing of the wind cover in the home's own.
     if (own && def.ownOnlyDenies) continue;
     const entry = policy.terms[def.key], main = !own && def.value !== "deductible" && groups.includes(def.policy);
-    let known = labelsFor(def, groups);
+    let known = [...labelsFor(def, groups), ...(own ? def.sharedLabels || [] : [])].map(normal);
     // Building and contents are apart on a separate policy: the value is its main one.
     if (main && entry && entry.has) {
       const contents = CONTENTS.includes(known.find((k) => rows.some((r) => r.c && r.label === k)));
@@ -159,7 +159,10 @@ export function withRecorded(policy, defs) {
     const limit = !has ? "Not covered" : def.value === "deductible" || !value ? "Included" : value;
     // There the row keeps its name too: the flood check looks for the building's limit.
     const label = !main ? named(def) : has && best ? about.find((r) => r.label === best).c.label : def.policy === "umbrella" ? "Umbrella liability" : "Building";
-    (about.length ? about[0].before : after).push({ label, limit });
+    // The broker's advice on the old limit still holds while the new one is below it.
+    const advice = carried.filter((r) => r.label === best && r.c.recommended).map((r) => r.c.recommended).join(" / ");
+    const short = has && limitAmounts(advice).some((want, i) => limitAmounts(limit)[i] < want);
+    (about.length ? about[0].before : after).push({ label, limit, ...(short ? { recommended: advice } : {}) });
   }
   const deductibles = recorded.filter((d) => CORE_DEDUCTIBLES[d.key]).reduce((list, def) => {
     const { has, value } = policy.terms[def.key], known = def.deductibles.map(normal);
@@ -170,7 +173,7 @@ export function withRecorded(policy, defs) {
   }, policy.deductibles);
   return {
     ...policy, typed, deductibles,
-    coverages: [...rows.flatMap((r) => [...r.before, ...(r.changed ? r.stands.map((d) => ({ label: named(d), limit: r.c.limit })) : [r.c])]), ...after],
+    coverages: [...rows.flatMap((r) => [...r.before, ...(r.changed ? r.stands.map((d) => ({ ...r.c, label: named(d) })) : [r.c])]), ...after],
     // An endorsement gives way too, to the recorded amount where no row above states it.
     // One that turns the cover down stays when the broker says the same.
     endorsements: [...new Set(policy.endorsements.map((e) => {

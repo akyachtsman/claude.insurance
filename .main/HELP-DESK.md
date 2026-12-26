@@ -29,8 +29,9 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
 ## What crosses to Anthropic (Anthropic is a sub-processor)
 - The question, the corpus, and a digest of exactly these columns (`handler.ts`):
   entities `name, kind`; assets `name, type, value`; policies `line, carrier, number, status,
-  effective_date, renewal_date, premium_amount, premium_period, coverages` (coverages capped at 20
-  lines per policy). The invite check selects `profiles` `id` only.
+  effective_date, renewal_date, premium_amount, premium_period, coverages, terms` (coverages capped at 20
+  lines per policy, `terms`, the covers a broker recorded, at 30). A recorded cover replaces the typed
+  limit; its name comes from the served `content/coverage-parameters.json`, or its key if that fails. The invite check selects `profiles` `id` only.
 - Follow-ups: up to the last 3 questions and answers of the visit (`historyFor`, `cleanHistory`,
   `HISTORY_LIMITS`). They come from the browser, so `prompt.ts` quotes them as data inside the one
   user message, never as assistant turns, and the prompt says they are not a source. Nothing is
