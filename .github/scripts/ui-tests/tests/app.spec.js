@@ -6369,7 +6369,9 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-headers': '*' } });
     const path = decodeURIComponent(new URL(req.url()).pathname);
-    if (req.method() === 'GET') return route.fulfill({ status: 200, headers: { 'content-disposition': 'attachment; filename="Kitchen floor.png"', 'content-type': 'image/png' }, body: 'x' });
+    // The file itself. "No content" keeps the page where it is, as a download does:
+    // WebKit starts no download from an answer the test makes up.
+    if (req.method() === 'GET') { signing.opened.push(new URL(req.url()).searchParams.get('download')); return route.fulfill({ status: 204 }); }
     if (path.includes('/object/sign/')) {
       if (signing.hold) await new Promise((done) => { signing.release = done; });
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ signedURL: `${path.replace('/storage/v1', '')}?token=t` }) });
@@ -6377,7 +6379,7 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
     uploads.push(path);
     return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"Key":"k","Id":"i"}' });
   });
-  const signing = { hold: false, release: null };
+  const signing = { hold: false, release: null, opened: [] };
 
   await page.goto('./#/keep/requests');
   await page.getByRole('link', { name: '1 message' }).click();
@@ -6486,10 +6488,9 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
 
   // A file downloads, but not once another login has begun: the link would still work.
   const photo = bubbles.getByRole('button', { name: 'Kitchen floor.png' });
-  const downloads = [];
-  page.on('download', (d) => downloads.push(d.suggestedFilename()));
   await photo.click();
-  await expect.poll(() => downloads).toEqual(['Kitchen floor.png']);
+  await expect.poll(() => signing.opened).toEqual(['Kitchen floor.png']);
+  await expect(bubbles).toHaveCount(5);
   signing.hold = true;
   await photo.click();
   await expect.poll(() => Boolean(signing.release)).toBe(true);
@@ -6497,7 +6498,7 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   await expect(photo).toBeEnabled();
   signing.release();
   await page.evaluate(() => new Promise((done) => { setTimeout(done, 300); }));
-  expect(downloads).toHaveLength(1);
+  expect(signing.opened).toHaveLength(1);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
