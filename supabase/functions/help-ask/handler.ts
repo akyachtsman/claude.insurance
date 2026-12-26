@@ -140,9 +140,9 @@ const DAILY_TOTAL_CAP = 400;
 // Per-policy coverage lines sent to the model. Bounded because `coverages` is
 // broker-written jsonb with no length limit and it is re-sent on every question.
 const COVERAGES_PER_POLICY = 20;
-// Covers the broker recorded (`terms`), per policy: the first ones in the order of
-// content/coverage-parameters.json, which starts with the most common.
-const RECORDED_PER_POLICY = 30;
+// Covers the broker recorded (`terms`), per policy: room for every parameter of one asset
+// type in content/coverage-parameters.json, which handler.test.mjs checks.
+const RECORDED_PER_POLICY = 60;
 const QUESTION_MAX = 500;
 // ⚠️ ONE SOURCE, because it is read in TWO places now: the provider call and the
 // `where: "answer"` log that reports a `max_tokens` cut against it. Two copies of
@@ -457,10 +457,12 @@ const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [
 // a separate flood policy "Building" is its flood limit, and "Contents" is another.
 const CONTENTS = ["contents", "personal property"];
 function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[]) {
-  const keys = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
-  const known = names.filter((n) => keys.includes(n.key));
-  const all: CoverName[] = [...known, ...keys.filter((k) => !known.some((n) => n.key === k))
-    .map((key) => ({ key, name: key.split(".").pop()!.replace(/_/g, " ") }))];
+  const saved = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
+  const known = names.filter((n) => saved.includes(n.key));
+  // Only an answer that is sent may take a typed limit's place.
+  const all: CoverName[] = [...known, ...saved.filter((k) => !known.some((n) => n.key === k))
+    .map((key) => ({ key, name: key.split(".").pop()!.replace(/_/g, " ") }))].slice(0, RECORDED_PER_POLICY);
+  const keys = all.map((n) => n.key);
   const type = (keys[0] ?? "").split(".")[0];
   // Without an amount, or with only a deductible, the typed limit still holds.
   const replaces = (n: CoverName) => keys.includes(n.key) && (!terms![n.key].has || Boolean(terms![n.key].value && n.value !== "deductible"));
@@ -478,7 +480,7 @@ function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[])
     const at = speaksFor.get(coverWords(label));
     return at?.gone ? at.rest : [String(label)];
   };
-  const facts = all.slice(0, RECORDED_PER_POLICY).map((n) => {
+  const facts = all.map((n) => {
     const { has, value } = terms![n.key];
     const amount = value && n.value === "deductible" && !/deductible/i.test(value) ? `${value} deductible` : value;
     return { label: `${n.name}, recorded by the broker`, value: !has ? "not on this policy" : amount || "included" };
@@ -487,7 +489,7 @@ function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[])
 }
 
 async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCoverNames"]): Promise<RecordFact[]> {
-  const facts: RecordFact[] = [];
+  const facts: RecordFact[] = [], covers: RecordFact[] = [];
   const read = <T>(res: { data: T[] | null; error: { message: string } | null }, what: string): T[] => {
     if (res.error) throw new Error(`${what}: ${res.error.message}`);
     return res.data ?? [];
@@ -631,15 +633,17 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     //
     // Capped per policy: this is broker-written jsonb of unbounded length, and
     // every entry costs prompt tokens on every question the client asks.
+    // They go last: the prompt has a total bound, and a long list of covers on one policy
+    // must not push out another policy's dates.
     const recorded = recordedOn(p.line, p.terms, names);
-    for (const f of recorded.facts) facts.push({ kind: "policy", name: p.line, ...f });
+    for (const f of recorded.facts) covers.push({ kind: "policy", name: p.line, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null) {
-        for (const label of recorded.typed(c.label)) facts.push({ kind: "policy", name: p.line, label: `${label} limit`, value: String(c.limit) });
+        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.line, label: `${label} limit`, value: String(c.limit) });
       }
     }
   }
-  return facts;
+  return [...facts, ...covers];
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {

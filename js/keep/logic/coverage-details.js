@@ -134,6 +134,8 @@ export function withRecorded(policy, defs) {
   const rows = policy.coverages.map((c) => ({ c, label: normal(c && c.label), changed: false, stands: [], before: [] }));
   const named = (def) => def.name.replace(/ \(.*\)$/, "");
   const after = [], gone = new Map(), open = new Map();
+  // The endorsements that state an amount of cover.
+  const added = policy.endorsements.filter((e) => typeof e === "string").map(readEndorsement).filter((e) => e.value && !isNothing(e.value));
   for (const def of defs) {
     // "Windstorm on a separate policy" says nothing of the wind cover in the home's own.
     if (own && def.ownOnlyDenies) continue;
@@ -150,12 +152,18 @@ export function withRecorded(policy, defs) {
       known.forEach((k) => open.set(k, [...(open.get(k) || []), def]));
       continue;
     }
-    const { has, value } = entry;
+    const { has } = entry, carried = about.filter((r) => !isNothing(r.c.limit || ""));
+    // Without an amount, a typed one still holds: an endorsement's moves to the cover's
+    // row where no row states one, and otherwise the endorsement stays.
+    const blank = has && !entry.value;
+    const endorsed = blank && def.value !== "deductible" && !carried.some((r) => /\d/.test(r.c.limit || ""))
+      ? known.map((k) => (added.find((e) => e.label === k) || {}).value).find(Boolean) || "" : "";
+    const value = entry.value || endorsed;
     const instead = !has || main || CORE.includes(def.key) ? "" : [named(def), value].filter(Boolean).join(" ");
-    known.forEach((k) => gone.set(k, { has, instead }));
+    known.forEach((k) => gone.set(k, { has, instead, keeps: blank && !endorsed }));
     // The same amount as typed: those rows stay, with the broker's advice beside them.
     // A limit typed as two rows, for a person and for an accident, is compared whole.
-    const carried = about.filter((r) => !isNothing(r.c.limit || "")), best = known.find((k) => carried.some((r) => r.label === k));
+    const best = known.find((k) => carried.some((r) => r.label === k));
     const same = def.value === "deductible" || !value || sameAmount(value, carried.filter((r) => r.label === best).map((r) => r.c.limit).join(" / "));
     if (has && carried.length && same) { about.forEach((r) => (isNothing(r.c.limit || "") ? (r.changed = true) : r.stands.push(def))); continue; }
     about.forEach((r) => { r.changed = true; });
@@ -185,6 +193,7 @@ export function withRecorded(policy, defs) {
       const { label, turnedDown, value } = typeof e === "string" ? readEndorsement(e) : {};
       const now = gone.get(label) || gone.get(turnedDown);
       if (!now || (!now.has && !gone.has(label))) return [e];
+      if (now.keeps && gone.has(label) && value && !isNothing(value)) return [e];
       const rest = gone.has(label) ? [open.get(label), value] : [open.get(turnedDown), "excluded"];
       return [now.instead, ...(rest[0] || []).map((d) => `${named(d)} ${rest[1]}`.trim())];
     }))].filter((e) => e !== ""),
@@ -260,7 +269,7 @@ function saysOf(def, { policy, lines, groups }) {
   const text = readPolicy(def, policy, lines, groups);
   const entry = (policy.terms || {})[def.key];
   if (!entry) return text;
-  const value = !entry.has ? "" : !entry.value ? "Included" : def.value === "deductible" ? asDeductible(entry.value) : entry.value;
+  const value = !entry.has ? "" : !entry.value ? (text && text.carries && text.value) || "Included" : def.value === "deductible" ? asDeductible(entry.value) : entry.value;
   return { policy, carries: entry.has, value, used: text ? text.used : [], recorded: true };
 }
 

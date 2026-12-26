@@ -1019,6 +1019,11 @@ test("what a broker recorded replaces the typed limit", async () => {
   // A flood policy's "Building" is its flood limit; its "Contents" is another.
   const flood = await read({ "home.flood": { has: true, value: "$200,000" } }, [{ label: "Building", limit: "$100,000" }, { label: "Contents", limit: "$40,000" }], undefined, "Flood (NFIP)");
   assert.deepEqual(["$200,000", "$100,000", "$40,000"].map((v) => flood.includes(v)), [true, false, true]);
+  // Every parameter of a type answered: all of them are sent, and they push out nothing.
+  const HOME = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8")).home;
+  const all = await read(Object.fromEntries(HOME.map((d, i) => [d.key, { has: true, value: `$${7000 + i}` }])), typed, async () => HOME);
+  HOME.forEach((d, i) => assert.ok(all.includes(`"$${7000 + i}`), d.key));
+  assert.ok(all.indexOf('"renews"') < all.indexOf("recorded by the broker"));
   // Nothing recorded, nothing fetched; and without the names the facts still stand.
   await read({}, typed, async () => assert.fail("the names were read for nothing"));
   assert.ok((await read({ "home.personal_property": { has: true, value: "$9" } }, [], async () => null)).includes('"personal property, recorded by the broker": "$9"'));

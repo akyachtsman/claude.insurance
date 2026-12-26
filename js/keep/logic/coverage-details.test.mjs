@@ -296,6 +296,22 @@ test("a recorded cover outranks the exclusion typed beside it", () => {
   assert.equal(answer.pays, 100000);
 });
 
+test("an endorsement's amount holds when the broker records the cover without one", () => {
+  const terms = { "home.flood": { has: true, value: "" }, "home.ordinance_law": { has: true, value: "" } };
+  const rec = (coverages, endorsements) => withRecorded(live("Homeowners", { coverages, endorsements, terms }), DEFS.home);
+  const house = cover("Dwelling", "$500,000");
+  const ho = rec([house], ["Flood $250,000", "Ordinance or law 25%", "Flood excluded"]);
+  assert.deepEqual(ho.coverages, [house, cover("Flood", "$250,000")]);
+  assert.deepEqual(ho.endorsements, [`${DEFS.home.find((d) => d.key === "home.ordinance_law").name} 25%`]);
+  const asset = { type: "home", policies: [ho] };
+  assert.equal(whatIf({ asset, entity: { assets: [asset] }, event: eventsFor(asset).find((e) => e.id === "flood"), loss: 400000 }).pays, 250000);
+  // A row that says only "Included" takes the amount; one with an amount keeps it.
+  assert.deepEqual(rec([house, cover("Flood", "Included")], ["Flood $250,000"]).coverages, [house, cover("Flood", "$250,000")]);
+  const both = rec([house, cover("Flood", "$100,000")], ["Flood $250,000"]);
+  assert.deepEqual([both.coverages, both.endorsements], [[house, cover("Flood", "$100,000")], ["Flood $250,000"]]);
+  assert.equal(list("home", "FL", [live("Homeowners", { endorsements: ["Flood $250,000"], terms })]).row("home.flood").value, "$250,000");
+});
+
 test("What if follows a recorded earthquake, umbrella or wind answer", () => {
   const pays = (id, policies) => { const asset = { type: "home", policies }; return whatIf({ asset, entity: { assets: [asset] }, event: eventsFor(asset).find((e) => e.id === id), loss: 1000000 }); };
   const rec = (line, coverages, terms) => withRecorded(live(line, { coverages: coverages.map(([l, v]) => cover(l, v)), terms }), DEFS.home);
