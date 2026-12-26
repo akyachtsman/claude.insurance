@@ -423,7 +423,7 @@ const unavailable = (reason: string, extra: Record<string, unknown> = {}) =>
 // client's records read as empty. Verified against supabase/migrations/.
 interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
-export interface CoverName { key: string; name: string; value?: string; labels?: string[] }
+export interface CoverName { key: string; name: string; value?: string; labels?: string[]; policy?: string; policyLabels?: string[] }
 interface PolicyRow {
   line: string;
   carrier: string | null;
@@ -443,15 +443,21 @@ const coverWords = (text: unknown) => String(text ?? "").toLowerCase().replace(/
   .replace(/ (?:(?:per|each) (?:person|accident|occurrence|claim)|coverage|limit)$/, "");
 
 // What the broker recorded on one policy, and the typed labels it replaces. A label
-// that names two covers (a combined limit) is replaced once both are recorded.
-function recordedOn(terms: PolicyRow["terms"], names: CoverName[]) {
+// that names two covers (a combined limit) is replaced once both are recorded. On a
+// separate flood policy "Building" is its flood limit, and "Contents" is another.
+const CONTENTS = ["contents", "personal property"];
+function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[]) {
   const keys = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
   const known = names.filter((n) => keys.includes(n.key));
   const all: CoverName[] = [...known, ...keys.filter((k) => !known.some((n) => n.key === k))
     .map((key) => ({ key, name: key.split(".").pop()!.replace(/_/g, " ") }))];
   const type = (keys[0] ?? "").split(".")[0];
   const open = new Set(names.filter((n) => n.key.startsWith(`${type}.`) && !keys.includes(n.key)).flatMap((n) => n.labels ?? []));
-  const replaced = new Set(known.flatMap((n) => n.labels ?? []).filter((l) => !open.has(l)));
+  const kind = /home|dwelling|condo|renters|difference in conditions/i.test(line) ? "" : (/flood|earthquake|windstorm|umbrella/i.exec(line) ?? [""])[0].toLowerCase();
+  const main = kind ? known.find((n) => n.policy === kind && n.policyLabels) : undefined;
+  const replaced = new Set(main
+    ? main.policyLabels!.filter((l) => !terms![main.key].has || !CONTENTS.includes(l))
+    : known.flatMap((n) => n.labels ?? []).filter((l) => !open.has(l)));
   const facts = all.slice(0, RECORDED_PER_POLICY).map((n) => {
     const { has, value } = terms![n.key];
     const amount = value && n.value === "deductible" && !/deductible/i.test(value) ? `${value} deductible` : value;
@@ -605,7 +611,7 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     //
     // Capped per policy: this is broker-written jsonb of unbounded length, and
     // every entry costs prompt tokens on every question the client asks.
-    const recorded = recordedOn(p.terms, names);
+    const recorded = recordedOn(p.line, p.terms, names);
     for (const f of recorded.facts) facts.push({ kind: "policy", name: p.line, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null && !recorded.replaced.has(coverWords(c.label))) {

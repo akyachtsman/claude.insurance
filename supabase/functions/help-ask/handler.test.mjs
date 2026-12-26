@@ -984,14 +984,14 @@ test("what a broker recorded replaces the typed limit", async () => {
   const NAMES = [
     { key: "home.dwelling", name: "Dwelling", labels: ["dwelling"] },
     { key: "home.deductible", name: "Deductible", value: "deductible", labels: [] },
-    { key: "home.flood", name: "Flood", labels: ["flood"] },
+    { key: "home.flood", name: "Flood", labels: ["flood"], policy: "flood", policyLabels: ["building", "dwelling", "contents"] },
     { key: "auto.bi", name: "Bodily injury", labels: ["bodily injury", "csl"] },
     { key: "auto.pd", name: "Property damage", labels: ["property damage", "csl"] },
   ];
-  const read = async (terms, coverages, loadCoverNames = async () => NAMES) => {
+  const read = async (terms, coverages, loadCoverNames = async () => NAMES, line = "Home") => {
     let sent = "";
     const { d } = deps({
-      tables: seed({ policies: [{ asset_id: "a1", line: "Home", carrier: "Acme", number: "HO-1", renewal_date: "2027-03-12", coverages, terms }] }),
+      tables: seed({ policies: [{ asset_id: "a1", line, carrier: "Acme", number: "HO-1", renewal_date: "2027-03-12", coverages, terms }] }),
       anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } },
       d: { loadCoverNames },
     });
@@ -1005,6 +1005,9 @@ test("what a broker recorded replaces the typed limit", async () => {
   assert.ok(!sent.includes("$500,000"), "the replaced limit still reached the prompt");
   // Half of a combined limit is not all of it.
   assert.ok((await read({ "auto.bi": { has: true, value: "$100,000" } }, [{ label: "CSL", limit: "$900,000" }])).includes("$900,000"));
+  // A flood policy's "Building" is its flood limit; its "Contents" is another.
+  const flood = await read({ "home.flood": { has: true, value: "$200,000" } }, [{ label: "Building", limit: "$100,000" }, { label: "Contents", limit: "$40,000" }], undefined, "Flood (NFIP)");
+  assert.deepEqual(["$200,000", "$100,000", "$40,000"].map((v) => flood.includes(v)), [true, false, true]);
   // Nothing recorded, nothing fetched; and without the names the facts still stand.
   await read({}, typed, async () => assert.fail("the names were read for nothing"));
   assert.ok((await read({ "home.personal_property": { has: true, value: "$9" } }, [], async () => null)).includes('"personal property, recorded by the broker": "$9"'));
