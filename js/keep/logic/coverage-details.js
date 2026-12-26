@@ -115,44 +115,50 @@ function labelsFor(def, groups) {
 }
 
 // ── The broker's record, for the rest of the app ────────────────────────────
-// The covers and deductibles the coverage check, the minimums, "What if" and the
-// policy page read from a policy's rows. A recorded one takes the place of what was
-// typed, so no page contradicts another. The rest appear in the coverage list alone.
+// The coverage check, the minimums, "What if" and the policy page read a policy's rows.
+// A recorded answer takes the place of what was typed, so no page contradicts another.
+// The covers those pages look for by name get a row even where none was typed.
 // `defs` are the parameters of the asset's own type: "Liability" means one thing on a
 // home policy and another on a car's.
-const CORE = ["home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
+const CORE = ["home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.earthquake", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
 const CORE_DEDUCTIBLES = { "home.deductible": "All perils", "home.wind_deductible": "Hurricane", "auto.collision": "Collision", "auto.comprehensive": "Comprehensive" };
 const CONTENTS = ["contents", "personal property"];
 export function withRecorded(policy, defs) {
   const typed = { coverages: policy.coverages, endorsements: policy.endorsements, deductibles: policy.deductibles };
   const recorded = defs.filter((d) => (policy.terms || {})[d.key]);
   if (!recorded.length) return { ...policy, typed };
-  const groups = groupsOf(policy, recorded[0].key.split(".")[0]), separate = !groups.includes("own");
+  const groups = groupsOf(policy, recorded[0].key.split(".")[0]), own = groups.includes("own");
 
   // Which typed rows each recorded cover speaks of. One row can state two covers (a
   // combined liability limit): once either changes, the other goes on in a row of its own.
   const rows = policy.coverages.map((c) => ({ c, label: normal(c && c.label), changed: false, stands: [], before: [] }));
   const named = (def) => def.name.replace(/ \(.*\)$/, "");
-  const after = [], gone = [];
-  for (const def of defs.filter((d) => CORE.includes(d.key))) {
-    const known = labelsFor(def, groups), entry = policy.terms[def.key];
-    let about = rows.filter((r) => r.c && known.includes(r.label)), names = known;
+  const after = [], gone = new Map();
+  for (const def of defs) {
+    // "Windstorm on a separate policy" says nothing of the wind cover in the home's own.
+    if (own && def.ownOnlyDenies) continue;
+    const entry = policy.terms[def.key], main = !own && def.value !== "deductible" && groups.includes(def.policy);
+    let known = labelsFor(def, groups);
     // Building and contents are apart on a separate policy: the value is its main one.
-    if (entry && entry.has && separate) {
-      const best = known.find((k) => about.some((r) => r.label === k)) || known[0];
-      about = about.filter((r) => r.label === best);
-      names = known.filter((k) => k === best || !CONTENTS.includes(k));
+    if (main && entry && entry.has) {
+      const contents = CONTENTS.includes(known.find((k) => rows.some((r) => r.c && r.label === k)));
+      known = known.filter((k) => CONTENTS.includes(k) === contents);
     }
+    const about = rows.filter((r) => r.c && known.includes(r.label));
     if (!entry) { about.forEach((r) => r.stands.push(def)); continue; }
-    gone.push(...names);
+    const { has, value } = entry;
+    const instead = !has || main || CORE.includes(def.key) ? "" : [named(def), value].filter(Boolean).join(" ");
+    known.forEach((k) => gone.set(k, { has, instead }));
     // The same amount as typed: those rows stay, with the broker's advice beside them.
-    const carried = about.filter((r) => !isNothing(r.c.limit || "")), { has, value } = entry;
+    const best = main ? known.find((k) => about.some((r) => r.label === k)) : null;
+    const carried = about.filter((r) => !isNothing(r.c.limit || "") && (!best || r.label === best));
     const same = def.value === "deductible" || !value || sameAmount(value, carried.map((r) => r.c.limit).join(" / ")) || carried.some((r) => sameAmount(value, r.c.limit));
-    if (has && carried.length && same) { about.forEach((r) => (carried.includes(r) ? r.stands.push(def) : (r.changed = true))); continue; }
+    if (has && carried.length && same) { about.forEach((r) => (isNothing(r.c.limit || "") ? (r.changed = true) : r.stands.push(def))); continue; }
     about.forEach((r) => { r.changed = true; });
+    if (!about.length && !main && !CORE.includes(def.key)) continue;
     const limit = !has ? "Not covered" : def.value === "deductible" || !value ? "Included" : value;
     // There the row keeps its name too: the flood check looks for the building's limit.
-    const label = !separate ? named(def) : about.length ? about[0].c.label : "Building";
+    const label = !main ? named(def) : best ? about.find((r) => r.label === best).c.label : def.policy === "umbrella" ? "Umbrella liability" : "Building";
     (about.length ? about[0].before : after).push({ label, limit });
   }
   const deductibles = recorded.filter((d) => CORE_DEDUCTIBLES[d.key]).reduce((list, def) => {
@@ -165,10 +171,13 @@ export function withRecorded(policy, defs) {
   return {
     ...policy, typed, deductibles,
     coverages: [...rows.flatMap((r) => [...r.before, ...(r.changed ? r.stands.map((d) => ({ label: named(d), limit: r.c.limit })) : [r.c])]), ...after],
-    endorsements: policy.endorsements.filter((e) => {
+    // An endorsement gives way too, to the recorded amount where no row above states it.
+    // One that turns the cover down stays when the broker says the same.
+    endorsements: [...new Set(policy.endorsements.map((e) => {
       const { label, turnedDown } = typeof e === "string" ? readEndorsement(e) : {};
-      return !gone.includes(label) && !gone.includes(turnedDown);
-    }),
+      const now = gone.get(label) || gone.get(turnedDown);
+      return !now || (!now.has && !gone.has(label)) ? e : now.instead;
+    }))].filter((e) => e !== ""),
   };
 }
 const sameAmount = (a, b) => limitAmounts(a).length > 0 && String(limitAmounts(a)) === String(limitAmounts(b));

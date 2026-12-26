@@ -289,6 +289,27 @@ test("a recorded cover outranks the exclusion typed beside it", () => {
   assert.equal(answer.pays, 100000);
 });
 
+test("What if follows a recorded earthquake, umbrella or wind answer", () => {
+  const pays = (id, policies) => { const asset = { type: "home", policies }; return whatIf({ asset, entity: { assets: [asset] }, event: eventsFor(asset).find((e) => e.id === id), loss: 1000000 }); };
+  const rec = (line, coverages, terms) => withRecorded(live(line, { coverages: coverages.map(([l, v]) => cover(l, v)), terms }), DEFS.home);
+  const yes = (value) => ({ has: true, value }), no = { has: false, value: "" };
+  const house = ["Dwelling", "$500,000"];
+  assert.equal(pays("quake", [rec("Homeowners", [house, ["Earthquake", "$200,000"]], { "home.earthquake": no })]).pays, 0);
+  assert.equal(pays("quake", [rec("Homeowners", [house], { "home.earthquake": yes("$300,000") })]).pays, 300000);
+  assert.equal(pays("quake", [rec("Earthquake", [["Dwelling", "$200,000"]], { "home.earthquake": yes("$400,000") })]).pays, 400000);
+  assert.deepEqual(rec("Personal umbrella", [["Personal liability", "$1,000,000"], ["Each occurrence", "$1,000,000"]], { "home.umbrella": yes("$2,000,000") }).coverages, [cover("Personal liability", "$2,000,000")]);
+  assert.deepEqual(rec("Windstorm", [], { "home.windstorm_policy": yes("$400,000") }).coverages, [cover("Building", "$400,000")]);
+  // No separate wind policy is not a home policy without wind cover.
+  assert.deepEqual(rec("Homeowners", [house, ["Windstorm", "Included"]], { "home.windstorm_policy": no }).coverages, [cover(...house), cover("Windstorm", "Included")]);
+});
+
+test("a cover outside the main ones changes where it was typed, and adds nothing elsewhere", () => {
+  const terms = { "home.ordinance_law": { has: true, value: "50%" }, "home.loss_of_use": { has: true, value: "$80,000" }, "home.mold": { has: false, value: "" }, "home.matching": { has: true, value: "" } };
+  const now = withRecorded(live("Homeowners", { coverages: [cover("Loss of use", "$50,000")], endorsements: ["Ordinance or law 25%", "Mold excluded"], terms }), DEFS.home);
+  assert.deepEqual(now.coverages, [cover("Loss of use", "$80,000")]);
+  assert.deepEqual(now.endorsements, [`${DEFS.home.find((d) => d.key === "home.ordinance_law").name} 50%`, "Mold excluded"]);
+});
+
 test("a flood limit a broker records is still checked against the home", () => {
   const flood = (value) => withRecorded(live("Flood (NFIP)", { coverages: [cover("Building", "$100,000")], terms: { "home.flood": { has: true, value } } }), DEFS.home);
   const found = (value) => reviewAsset({ type: "home", value: 500000, policies: [flood(value)] }, SETTINGS).findings.some((f) => f.id === "limit-flood");
