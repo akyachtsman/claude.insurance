@@ -110,7 +110,7 @@ export async function renderCoverEntry(policyId, alive) {
   ]);
 
   const typed = [
-    ...policy.typed.coverages.map((c) => [c.label, c.limit]), ...policy.deductibles.map(([k, v]) => [`${k} deductible`.replace(/deductible deductible$/i, "deductible"), v]),
+    ...policy.typed.coverages.map((c) => [c.label, c.limit]), ...policy.typed.deductibles.map(([k, v]) => [`${k} deductible`.replace(/deductible deductible$/i, "deductible"), v]),
     ...policy.typed.endorsements.map((x) => ["Endorsement", x]),
   ];
   page(title, [asset.name, policy.carrier, list.state ? `${stateName(list.state)} list` : "General list, because this asset has no state on file"].filter(Boolean).join(" · "), [

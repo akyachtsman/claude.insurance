@@ -8346,5 +8346,12 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   await expect(client.locator('.k-h1')).toHaveText('Request a policy enhancement', { timeout: 15_000 });
   await expect(client.locator('form input[type="text"]')).toHaveValue('Ask about Flood');
   await expect(client.locator('form textarea')).toHaveValue(/Flood, for Lake house/);
+
+  // The broker changes an amount while the client's tab is open: a page opened a
+  // minute later shows it, with no reload.
+  tables.policies[0].terms = { ...tables.policies[0].terms, 'home.liability': { has: true, value: '$1,000,000' } };
+  await client.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await client.goto('./#/keep/asset/home1');
+  await expect(line('home.liability').locator('.k-cov__v')).toHaveText('$1,000,000', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

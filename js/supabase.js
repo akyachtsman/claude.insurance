@@ -387,9 +387,8 @@ export async function ensureData(user) {
   return cache;
 }
 
-// Load the tree again once it is older than `maxAge`. The Keep changes only by
-// its own client's hand and needs none of this; the desk watches other people's
-// records. A failed reload keeps the rows on screen and says so, and a tree that
+// Load the tree again once it is older than `maxAge`: the desk watches its clients'
+// records, and a client's policies change by their broker's hand. A failed reload keeps the rows on screen and says so, and a tree that
 // failed to load is never fresh: "Try again" must read it again.
 export async function refreshData(maxAge = 60_000) {
   if (!cache || (!cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };

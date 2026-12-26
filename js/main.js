@@ -34,7 +34,7 @@ import { renderCoverEntry } from "./desk/views/cover-entry.js";
 import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
-import { getSession, ensureData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded } from "./supabase.js";
+import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
@@ -182,6 +182,8 @@ async function dispatchKeep(rest, params, gen) {
   if (gen !== dispatchGen) return;
   if (factorId) return renderKeepSecondStep(factorId, route);
   await ensureData(session.user);
+  // A broker records cover and terms from their own desk, so an open tab reads again.
+  await refreshData();
   // The last gate before a signed-in view mounts. See the note on `dispatchGen`:
   // without this the page below renders under whatever session arrives next,
   // including none.
