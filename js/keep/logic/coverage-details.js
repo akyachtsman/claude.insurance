@@ -130,8 +130,9 @@ export function withRecorded(policy, defs) {
   const groups = groupsOf(policy, recorded[0].key.split(".")[0]), separate = !groups.includes("own");
 
   // Which typed rows each recorded cover speaks of. One row can state two covers (a
-  // combined liability limit), and goes only once both are recorded.
-  const rows = policy.coverages.map((c) => ({ c, label: normal(c && c.label), covers: [], stays: false, before: [] }));
+  // combined liability limit): once either changes, the other goes on in a row of its own.
+  const rows = policy.coverages.map((c) => ({ c, label: normal(c && c.label), changed: false, stands: [], before: [] }));
+  const named = (def) => def.name.replace(/ \(.*\)$/, "");
   const after = [], gone = [];
   for (const def of defs.filter((d) => CORE.includes(d.key))) {
     const known = labelsFor(def, groups), entry = policy.terms[def.key];
@@ -142,19 +143,18 @@ export function withRecorded(policy, defs) {
       about = about.filter((r) => r.label === best);
       names = known.filter((k) => k === best || !CONTENTS.includes(k));
     }
-    about.forEach((r) => r.covers.push(def.key));
-    if (!entry) continue;
+    if (!entry) { about.forEach((r) => r.stands.push(def)); continue; }
     gone.push(...names);
     // The same amount as typed: those rows stay, with the broker's advice beside them.
     const carried = about.filter((r) => !isNothing(r.c.limit || "")), { has, value } = entry;
     const same = def.value === "deductible" || !value || sameAmount(value, carried.map((r) => r.c.limit).join(" / ")) || carried.some((r) => sameAmount(value, r.c.limit));
-    if (has && carried.length && same) { carried.forEach((r) => { r.stays = true; }); continue; }
+    if (has && carried.length && same) { about.forEach((r) => (carried.includes(r) ? r.stands.push(def) : (r.changed = true))); continue; }
+    about.forEach((r) => { r.changed = true; });
     const limit = !has ? "Not covered" : def.value === "deductible" || !value ? "Included" : value;
     // There the row keeps its name too: the flood check looks for the building's limit.
-    const label = !separate ? def.name.replace(/ \(.*\)$/, "") : about.length ? about[0].c.label : "Building";
+    const label = !separate ? named(def) : about.length ? about[0].c.label : "Building";
     (about.length ? about[0].before : after).push({ label, limit });
   }
-  const kept = (r) => r.stays || !r.covers.length || !r.covers.every((k) => policy.terms[k]);
   const deductibles = recorded.filter((d) => CORE_DEDUCTIBLES[d.key]).reduce((list, def) => {
     const { has, value } = policy.terms[def.key], known = def.deductibles.map(normal);
     const about = (d) => Array.isArray(d) && known.includes(deductibleLabel(d[0]));
@@ -164,7 +164,7 @@ export function withRecorded(policy, defs) {
   }, policy.deductibles);
   return {
     ...policy, typed, deductibles,
-    coverages: [...rows.flatMap((r) => [...r.before, ...(kept(r) ? [r.c] : [])]), ...after],
+    coverages: [...rows.flatMap((r) => [...r.before, ...(r.changed ? r.stands.map((d) => ({ label: named(d), limit: r.c.limit })) : [r.c])]), ...after],
     endorsements: policy.endorsements.filter((e) => {
       const { label, turnedDown } = typeof e === "string" ? readEndorsement(e) : {};
       return !gone.includes(label) && !gone.includes(turnedDown);

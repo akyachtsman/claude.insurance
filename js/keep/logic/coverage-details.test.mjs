@@ -264,10 +264,13 @@ test("a recorded cover replaces its own rows and no other's", () => {
   assert.deepEqual(rec("Homeowners", house, { "home.flood": no }).coverages, [...house, cover("Flood", "Not covered")]);
   assert.deepEqual(rec("Flood (NFIP)", [cover("Building", "$250,000"), cover("Contents", "$100,000")], { "home.flood": yes("$200,000") }).coverages, [cover("Building", "$200,000"), cover("Contents", "$100,000")]);
   assert.deepEqual(rec("Homeowners", [cover("Liability", "$300,000")], { "home.liability": no }).coverages, [cover("Personal liability", "Not covered")]);
-  // A combined limit goes only when both halves are recorded with other amounts.
+  // Once half of a combined limit changes, the other half goes on in a row of its own.
   const csl = [cover("Combined single limit", "$500,000")];
   assert.deepEqual(rec("Personal auto", csl, { "auto.bi": yes("$500,000"), "auto.pd": yes("$500,000") }).coverages, csl);
-  assert.deepEqual(rec("Personal auto", csl, { "auto.bi": yes("$100,000 / $300,000") }).coverages, [cover("Bodily injury liability", "$100,000 / $300,000"), csl[0]]);
+  assert.deepEqual(rec("Personal auto", csl, { "auto.bi": yes("$100,000 / $300,000") }).coverages, [cover("Bodily injury liability", "$100,000 / $300,000"), cover("Property damage liability", "$500,000")]);
+  const half = rec("Personal auto", csl, { "auto.bi": no, "auto.pd": yes("$500,000") });
+  assert.deepEqual(half.coverages, [cover("Bodily injury liability", "Not covered"), cover("Property damage liability", "$500,000")]);
+  assert.equal(analyzeAsset({ type: "auto", attrs: {}, held: [], policies: [half] }, {}).mustHave.find((c) => c.id === "auto-liability").basis, "missing");
   assert.deepEqual(rec("Personal auto", csl, { "auto.bi": yes("$100,000 / $300,000"), "auto.pd": yes("$50,000") }).coverages, [cover("Bodily injury liability", "$100,000 / $300,000"), cover("Property damage liability", "$50,000")]);
   // A limit typed as two rows is the same amount as the pair.
   const split = [cover("Bodily injury per person", "$100,000"), cover("Bodily injury per accident", "$300,000")];
