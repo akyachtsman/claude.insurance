@@ -1,5 +1,11 @@
 # supabase/proposed/ — written, NOT applied
 
+## 20261227110000_step_emails.sql — ⛔ BLOCKS THE notify-enhancement DEPLOY
+Teaches `claim_notification` every stage of a request and a new staff message, so the client can
+be emailed at each. No existing row changes, and the function that is live today keeps working after
+it. Merging the change that carries it deploys the function, so apply it first. Checks:
+`tests/step_emails.sql`.
+
 ## ~~20261013_enhancement_notifications.sql~~ — APPLIED 2026-10-14
 
 **Now `migrations/20261014195128_enhancement_notifications.sql`.** Applied on the
