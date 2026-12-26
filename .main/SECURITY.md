@@ -22,6 +22,13 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - **Auth:** Supabase Auth, broker invite + password. RLS keys on `auth.uid()`. The password form opens
   only from an emailed link (`setupFlag` in `js/supabase.js`), never for a session alone; the reset form
   gives one reply whether or not the account exists (a repeat within Supabase's per-address wait can still answer differently).
+- **Two-step sign-in** (optional, authenticator app): `dispatchKeep` asks for the code before it reads anything, and
+  the database is the boundary: `second_step_done()` in a RESTRICTIVE `second_step` policy on every table and the
+  `request-files` bucket refuses a session below `aal2` once a factor is confirmed. Staff reads through
+  `desk_policies` are covered inside `private.staff_for`. A new table a signed-in person can
+  reach needs the same policy (`supabase/proposed/tests/second_step.sql` fails without it). A lost phone: the owner
+  removes the factor in the dashboard (Authentication → Users) after checking who is asking. Demo logins are refused in the app only.
+  The advisors warn that `second_step_done()` is callable when signed in: intended, it answers only about the caller.
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
   read-only to clients (broker-written, the system of record). Deleting an asset or entity cascades to
   its policies, so the app refuses while any is on file; RLS itself does not.
@@ -132,6 +139,10 @@ A session asks the owner for the reading and never claims the setting from this 
 
 - A row in `auth.users` outside the three `@example.com` demo accounts shows sign-up **was**
   possible; it detects a breach, not the setting. `auth` holds no config table.
+  - `request_messages`: `authenticated` may INSERT only the request, body and file columns; a trigger stamps the author
+    and role, and nobody may update or delete. Files live in the private `request-files` bucket under the request's id
+    (PDF and images, 10 MB), opened through links that expire.
+- **Realtime** (`supabase_realtime`) carries `enhancement_requests` and `request_messages`; delivery applies the tables' SELECT policies.
 - Even with sign-up open, a self-made account sees an empty Keep and never reaches a paid Help desk
   ask, because `help-ask` requires a `profiles` row and no client can create one.
 

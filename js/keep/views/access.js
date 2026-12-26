@@ -9,7 +9,7 @@ import { requestPasswordReset, setPassword } from "../../supabase.js";
 import { MIN_PASSWORD, passwordProblem, authProblem, isDemoAddress } from "../logic/auth-link.js";
 import { ribbon, field, formError, setButtonBusy } from "./shell.js";
 
-function authPage({ title, sub, body }) {
+export function authPage({ title, sub, body }) {
   mount(el("div", {}, [ribbon(), el("div", { class: "k-authwrap" }, [
     el("div", { class: "k-authcard" }, [
       el("div", { class: "k-bigshield" }, [icon("lock", { size: 34 })]),
@@ -21,7 +21,7 @@ function authPage({ title, sub, body }) {
   ])]));
 }
 
-const submitButton = (label) =>
+export const submitButton = (label) =>
   el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: label })]);
 
 const loginLink = () => el("p", { class: "k-ameta" }, [el("a", { attrs: { href: "#/keep/login" }, text: "Back to log in" })]);

@@ -38,6 +38,8 @@ export function authProblem(error) {
       return "That password is too easy to guess, or has appeared in a data leak. Choose a different one.";
     case "same_password":
       return "That is already your password. Choose a different one.";
+    case "mfa_verification_failed": case "mfa_challenge_expired":
+      return "That code didn't match. Codes change every 30 seconds, so enter the one showing now.";
     case "over_email_send_rate_limit":
     case "over_request_rate_limit":
       return "Too many requests just now. Wait a few minutes and try again.";

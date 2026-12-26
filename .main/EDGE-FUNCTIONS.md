@@ -60,6 +60,8 @@ Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `not
 - The `row.status` pre-check is for the error message only; the claim is the gate. The vestigial
   `requested_notified_at`/`approved_notified_at` are never selected.
 - The `requested` email must not be sent once the request has moved on (`bad_stage` refusal).
+- `approved` is refused (`bad_kind`) unless `kind` is `change`: a settled claim or finished proof of
+  insurance also reads `approved`, and is the broker's to finish.
 - A session cannot read whether these secrets are set; with no mailbox the
   function answers 200 `{sent:false, reason:"no_provider_key"}`, so a 200 is not proof of mail.
 

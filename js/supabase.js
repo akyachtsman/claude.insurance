@@ -15,7 +15,8 @@ import { createClient } from "./vendor/supabase-js.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
 import { isIndividual } from "./keep/logic/entity-display.js";
-import { parseAuthLink } from "./keep/logic/auth-link.js";
+import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
+import { storageName } from "./keep/logic/requests.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
 
 const CONFIG = {
@@ -68,13 +69,19 @@ export async function submitLead(lead) {
 }
 
 // ── Auth ────────────────────────────────────────────────────────────────────
-// A login that has ended here never comes back. Another tab's sign-out reaches
-// this one by message, which can arrive before the browser has shared the removed
-// session (measured in Chromium): storage then still answers with the old one,
-// and the page would draw itself signed in again.
+// Another tab's sign-out or log in reaches this one by message, which can arrive
+// before the browser has shared the stored session. After a sign-out, storage then
+// still answers with the old one (measured in Chromium), and the page would draw
+// itself signed in again: a login that has ended here never comes back. After a log
+// in it has no session yet (seen in WebKit on CI), and the page would stay on the
+// login card: a login this tab was told of is waited for, up to two seconds.
 export async function getSession() {
-  const { data } = await supabase.auth.getSession();
-  return data.session && loginKeyOf(data.session) === endedLogin ? null : data.session;
+  for (let tries = 0; ; tries += 1) {
+    const { data } = await supabase.auth.getSession();
+    if (data.session && loginKeyOf(data.session) !== endedLogin) return data.session;
+    if (!loginKey || tries === 40) return null;
+    await new Promise((done) => { setTimeout(done, 50); });
+  }
 }
 
 // ── Login generation ────────────────────────────────────────────────────────
@@ -275,6 +282,49 @@ export async function setPassword(password) {
   const { error } = await supabase.auth.updateUser({ password });
   if (error) return { ok: false, error };
   setupFlag.clear();
+  return { ok: true };
+}
+
+// ── Two-step sign-in ────────────────────────────────────────────────────────
+// The authenticator to ask for a code from, or null when this session needs none.
+// This only decides what to show: the database is what refuses a session that has
+// not entered its code (supabase/migrations/20261226004514_second_step.sql).
+export async function secondStepNeeded(session) {
+  const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (!data || data.nextLevel !== "aal2" || data.currentLevel === "aal2") return null;
+  return session.user.factors.find((f) => f.status === "verified").id;
+}
+
+// Whether the second step is on for this person, asked of the server.
+export async function secondStepFactor() {
+  const { data, error } = await supabase.auth.mfa.listFactors();
+  if (error) return { ok: false };
+  return { ok: true, factorId: data.totp[0]?.id || null };
+}
+
+export async function enterCode(factorId, code) {
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
+  return error ? { ok: false, error: authProblem(error) } : { ok: true };
+}
+
+// An attempt that was never finished holds the name, so it is cleared first.
+export async function startSecondStep() {
+  const { data: have } = await supabase.auth.mfa.listFactors();
+  for (const f of have?.all || []) if (f.status === "unverified") await cancelSecondStep(f.id);
+  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: "Authenticator app", issuer: "Harborline Keep" });
+  if (error) return { ok: false, error: authProblem(error) };
+  // Encoded here because the client hands back raw SVG, where a "#" ends the address.
+  const svg = data.totp.qr_code.replace(/^data:image\/svg\+xml;utf-8,/, "");
+  return { ok: true, factorId: data.id, secret: data.totp.secret, qr: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` };
+}
+
+export async function cancelSecondStep(factorId) { await supabase.auth.mfa.unenroll({ factorId }); }
+
+export async function removeSecondStep(factorId) {
+  const { error } = await supabase.auth.mfa.unenroll({ factorId });
+  if (error) return { ok: false, error: authProblem(error) };
+  // The stored session still lists the authenticator until it is renewed.
+  await supabase.auth.refreshSession();
   return { ok: true };
 }
 
@@ -864,6 +914,7 @@ function adaptRequest(row) {
     message: row.message,
     context: row.context || "",
     status: row.status,
+    kind: row.kind || "change",
     createdInDays: daysFromToday((row.created_at || "").slice(0, 10)),
     approved: row.status === "approved",
   };
@@ -877,7 +928,7 @@ function adaptRequest(row) {
 // check the row names the user, and the insert rule refuses any other login.
 const LOGIN_CHANGED = "Your sign-in changed, so this was not sent. Reload the page and try again.";
 const loginChanged = (user, epoch) => !user || epoch !== loginEpoch || !loginKey || !loginKey.startsWith(`${user.id}:`);
-export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context, epoch }) {
+export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context, kind = "change", epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
   if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
@@ -885,11 +936,75 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
     .insert({
       owner: user.id, subject, message,
       policy_id: policyId || null, asset_id: assetId || null, entity_id: entityId || null,
-      context: context || null,
+      context: context || null, kind,
     })
     .select().single();
   if (error) return { ok: false, error: error.message };
   return { ok: true, id: data.id };
+}
+
+// ── The conversation on a request ───────────────────────────────────────────
+// `loadEnhancementRequests` and this read what RLS lets the caller see: their own
+// requests, or every request for a broker or an underwriter.
+const FILE_BUCKET = "request-files";
+const adaptMessage = (row) => ({
+  id: row.id, requestId: row.request_id, mine: row.author != null && row.author === getUser()?.id,
+  role: row.author_role, body: row.body, fileName: row.file_name, filePath: row.file_path, at: row.created_at,
+});
+
+// One request's messages, or every message the caller can see, oldest first.
+// null when they could not be read, which is not the same as having none.
+export async function loadRequestMessages(requestId) {
+  const { data, error } = await allRows(() => {
+    const q = supabase.from("request_messages").select("*").order("created_at").order("id");
+    return requestId ? q.eq("request_id", requestId) : q;
+  });
+  if (error) { console.warn("loadRequestMessages failed —", error.message); return null; }
+  return data.map(adaptMessage);
+}
+
+// The file goes up first, so a message never names a file that is not there. Where a
+// file went is kept until a message names it: nothing can delete a file, so trying
+// again after the message failed must not send a second copy.
+// `epoch` is the login the form was drawn under, as in addEnhancementRequest. It is
+// asked again after the upload, which can take a while.
+const uploadedTo = new WeakMap();
+export async function sendMessage(requestId, { body, file, epoch }) {
+  const changed = async () => loginChanged((await supabase.auth.getUser()).data.user, epoch);
+  if (await changed()) return { ok: false, error: LOGIN_CHANGED };
+  const row = { request_id: requestId, body: (body || "").trim() };
+  if (file) {
+    row.file_name = file.name.slice(-200);
+    row.file_path = uploadedTo.get(file);
+    if (!row.file_path?.startsWith(`${requestId}/`)) {
+      row.file_path = `${requestId}/${crypto.randomUUID()}/${storageName(file.name)}`;
+      const { error } = await supabase.storage.from(FILE_BUCKET).upload(row.file_path, file, { contentType: file.type });
+      if (error) { console.warn("upload failed —", error.message); return { ok: false, error: "That file could not be sent. Please try again." }; }
+      uploadedTo.set(file, row.file_path);
+    }
+    if (await changed()) return { ok: false, error: LOGIN_CHANGED };
+  }
+  const { data, error } = await supabase.from("request_messages").insert(row).select().single();
+  if (error) { console.warn("sendMessage failed —", error.message); return { ok: false, error: "Your message could not be sent. Please try again." }; }
+  if (file) uploadedTo.delete(file);
+  return { ok: true, message: adaptMessage(data) };
+}
+
+// A link to one file that works for a minute, and downloads it under its own name.
+export async function fileLink(path, name) {
+  const { data, error } = await supabase.storage.from(FILE_BUCKET).createSignedUrl(path, 60, { download: name });
+  if (error) { console.warn("fileLink failed —", error.message); return null; }
+  return data.signedUrl;
+}
+
+// Calls back when a request or a message the caller can see is added or changed.
+// Returns the function that stops it.
+export function watchRequests(onChange) {
+  const channel = supabase.channel("requests")
+    .on("postgres_changes", { event: "*", schema: "public", table: "enhancement_requests" }, onChange)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "request_messages" }, onChange)
+    .subscribe();
+  return () => { supabase.removeChannel(channel); };
 }
 
 // ── Outreach: messages from the broker, and how each gap was settled ─────────

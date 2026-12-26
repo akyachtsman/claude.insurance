@@ -25,6 +25,10 @@ test("the app's own routes are never taken for a link", () => {
   }
 });
 
+test("a wrong code says what to do next, and never calls it a link", () => {
+  assert.match(authProblem({ code: "mfa_verification_failed" }), /enter the one showing now/);
+});
+
 test("a password needs eight characters", () => {
   assert.match(passwordProblem(""), /enter/i);
   assert.match(passwordProblem("1234567"), /at least 8/);

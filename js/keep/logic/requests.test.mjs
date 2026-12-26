@@ -72,3 +72,37 @@ test("defaultSubject: uses the policy line when present", () => {
   assert.equal(defaultSubject("Personal auto"), "Enhance Personal auto");
   assert.equal(defaultSubject(""), "Policy enhancement request");
 });
+
+import { claimRequest, certificateRequest, validateFile, storageName, FILE_MAX, requestStages } from "./requests.js";
+
+test("a claim and a certificate use their own stage names, and a certificate skips underwriting", () => {
+  assert.equal(stageInfo("underwriting", "claim").track, "With the insurer");
+  assert.equal(statusDisplay("approved", "certificate").label, "Ready");
+  assert.equal(statusDisplay("declined", "claim").label, "Closed");
+  assert.equal(requestStages("constructor").length, 4, "an unknown kind reads as a change");
+  assert.equal(statusDisplay("underwriting").label, "Underwriting");
+});
+
+test("claimRequest: needs a day that has happened and a description", () => {
+  const base = { policyLine: "Home", today: "2026-12-25", date: "2026-12-24", what: " Pipe burst " };
+  assert.deepEqual(claimRequest(base).request, { kind: "claim", subject: "Claim on Home", message: "Happened on December 24, 2026.\n\nPipe burst" });
+  assert.equal(claimRequest({ ...base, date: "" }).field, "date");
+  assert.equal(claimRequest({ ...base, date: "2026-12-26" }).field, "date");
+  assert.equal(claimRequest({ ...base, what: " " }).field, "what");
+  assert.equal(claimRequest({ ...base, what: "x".repeat(5000) }).ok, false);
+});
+
+test("certificateRequest: needs who it is for, and leaves out what was not given", () => {
+  assert.equal(certificateRequest({ holder: " " }).field, "holder");
+  assert.equal(certificateRequest({ holder: "First Bank" }).request.message, "For: First Bank");
+  assert.equal(certificateRequest({ holder: "First Bank", address: "1 Main St", note: "For the loan" }).request.message, "For: First Bank\nAddress: 1 Main St\n\nFor the loan");
+});
+
+test("files: only the types and size the bucket takes, under a safe name", () => {
+  assert.equal(validateFile({ type: "application/pdf", size: 10 }).ok, true);
+  assert.equal(validateFile({ type: "text/html", size: 10 }).ok, false);
+  assert.equal(validateFile({ type: "image/png", size: FILE_MAX + 1 }).ok, false);
+  assert.equal(validateFile({ type: "image/png", size: 0 }).ok, false);
+  assert.equal(storageName("../../Déclaration page (1).pdf"), "Declaration-page-1-.pdf");
+  assert.equal(storageName("日本"), "file");
+});
