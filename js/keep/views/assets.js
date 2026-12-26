@@ -16,6 +16,7 @@ import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities,
 import { assetFilters } from "../logic/filters.js";
 import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
+import { coverageSection, loadCoverageList } from "./coverage-details.js";
 import { canAskWhatIf } from "./what-if-view.js";
 import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
 
@@ -125,7 +126,7 @@ export async function renderKeepAsset(params, id) {
   if (!found) return renderKeepAssets(new URLSearchParams()); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
   const current = renderGuard();
-  const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
+  const [settings, requests, list] = await Promise.all([fetchRules(), loadEnhancementRequests(), loadCoverageList(asset)]);
   if (!current()) return;
   const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
   // What is wrong is the Coverage review's answer for this asset, so the two pages
@@ -176,6 +177,8 @@ export async function renderKeepAsset(params, id) {
   } else if (review.analyzed) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
   }
+
+  if (list) sections.push(coverageSection(asset, entity, list));
 
   sections.push(el("div", { class: "k-two" }, [
     el("div", {}, [

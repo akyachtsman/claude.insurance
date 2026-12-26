@@ -1,0 +1,41 @@
+{
+  "state": "CA",
+  "asset": "auto",
+  "top": [
+    { "key": "auto.bi", "note": "The law requires at least $30,000 for one person and $60,000 for one accident.", "source": { "name": "California DMV", "url": "https://www.dmv.ca.gov/portal/vehicle-registration/insurance-requirements/" } },
+    { "key": "auto.pd", "note": "The law requires at least $15,000.", "source": { "name": "California DMV", "url": "https://www.dmv.ca.gov/portal/vehicle-registration/insurance-requirements/" } },
+    { "key": "auto.um", "note": "Your insurer must offer this. It is left out only if you sign a form turning it down.", "source": { "name": "California Department of Insurance", "url": "https://www.insurance.ca.gov/01-consumers/105-type/95-guides/01-auto/auto101.cfm" } },
+    { "key": "auto.collision", "note": "Pays up to what the car is worth, less your deductible." },
+    { "key": "auto.comprehensive", "note": "This is what pays for a car lost in a wildfire." },
+    { "key": "auto.medpay", "note": "This is the auto cover for your own medical bills. The smallest amount sold is $1,000 a person.", "source": { "name": "California Department of Insurance", "url": "https://www.insurance.ca.gov/01-consumers/105-type/95-guides/01-auto/auto101.cfm" } }
+  ],
+  "common": [
+    { "key": "auto.rental" },
+    { "key": "auto.roadside" },
+    { "key": "auto.gap", "note": "Often sold by the dealer or the lender rather than the insurer." },
+    { "key": "auto.glass", "note": "Your comprehensive deductible applies to glass unless you buy this option." },
+    { "key": "auto.um_property", "note": "For cars without collision cover. It must be offered on those.", "source": { "name": "Insurance Code 11580.26", "url": "https://california.public.law/codes/insurance_code_section_11580.26" } },
+    { "key": "auto.deductible_waiver", "note": "For cars with collision cover. It must be offered on those.", "source": { "name": "Insurance Code 11580.26", "url": "https://california.public.law/codes/insurance_code_section_11580.26" } },
+    { "key": "auto.new_car" },
+    { "key": "auto.oem_parts" },
+    { "key": "auto.custom_equipment" },
+    { "key": "auto.accident_forgiveness" },
+    { "key": "auto.shrinking_deductible" },
+    { "key": "auto.death_benefit" },
+    { "key": "auto.rideshare", "note": "Tell your broker if you drive for a ride or delivery app." },
+    { "key": "auto.non_owned" }
+  ],
+  "specialized": [
+    { "key": "auto.agreed_value" },
+    { "key": "auto.mechanical" },
+    { "key": "auto.trip_interruption" },
+    { "key": "auto.pet_injury" },
+    { "key": "auto.belongings", "note": "Without it, a home or renters policy usually pays." },
+    { "key": "auto.electronics" },
+    { "key": "auto.mexico", "note": "Liability in Mexico always needs a Mexican policy." },
+    { "key": "auto.storage", "note": "Liability and collision are off while the car is stored." },
+    { "key": "auto.filing" },
+    { "key": "auto.excluded_driver" },
+    { "key": "auto.lender" }
+  ]
+}
