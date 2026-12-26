@@ -2,7 +2,7 @@
 // client's words, the replies and files, and the step this person can take next.
 import { el } from "../../dom.js";
 import { getUser, loadClients, loadRequestMessages, loadRequests, refreshData } from "../../supabase.js";
-import { keepLive, messageThread } from "../../keep/views/conversation.js";
+import { keepLive, messageThread, newestOnly } from "../../keep/views/conversation.js";
 import { requestCard } from "./pipeline.js";
 import { deskPage, emptyState, loadFailed } from "./shell.js";
 
@@ -19,14 +19,13 @@ export async function renderRequest(id, alive) {
 
   const client = clients.find((c) => c.id === request.owner);
   const head = el("div");
-  const drawHead = () => head.replaceChildren(requestCard(request, { role, clientName: client && client.name, showStage: true, open: false, onMoved: refresh }));
-  async function refresh() {
-    const [res, rows] = await Promise.all([loadRequests(), loadRequestMessages(id)]);
+  const refresh = newestOnly(() => Promise.all([loadRequests(), loadRequestMessages(id)]), ([res, rows]) => {
     if (!alive()) return;
     request = res.requests.find((r) => r.id === id) || request;
     drawHead();
     thread.draw(rows);
-  }
+  });
+  const drawHead = () => head.replaceChildren(requestCard(request, { role, clientName: client && client.name, showStage: true, open: false, onMoved: refresh }));
   drawHead();
   const thread = messageThread(request, messages, refresh);
   deskPage(frame, [head, ...thread.nodes]);

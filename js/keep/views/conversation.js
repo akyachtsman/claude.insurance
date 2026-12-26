@@ -32,6 +32,17 @@ export function keepLive(redraw) {
   stop = end;
 }
 
+// `read`, then `draw` what it answered. Two reads can finish in either order, so an
+// answer that a later read has overtaken is dropped.
+export function newestOnly(read, draw) {
+  let turn = 0;
+  return async () => {
+    const mine = ++turn;
+    const got = await read();
+    if (mine === turn) draw(got);
+  };
+}
+
 export async function renderKeepConversation(id) {
   const current = renderGuard();
   const [requests, first] = await Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]);
@@ -43,13 +54,12 @@ export async function renderKeepConversation(id) {
   }
 
   const head = el("div");
-  const refresh = async () => {
-    const [rs, ms] = await Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]);
+  const refresh = newestOnly(() => Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]), ([rs, ms]) => {
     if (!current()) return;
     request = rs.find((r) => r.id === id) || request;
     head.replaceChildren(summary(request));
     thread.draw(ms);
-  };
+  });
   head.append(summary(request));
   const thread = messageThread(request, first, refresh);
   mount(page("requests", [backLink("#/keep/requests", "my requests"), head, ...thread.nodes], { read: true }));

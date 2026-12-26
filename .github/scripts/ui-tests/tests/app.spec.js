@@ -6421,6 +6421,25 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   await push();
   await expect(bubbles).toHaveCount(4);
   await expect(page.getByLabel('Write a message')).toHaveValue('Also');
+
+  // Two updates whose reads finish in the wrong order: the older answer is dropped.
+  let slow = null;
+  const old = JSON.stringify(tables.request_messages);
+  await page.route(/\/rest\/v1\/request_messages/, async (route) => {
+    if (route.request().method() !== 'GET' || slow) return route.fallback();
+    await new Promise((done) => { slow = done; });
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: old });
+  });
+  await push();
+  await expect.poll(() => Boolean(slow)).toBe(true);
+  tables.request_messages.push({ id: 'm10', request_id: 'q1', author: 'broker-id', author_role: 'broker', body: 'One more thing.', file_path: null, file_name: null, created_at: '2026-12-23T15:02:00Z' });
+  await push();
+  await expect(bubbles).toHaveCount(5);
+  const overtaken = page.waitForResponse(/request_messages/);
+  slow();
+  await (await overtaken).finished();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 100); }));
+  await expect(bubbles).toHaveCount(5);
   expect(await fitProblems(page.locator('.k-msgs'))).toEqual([]);
   expect(await fitProblems(page.locator('.k-compose'))).toEqual([]);
 
@@ -6446,12 +6465,12 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   await other.locator('.k-authcard input[type=text]').fill('user');
   await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
   await other.getByRole('button', { name: /log in/i }).click();
-  await expect(bubbles).toHaveCount(4);
+  await expect(bubbles).toHaveCount(5);
   const late = page.waitForResponse(/request_messages/);
   release();
   await (await late).finished();
   await page.evaluate(() => new Promise((done) => { setTimeout(done, 100); }));
-  await expect(bubbles).toHaveCount(4);
+  await expect(bubbles).toHaveCount(5);
   await expect(page.locator('#app')).not.toContainText('For the last login only.');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
@@ -6539,6 +6558,26 @@ test('S65: two-step sign-in is set up with an app, asked for at log in, and turn
   const card = page.locator('.twofa');
   const setup = page.getByRole('dialog', { name: 'Turn on two-step sign-in' });
   await expect(card).toContainText('Off.');
+
+  // Leaving while it is being set up: the secret never opens over another page, and
+  // nothing is left half set up.
+  let enroll = null;
+  await page.route(/\/auth\/v1\/factors$/, async (route) => {
+    if (route.request().method() !== 'POST' || enroll) return route.fallback();
+    await new Promise((done) => { enroll = done; });
+    return route.fallback();
+  });
+  await card.getByRole('button', { name: 'Turn on' }).click();
+  await expect.poll(() => Boolean(enroll)).toBe(true);
+  await page.goto('./#/keep/account');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/account/i);
+  enroll();
+  await expect.poll(() => state.removed).toBe(1);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  state.removed = 0;
+  await page.goto('./#/keep/security');
+  await expect(card).toContainText('Off.');
+
   await card.getByRole('button', { name: 'Turn on' }).click();
   await expect(setup.getByRole('img', { name: /scan/i })).toBeVisible();
   expect(await setup.getByRole('img', { name: /scan/i }).evaluate((i) => i.naturalWidth), 'the code to scan did not draw').toBeGreaterThan(0);

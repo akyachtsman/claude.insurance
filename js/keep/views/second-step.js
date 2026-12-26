@@ -7,7 +7,7 @@ import { getUser, secondStepFactor, enterCode, startSecondStep, cancelSecondStep
 import { isDemoAddress } from "../logic/auth-link.js";
 import { formDialog, dialogField } from "./dialogs.js";
 import { authPage, submitButton } from "./access.js";
-import { field, formError, setButtonBusy } from "./shell.js";
+import { field, formError, renderGuard, setButtonBusy } from "./shell.js";
 
 const codeInput = () => el("input", { class: "k-code", attrs: { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", pattern: "[0-9 ]*" } });
 const digits = (input) => input.value.replace(/\D/g, "");
@@ -72,9 +72,15 @@ async function turnOn(opener) {
     window.House.notice({ title: "Not on a demo login", body: "Other people use this login, and they would be locked out.", opener });
     return false;
   }
+  const current = renderGuard();
   opener.disabled = true;
   const setup = await startSecondStep();
   opener.disabled = false;
+  // Another page or another login by now: its secret is never shown there.
+  if (!current()) {
+    if (setup.ok) await cancelSecondStep(setup.factorId);
+    return false;
+  }
   if (!setup.ok) {
     window.House.notice({ title: "Two-step sign-in couldn't be started", body: setup.error, opener });
     return false;
