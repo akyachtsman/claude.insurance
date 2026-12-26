@@ -69,13 +69,19 @@ export async function submitLead(lead) {
 }
 
 // ── Auth ────────────────────────────────────────────────────────────────────
-// A login that has ended here never comes back. Another tab's sign-out reaches
-// this one by message, which can arrive before the browser has shared the removed
-// session (measured in Chromium): storage then still answers with the old one,
-// and the page would draw itself signed in again.
+// Another tab's sign-out or log in reaches this one by message, which can arrive
+// before the browser has shared the stored session. After a sign-out, storage then
+// still answers with the old one (measured in Chromium), and the page would draw
+// itself signed in again: a login that has ended here never comes back. After a log
+// in it has no session yet (seen in WebKit on CI), and the page would stay on the
+// login card: a login this tab was told of is waited for, up to two seconds.
 export async function getSession() {
-  const { data } = await supabase.auth.getSession();
-  return data.session && loginKeyOf(data.session) === endedLogin ? null : data.session;
+  for (let tries = 0; ; tries += 1) {
+    const { data } = await supabase.auth.getSession();
+    if (data.session && loginKeyOf(data.session) !== endedLogin) return data.session;
+    if (!loginKey || tries === 40) return null;
+    await new Promise((done) => { setTimeout(done, 50); });
+  }
 }
 
 // ── Login generation ────────────────────────────────────────────────────────

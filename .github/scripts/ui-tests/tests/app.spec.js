@@ -3974,6 +3974,38 @@ test('S21: an answer already rendered is cleared when another tab signs out', as
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S75)
+// The message that another tab logged in can arrive before the browser has shared
+// the stored session with this one. WebKit does that now and then; here the stored
+// session is held back on purpose, so every browser does.
+test('S75: a login in another tab reaches this one, even when the browser shares it late', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  await seedKeepSession(page, 'a');
+  await page.goto('./#/keep/account');
+  await expect(page.locator('.k-h1')).toHaveText(/account/i, { timeout: 15_000 });
+  const other = await context.newPage();
+  await seedKeepSession(other, 'a');
+  await other.goto('./#/keep/account');
+  await other.getByRole('button', { name: /sign out/i }).first().click();
+  await expect(page.locator('.k-authcard')).toBeVisible();
+
+  await page.evaluate((key) => {
+    const read = Storage.prototype.getItem;
+    window.missed = 0;
+    Storage.prototype.getItem = function (k) {
+      if (k === key && !window.shared) { window.missed += 1; return null; }
+      return read.call(this, k);
+    };
+  }, `sb-${SB_REF}-auth-token`);
+  await other.locator('.k-authcard input[type=text]').fill('user');
+  await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
+  await other.getByRole('button', { name: /log in/i }).click();
+  await expect(other.locator('.k-authcard')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.missed), { message: 'this tab never looked for the new session' }).toBeGreaterThan(0);
+  await page.evaluate(() => { window.shared = true; });
+  await expect(page.locator('.k-h1'), 'this tab stayed on the login page').toHaveText(/account/i);
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // S22 — A DISPATCH IN FLIGHT MUST NOT MOUNT AFTER THE SESSION BEHIND IT ENDS.
 // `dispatchKeep` awaits `getSession()` and then `ensureData()`, so a COLD Keep
