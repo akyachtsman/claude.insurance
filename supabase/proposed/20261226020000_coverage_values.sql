@@ -96,7 +96,7 @@ create table public.coverage_log (
   staff_id uuid,
   staff_name text not null,
   policy_id uuid,  -- a value on this policy, or
-  state text,      -- a tick in this state's checklist
+  state text,      -- a tick in the checklist of this state
   key text,        -- null: a policy was checked and nothing changed
   was jsonb,
   became jsonb,
