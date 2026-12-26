@@ -14,7 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  handle, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
+  coverWords, handle, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
   resolveSupabaseKey, DEFAULT_API_KEY_NAME,
 } from "./handler.ts";
 
@@ -980,6 +980,14 @@ test("coverages are capped per policy — the column is unbounded and re-sent ev
   assert.ok(seenLabels <= 20, `${seenLabels} coverage lines crossed the boundary; CLAUDE.md documents a cap of 20`);
 });
 
+test("a typed label is read the same way here and in the browser", async () => {
+  const { normal } = await import("../../../js/keep/logic/coverage-details.js");
+  const lists = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"));
+  const labels = Object.values(lists).flat().flatMap((d) => [d.name, ...(d.labels ?? []), ...(d.policyLabels ?? []), ...(d.sharedLabels ?? [])]);
+  assert.ok(labels.length > 200);
+  for (const l of labels.flatMap((l) => [l, `${l} (Coverage A)`, `${l} coverage limit`, `${l} & more, per occurrence limit`])) assert.equal(coverWords(l), normal(l), l);
+});
+
 test("what a broker recorded replaces the typed limit", async () => {
   const NAMES = [
     { key: "home.dwelling", name: "Dwelling", labels: ["dwelling"] },
@@ -998,7 +1006,7 @@ test("what a broker recorded replaces the typed limit", async () => {
     await ask(d);
     return sent;
   };
-  const typed = [{ label: "Dwelling limit", limit: "$500,000" }, { label: "Loss of use", limit: "$50,000" }];
+  const typed = [{ label: "Dwelling (Coverage A)", limit: "$500,000" }, { label: "Loss of use", limit: "$50,000" }];
   const terms = { "home.flood": { has: false, value: "" }, "home.dwelling": { has: true, value: "$700,000" }, "home.deductible": { has: true, value: "$2,500" } };
   const sent = await read(terms, typed);
   for (const line of ['"Dwelling, recorded by the broker": "$700,000"', '"Deductible, recorded by the broker": "$2,500 deductible"', '"Flood, recorded by the broker": "not on this policy"', '"Loss of use limit": "$50,000"']) assert.ok(sent.includes(line), line);

@@ -423,7 +423,7 @@ const unavailable = (reason: string, extra: Record<string, unknown> = {}) =>
 // client's records read as empty. Verified against supabase/migrations/.
 interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
-export interface CoverName { key: string; name: string; value?: string; labels?: string[]; policy?: string; policyLabels?: string[] }
+export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[] }
 interface PolicyRow {
   line: string;
   carrier: string | null;
@@ -438,9 +438,19 @@ interface PolicyRow {
   asset_id: string;
 }
 
-// "Personal liability (per occurrence)" → "personal liability"
-const coverWords = (text: unknown) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
-  .replace(/ (?:(?:per|each) (?:person|accident|occurrence|claim)|coverage|limit)$/, "");
+// "Personal liability (Coverage E), per occurrence" → "personal liability". The same as
+// `normal` in js/keep/logic/coverage-details.js, which a deployed function cannot import;
+// handler.test.mjs holds the two together.
+export function coverWords(text: unknown): string {
+  let s = ` ${String(text ?? "").slice(0, 200).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ")} `
+    .replace(/ coverage [a-f] /g, " ").trim();
+  for (let was = ""; was !== s;) {
+    was = s;
+    s = s.replace(/ (?:(?:per|each) (?:person|accident|occurrence|claim)|coverage|cover|endorsement|insurance|limit)$/, "");
+  }
+  return s;
+}
+const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [])].map(coverWords);
 
 // What the broker recorded on one policy, and the typed labels it replaces. A label
 // that names two covers (a combined limit) is replaced once both are recorded. On a
@@ -452,12 +462,12 @@ function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[])
   const all: CoverName[] = [...known, ...keys.filter((k) => !known.some((n) => n.key === k))
     .map((key) => ({ key, name: key.split(".").pop()!.replace(/_/g, " ") }))];
   const type = (keys[0] ?? "").split(".")[0];
-  const open = new Set(names.filter((n) => n.key.startsWith(`${type}.`) && !keys.includes(n.key)).flatMap((n) => n.labels ?? []));
+  const open = new Set(names.filter((n) => n.key.startsWith(`${type}.`) && !keys.includes(n.key)).flatMap(labelsOf));
   const kind = /home|dwelling|condo|renters|difference in conditions/i.test(line) ? "" : (/flood|earthquake|windstorm|umbrella/i.exec(line) ?? [""])[0].toLowerCase();
   const main = kind ? known.find((n) => n.policy === kind && n.policyLabels) : undefined;
   const replaced = new Set(main
-    ? main.policyLabels!.filter((l) => !terms![main.key].has || !CONTENTS.includes(l))
-    : known.flatMap((n) => n.labels ?? []).filter((l) => !open.has(l)));
+    ? main.policyLabels!.filter((l) => !terms![main.key].has || !CONTENTS.includes(l)).map(coverWords)
+    : known.flatMap(labelsOf).filter((l) => !open.has(l)));
   const facts = all.slice(0, RECORDED_PER_POLICY).map((n) => {
     const { has, value } = terms![n.key];
     const amount = value && n.value === "deductible" && !/deductible/i.test(value) ? `${value} deductible` : value;
