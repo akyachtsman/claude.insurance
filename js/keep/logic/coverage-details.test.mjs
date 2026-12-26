@@ -275,6 +275,7 @@ test("a recorded cover replaces its own rows and no other's", () => {
   // A limit typed as two rows is the same amount as the pair.
   const split = [cover("Bodily injury per person", "$100,000"), cover("Bodily injury per accident", "$300,000")];
   assert.deepEqual(rec("Personal auto", split, { "auto.bi": yes("$100,000 / $300,000") }).coverages, split);
+  assert.deepEqual(rec("Personal auto", split, { "auto.bi": yes("$300,000") }).coverages, [cover("Bodily injury liability", "$300,000")]);
 });
 
 test("a recorded cover outranks the exclusion typed beside it", () => {
@@ -298,6 +299,9 @@ test("What if follows a recorded earthquake, umbrella or wind answer", () => {
   assert.equal(pays("quake", [rec("Homeowners", [house], { "home.earthquake": yes("$300,000") })]).pays, 300000);
   assert.equal(pays("quake", [rec("Earthquake", [["Dwelling", "$200,000"]], { "home.earthquake": yes("$400,000") })]).pays, 400000);
   assert.deepEqual(rec("Personal umbrella", [["Personal liability", "$1,000,000"], ["Each occurrence", "$1,000,000"]], { "home.umbrella": yes("$2,000,000") }).coverages, [cover("Personal liability", "$2,000,000")]);
+  const dropped = rec("Personal umbrella", [["Each occurrence", "$1,000,000"]], { "home.umbrella": no });
+  const check = analyzeAsset({ type: "home", attrs: {}, held: [], value: 2000000, policies: [dropped] }, SETTINGS);
+  assert.equal([...check.mustHave, ...check.recommended].find((c) => c.id === "umbrella").basis, "missing");
   assert.deepEqual(rec("Windstorm", [], { "home.windstorm_policy": yes("$400,000") }).coverages, [cover("Building", "$400,000")]);
   // No separate wind policy is not a home policy without wind cover.
   assert.deepEqual(rec("Homeowners", [house, ["Windstorm", "Included"]], { "home.windstorm_policy": no }).coverages, [cover(...house), cover("Windstorm", "Included")]);

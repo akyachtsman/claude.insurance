@@ -150,15 +150,15 @@ export function withRecorded(policy, defs) {
     const instead = !has || main || CORE.includes(def.key) ? "" : [named(def), value].filter(Boolean).join(" ");
     known.forEach((k) => gone.set(k, { has, instead }));
     // The same amount as typed: those rows stay, with the broker's advice beside them.
-    const best = main ? known.find((k) => about.some((r) => r.label === k)) : null;
-    const carried = about.filter((r) => !isNothing(r.c.limit || "") && (!best || r.label === best));
-    const same = def.value === "deductible" || !value || sameAmount(value, carried.map((r) => r.c.limit).join(" / ")) || carried.some((r) => sameAmount(value, r.c.limit));
+    // A limit typed as two rows, for a person and for an accident, is compared whole.
+    const carried = about.filter((r) => !isNothing(r.c.limit || "")), best = known.find((k) => carried.some((r) => r.label === k));
+    const same = def.value === "deductible" || !value || sameAmount(value, carried.filter((r) => r.label === best).map((r) => r.c.limit).join(" / "));
     if (has && carried.length && same) { about.forEach((r) => (isNothing(r.c.limit || "") ? (r.changed = true) : r.stands.push(def))); continue; }
     about.forEach((r) => { r.changed = true; });
     if (!about.length && !main && !CORE.includes(def.key)) continue;
     const limit = !has ? "Not covered" : def.value === "deductible" || !value ? "Included" : value;
     // There the row keeps its name too: the flood check looks for the building's limit.
-    const label = !main ? named(def) : best ? about.find((r) => r.label === best).c.label : def.policy === "umbrella" ? "Umbrella liability" : "Building";
+    const label = !main ? named(def) : has && best ? about.find((r) => r.label === best).c.label : def.policy === "umbrella" ? "Umbrella liability" : "Building";
     (about.length ? about[0].before : after).push({ label, limit });
   }
   const deductibles = recorded.filter((d) => CORE_DEDUCTIBLES[d.key]).reduce((list, def) => {

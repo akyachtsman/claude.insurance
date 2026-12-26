@@ -16,13 +16,14 @@ import { policyKind, policyPresentation } from "./policies.js";
 // `wide` covers follow the person or company, so a policy on another asset of the
 // same entity counts too.
 const DAMAGE_LIABILITY = /^(?!.*insured motorist).*property damage/i;
+const UMBRELLA = /^(?:personal |commercial )?umbrella(?: liability)?$/i;
 const PROOF = {
   dwelling: { keys: ["home", "dwelling", "condo"], denied: /dwelling|^building/i },
   "home-liability": { keys: ["home", "dwelling", "condo", "renters"], label: /liabil/i },
   "home-contents": { keys: ["home", "dwelling", "condo", "renters"], label: /personal property|contents|belongings/i },
   flood: { keys: ["flood"], denied: /building|dwelling|^flood/i },
-  umbrella: { keys: ["umbrella"], wide: true },
-  "commercial-umbrella": { keys: ["umbrella"], wide: true },
+  umbrella: { keys: ["umbrella"], wide: true, denied: UMBRELLA },
+  "commercial-umbrella": { keys: ["umbrella"], wide: true, denied: UMBRELLA },
   "water-backup": { keys: ["home", "condo"], label: /water back|sewer|sump/i },
   "auto-liability": { keys: ["auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i, parts: [DAMAGE_LIABILITY] },
   "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i, parts: [/^(?!.*other than collision).*collision/i, /comprehensive|other than collision/i] },
@@ -65,6 +66,9 @@ function shows(policy, rule) {
   return (policy.coverages || []).some((c) => c && rule.label.test(c.label || "") && !NOT_COVERED.test(c.limit || ""))
     || (policy.endorsements || []).some((e) => typeof e === "string" && rule.label.test(e) && !TAKES_AWAY.test(e));
 }
+
+// An umbrella policy, unless it is on file as carrying no umbrella cover.
+export const isUmbrella = (policy) => policyPresentation(policy).key === "umbrella" && shows(policy, PROOF.umbrella);
 
 // An automatic renewal usually happens before anyone records the new dates, so
 // for a month past its date such a policy still counts, and the review asks the
