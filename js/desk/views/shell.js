@@ -27,7 +27,9 @@ export const DESK_NAV = [
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", client: "clients", request: "pipeline" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", client: "clients", request: "pipeline", "client-list": "settings" };
+// Detail pages that fewer people may open than the menu entry above them.
+const DETAIL_ROLES = { "client-list": BROKER };
 
 export function menuKeyFor(sub) {
   const s = sub || "";
@@ -37,7 +39,8 @@ export function menuKeyFor(sub) {
 export function deskHome(role) { return role === "underwriter" ? "#/desk/pipeline" : "#/desk"; }
 export function mayOpen(role, sub) {
   const item = DESK_NAV.find((n) => n.key === menuKeyFor(sub));
-  return Boolean(item && item.roles.includes(role));
+  const roles = Object.prototype.hasOwnProperty.call(DETAIL_ROLES, sub || "") ? DETAIL_ROLES[sub] : item && item.roles;
+  return Boolean(roles && roles.includes(role));
 }
 
 const hrefOf = (key) => (key ? `#/desk/${key}` : "#/desk");
@@ -117,6 +120,10 @@ function statePanels(build) {
   show(open);
   return { tabs, panels };
 }
+
+// Leave a finished form: back when the page before is where this leads, so Back
+// never returns to the form.
+export const finishAt = (href) => ((previousRoute() || "").split("?")[0] === href ? history.back() : go(href));
 
 // ← back to the desk page the person came from, else to the page's own list.
 function backControl({ href, label }) {

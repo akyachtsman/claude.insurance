@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PANEL_STATES, LISTED_TYPES, assetState, attrsInState, coverageDetails, homeForm, normal, plainPanel, stateName } from "./coverage-details.js";
+import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, coverageDetails, homeForm, normal, plainPanel, shownPanel, stateName, withRecorded } from "./coverage-details.js";
+import { analyzeAsset } from "./analysis.js";
 import { findAsset } from "../fixtures/sample.mjs";
 
 const json = (name) => JSON.parse(readFileSync(new URL(`../../../content/${name}.json`, import.meta.url), "utf8"));
@@ -13,7 +14,7 @@ const each = (fn) => LISTED_TYPES.forEach((type) => PANEL_STATES.forEach((state)
 const live = (line, over = {}) => ({ id: line, line, carrier: "Acme", status: "active", renewalInDays: 200, effectiveInDays: -100, coverages: [], endorsements: [], deductibles: [], ...over });
 const cover = (label, limit) => ({ label, limit });
 const list = (type, state, policies, over = {}) => {
-  const out = coverageDetails({ type, meta: "", facts: [], policies, ...over }, { defs: DEFS[type], panel: panelOf(type, state), around: over.around });
+  const out = coverageDetails({ type, meta: "", facts: [], policies, ...over }, { defs: DEFS[type], panel: shownPanel(panelOf(type, state), over.choices || {}), around: over.around });
   const rows = out.bands.flatMap((b) => b.rows);
   return { ...out, rows, row: (key) => rows.find((r) => r.key === key) };
 };
@@ -197,4 +198,59 @@ test("the plain list has only what every state's list has, and none of their not
     assert.ok(entries(plain).every((e) => !e.note && !e.source));
     assert.ok(plain.top.length >= 5);
   }
+});
+
+test("what the broker recorded outranks the policy's text", () => {
+  const ho = live("Homeowners (HO-3)", {
+    coverages: [cover("Dwelling", "$500,000"), cover("Personal liability", "$300,000")], endorsements: ["Water backup $10K"], termsCheckedAt: "2026-12-26T00:00:00Z",
+    terms: { "home.dwelling": { has: true, value: "$700,000" }, "home.water_backup": { has: false, value: "" }, "home.mold": { has: true, value: "" }, "home.deductible": { has: true, value: "2%" }, "home.flood": { has: false, value: "" } },
+  });
+  const { row, other } = list("home", "FL", [ho]);
+  assert.deepEqual(said(row("home.dwelling")), ["carried", "$700,000"]);
+  assert.deepEqual(said(row("home.water_backup")), ["denied", ""]);
+  assert.deepEqual(said(row("home.mold")), ["carried", "Included"]);
+  assert.deepEqual(said(row("home.deductible")), ["carried", "2% deductible"]);
+  assert.deepEqual(said(row("home.liability")), ["carried", "$300,000"], "a row nobody recorded still reads the text");
+  assert.deepEqual([row("home.water_backup").recorded, row("home.liability").recorded], [true, false]);
+  assert.deepEqual(other, []);
+  // Left out of the home policy, and carried on its own.
+  const flood = live("Flood (NFIP)", { coverages: [cover("Building", "$250,000")] });
+  assert.deepEqual(list("home", "FL", [ho, flood]).row("home.flood").status, "carried");
+  // Only a policy in force can say that a cover is absent.
+  assert.equal(list("home", "FL", [{ ...ho, renewalInDays: -40 }]).row("home.mold").status, "ended");
+  assert.equal(list("home", "FL", [{ ...ho, renewalInDays: -40 }]).row("home.flood").status, "none");
+});
+
+test("clients see the rows the brokerage ticked, and a hidden row's text is not lost", () => {
+  const ho = live("Homeowners (HO-3)", { endorsements: ["Water backup $10K"] });
+  const { row, counts, other } = list("home", "FL", [ho], { choices: { "home.water_backup": false, "home.cyber": true, "home.gone": true } });
+  assert.equal(row("home.water_backup"), undefined);
+  assert.equal(row("home.cyber").status, "none");
+  assert.equal(counts.total, list("home", "FL", [ho]).counts.total);
+  assert.deepEqual(other[0].text, ["Water backup $10K"]);
+});
+
+test("a row's question fits what is known about it", () => {
+  const asset = { type: "home", name: "Lake house" };
+  const { row } = list("home", "FL", [live("Homeowners", { terms: { "home.mold": { has: false, value: "" } } })]);
+  const gap = askAbout(row("home.mold"), asset), unknown = askAbout(row("home.sinkhole"), asset);
+  assert.equal(gap.subject, "Ask about Mold and rot");
+  assert.equal(gap.policyId, "Homeowners");
+  assert.equal(unknown.subject, "Do I have Sinkhole?");
+  assert.equal(unknown.context, "Sinkhole · Lake house");
+});
+
+test("every other page reads what the broker recorded, not what was typed", () => {
+  const ho = live("Homeowners (HO-3)", {
+    coverages: [{ ...cover("Dwelling", "$500K"), recommended: "$900,000" }, cover("Personal liability per occurrence", "$100,000"), cover("Loss of use", "$50,000")], endorsements: ["Water backup $10K", "Ordinance or law 25%"],
+    terms: { "home.dwelling": { has: true, value: "$500,000" }, "home.liability": { has: true, value: "$500,000" }, "home.water_backup": { has: false, value: "" }, "home.mold": { has: false, value: "" } },
+  });
+  const now = withRecorded(ho, DEFS.home);
+  assert.deepEqual(now.coverages, [ho.coverages[0], { label: "Personal liability per occurrence", limit: "$500,000" }, ho.coverages[2], { label: "Water backup", limit: "Not covered" }]);
+  assert.deepEqual(now.endorsements, ["Ordinance or law 25%"]);
+  assert.deepEqual(now.typed.coverages, ho.coverages);
+  const bare = withRecorded(live("Homeowners", { terms: { "home.liability": { has: true, value: "$300,000" }, "home.personal_property": { has: false, value: "" } } }), DEFS.home);
+  const check = (id) => analyzeAsset({ type: "home", attrs: {}, held: ["home-contents"], policies: [bare] }, {}).mustHave.find((c) => c.id === id).basis;
+  assert.deepEqual([check("home-liability"), check("home-contents")], ["policy", "missing"]);
+  assert.deepEqual(withRecorded(live("Personal auto", { terms: { "auto.collision": { has: true, value: "$500" } } }), DEFS.auto).coverages, [{ label: "Collision", limit: "Included" }]);
 });

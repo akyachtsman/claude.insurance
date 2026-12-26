@@ -8,16 +8,26 @@
 // Policies are free text, so a label counts only when the WHOLE of it is one of the
 // parameter's known labels. Anything else is listed as typed under "other items",
 // and a parameter nothing matched is "not on file", which is not "not covered".
+// What the broker recorded for a parameter (policy.terms) outranks the policy's text.
 
 import { NOT_COVERED, hasEnded, inForce } from "./analysis.js";
 import { policyKind, policyPresentation } from "./policies.js";
+import { limitAmounts } from "./standards.js";
 import { US_STATES } from "./underwriting.js";
 
 // The states with their own panel. Elsewhere the list is the plain one.
 export const PANEL_STATES = ["CA", "FL"];
 export const LISTED_TYPES = ["auto", "home"];
-// Until the broker can choose, clients see these bands and not the specialized one.
-const SHOWN_BANDS = ["top", "common"];
+export const BANDS = ["top", "common", "specialized"];
+
+// ── Which rows clients see ──────────────────────────────────────────────────
+// The specialized band starts hidden. `choices` holds only what the brokerage
+// changed from that: { "auto.mexico": true }.
+export const startsShown = (band) => band !== "specialized";
+export const isShown = (band, key, choices = {}) => (typeof choices[key] === "boolean" ? choices[key] : startsShown(band));
+export function shownPanel(panel, choices) {
+  return { ...panel, ...Object.fromEntries(BANDS.map((b) => [b, panel[b].filter((e) => isShown(b, e.key, choices))])) };
+}
 
 export const stateName = (code) => (US_STATES.find(([k]) => k === code) || [])[1] || "";
 
@@ -96,9 +106,34 @@ function readEndorsement(text) {
   return { label: normal(words), turnedDown: normal(` ${normal(words)}`.replace(TURNED_DOWN, "")), value };
 }
 
+// ── The broker's record, for the rest of the app ────────────────────────────
+// The covers the coverage check, the minimums, "What if" and the policy page read
+// from a policy's rows. A recorded one takes the place of what was typed, so no page
+// contradicts another. The other parameters appear in the coverage list alone.
+const CORE = ["home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
+export function withRecorded(policy, defs) {
+  const terms = policy.terms || {};
+  let { coverages, endorsements } = policy;
+  for (const def of defs.filter((d) => CORE.includes(d.key) && terms[d.key])) {
+    const { has, value } = terms[def.key];
+    const known = [...def.labels, ...(def.policyLabels || [])].map(normal);
+    const about = (c) => Boolean(c) && known.includes(normal(c.label));
+    const typed = coverages.find(about);
+    // The same amount as typed: that row stays, with the broker's advice beside it.
+    if (has && typed && !isNothing(typed.limit || "") && (!value || def.value === "deductible" || sameAmount(value, typed.limit))) continue;
+    const row = { label: (typed && typed.label) || def.name.replace(/ \(.*\)$/, ""), limit: !has ? "Not covered" : def.value === "deductible" ? "Included" : value || "Included" };
+    const at = coverages.findIndex(about);
+    coverages = coverages.filter((c) => !about(c));
+    coverages.splice(at < 0 ? coverages.length : at, 0, row);
+    endorsements = endorsements.filter((e) => typeof e !== "string" || !known.includes(readEndorsement(e).label));
+  }
+  return { ...policy, coverages, endorsements, typed: { coverages: policy.coverages, endorsements: policy.endorsements } };
+}
+const sameAmount = (a, b) => limitAmounts(a).length > 0 && String(limitAmounts(a)) === String(limitAmounts(b));
+
 const isAmount = (text) => /\d/.test(text || "") || /^\s*none\s*$/i.test(text || "");
 const NO_DEDUCTIBLE = /^\s*(?:\$?0+(?:\.0+)?|none)\s*$/i;
-const asDeductible = (text) => (NO_DEDUCTIBLE.test(text) ? "No deductible" : /deductible/i.test(text) ? text : `${text} deductible`);
+export const asDeductible = (text) => (NO_DEDUCTIBLE.test(text) ? "No deductible" : /deductible/i.test(text) ? text : `${text} deductible`);
 
 // An amount of nothing is no cover, however it is typed.
 const isNothing = (text) => NOT_COVERED.test(text) || /^\s*0+(?:\.0+)?\s?%\s*$/.test(text);
@@ -148,6 +183,26 @@ function readPolicy(def, policy, lines, groups) {
   return { policy, carries: true, value, used };
 }
 
+const readable = (policy, type) => ({ policy, lines: linesOf(policy), groups: groupsOf(policy, type) });
+// What the policy's own text says, before a broker has recorded anything.
+export function textSays(def, policy, type) {
+  const r = readable(policy, type);
+  return readPolicy(def, policy, r.lines, r.groups);
+}
+// The policies this one is besides the home or car policy itself ("flood").
+export function separateKinds(policy, type) {
+  const groups = groupsOf(policy, type);
+  return groups.includes("own") ? [] : groups;
+}
+
+function saysOf(def, { policy, lines, groups }) {
+  const text = readPolicy(def, policy, lines, groups);
+  const entry = (policy.terms || {})[def.key];
+  if (!entry) return text;
+  const value = !entry.has ? "" : !entry.value ? "Included" : def.value === "deductible" ? asDeductible(entry.value) : entry.value;
+  return { policy, carries: entry.has, value, used: text ? text.used : [], recorded: true };
+}
+
 // Best first. Only a policy in force can say that a cover is absent, and that says
 // more than a policy that has ended. One that may be running, or is about to, comes
 // first: a home policy that leaves flood out says nothing about a flood policy.
@@ -159,7 +214,7 @@ function statusOf({ policy, carries }) {
 }
 
 function readRow(def, entry, read) {
-  const said = read.map((r) => ({ ...r, says: readPolicy(def, r.policy, r.lines, r.groups) })).filter((r) => r.says)
+  const said = read.map((r) => ({ ...r, says: saysOf(def, r) })).filter((r) => r.says)
     .map((r) => ({ ...r.says, status: statusOf(r.says) })).filter((r) => r.status);
   const status = ORDER.find((s) => said.some((r) => r.status === s)) || "none";
   const best = said.filter((r) => r.status === status);
@@ -168,7 +223,8 @@ function readRow(def, entry, read) {
   return {
     key: def.key, name: def.name, pays: def.pays, note: entry.note || "", source: entry.source || null, status,
     value: [...new Set(best.map((r) => r.value).filter(Boolean))].join(" and "),
-    from: from.map((r) => ({ policy: r.policy, text: r.used.map((l) => l.text) })),
+    recorded: best.some((r) => r.recorded),
+    from: from.map((r) => ({ policy: r.policy, text: r.used.map((l) => l.text), recorded: Boolean(r.recorded) })),
     used: said.flatMap((r) => r.used),
   };
 }
@@ -178,9 +234,9 @@ function readRow(def, entry, read) {
 // on top only where every panel puts it there.
 export function plainPanel(panels) {
   const [first, ...others] = panels;
-  const band = (panel, key) => ["top", "common", "specialized"].find((b) => panel[b].some((e) => e.key === key));
+  const band = (panel, key) => BANDS.find((b) => panel[b].some((e) => e.key === key));
   const out = { state: "", asset: first.asset, top: [], common: [], specialized: [] };
-  for (const e of [...first.top, ...first.common, ...first.specialized]) {
+  for (const e of BANDS.flatMap((b) => first[b])) {
     const bands = [band(first, e.key), ...others.map((p) => band(p, e.key))];
     if (bands.includes(undefined)) continue;
     const at = bands.every((b) => b === "top") ? "top" : bands.includes("specialized") ? "specialized" : "common";
@@ -190,15 +246,16 @@ export function plainPanel(panels) {
 }
 
 // `defs` are the parameters of this kind of asset and `around` every policy of its
-// owner, where an umbrella may be. → { bands: [{ id, rows }], counts, other }.
+// owner, where an umbrella may be. Every row of `panel` is shown (shownPanel). → { bands: [{ id, rows }], counts, other }.
 export function coverageDetails(asset, { defs, panel, around = [] }) {
   const policies = asset.policies || [];
   const all = [...policies, ...around.filter((p) => !policies.includes(p) && facet(p) === "umbrella")];
-  const read = all.map((policy) => ({ policy, lines: linesOf(policy), groups: groupsOf(policy, asset.type) }));
+  const read = all.map((policy) => readable(policy, asset.type));
   const form = asset.type === "home" ? homeForm(asset) : "";
   const byKey = new Map(defs.map((d) => [d.key, d]));
   const used = new Set();
   const applies = (def, row) => {
+    if (row.recorded) return true;
     if (def.forms && !def.forms.includes(form)) return false;
     if (def.when === "found") return row.status !== "none";
     if (def.when === "loan") return row.status !== "none" || hasLoan(asset);
@@ -206,8 +263,8 @@ export function coverageDetails(asset, { defs, panel, around = [] }) {
     return true;
   };
 
-  const bands = SHOWN_BANDS.map((id) => ({ id, rows: [] }));
-  for (const id of SHOWN_BANDS) {
+  const bands = BANDS.map((id) => ({ id, rows: [] }));
+  for (const id of BANDS) {
     for (const entry of panel[id]) {
       const def = byKey.get(entry.key);
       const row = readRow(def, entry, read);
@@ -224,4 +281,13 @@ export function coverageDetails(asset, { defs, panel, around = [] }) {
   const other = read.filter((r) => policies.includes(r.policy) && !hasEnded(r.policy))
     .map((r) => ({ policy: r.policy, text: r.lines.filter((l) => !used.has(l)).map((l) => l.text) })).filter((o) => o.text.length);
   return { bands, counts, other };
+}
+
+// The words of a request about one row. `row` is one of coverageDetails' rows.
+export function askAbout(row, asset) {
+  const line = `${row.name}, for ${asset.name}`;
+  const [subject, message] = row.status === "none" || row.status === "unclear"
+    ? [`Do I have ${row.name}?`, `Could you check whether I have this cover: ${line}?\n\n${row.pays}\n\nMy records don't show it for certain.`]
+    : [`Ask about ${row.name}`, `I'd like to know about this cover: ${line}.\n\n${row.pays}\n\nDoes it make sense for me, and what would it cost?`];
+  return { subject: subject.slice(0, 200), message, context: `${row.name} · ${asset.name}`.slice(0, 300), policyId: row.from.length === 1 ? row.from[0].policy.id : null };
 }

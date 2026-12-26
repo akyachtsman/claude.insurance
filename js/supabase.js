@@ -13,6 +13,8 @@
 // command, the sha256 and the revisit trigger a pinned copy obliges us to keep.
 import { createClient } from "./vendor/supabase-js.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
+import { getCoverageParameters } from "./content.js";
+import { withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
 import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
@@ -451,8 +453,13 @@ async function loadTree(knownUser) {
   const policyRows = polRes.data || [];
   const relRows = relRes.data || [];
 
+  // Where a broker has recorded cover, every page reads that. The names it needs are
+  // fetched only then; without them the policy's own text stands.
+  const recorded = policyRows.some((r) => r.terms && Object.keys(r.terms).length);
+  const defs = recorded ? await getCoverageParameters().then((d) => Object.values(d).flat(), () => []) : [];
+
   // Index policies under their asset, assets under their entity.
-  const polByAsset = groupBy(policyRows.map(adaptPolicy), (p) => p._assetId);
+  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs)), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
   const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || []));
@@ -562,6 +569,9 @@ function adaptPolicy(row) {
     documents: row.documents || [],
     details: row.details || [],
     claims: row.claims,
+    // What the broker recorded for each coverage parameter, and when.
+    terms: row.terms || {},
+    termsCheckedAt: row.terms_checked_at || null,
   };
 }
 
@@ -610,6 +620,30 @@ async function saveListed(table, row, entry) {
 }
 export const saveCompany = (row, entry) => saveListed("desk_companies", row, entry);
 export const saveUnderwriter = (row, entry) => saveListed("desk_underwriters", row, entry);
+
+// ── What a broker records about cover (js/desk/views/cover-entry.js, client-list.js) ──
+// Both saves name the version they were made from. `stale`: another broker has saved
+// since, and nothing was written.
+async function saveSeen(fn, args) {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) { console.warn(`${fn} failed —`, error.message); return { ok: false }; }
+  return data ? { ok: true, stamp: data } : { ok: false, stale: true };
+}
+export async function savePolicyTerms(policy, terms) {
+  const res = await saveSeen("save_policy_terms", { p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms });
+  if (res.ok) invalidate();
+  return res;
+}
+export const saveChecklist = (state, seen, choices) => saveSeen("save_coverage_checklist", { p_state: state, p_seen: seen, p_choices: choices });
+
+// The brokerage's checklist of coverage rows, for its brokers and its clients alike.
+// → { ok, of: (state) => ({ choices, seen }) }; a state never saved has no choices.
+export async function loadChecklists() {
+  const { data, error } = await supabase.from("coverage_checklists").select("state, choices, updated_at");
+  if (error && !notShared(error)) console.warn("loadChecklists failed —", error.message);
+  const rows = new Map((data || []).map((r) => [r.state, { choices: r.choices || {}, seen: r.updated_at }]));
+  return { ok: !error || notShared(error), of: (state) => rows.get(state) || { choices: {}, seen: null } };
+}
 
 // Take an underwriter off the list, and their company with the last of its people.
 export async function removeUnderwriter({ underwriter, company, last }) {

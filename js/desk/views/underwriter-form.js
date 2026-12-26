@@ -3,14 +3,14 @@
 // The company is part of the form: it holds the network status and the states,
 // and several underwriters can share it.
 import { el } from "../../dom.js";
-import { go, previousRoute } from "../../main.js";
+import { go } from "../../main.js";
 import { loadDirectory, removeUnderwriter, saveCompany, saveUnderwriter } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { TRAIT_ASKS } from "../../keep/logic/underwriting.js";
 import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES } from "../logic/markets.js";
 import { approvalScopes, companyFrom, companyRow, sameCompany, scoped, traitChoices, traitsForTypes, underwriterRow } from "../logic/directory.js";
 import { TERRITORY, approvalIn, panelName } from "../logic/territory.js";
-import { deskPage, emptyState, loadFailed, section, selectField } from "./shell.js";
+import { deskPage, emptyState, finishAt, loadFailed, section, selectField } from "./shell.js";
 
 const LIST = "#/desk/underwriters";
 const labels = (map) => Object.entries(map).map(([k, v]) => [k, v.label || v]);
@@ -31,10 +31,6 @@ function choiceField(label, options, value, onChange = () => {}) {
   const node = selectField(label, options, value, onChange);
   return { node, input: node.querySelector("select") };
 }
-
-// Back when the page before is where this leads, so Back never returns to a
-// finished form.
-const finishAt = (href) => ((previousRoute() || "").split("?")[0] === href ? history.back() : go(href));
 
 export async function renderUnderwriterForm(id, alive) {
   const saved = await loadDirectory();

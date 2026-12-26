@@ -2,8 +2,8 @@
   "state": "CA",
   "asset": "auto",
   "top": [
-    { "key": "auto.bi", "note": "The law requires at least $30,000 for one person and $60,000 for one accident.", "source": { "name": "California DMV", "url": "https://www.dmv.ca.gov/portal/vehicle-registration/insurance-requirements/" } },
-    { "key": "auto.pd", "note": "The law requires at least $15,000.", "source": { "name": "California DMV", "url": "https://www.dmv.ca.gov/portal/vehicle-registration/insurance-requirements/" } },
+    { "key": "auto.bi", "ask": "The law requires this cover.", "note": "The law requires at least $30,000 for one person and $60,000 for one accident.", "source": { "name": "California DMV", "url": "https://www.dmv.ca.gov/portal/vehicle-registration/insurance-requirements/" } },
+    { "key": "auto.pd", "ask": "The law requires this cover.", "note": "The law requires at least $15,000.", "source": { "name": "California DMV", "url": "https://www.dmv.ca.gov/portal/vehicle-registration/insurance-requirements/" } },
     { "key": "auto.um", "note": "Your insurer must offer this. It is left out only if you sign a form turning it down.", "source": { "name": "California Department of Insurance", "url": "https://www.insurance.ca.gov/01-consumers/105-type/95-guides/01-auto/auto101.cfm" } },
     { "key": "auto.collision", "note": "Pays up to what the car is worth, less your deductible." },
     { "key": "auto.comprehensive", "note": "This is what pays for a car lost in a wildfire." },
@@ -33,9 +33,9 @@
     { "key": "auto.belongings", "note": "Without it, a home or renters policy usually pays." },
     { "key": "auto.electronics" },
     { "key": "auto.mexico", "note": "Liability in Mexico always needs a Mexican policy." },
-    { "key": "auto.storage", "note": "Liability and collision are off while the car is stored." },
+    { "key": "auto.storage", "ask": "It warns a client that a stored car has little cover.", "note": "Liability and collision are off while the car is stored." },
     { "key": "auto.filing" },
-    { "key": "auto.excluded_driver" },
+    { "key": "auto.excluded_driver", "ask": "It warns a client about a driver who is not covered." },
     { "key": "auto.lender" }
   ]
 }
