@@ -407,6 +407,14 @@ test("the service-role CALLER path is gone", () => {
   );
 });
 
+test("the approval email is refused for anything but a change to cover, before the claim", () => {
+  assert.ok(/\.select\("[^"]*\bkind\b[^"]*"\)/.test(code), "the request's kind is no longer read");
+  const role = code.indexOf('prof?.role !== "underwriter"');
+  const guard = code.search(/if \(row\.kind !== "change"\) return json\(/);
+  const claim = code.search(/claimNotification\(\s*requestId\s*,\s*"approved"/);
+  assert.ok(role > 0 && guard > role && claim > guard, "the kind check must sit on the approval path, ahead of the claim");
+});
+
 test("the claim goes to the claim table, and the old stamp columns are not written", () => {
   // Both branches must claim through the one helper, which is the only writer of
   // the server-only table.

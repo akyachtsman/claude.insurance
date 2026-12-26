@@ -541,7 +541,7 @@ Deno.serve(async (req: Request) => {
     // table. The suppression bypass survived the redesign for exactly those
     // rows. Codex #256, on the redesign commit. Not selecting them is the
     // cheapest way to make a relapse impossible rather than merely absent.
-    .select("id, owner, subject, message, context, status")
+    .select("id, owner, kind, subject, message, context, status")
     .eq("id", requestId)
     .maybeSingle();
   if (rowErr || !row) return json({ error: "not_found" }, 404);
@@ -694,6 +694,11 @@ Deno.serve(async (req: Request) => {
     return json({ error: "forbidden" }, 403);
   }
   if (prof?.role !== "underwriter") return json({ error: "forbidden" }, 403);
+
+  // Only a change to cover gets an underwriter's approval. A settled claim or a
+  // finished proof of insurance also reads "approved", and its client must not be
+  // told that a policy change was approved.
+  if (row.kind !== "change") return json({ error: "bad_kind" }, 409);
 
   // STAGE CHECK. Without it any authorized caller could ask this function to
   // announce an approval for a request in ANY state — including a DECLINED one,
