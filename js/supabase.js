@@ -455,10 +455,11 @@ async function loadTree(knownUser) {
   // Where a broker has recorded cover, every page reads that. The names it needs are
   // fetched only then; without them the policy's own text stands.
   const recorded = policyRows.some((r) => r.terms && Object.keys(r.terms).length);
-  const defs = recorded ? await getCoverageParameters().then((d) => Object.values(d).flat(), () => []) : [];
+  const defs = recorded ? await getCoverageParameters().catch(() => ({})) : {};
+  const typeOf = new Map(assetRows.map((a) => [a.id, a.type]));
 
   // Index policies under their asset, assets under their entity.
-  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs)), (p) => p._assetId);
+  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[typeOf.get(r.asset_id)] || [])), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
   const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || []));

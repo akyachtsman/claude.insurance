@@ -82,7 +82,7 @@ const hasLoan = (asset) => [asset.meta, ...(asset.facts || [])].some((t) => /\b(
 
 // ── Reading a policy's own words ────────────────────────────────────────────
 const AMOUNT = /\$\s?\d[\d,]*(?:\.\d+)?\s*(?:k|mm?|million|thousand)?\b(?:\s*(?:\/|per|a)\s*(?:day|month|person|accident|occurrence|breakdown|trip)\b)?|\d+(?:\.\d+)?\s?%|\b\d+ (?:days?|months?)\b/gi;
-const TURNED_DOWN = /\s(excluded|exclusion|declined|rejected|waived|not covered|not included|not carried)$/;
+const TURNED_DOWN = /^\s*(?:excludes|excluding|exclusion of)\s|\s(?:is )?(?:excluded|exclusion|declined|rejected|waived|not covered|not included|not carried)$/;
 
 // One label, compared whole: case, punctuation, the coverage letter and the words
 // that only frame a label ("coverage", "per person") make no difference.
@@ -118,13 +118,16 @@ function labelsFor(def, groups) {
 // The covers and deductibles the coverage check, the minimums, "What if" and the
 // policy page read from a policy's rows. A recorded one takes the place of what was
 // typed, so no page contradicts another. The rest appear in the coverage list alone.
+// `defs` are the parameters of the asset's own type: "Liability" means one thing on a
+// home policy and another on a car's.
 const CORE = ["home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
 const CORE_DEDUCTIBLES = { "home.deductible": "All perils", "home.wind_deductible": "Hurricane", "auto.collision": "Collision", "auto.comprehensive": "Comprehensive" };
+const CONTENTS = ["contents", "personal property"];
 export function withRecorded(policy, defs) {
   const typed = { coverages: policy.coverages, endorsements: policy.endorsements, deductibles: policy.deductibles };
   const recorded = defs.filter((d) => (policy.terms || {})[d.key]);
   if (!recorded.length) return { ...policy, typed };
-  const groups = groupsOf(policy, recorded[0].key.split(".")[0]);
+  const groups = groupsOf(policy, recorded[0].key.split(".")[0]), separate = !groups.includes("own");
 
   // Which typed rows each recorded cover speaks of. One row can state two covers (a
   // combined liability limit), and goes only once both are recorded.
@@ -132,21 +135,24 @@ export function withRecorded(policy, defs) {
   const after = [], gone = [];
   for (const def of defs.filter((d) => CORE.includes(d.key))) {
     const known = labelsFor(def, groups), entry = policy.terms[def.key];
-    let about = rows.filter((r) => r.c && known.includes(r.label));
+    let about = rows.filter((r) => r.c && known.includes(r.label)), names = known;
     // Building and contents are apart on a separate policy: the value is its main one.
-    if (entry && entry.has && !groups.includes("own")) {
-      const best = known.find((k) => about.some((r) => r.label === k));
+    if (entry && entry.has && separate) {
+      const best = known.find((k) => about.some((r) => r.label === k)) || known[0];
       about = about.filter((r) => r.label === best);
+      names = known.filter((k) => k === best || !CONTENTS.includes(k));
     }
     about.forEach((r) => r.covers.push(def.key));
     if (!entry) continue;
-    gone.push(...known);
+    gone.push(...names);
     // The same amount as typed: those rows stay, with the broker's advice beside them.
     const carried = about.filter((r) => !isNothing(r.c.limit || "")), { has, value } = entry;
     const same = def.value === "deductible" || !value || sameAmount(value, carried.map((r) => r.c.limit).join(" / ")) || carried.some((r) => sameAmount(value, r.c.limit));
     if (has && carried.length && same) { carried.forEach((r) => { r.stays = true; }); continue; }
     const limit = !has ? "Not covered" : def.value === "deductible" || !value ? "Included" : value;
-    (about.length ? about[0].before : after).push({ label: def.name.replace(/ \(.*\)$/, ""), limit });
+    // There the row keeps its name too: the flood check looks for the building's limit.
+    const label = !separate ? def.name.replace(/ \(.*\)$/, "") : about.length ? about[0].c.label : "Building";
+    (about.length ? about[0].before : after).push({ label, limit });
   }
   const kept = (r) => r.stays || !r.covers.length || !r.covers.every((k) => policy.terms[k]);
   const deductibles = recorded.filter((d) => CORE_DEDUCTIBLES[d.key]).reduce((list, def) => {
@@ -159,7 +165,10 @@ export function withRecorded(policy, defs) {
   return {
     ...policy, typed, deductibles,
     coverages: [...rows.flatMap((r) => [...r.before, ...(kept(r) ? [r.c] : [])]), ...after],
-    endorsements: policy.endorsements.filter((e) => typeof e !== "string" || !gone.includes(readEndorsement(e).label)),
+    endorsements: policy.endorsements.filter((e) => {
+      const { label, turnedDown } = typeof e === "string" ? readEndorsement(e) : {};
+      return !gone.includes(label) && !gone.includes(turnedDown);
+    }),
   };
 }
 const sameAmount = (a, b) => limitAmounts(a).length > 0 && String(limitAmounts(a)) === String(limitAmounts(b));
