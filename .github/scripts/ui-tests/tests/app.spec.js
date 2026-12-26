@@ -8215,6 +8215,8 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
 // ─────────────────────────────────────────────────────────────────────────────
 test('S77: a broker records what a policy covers and picks the rows clients see', async ({ page, renderWitness }) => {
   renderWitness();
+  // Three logins and nine pages: 17-31s measured on the tablet and iPhone projects in CI.
+  test.setTimeout(90_000);
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   const tables = deskTables();
