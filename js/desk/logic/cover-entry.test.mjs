@@ -1,0 +1,65 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { entryBands, mayMarkRest, termsFrom, typedValue } from "./cover-entry.js";
+
+const json = (name) => JSON.parse(readFileSync(new URL(`../../../content/${name}.json`, import.meta.url), "utf8"));
+const DEFS = json("coverage-parameters");
+const live = (line, over = {}) => ({ id: line, line, carrier: "Acme", status: "active", renewalInDays: 200, effectiveInDays: -100, coverages: [], endorsements: [], deductibles: [], terms: {}, ...over });
+const form = (type, policy, choices) => {
+  const bands = entryBands({ type, meta: "", policies: [policy] }, policy, { defs: DEFS[type], panel: json(`coverage-panels/${type}-fl`), choices });
+  const rows = bands.flatMap((b) => b.rows);
+  return { bands, rows, row: (key) => rows.find((r) => r.def.key === key) };
+};
+
+test("amounts are written out, and anything else stays as typed", () => {
+  for (const [raw, want] of [
+    ["300k", "$300,000"], ["$1.5m", "$1,500,000"], ["300000", "$300,000"], ["$1,000", "$1,000"], ["100/300", "$100,000 / $300,000"], ["100/300/50", "$100,000 / $300,000 / $50,000"],
+    ["$250,000 / $500,000", "$250,000 / $500,000"], ["2%", "2%"], ["30 days", "30 days"], ["$40 a day / 30 days", "$40 a day / 30 days"], [" Replacement   cost ", "Replacement cost"], ["", ""], [null, ""],
+  ]) assert.equal(typedValue(raw), want, String(raw));
+});
+
+test("the form starts from what is recorded, else from the policy's text", () => {
+  const { row } = form("home", live("Homeowners (HO-3)", {
+    coverages: [{ label: "Dwelling", limit: "$500,000" }, { label: "Sinkhole", limit: "Not covered" }], deductibles: [["All perils", "$2,500"]],
+    terms: { "home.dwelling": { has: true, value: "$700,000" }, "home.flood": { has: false, value: "" } },
+  }), { "home.mold": false });
+  assert.deepEqual([row("home.dwelling").answer, row("home.dwelling").value, row("home.dwelling").from], ["yes", "$700,000", ""]);
+  assert.equal(row("home.flood").answer, "no");
+  assert.deepEqual([row("home.sinkhole").answer, row("home.sinkhole").from], ["no", "Sinkhole: Not covered"]);
+  assert.deepEqual([row("home.deductible").answer, row("home.deductible").value], ["yes", "$2,500"]);
+  assert.deepEqual([row("home.water_backup").answer, row("home.water_backup").from], ["", ""]);
+  assert.deepEqual([row("home.mold").shown, row("home.cyber").shown, row("home.dwelling").shown], [false, false, true]);
+});
+
+test("a separate policy asks only about its own cover", () => {
+  assert.deepEqual(form("home", live("Flood (NFIP)")).rows.map((r) => r.def.key), ["home.flood"]);
+  assert.ok(form("home", live("Homeowners")).rows.length > 35);
+  // A row recorded before is always there to be changed.
+  assert.ok(form("home", live("Flood (NFIP)", { terms: { "home.mold": { has: true, value: "" } } })).row("home.mold"));
+});
+
+test("what is saved: one entry for each answer, and the rest as they were", () => {
+  const before = { "auto.bi": { has: true, value: "$50,000 / $100,000" }, "auto.glass": { has: true, value: "" }, "auto.mexico": { has: false, value: "" } };
+  const res = termsFrom(DEFS.auto, { "auto.bi": { answer: "yes", value: "100/300" }, "auto.glass": { answer: "", value: "" }, "auto.rental": { answer: "no", value: "left over" }, "auto.roadside": { answer: "yes", value: "" } }, before);
+  assert.deepEqual(res, { ok: true, errors: {}, terms: {
+    "auto.mexico": { has: false, value: "" }, "auto.bi": { has: true, value: "$100,000 / $300,000" }, "auto.rental": { has: false, value: "" }, "auto.roadside": { has: true, value: "" },
+  } });
+  assert.ok(before["auto.glass"], "the policy's own record was changed");
+});
+
+test("a value the client should not see, or that says nothing, is refused", () => {
+  const wrong = (key, value) => termsFrom([...DEFS.auto, ...DEFS.home], { [key]: { answer: "yes", value } }).errors[key];
+  assert.match(wrong("auto.lender", "Harbor Bank, loan 99887766"), /account, loan/);
+  assert.match(wrong("auto.medpay", "$0"), /Not on the policy/);
+  assert.match(wrong("home.deductible", ""), /Type the deductible/);
+  assert.match(wrong("home.mold", "x".repeat(121)), /120/);
+  assert.equal(wrong("auto.collision", "$0"), undefined);
+  assert.equal(wrong("auto.pd", "1000000"), undefined);
+});
+
+test("marking the rest leaves out facts and rows that apply to some assets", () => {
+  const left = [...DEFS.auto, ...DEFS.home].filter((d) => !mayMarkRest(d)).map((d) => d.key);
+  for (const key of ["auto.excluded_driver", "auto.gap", "home.deductible", "home.fair_plan", "home.mortgagee"]) assert.ok(left.includes(key), key);
+  for (const key of ["auto.bi", "home.flood", "home.water_backup"]) assert.ok(!left.includes(key), key);
+});

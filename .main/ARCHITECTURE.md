@@ -18,7 +18,8 @@
     route goes through the route guard, which sends an unauthenticated visitor to login.
   - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/underwriters`,
     `/underwriter/:id` (`/edit`, and `/underwriter/new`), `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
-    `/outreach` (with `/draft?asset=&about=`, `/write`, `/messages`, `/standard`, `/updates`), `/settings`. `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
+    `/outreach` (with `/draft?asset=&about=`, `/write`, `/messages`, `/standard`, `/updates`), `/settings`,
+    `/cover/:policyId` (record what a policy covers), `/client-list` (the rows clients see). `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
     `#/desk`; `mayOpen` (`js/desk/views/shell.js`) holds which pages each staff role has.
   - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` / `body.in-desk` to swap site chrome.
 
@@ -55,7 +56,8 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   - `owners.js` — the ownership editor (Add entity, and the "Edit owners" dialog on an entity and the map).
   - `what-if-view.js` — "What if this happened?" (`logic/what-if`): who pays for a loss, from the limits on file.
   - `coverage-details.js` — "Coverage details" on a car's or home's page (`logic/coverage-details`): every parameter
-    of the asset's own state, and what the policies on file say. Read-only.
+    of the asset's own state that the brokerage shows clients, and what the broker recorded or the policies' text says.
+    A row that is not in place links to a request about it (`#/keep/request?asset=&row=`).
   - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. There is no service worker: nothing works offline and nothing is cached.
   - `dialogs.js` — edit and delete dialogs for entities and assets, on `window.House`.
   - `outreach-view.js` — Coverage review, insurance updates, and the home page's latest update
@@ -93,13 +95,19 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   Keep's `messageThread`), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
-  Help desk model tier).
+  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `client-list.js` (the
+  brokerage's checklist of the rows clients see, a panel for each state).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons),
   `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
-  message, lists the blanks left, and picks who a message to many goes to). `js/keep/logic/decisions.js` says
+  message, lists the blanks left, and picks who a message to many goes to), `cover-entry` (the form's rows, what a typed amount becomes, what is
+  saved), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
   how a gap was settled, for both sides.
+- What a broker records sits in `policies.terms`, one `{ has, value }` for each parameter key; a key that is not there
+  was never recorded. It outranks the policy's typed text everywhere: `withRecorded` (`logic/coverage-details.js`)
+  puts the core covers into `policy.coverages` as the tree loads, and `policy.typed` keeps what was typed. Both
+  saves go through a database function that takes the stamp the page read, so a second broker is never overwritten.
 - A message goes into the client's account (`outreach_messages`) only when a broker presses Send and confirms;
   nothing is emailed. The database, not the page, refuses one the client has opted out of.
 - The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS: a broker reads their own
@@ -139,8 +147,9 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   Adding or renaming one also needs a row in the live `outreach_campaigns` table (a unit test compares them).
 - `content/coverage-parameters.json` — what a car or home can be insured for: key, name, what it pays for, and the
   policy labels that count as it (whole labels only). A key never changes once used. `content/coverage-panels/<type>-<state>.json`
-  — one complete list per state: which parameters, their order and band, that state's notes. The specialized band is
-  kept there and not shown to clients. A figure in a note needs a `source`; no private insurer is named.
+  — one complete list per state: which parameters, their order and band, that state's notes. The specialized band
+  starts hidden from clients; the brokerage's checklist (`coverage_checklists`) says otherwise row by row. `ask` is why hiding
+  a row needs a second look; `fact` in the definitions marks a row that is not a cover, so it is never "not covered". A figure in a note needs a `source`; no private insurer is named.
 - `content/help-guide.json` — the Help desk's corpus, read by both halves: the browser
   (suggestion chips, credited-source titles) and `help-ask` (the prompt, fetched from the served
   Pages copy at `${APP_URL}/content/help-guide.json`). Every topic's `route` must resolve to a real

@@ -12,6 +12,10 @@ export function renderSettings() {
   deskPage({ active: "settings", title: "Settings" }, [
     section("You", facts([["Name", user.name], ["Email", user.email], ["Role", user.role === "underwriter" ? "Underwriter" : "Broker"]])),
     secondStepCard(),
+    user.role === "broker" ? section("What clients see", [
+      el("p", { text: "Choose which coverage rows appear on a client's car or home page. One list serves every client, with a California panel and a Florida panel." }),
+      el("a", { class: "btn", attrs: { href: "#/desk/client-list" }, text: "Open the coverage checklist" }),
+    ]) : null,
     helpTierCard(),
   ]);
 }

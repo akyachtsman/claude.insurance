@@ -6949,6 +6949,26 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       return answer(row ? [{ id }] : []);
     }
     if (table === 'enhancement_requests') return answer(tables.enhancement_requests);
+    // The two saves about cover, which the database takes only from the version the
+    // page read: null is "someone else has saved since".
+    if (table === 'coverage_checklists') return answer(tables.checklists || []);
+    if (table === 'rpc') {
+      const fn = req.url().split('/rpc/')[1], body = JSON.parse(req.postData());
+      sent.push({ fn, body });
+      if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+      const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
+      if (fn === 'save_policy_terms') {
+        const policy = tables.policies.find((p) => p.id === body.p_policy);
+        if ((policy.terms_checked_at || null) !== body.p_seen) return answer(null);
+        Object.assign(policy, { terms: body.p_terms, terms_checked_at: stamp });
+      } else {
+        const list = (tables.checklists ||= []);
+        const at = list.findIndex((r) => r.state === body.p_state);
+        if ((at < 0 ? null : list[at].updated_at) !== body.p_seen) return answer(null);
+        list.splice(at < 0 ? list.length : at, 1, { state: body.p_state, choices: body.p_choices, updated_at: stamp });
+      }
+      return answer(stamp);
+    }
     // Staff get no rows from `policies`: theirs come from the view without the
     // loan number, which a database that has not been given it answers as 404.
     if (table === 'policies') return answer([]);
@@ -8186,5 +8206,152 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   await page.goto('./#/keep/asset/a3');
   await expect(page.locator('.k-ahero h1')).toHaveText('Skiff', { timeout: 15_000 });
   await expect(page.locator('.k-covsec')).toHaveCount(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 77 — A broker records cover and picks the rows clients see (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S77)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S77: a broker records what a policy covers and picks the rows clients see', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: {} });
+  Object.assign(tables.policies[0], { coverages: [{ label: 'Dwelling', limit: '$900,000' }], endorsements: ['Water backup $10K'], deductibles: [], terms: {}, terms_checked_at: null });
+  const sent = await seedDesk(page, 'k', { tables });
+  const row = (key) => page.locator(`[data-key="${key}"]`);
+  const narrow = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+  };
+
+  // From the asset's file to the form for its policy.
+  await page.goto('./#/desk/asset/home1');
+  await expect(page.locator('.d-page')).toContainText("The client's coverage list shows 2 of", { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Record cover' }).click();
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
+  await expect(page.locator('.d-banner')).toContainText('2 rows are filled in from the policy text.');
+  await expect(row('home.dwelling').getByRole('textbox')).toHaveValue('$900,000');
+  await expect(row('home.flood').getByRole('combobox')).toHaveValue('');
+  await expect(row('home.earthquake'), "California's row is on a Florida home").toHaveCount(0);
+  await narrow();
+
+  // An amount is written out, a loan number is refused, and nothing is sent.
+  await row('home.liability').getByRole('combobox').selectOption('yes');
+  await row('home.liability').getByRole('textbox').fill('500k');
+  await row('home.liability').getByRole('textbox').blur();
+  await expect(row('home.liability').getByRole('textbox')).toHaveValue('$500,000');
+  await row('home.loss_of_use').getByRole('combobox').selectOption('yes');
+  await row('home.loss_of_use').getByRole('textbox').fill('loan 99887766');
+  const save = page.getByRole('button', { name: 'Save cover' });
+  await save.click();
+  await expect(row('home.loss_of_use')).toContainText('Leave out account, loan and policy numbers.');
+  await expect(row('home.loss_of_use').getByRole('textbox')).toBeFocused();
+  expect(sent).toHaveLength(0);
+  await row('home.loss_of_use').getByRole('textbox').fill('12 months');
+
+  // The rest of a band in one action, which asks first and leaves facts alone.
+  await page.locator('[data-band="top"]').getByRole('button', { name: /Mark the rest/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('Flood');
+  await page.getByRole('dialog').getByRole('button', { name: 'Mark them' }).click();
+  await expect(row('home.flood').getByRole('combobox')).toHaveValue('no');
+  await expect(row('home.liability').getByRole('combobox')).toHaveValue('yes');
+  await expect(row('home.deductible').getByRole('combobox')).toHaveValue('');
+
+  // A failed save keeps the form; the next one goes through.
+  tables.refuse = true;
+  await save.click();
+  await expect(page.locator('.d-editform')).toContainText('That was not saved.');
+  tables.refuse = false;
+  sent.length = 0;
+  await save.click();
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  expect(sent).toHaveLength(1);
+  expect(sent[0].body.p_terms).toMatchObject({
+    'home.dwelling': { has: true, value: '$900,000' }, 'home.liability': { has: true, value: '$500,000' }, 'home.loss_of_use': { has: true, value: '12 months' },
+    'home.flood': { has: false, value: '' }, 'home.water_backup': { has: true, value: '$10,000' },
+  });
+  expect(sent[0].body.p_terms['home.mold']).toBeUndefined();
+  await expect(page.getByRole('link', { name: /recorded, checked/ })).toBeVisible();
+
+  // Someone else saves while the form is open: nothing is overwritten.
+  await page.getByRole('link', { name: /recorded, checked/ }).click();
+  await expect(row('home.liability').getByRole('textbox')).toHaveValue('$500,000', { timeout: 15_000 });
+  tables.policies[0].terms_checked_at = '2026-12-26T09:00:00Z';
+  await save.click();
+  await expect(page.locator('.d-editform')).toContainText('Another broker has saved');
+
+  // The checklist, one panel a state.
+  await page.goto('./#/desk/settings');
+  await page.getByRole('link', { name: 'Open the coverage checklist' }).click();
+  await expect(deskH1(page)).toHaveText('What clients see', { timeout: 15_000 });
+  await page.getByRole('tab', { name: 'Florida' }).click();
+  await expect(row('home.earthquake')).toHaveCount(0);
+  const saveList = page.getByRole('button', { name: 'Save the Florida list' });
+  await expect(saveList).toBeDisabled();
+  await expect(page.locator('.d-section').first()).toContainText('20 of 30 shown to clients');
+  await narrow();
+  await row('auto.pd').getByRole('checkbox').uncheck();
+  await row('home.loss_of_use').getByRole('checkbox').uncheck();
+  await row('home.cyber').getByRole('checkbox').check();
+  await expect(page.locator('.d-section').first()).toContainText('19 of 30 shown to clients');
+  // Moving to the other state and back keeps what is not saved yet.
+  await page.getByRole('tab', { name: 'California' }).click();
+  await expect(row('home.earthquake')).toHaveCount(1);
+  await expect(row('home.cyber').getByRole('checkbox')).not.toBeChecked();
+  await page.getByRole('tab', { name: 'Florida' }).click();
+  await expect(row('home.cyber').getByRole('checkbox')).toBeChecked();
+  await expect(page.locator('.d-formacts')).toContainText('3 changes not saved');
+  sent.length = 0;
+  await saveList.click();
+  const ask = page.getByRole('dialog');
+  await expect(ask).toContainText('Clients stop seeing: Property damage liability, Loss of use (Coverage D).');
+  await expect(ask).toContainText('Think twice about Property damage liability. The law requires this cover.');
+  await ask.getByRole('button', { name: 'Save the list' }).click();
+  await expect(saveList).toBeDisabled();
+  expect(sent).toEqual([{ fn: 'save_coverage_checklist', body: { p_state: 'FL', p_seen: null, p_choices: { 'auto.pd': false, 'home.loss_of_use': false, 'home.cyber': true } } }]);
+  // A second save is made from the version the first one left.
+  await row('home.cyber').getByRole('checkbox').uncheck();
+  await saveList.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save the list' }).click();
+  await expect(saveList).toBeDisabled();
+  expect(tables.checklists[0].choices).toEqual({ 'auto.pd': false, 'home.loss_of_use': false });
+  expect(sent[1].body.p_seen).not.toBeNull();
+
+  // An underwriter opens neither page.
+  const uw = await page.context().newPage();
+  await seedDesk(uw, 'w', { tables });
+  for (const route of ['#/desk/client-list', '#/desk/cover/p1']) {
+    await uw.goto(`./${route}`);
+    await expect(deskH1(uw), `${route} for an underwriter`).toHaveText('Pipeline', { timeout: 15_000 });
+  }
+
+  // The client reads both, and asks from a dash.
+  const client = await page.context().newPage();
+  client.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedKeepSession(client, 'a', { assets: tables.assets.slice(0, 1), policies: tables.policies.slice(0, 1), requests: [] });
+  await client.route(/\/rest\/v1\/coverage_checklists/, (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(tables.checklists) }));
+  await client.goto('./#/keep/asset/home1');
+  const line = (key) => client.locator(`.k-cov__row[data-key="${key}"]`);
+  await expect(line('home.liability').locator('.k-cov__v')).toHaveText('$500,000', { timeout: 15_000 });
+  await expect(line('home.loss_of_use')).toHaveCount(0);
+  await expect(line('home.flood').locator('.k-cov__v .visually-hidden')).toHaveText('Not covered');
+  await expect(line('home.deductible').locator('.k-cov__v')).toHaveText('Not on file');
+  // The rest of the page agrees with the broker's record.
+  await expect(client.locator('body')).not.toContainText('No policy on file shows: Personal liability');
+  await line('home.flood').getByRole('button').click();
+  await expect(line('home.flood')).toContainText('Your broker recorded that your policy does not cover this.');
+  await line('home.flood').getByRole('link', { name: 'Ask my broker about this' }).click();
+  await expect(client.locator('.k-h1')).toHaveText('Request a policy enhancement', { timeout: 15_000 });
+  await expect(client.locator('form input[type="text"]')).toHaveValue('Ask about Flood');
+  await expect(client.locator('form textarea')).toHaveValue(/Flood, for Lake house/);
+
+  // The broker changes an amount while the client's tab is open: a page opened a
+  // minute later shows it, with no reload.
+  tables.policies[0].terms = { ...tables.policies[0].terms, 'home.liability': { has: true, value: '$1,000,000' } };
+  await client.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await client.goto('./#/keep/asset/home1');
+  await expect(line('home.liability').locator('.k-cov__v')).toHaveText('$1,000,000', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

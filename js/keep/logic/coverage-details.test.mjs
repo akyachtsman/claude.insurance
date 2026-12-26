@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PANEL_STATES, LISTED_TYPES, assetState, attrsInState, coverageDetails, homeForm, normal, plainPanel, stateName } from "./coverage-details.js";
+import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, coverageDetails, homeForm, normal, plainPanel, shownPanel, stateName, withRecorded } from "./coverage-details.js";
+import { analyzeAsset } from "./analysis.js";
+import { reviewAsset } from "./standards.js";
+import { eventsFor, whatIf } from "./what-if.js";
+import { SETTINGS } from "../../test-settings.mjs";
 import { findAsset } from "../fixtures/sample.mjs";
 
 const json = (name) => JSON.parse(readFileSync(new URL(`../../../content/${name}.json`, import.meta.url), "utf8"));
@@ -13,7 +17,7 @@ const each = (fn) => LISTED_TYPES.forEach((type) => PANEL_STATES.forEach((state)
 const live = (line, over = {}) => ({ id: line, line, carrier: "Acme", status: "active", renewalInDays: 200, effectiveInDays: -100, coverages: [], endorsements: [], deductibles: [], ...over });
 const cover = (label, limit) => ({ label, limit });
 const list = (type, state, policies, over = {}) => {
-  const out = coverageDetails({ type, meta: "", facts: [], policies, ...over }, { defs: DEFS[type], panel: panelOf(type, state), around: over.around });
+  const out = coverageDetails({ type, meta: "", facts: [], policies, ...over }, { defs: DEFS[type], panel: shownPanel(panelOf(type, state), over.choices || {}), around: over.around });
   const rows = out.bands.flatMap((b) => b.rows);
   return { ...out, rows, row: (key) => rows.find((r) => r.key === key) };
 };
@@ -197,4 +201,133 @@ test("the plain list has only what every state's list has, and none of their not
     assert.ok(entries(plain).every((e) => !e.note && !e.source));
     assert.ok(plain.top.length >= 5);
   }
+});
+
+test("what the broker recorded outranks the policy's text", () => {
+  const ho = live("Homeowners (HO-3)", {
+    coverages: [cover("Dwelling", "$500,000"), cover("Personal liability", "$300,000")], endorsements: ["Water backup $10K"], termsCheckedAt: "2026-12-26T00:00:00Z",
+    terms: { "home.dwelling": { has: true, value: "$700,000" }, "home.water_backup": { has: false, value: "" }, "home.mold": { has: true, value: "" }, "home.deductible": { has: true, value: "2%" }, "home.flood": { has: false, value: "" } },
+  });
+  const { row, other } = list("home", "FL", [ho]);
+  assert.deepEqual(said(row("home.dwelling")), ["carried", "$700,000"]);
+  assert.deepEqual(said(row("home.water_backup")), ["denied", ""]);
+  assert.deepEqual(said(row("home.mold")), ["carried", "Included"]);
+  assert.deepEqual(said(row("home.deductible")), ["carried", "2% deductible"]);
+  assert.deepEqual(said(row("home.liability")), ["carried", "$300,000"], "a row nobody recorded still reads the text");
+  assert.deepEqual([row("home.water_backup").recorded, row("home.liability").recorded], [true, false]);
+  assert.deepEqual(other, []);
+  // Left out of the home policy, and carried on its own.
+  const flood = live("Flood (NFIP)", { coverages: [cover("Building", "$250,000")] });
+  assert.deepEqual(list("home", "FL", [ho, flood]).row("home.flood").status, "carried");
+  // Only a policy in force can say that a cover is absent.
+  assert.equal(list("home", "FL", [{ ...ho, renewalInDays: -40 }]).row("home.mold").status, "ended");
+  assert.equal(list("home", "FL", [{ ...ho, renewalInDays: -40 }]).row("home.flood").status, "none");
+});
+
+test("clients see the rows the brokerage ticked, and a hidden row's text is not lost", () => {
+  const ho = live("Homeowners (HO-3)", { endorsements: ["Water backup $10K"] });
+  const { row, counts, other } = list("home", "FL", [ho], { choices: { "home.water_backup": false, "home.cyber": true, "home.gone": true } });
+  assert.equal(row("home.water_backup"), undefined);
+  assert.equal(row("home.cyber").status, "none");
+  assert.equal(counts.total, list("home", "FL", [ho]).counts.total);
+  assert.deepEqual(other[0].text, ["Water backup $10K"]);
+});
+
+test("a row's question fits what is known about it", () => {
+  const asset = { type: "home", name: "Lake house" };
+  const { row } = list("home", "FL", [live("Homeowners", { terms: { "home.mold": { has: false, value: "" } } })]);
+  const gap = askAbout(row("home.mold"), asset), unknown = askAbout(row("home.sinkhole"), asset);
+  assert.equal(gap.subject, "Ask about Mold and rot");
+  assert.equal(gap.policyId, "Homeowners");
+  assert.equal(unknown.subject, "Do I have Sinkhole?");
+  assert.equal(unknown.context, "Sinkhole · Lake house");
+});
+
+test("every other page reads what the broker recorded, not what was typed", () => {
+  const ho = live("Homeowners (HO-3)", {
+    coverages: [{ ...cover("Dwelling", "$500K"), recommended: "$900,000" }, cover("Personal liability per occurrence", "$100,000"), cover("Loss of use", "$50,000")], endorsements: ["Water backup $10K", "Ordinance or law 25%"],
+    terms: { "home.dwelling": { has: true, value: "$500,000" }, "home.liability": { has: true, value: "$500,000" }, "home.water_backup": { has: false, value: "" }, "home.mold": { has: false, value: "" } },
+  });
+  const now = withRecorded(ho, DEFS.home);
+  assert.deepEqual(now.coverages, [ho.coverages[0], { label: "Personal liability", limit: "$500,000" }, ho.coverages[2], { label: "Water backup", limit: "Not covered" }]);
+  assert.deepEqual(now.endorsements, ["Ordinance or law 25%"]);
+  assert.deepEqual(now.typed.coverages, ho.coverages);
+  const bare = withRecorded(live("Homeowners", { terms: { "home.liability": { has: true, value: "$300,000" }, "home.personal_property": { has: false, value: "" } } }), DEFS.home);
+  const check = (id) => analyzeAsset({ type: "home", attrs: {}, held: ["home-contents"], policies: [bare] }, {}).mustHave.find((c) => c.id === id).basis;
+  assert.deepEqual([check("home-liability"), check("home-contents")], ["policy", "missing"]);
+});
+
+test("a recorded cover replaces its own rows and no other's", () => {
+  const rec = (line, coverages, terms, over = {}) => withRecorded(live(line, { coverages, terms, ...over }), /auto/i.test(line) ? DEFS.auto : DEFS.home);
+  const yes = (value) => ({ has: true, value }), no = { has: false, value: "" };
+  const house = [cover("Dwelling", "$500,000"), cover("Personal property", "$250,000")];
+  assert.deepEqual(rec("Homeowners", house, { "home.flood": no }).coverages, [...house, cover("Flood", "Not covered")]);
+  assert.deepEqual(rec("Flood (NFIP)", [cover("Building", "$250,000"), cover("Contents", "$100,000")], { "home.flood": yes("$200,000") }).coverages, [cover("Building", "$200,000"), cover("Contents", "$100,000")]);
+  assert.deepEqual(rec("Homeowners", [cover("Liability", "$300,000")], { "home.liability": no }).coverages, [cover("Personal liability", "Not covered")]);
+  // Once half of a combined limit changes, the other half goes on in a row of its own.
+  const csl = [cover("Combined single limit", "$500,000")];
+  assert.deepEqual(rec("Personal auto", csl, { "auto.bi": yes("$500,000"), "auto.pd": yes("$500,000") }).coverages, csl);
+  assert.deepEqual(rec("Personal auto", csl, { "auto.bi": yes("$100,000 / $300,000") }).coverages, [cover("Bodily injury liability", "$100,000 / $300,000"), cover("Property damage liability", "$500,000")]);
+  const half = rec("Personal auto", csl, { "auto.bi": no, "auto.pd": yes("$500,000") });
+  assert.deepEqual(half.coverages, [cover("Bodily injury liability", "Not covered"), cover("Property damage liability", "$500,000")]);
+  assert.equal(analyzeAsset({ type: "auto", attrs: {}, held: [], policies: [half] }, {}).mustHave.find((c) => c.id === "auto-liability").basis, "missing");
+  assert.deepEqual(rec("Personal auto", csl, { "auto.bi": yes("$100,000 / $300,000"), "auto.pd": yes("$50,000") }).coverages, [cover("Bodily injury liability", "$100,000 / $300,000"), cover("Property damage liability", "$50,000")]);
+  // So does half of "Physical damage", and advice stays while the new limit is below it.
+  assert.deepEqual(rec("Personal auto", [cover("Physical damage", "$30,000")], { "auto.collision": no }).coverages, [cover("Collision", "Not covered"), cover("Comprehensive", "$30,000")]);
+  const advised = (value) => rec("Homeowners", [{ ...cover("Personal liability", "$300,000"), recommended: "$500,000" }], { "home.liability": yes(value) }).coverages[0].recommended;
+  assert.deepEqual([advised("$400,000"), advised("$500,000")], ["$500,000", undefined]);
+  // A limit typed as two rows is the same amount as the pair.
+  const split = [cover("Bodily injury per person", "$100,000"), cover("Bodily injury per accident", "$300,000")];
+  assert.deepEqual(rec("Personal auto", split, { "auto.bi": yes("$100,000 / $300,000") }).coverages, split);
+  assert.deepEqual(rec("Personal auto", split, { "auto.bi": yes("$300,000") }).coverages, [cover("Bodily injury liability", "$300,000")]);
+});
+
+test("a recorded cover outranks the exclusion typed beside it", () => {
+  const said = ["Flood excluded", "Flood coverage is excluded", "Excludes flood", "Mold excluded"];
+  const ho = withRecorded(live("Homeowners", { coverages: [cover("Dwelling", "$500,000")], endorsements: said, terms: { "home.flood": { has: true, value: "$250,000" } } }), DEFS.home);
+  assert.deepEqual(ho.endorsements, ["Mold excluded"]);
+  // On a flood policy the value is the building's, so what it says of contents stays.
+  const nfip = withRecorded(live("Flood (NFIP)", { endorsements: ["Contents excluded", "Building excluded"], terms: { "home.flood": { has: true, value: "$250,000" } } }), DEFS.home);
+  assert.deepEqual([nfip.endorsements, nfip.coverages], [["Contents excluded"], [cover("Building", "$250,000")]]);
+  const asset = { type: "home", policies: [ho] };
+  const answer = whatIf({ asset, entity: { assets: [asset] }, event: eventsFor(asset).find((e) => e.id === "flood"), loss: 100000 });
+  assert.equal(answer.pays, 100000);
+});
+
+test("What if follows a recorded earthquake, umbrella or wind answer", () => {
+  const pays = (id, policies) => { const asset = { type: "home", policies }; return whatIf({ asset, entity: { assets: [asset] }, event: eventsFor(asset).find((e) => e.id === id), loss: 1000000 }); };
+  const rec = (line, coverages, terms) => withRecorded(live(line, { coverages: coverages.map(([l, v]) => cover(l, v)), terms }), DEFS.home);
+  const yes = (value) => ({ has: true, value }), no = { has: false, value: "" };
+  const house = ["Dwelling", "$500,000"];
+  assert.equal(pays("quake", [rec("Homeowners", [house, ["Earthquake", "$200,000"]], { "home.earthquake": no })]).pays, 0);
+  assert.equal(pays("quake", [rec("Homeowners", [house], { "home.earthquake": yes("$300,000") })]).pays, 300000);
+  assert.equal(pays("quake", [rec("Earthquake", [["Dwelling", "$200,000"]], { "home.earthquake": yes("$400,000") })]).pays, 400000);
+  assert.deepEqual(rec("Personal umbrella", [["Personal liability", "$1,000,000"], ["Each occurrence", "$1,000,000"]], { "home.umbrella": yes("$2,000,000") }).coverages, [cover("Personal liability", "$2,000,000")]);
+  const dropped = rec("Personal umbrella", [["Each occurrence", "$1,000,000"]], { "home.umbrella": no });
+  const check = analyzeAsset({ type: "home", attrs: {}, held: [], value: 2000000, policies: [dropped] }, SETTINGS);
+  assert.equal([...check.mustHave, ...check.recommended].find((c) => c.id === "umbrella").basis, "missing");
+  assert.deepEqual(rec("Windstorm", [], { "home.windstorm_policy": yes("$400,000") }).coverages, [cover("Building", "$400,000")]);
+  // No separate wind policy is not a home policy without wind cover.
+  assert.deepEqual(rec("Homeowners", [house, ["Windstorm", "Included"]], { "home.windstorm_policy": no }).coverages, [cover(...house), cover("Windstorm", "Included")]);
+});
+
+test("a cover outside the main ones changes where it was typed, and adds nothing elsewhere", () => {
+  const terms = { "home.ordinance_law": { has: true, value: "50%" }, "home.loss_of_use": { has: true, value: "$80,000" }, "home.mold": { has: false, value: "" }, "home.matching": { has: true, value: "" } };
+  const now = withRecorded(live("Homeowners", { coverages: [cover("Loss of use", "$50,000")], endorsements: ["Ordinance or law 25%", "Mold excluded"], terms }), DEFS.home);
+  assert.deepEqual(now.coverages, [cover("Loss of use", "$80,000")]);
+  assert.deepEqual(now.endorsements, [`${DEFS.home.find((d) => d.key === "home.ordinance_law").name} 50%`, "Mold excluded"]);
+});
+
+test("a flood limit a broker records is still checked against the home", () => {
+  const flood = (value) => withRecorded(live("Flood (NFIP)", { coverages: [cover("Building", "$100,000")], terms: { "home.flood": { has: true, value } } }), DEFS.home);
+  const found = (value) => reviewAsset({ type: "home", value: 500000, policies: [flood(value)] }, SETTINGS).findings.some((f) => f.id === "limit-flood");
+  assert.deepEqual([found("$200,000"), found("$250,000")], [true, false]);
+});
+
+test("a recorded deductible reaches every page", () => {
+  const rec = (line, deductibles, terms) => withRecorded(live(line, { deductibles, terms }), /auto/i.test(line) ? DEFS.auto : DEFS.home);
+  assert.deepEqual(rec("Homeowners", [["All perils", "$1,000"], ["Hurricane", "2%"]], { "home.deductible": { has: true, value: "$10,000" } }).deductibles, [["Hurricane", "2%"], ["All perils", "$10,000"]]);
+  const car = rec("Personal auto", [["Comprehensive", "$250"]], { "auto.collision": { has: true, value: "$500" }, "auto.comprehensive": { has: false, value: "" } });
+  assert.deepEqual(car.deductibles, [["Collision", "$500"]]);
+  assert.deepEqual(car.coverages, [cover("Collision", "Included"), cover("Comprehensive", "Not covered")]);
 });

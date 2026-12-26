@@ -8,12 +8,14 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
 import { policyKind, policyStatusLabel, formatPremium } from "../logic/policies.js";
-import { awaitingRenewal } from "../logic/analysis.js";
+import { awaitingRenewal, entityPolicies } from "../logic/analysis.js";
+import { askAbout, coverageDetails } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { renews } from "../logic/renewals.js";
 import { validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
 import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement } from "../../supabase.js";
 import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { loadCoverageList } from "./coverage-details.js";
 import { claimAndProofButtons, keepLive } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
 import { explainPolicyQuestion } from "../logic/help.js";
@@ -131,14 +133,22 @@ export function renderKeepPolicy(params, id) {
 // specific policy (the "Modify" button on a policy page); without it, it's a
 // general request (e.g. from the home smart prompt). `?asset=<id>` starts it from
 // an asset, and `&cover=<finding id>` writes the words from that asset's
-// coverage review; ids that match nothing give the plain form.
+// coverage review, `&row=<key>` those about one line of its coverage list; ids that
+// match nothing give the plain form.
 export async function renderKeepRequest(policyId, params) {
   const epoch = authEpoch();
   const found = policyId ? findPolicy(policyId) : null;
   const about = !found && params && params.get("asset") ? findAsset(params.get("asset")) : null;
   const written = (params && params.get("message")) || "";
   let draft = null;
-  if (about && !written) {
+  if (about && !written && params.get("row")) {
+    const current = renderGuard();
+    const list = await loadCoverageList(about.asset);
+    if (!current()) return;
+    const row = list && !list.failed && coverageDetails(about.asset, { ...list, around: entityPolicies(about.entity) })
+      .bands.flatMap((b) => b.rows).find((r) => r.key === params.get("row"));
+    draft = row ? askAbout(row, about.asset) : null;
+  } else if (about && !written) {
     const current = renderGuard();
     const settings = await fetchRules();
     if (!current()) return;

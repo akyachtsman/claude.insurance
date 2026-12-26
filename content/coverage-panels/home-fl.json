@@ -17,7 +17,7 @@
     { "key": "home.ordinance_law", "note": "You must be offered 25% and 50% of the dwelling amount. 25% applies unless you turn it down in writing.", "source": { "name": "Florida Statutes 627.7011", "url": "https://www.flsenate.gov/Laws/Statutes/2025/627.7011" } },
     { "key": "home.windstorm_policy", "note": "Common near the coast, where some home policies leave wind out." },
     { "key": "home.perils", "note": "Check whether wind is in or out." },
-    { "key": "home.water_damage", "note": "Often capped on older homes." },
+    { "key": "home.water_damage", "ask": "It warns a client when the policy limits water damage.", "note": "Often capped on older homes." },
     { "key": "home.screen_enclosure", "note": "Often left out unless you buy it." },
     { "key": "home.sinkhole", "note": "Every home policy covers a catastrophic collapse of the ground. Other sinkhole damage is an option you must be offered.", "source": { "name": "Florida Statutes 627.706", "url": "https://www.flsenate.gov/Laws/Statutes/2025/627.706" } },
     { "key": "home.loss_assessment", "topFor": ["condo"], "note": "A condo policy must include at least $2,000.", "source": { "name": "Florida Statutes 627.714", "url": "https://www.flsenate.gov/Laws/Statutes/2026/627.714" } },

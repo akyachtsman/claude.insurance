@@ -194,7 +194,7 @@ const DOCUMENTED = {
   // cancelled or not-yet-started policy read as active. CLAUDE.md's disclosure
   // paragraph was widened in the same change, which is what this list gates.
   policies: ["line", "carrier", "number", "status", "effective_date", "renewal_date",
-             "premium_amount", "premium_period", "coverages", "asset_id"],
+             "premium_amount", "premium_period", "coverages", "terms", "asset_id"],
 };
 
 test("help-ask selects exactly the columns CLAUDE.md says it discloses", () => {

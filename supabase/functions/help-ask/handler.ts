@@ -67,6 +67,9 @@ export interface Deps {
   anthropic: { messages: { create: (args: any) => Promise<any> } };
   /** The help corpus, or null when it cannot be read. */
   loadGuide: () => Promise<HelpTopic[] | null>;
+  /** The names of the covers a broker can record, or null when unreadable. Read
+   *  only for a client who has one recorded. */
+  loadCoverNames?: () => Promise<CoverName[] | null>;
   appUrl: string;
   /** The raw `HELP_MODEL` secret, unvalidated. `resolveModel` is what decides
    *  which id reaches the provider — kept raw here so the handler, not the
@@ -137,6 +140,9 @@ const DAILY_TOTAL_CAP = 400;
 // Per-policy coverage lines sent to the model. Bounded because `coverages` is
 // broker-written jsonb with no length limit and it is re-sent on every question.
 const COVERAGES_PER_POLICY = 20;
+// Covers the broker recorded (`terms`), per policy: the first ones in the order of
+// content/coverage-parameters.json, which starts with the most common.
+const RECORDED_PER_POLICY = 30;
 const QUESTION_MAX = 500;
 // ⚠️ ONE SOURCE, because it is read in TWO places now: the provider call and the
 // `where: "answer"` log that reports a `max_tokens` cut against it. Two copies of
@@ -417,6 +423,7 @@ const unavailable = (reason: string, extra: Record<string, unknown> = {}) =>
 // client's records read as empty. Verified against supabase/migrations/.
 interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
+export interface CoverName { key: string; name: string; value?: string; labels?: string[] }
 interface PolicyRow {
   line: string;
   carrier: string | null;
@@ -427,10 +434,33 @@ interface PolicyRow {
   premium_amount: number | null;
   premium_period: string | null;
   coverages: unknown;
+  terms: Record<string, { has?: boolean; value?: string }> | null;
   asset_id: string;
 }
 
-async function ownRecords(db: Db, owner: string): Promise<RecordFact[]> {
+// "Personal liability (per occurrence)" → "personal liability"
+const coverWords = (text: unknown) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+  .replace(/ (?:(?:per|each) (?:person|accident|occurrence|claim)|coverage|limit)$/, "");
+
+// What the broker recorded on one policy, and the typed labels it replaces. A label
+// that names two covers (a combined limit) is replaced once both are recorded.
+function recordedOn(terms: PolicyRow["terms"], names: CoverName[]) {
+  const keys = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
+  const known = names.filter((n) => keys.includes(n.key));
+  const all: CoverName[] = [...known, ...keys.filter((k) => !known.some((n) => n.key === k))
+    .map((key) => ({ key, name: key.split(".").pop()!.replace(/_/g, " ") }))];
+  const type = (keys[0] ?? "").split(".")[0];
+  const open = new Set(names.filter((n) => n.key.startsWith(`${type}.`) && !keys.includes(n.key)).flatMap((n) => n.labels ?? []));
+  const replaced = new Set(known.flatMap((n) => n.labels ?? []).filter((l) => !open.has(l)));
+  const facts = all.slice(0, RECORDED_PER_POLICY).map((n) => {
+    const { has, value } = terms![n.key];
+    const amount = value && n.value === "deductible" && !/deductible/i.test(value) ? `${value} deductible` : value;
+    return { label: `${n.name}, recorded by the broker`, value: !has ? "not on this policy" : amount || "included" };
+  });
+  return { facts, replaced };
+}
+
+async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCoverNames"]): Promise<RecordFact[]> {
   const facts: RecordFact[] = [];
   const read = <T>(res: { data: T[] | null; error: { message: string } | null }, what: string): T[] => {
     if (res.error) throw new Error(`${what}: ${res.error.message}`);
@@ -501,9 +531,15 @@ async function ownRecords(db: Db, owner: string): Promise<RecordFact[]> {
   if (!assetIds.length) return facts;
 
   const policies = await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
-    .select("line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, asset_id")
+    .select("line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, asset_id")
     .in("asset_id", chunk), "policies");
   const assetName = new Map(assets.map((a) => [a.id, a.name] as const));
+  // Without the names the facts are still right, named by their keys.
+  let names: CoverName[] = [];
+  if (loadCoverNames && policies.some((p) => Object.keys(p.terms ?? {}).length)) {
+    names = await loadCoverNames() ?? [];
+    if (!names.length) console.error(JSON.stringify({ where: "cover_names", message: "the cover names could not be read" }));
+  }
   for (const p of policies) {
     const on = assetName.get(p.asset_id) ?? "an asset";
     // "on asset", NOT "covers". That label is the verb the whole fact/advice
@@ -569,8 +605,10 @@ async function ownRecords(db: Db, owner: string): Promise<RecordFact[]> {
     //
     // Capped per policy: this is broker-written jsonb of unbounded length, and
     // every entry costs prompt tokens on every question the client asks.
+    const recorded = recordedOn(p.terms, names);
+    for (const f of recorded.facts) facts.push({ kind: "policy", name: p.line, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
-      if (c && c.label && c.limit != null) {
+      if (c && c.label && c.limit != null && !recorded.replaced.has(coverWords(c.label))) {
         facts.push({ kind: "policy", name: p.line, label: `${c.label} limit`, value: String(c.limit) });
       }
     }
@@ -579,7 +617,7 @@ async function ownRecords(db: Db, owner: string): Promise<RecordFact[]> {
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
-  const { admin, userDb, userClient, anthropic, loadGuide, hasKeys } = deps;
+  const { admin, userDb, userClient, anthropic, loadGuide, loadCoverNames, hasKeys } = deps;
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   // FR-17: the CLIENT needs a notice, not a cause — but the OPERATOR needs the
@@ -956,7 +994,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // throws on a query error rather than returning [] for precisely this reason.
   let facts: RecordFact[];
   try {
-    facts = await ownRecords(caller, owner);
+    facts = await ownRecords(caller, owner, loadCoverNames);
   } catch (e) {
     console.error(JSON.stringify({ where: "records", message: (e as Error)?.message ?? "unknown" }));
     return await releaseAnd("records_error");

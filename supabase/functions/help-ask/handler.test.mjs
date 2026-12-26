@@ -668,6 +668,7 @@ const SENTINEL_TABLES = {
   policies: [{ asset_id: "a1", line: "SENT-line", carrier: "SENT-carrier", number: "SENT-number",
                renewal_date: "2027-03-12", premium_amount: 2400, premium_period: "yr",
                coverages: [{ label: "SENT-cov-label", limit: "SENT-cov-limit" }],
+               terms: { "home.flood": { has: true, value: "SENT-term-value" } }, terms_checked_at: "SENT-checked-at",
                naic: "SENT-naic", form: "SENT-form", status: "SENT-status",
                named_insured: "SENT-named-insured", agent: "SENT-agent", agent_contact: "SENT-agent-contact",
                claims: "SENT-claims", payment_plan: "SENT-payment-plan", billing_status: "SENT-billing",
@@ -680,6 +681,8 @@ const SENTINEL_TABLES = {
 // Exactly what CLAUDE.md's "Anthropic is a sub-processor" paragraph lists.
 const MAY_CROSS = ["SENT-entity-name", "SENT-kind", "SENT-asset-name", "SENT-type",
                    "SENT-line", "SENT-carrier", "SENT-number", "SENT-cov-label", "SENT-cov-limit",
+                   // `terms`, added 2026-12-26: the same limits, as the broker recorded them.
+                   "SENT-term-value",
                    // Added 2026-10-09 with `effective_date` (asserted by value
                    // below, being a date): without them the prompt's own
                    // invitation to judge "still active" had nothing but
@@ -975,6 +978,36 @@ test("coverages are capped per policy — the column is unbounded and re-sent ev
   const seenLabels = many.filter((c) => sent.includes(`${c.label} limit`)).length;
   assert.ok(seenLabels > 0, "no coverage lines reached the prompt at all — the test is vacuous");
   assert.ok(seenLabels <= 20, `${seenLabels} coverage lines crossed the boundary; CLAUDE.md documents a cap of 20`);
+});
+
+test("what a broker recorded replaces the typed limit", async () => {
+  const NAMES = [
+    { key: "home.dwelling", name: "Dwelling", labels: ["dwelling"] },
+    { key: "home.deductible", name: "Deductible", value: "deductible", labels: [] },
+    { key: "home.flood", name: "Flood", labels: ["flood"] },
+    { key: "auto.bi", name: "Bodily injury", labels: ["bodily injury", "csl"] },
+    { key: "auto.pd", name: "Property damage", labels: ["property damage", "csl"] },
+  ];
+  const read = async (terms, coverages, loadCoverNames = async () => NAMES) => {
+    let sent = "";
+    const { d } = deps({
+      tables: seed({ policies: [{ asset_id: "a1", line: "Home", carrier: "Acme", number: "HO-1", renewal_date: "2027-03-12", coverages, terms }] }),
+      anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } },
+      d: { loadCoverNames },
+    });
+    await ask(d);
+    return sent;
+  };
+  const typed = [{ label: "Dwelling limit", limit: "$500,000" }, { label: "Loss of use", limit: "$50,000" }];
+  const terms = { "home.flood": { has: false, value: "" }, "home.dwelling": { has: true, value: "$700,000" }, "home.deductible": { has: true, value: "$2,500" } };
+  const sent = await read(terms, typed);
+  for (const line of ['"Dwelling, recorded by the broker": "$700,000"', '"Deductible, recorded by the broker": "$2,500 deductible"', '"Flood, recorded by the broker": "not on this policy"', '"Loss of use limit": "$50,000"']) assert.ok(sent.includes(line), line);
+  assert.ok(!sent.includes("$500,000"), "the replaced limit still reached the prompt");
+  // Half of a combined limit is not all of it.
+  assert.ok((await read({ "auto.bi": { has: true, value: "$100,000" } }, [{ label: "CSL", limit: "$900,000" }])).includes("$900,000"));
+  // Nothing recorded, nothing fetched; and without the names the facts still stand.
+  await read({}, typed, async () => assert.fail("the names were read for nothing"));
+  assert.ok((await read({ "home.personal_property": { has: true, value: "$9" } }, [], async () => null)).includes('"personal property, recorded by the broker": "$9"'));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

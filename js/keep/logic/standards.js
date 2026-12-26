@@ -6,7 +6,7 @@
 //   missing   a cover this asset should carry is not in place (analyzeAsset gaps)
 //   fix       cover exists, but it has ended, ends soon, or is below the standard
 //   consider  worth asking about; not a shortfall
-import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, mustHaveFor } from "./analysis.js";
+import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
 import { policyPresentation } from "./policies.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
@@ -254,7 +254,7 @@ function liabilityFindings(asset, live, around, s) {
   const rule = Object.prototype.hasOwnProperty.call(LIABILITY, asset.type) ? LIABILITY[asset.type] : null;
   const found = rule && findLimit(live, rule.lines, rule.label);
   if (found) {
-    const umbrella = around.some((p) => key(p) === "umbrella" && inForce(p));
+    const umbrella = around.some((p) => isUmbrella(p) && inForce(p));
     const min = liabilityMinimum(asset.type, s, false);
     const under = liabilityMinimum(asset.type, s, true);
     if (below(found, min)) {
@@ -313,7 +313,7 @@ function householdFindings(entity, asset, around, findings, settings) {
   const autos = (entity.assets || []).filter((a) => a.type === "auto");
   if (!(min > 0) || autos.length < min || autos[0] !== asset) return [];
   // One that has not started counts: the client has already bought it.
-  if (around.some((p) => key(p) === "umbrella" && !hasEnded(p))) return [];
+  if (around.some((p) => isUmbrella(p) && !hasEnded(p))) return [];
   const homeAsks = (entity.assets || []).some((a) => analyzeAsset(a, settings, around).recommended.some((c) => c.id === "umbrella"));
   if (homeAsks || findings.some((f) => f.id === "umbrella")) return [];
   return [finding("consider", "umbrella", "Umbrella insurance",
