@@ -1,0 +1,147 @@
+// keep/views/coverage-details.js — "Coverage details" on an asset's page: every
+// parameter a car or home can be insured for in its state, most popular first, and
+// what is on file for each (logic/coverage-details.js decides both). Read-only.
+import { el } from "../../dom.js";
+import { go } from "../../main.js";
+import { icon } from "../../icons.js";
+import { getCoveragePanel, getCoverageParameters } from "../../content.js";
+import { ensureData, saveAssetAttrs } from "../../supabase.js";
+import { entityPolicies } from "../logic/analysis.js";
+import { LISTED_TYPES, PANEL_STATES, assetState, attrsInState, coverageDetails, plainPanel, stateName } from "../logic/coverage-details.js";
+import { US_STATES } from "../logic/underwriting.js";
+import { detailSection, expiryBadge, ilink, renderGuard } from "./shell.js";
+
+// The list for this asset: null for a kind that has none yet, `{ failed: true }`
+// when it could not be read, so the rest of the page still opens.
+export async function loadCoverageList(asset) {
+  if (!LISTED_TYPES.includes(asset.type)) return null;
+  const state = assetState(asset);
+  try {
+    const [defs, ...panels] = await Promise.all([getCoverageParameters(),
+      ...(PANEL_STATES.includes(state) ? [state] : PANEL_STATES).map((code) => getCoveragePanel(asset.type, code))]);
+    return { state, defs: defs[asset.type], panel: panels.length === 1 ? panels[0] : plainPanel(panels) };
+  } catch (err) {
+    console.warn("coverage list failed to load —", err.message);
+    return { state, failed: true };
+  }
+}
+
+let uid = 0;
+// A button that shows and hides `body`, which stays in the page.
+function reveal(button, body, open = false) {
+  body.id = `cov-${++uid}`;
+  body.hidden = !open;
+  button.setAttribute("aria-controls", body.id);
+  button.setAttribute("aria-expanded", String(open));
+  button.append(icon("chevron-down", { size: 18, class: "k-cov__chev" }));
+  button.addEventListener("click", () => {
+    body.hidden = !body.hidden;
+    button.setAttribute("aria-expanded", String(!body.hidden));
+  });
+}
+
+const said = (cls, shown, spoken) => el("span", { class: `k-cov__v ${cls}` }, spoken
+  ? [el("span", { attrs: { "aria-hidden": "true" }, text: shown }), el("span", { class: "visually-hidden", text: spoken })]
+  : [el("span", { text: shown })]);
+const VALUE = {
+  carried: (r) => said("is-on", r.value),
+  denied: () => said("is-off", "—", "Not covered"),
+  ended: () => said("is-off", "Ended"),
+  pending: (r) => said("is-wait", `${r.value}, not started`),
+  unclear: (r) => said("is-wait", `${r.value}, to confirm`),
+  none: () => said("is-none", "Not on file"),
+};
+const WHY = {
+  denied: "Your policy says this is not covered.",
+  unclear: "Your records don't say whether this policy is in force. Ask your broker to confirm.",
+};
+
+function rowEl(r) {
+  const words = [el("span", { class: "k-cov__name", text: r.name }), el("span", { class: "k-cov__pays", text: r.pays })];
+  const more = [
+    WHY[r.status] ? el("p", { text: WHY[r.status] }) : null,
+    r.note ? el("p", {}, [
+      el("span", { text: `${r.note} ` }),
+      r.source ? el("a", { attrs: { href: r.source.url, target: "_blank", rel: "noopener" }, text: `Source: ${r.source.name}` }) : null,
+    ]) : null,
+    ...r.from.map(({ policy, text }) => el("p", { class: "k-cov__from" }, [
+      el("span", { text: "On file: " }), ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"),
+      text.length ? el("span", { text: ` · ${text.join(" · ")}` }) : null,
+      expiryBadge(policy),
+    ])),
+  ].filter(Boolean);
+  const main = [el("span", { class: "k-cov__words" }, words), VALUE[r.status](r)];
+  if (!more.length) return el("li", { class: "k-cov__row", attrs: { "data-key": r.key } }, [el("div", { class: "k-cov__main" }, main)]);
+  const button = el("button", { class: "k-cov__main", attrs: { type: "button" } }, main);
+  const body = el("div", { class: "k-cov__more" }, more);
+  reveal(button, body);
+  return el("li", { class: "k-cov__row", attrs: { "data-key": r.key } }, [button, body]);
+}
+
+const TITLE = { top: "Most popular", common: "Common options" };
+function bandEl({ id, rows }) {
+  const list = el("ul", { class: "k-cov__list" }, rows.map(rowEl));
+  if (id === "top") return el("div", { class: "k-cov__band", attrs: { "data-band": id } }, [el("h3", { class: "k-cov__h", text: TITLE[id] }), list]);
+  const on = rows.filter((r) => r.status === "carried").length;
+  const button = el("button", { class: "k-cov__h k-cov__open", attrs: { type: "button" } }, [
+    el("span", { text: TITLE[id] }), el("span", { class: "k-cov__n", text: `${on} of ${rows.length} on file` }),
+  ]);
+  reveal(button, list);
+  return el("div", { class: "k-cov__band", attrs: { "data-band": id } }, [el("h3", {}, [button]), list]);
+}
+
+function summary(c) {
+  const rest = [[c.denied, "not covered"], [c.ended, "ended"], [c.pending, "not started"], [c.unclear, "to confirm"], [c.none, "not on file"]]
+    .filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(", ");
+  return `You carry ${c.carried} of ${c.total}.${rest ? ` The rest: ${rest}.` : ""}`;
+}
+
+// Which state's list to use, asked once and kept with the asset's other answers.
+function stateQuestion(asset) {
+  const pick = el("select", { class: "input", attrs: { id: "cov-state" } },
+    [["", "Choose a state"], ...US_STATES].map(([v, t]) => el("option", { attrs: { value: v }, text: t })));
+  const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Show its list" });
+  const line = el("div", { class: "k-cov__askrow" }, [
+    el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "cov-state" }, text: asset.type === "auto" ? "Which state is it kept in?" : "Which state is it in?" }), pick]), save,
+  ]);
+  const form = el("form", { class: "k-cov__ask", attrs: { novalidate: "novalidate" } }, [line]);
+  const current = renderGuard();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    window.House.message(pick, "");
+    if (!pick.value) { window.House.message(pick, "Choose a state from the list.", { after: line }); pick.focus(); return; }
+    const done = window.House.busy(save, "Saving…");
+    const res = await saveAssetAttrs(asset.id, (attrs) => attrsInState(attrs, pick.value));
+    if (res.ok) await ensureData();
+    if (!current()) return;
+    if (res.ok) { go(location.hash); return; }
+    done();
+    window.House.message(pick, "That was not saved. Check your connection and try again.", { after: line });
+  });
+  return form;
+}
+
+export function coverageSection(asset, entity, { state, defs, panel, failed }) {
+  const title = "Coverage details";
+  if (failed) return detailSection(title, "What this asset can be insured for", [el("div", { class: "k-empty", text: "This list couldn't be loaded. Reload the page to try again." })]);
+  const { bands, counts, other } = coverageDetails(asset, { defs, panel, around: entityPolicies(entity) });
+  const what = asset.type === "auto" ? "car" : "home";
+  const node = detailSection(title, `What a ${what} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first`, [
+    state ? null : stateQuestion(asset),
+    el("div", { class: "k-panel k-cov" }, [
+      el("p", { class: "k-cov__sum" }, [
+        el("b", { class: "k-cov__state", text: panel.state ? `${stateName(panel.state)} list` : state ? "Other states" : "General list" }),
+        el("span", { text: summary(counts) }),
+        state ? ilink(`#/keep/shop/${asset.id}`, "Change state") : null,
+      ]),
+      ...bands.filter((b) => b.rows.length).map(bandEl),
+      other.length ? el("div", { class: "k-cov__band k-cov__other" }, [
+        el("h3", { class: "k-cov__h", text: "Other items on your policies" }),
+        ...other.map(({ policy, text }) => el("p", {}, [ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"), el("span", { text: `: ${text.join(" · ")}` })])),
+      ]) : null,
+      el("p", { class: "k-cov__foot", text: "“Not on file” means your records don't show it, not that you don't have it. Your policy decides what is covered." }),
+    ]),
+  ]);
+  node.classList.add("k-covsec");
+  return node;
+}

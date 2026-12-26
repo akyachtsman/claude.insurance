@@ -7685,3 +7685,97 @@ test('S72: a client reads a message, replies, turns a kind off, and keeps a gap 
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 76 — Coverage details on a car and a home (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S76)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S76: an asset lists every parameter of its own state, and what is on file', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', e => pageErrors.push(e.message));
+  const assets = [
+    { id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', meta: 'Single-family home · Naples, FL', value: 900000, attrs: {}, held: [] },
+    { id: 'a2', entity_id: 'e1', type: 'auto', name: 'Blue Wagon', meta: 'Vehicle', value: null, attrs: { note: 'kept' }, held: [] },
+    { id: 'a3', entity_id: 'e1', type: 'watercraft', name: 'Skiff', meta: '', value: null, attrs: {}, held: [] },
+  ];
+  const policies = [
+    { id: 'p1', asset_id: 'a1', line: 'Homeowners (HO-3)', carrier: 'Acme', status: 'active', effective_date: dayOffset(-100), renewal_date: dayOffset(200),
+      coverages: [{ label: 'Dwelling', limit: '$900,000' }, { label: 'Sinkhole', limit: 'Not covered' }], endorsements: ['Water backup $10K', 'Wine cellar rider'], deductibles: [['Hurricane', '2% ($18,000)']] },
+    { id: 'p2', asset_id: 'a1', line: 'Flood (NFIP)', carrier: 'NFIP', status: 'active', effective_date: dayOffset(-400), renewal_date: dayOffset(-35), coverages: [{ label: 'Building', limit: '$250,000' }] },
+    { id: 'p3', asset_id: 'a2', line: 'Personal auto', carrier: 'Acme', status: 'active', effective_date: dayOffset(-100), renewal_date: dayOffset(200),
+      coverages: [{ label: 'Bodily injury liability', limit: '$250K / $500K' }, { label: 'Collision', limit: 'ACV' }], deductibles: [['Collision', '$500']] },
+  ];
+  await seedKeepSession(page, 'a', { assets, policies, requests: [] });
+  const writes = [];
+  let refuse = true;
+  await page.route(/\/rest\/v1\/assets/, async (route) => {
+    const req = route.request();
+    const answer = (body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (req.method() === 'PATCH') {
+      if (refuse) return answer({ message: 'down' }, 500);
+      writes.push(JSON.parse(req.postData()));
+      assets[1].attrs = writes.at(-1).attrs;
+      return answer([{ id: 'a2' }]);
+    }
+    if (/select=attrs&/.test(req.url())) return answer([{ attrs: assets[1].attrs }]);
+    return route.fallback();
+  });
+  const row = (key) => page.locator(`.k-cov__row[data-key="${key}"]`);
+  const value = (key) => row(key).locator('.k-cov__v');
+
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('.k-cov__state')).toHaveText('Florida list', { timeout: 15_000 });
+  await expect(page.locator('.k-cov__row').first()).toHaveAttribute('data-key', 'home.dwelling');
+  await expect(value('home.dwelling')).toHaveText('$900,000');
+  await expect(value('home.wind_deductible')).toHaveText('2% ($18,000) deductible');
+  await expect(value('home.flood')).toHaveText('Ended');
+  await expect(value('home.liability')).toHaveText('Not on file');
+  await expect(row('home.earthquake'), "California's row is on a Florida home").toHaveCount(0);
+  await expect(page.locator('.k-covsec')).not.toContainText('California');
+  await expect(page.locator('.k-cov__other')).toContainText('Wine cellar rider');
+
+  // The second band is folded and its button says how much of it is on file.
+  const more = page.getByRole('button', { name: /Common options/ });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(row('home.water_backup')).toBeHidden();
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(value('home.water_backup')).toHaveText('$10K');
+  await expect(value('home.sinkhole').locator('.visually-hidden')).toHaveText('Not covered');
+
+  // A row opens to its note, its source and the policy it was read from.
+  await row('home.flood').getByRole('button').click();
+  await expect(row('home.flood').locator('.k-cov__more')).toContainText('On file: Flood (NFIP) · Building: $250,000');
+  await expect(row('home.flood').getByRole('link', { name: /Source/ })).toHaveAttribute('href', /floodsmart/);
+  const small = await page.evaluate(() => [...document.querySelectorAll('.k-covsec button')].filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < 44).length);
+  expect(small, 'a button under 44px').toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // A car with no state on file asks for it once; a failed save says so.
+  await page.goto('./#/keep/asset/a2');
+  await expect(page.locator('.k-ahero h1')).toHaveText('Blue Wagon', { timeout: 15_000 });
+  await expect(page.locator('.k-cov__state')).toHaveText('General list');
+  await expect(value('auto.bi')).toHaveText('$250K / $500K');
+  await expect(row('auto.pip')).toHaveCount(0);
+  const show = page.getByRole('button', { name: 'Show its list' });
+  await show.click();
+  await expect(page.locator('.k-covsec')).toContainText('Choose a state from the list.');
+  await page.getByLabel('Which state is it kept in?').selectOption('CA');
+  await show.click();
+  await expect(page.locator('.k-covsec')).toContainText('That was not saved.');
+  refuse = false;
+  await show.click();
+  await expect(page.locator('.k-cov__state')).toHaveText('California list', { timeout: 15_000 });
+  expect(writes).toEqual([{ attrs: { note: 'kept', uw: { state: 'CA' } } }]);
+  await expect(page.locator('.k-covsec')).not.toContainText('Florida');
+  await expect(value('auto.collision')).toHaveText('$500 deductible');
+  await expect(row('auto.um_property')).toHaveCount(1);
+
+  // A kind of asset with no list yet has no section.
+  await page.goto('./#/keep/asset/a3');
+  await expect(page.locator('.k-ahero h1')).toHaveText('Skiff', { timeout: 15_000 });
+  await expect(page.locator('.k-covsec')).toHaveCount(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});

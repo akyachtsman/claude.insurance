@@ -1,0 +1,177 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PANEL_STATES, LISTED_TYPES, assetState, attrsInState, coverageDetails, homeForm, normal, plainPanel, stateName } from "./coverage-details.js";
+import { findAsset } from "../fixtures/sample.mjs";
+
+const json = (name) => JSON.parse(readFileSync(new URL(`../../../content/${name}.json`, import.meta.url), "utf8"));
+const DEFS = json("coverage-parameters");
+const panelOf = (type, state) => json(`coverage-panels/${type}-${state.toLowerCase()}`);
+const entries = (p) => [...p.top, ...p.common, ...p.specialized];
+const each = (fn) => LISTED_TYPES.forEach((type) => PANEL_STATES.forEach((state) => fn(panelOf(type, state), type, state)));
+
+const live = (line, over = {}) => ({ id: line, line, carrier: "Acme", status: "active", renewalInDays: 200, effectiveInDays: -100, coverages: [], endorsements: [], deductibles: [], ...over });
+const cover = (label, limit) => ({ label, limit });
+const list = (type, state, policies, over = {}) => {
+  const out = coverageDetails({ type, meta: "", facts: [], policies, ...over }, { defs: DEFS[type], panel: panelOf(type, state), around: over.around });
+  const rows = out.bands.flatMap((b) => b.rows);
+  return { ...out, rows, row: (key) => rows.find((r) => r.key === key) };
+};
+const said = (r) => [r.status, r.value];
+
+test("every panel is complete on its own and names only parameters that exist", () => {
+  each((panel, type, state) => {
+    assert.deepEqual([panel.asset, panel.state], [type, state]);
+    const keys = entries(panel).map((e) => e.key);
+    assert.equal(new Set(keys).size, keys.length, `${type} ${state} repeats a key`);
+    const known = new Set(DEFS[type].map((d) => d.key));
+    assert.deepEqual(keys.filter((k) => !known.has(k)), []);
+  });
+  for (const type of LISTED_TYPES) {
+    const used = new Set(PANEL_STATES.flatMap((s) => entries(panelOf(type, s)).map((e) => e.key)));
+    assert.deepEqual(DEFS[type].filter((d) => !used.has(d.key) || !d.key.startsWith(`${type}.`) || !d.name || !d.pays), []);
+  }
+});
+
+test("a state's panel never speaks of the other state", () => {
+  each((panel, type, state) => {
+    const others = PANEL_STATES.filter((s) => s !== state).map(stateName);
+    for (const e of entries(panel)) for (const o of others) assert.ok(!JSON.stringify(e).includes(o), `${state} ${e.key} names ${o}`);
+  });
+  const has = (type, state, key) => entries(panelOf(type, state)).some((e) => e.key === key);
+  assert.deepEqual(["CA", "FL"].map((s) => has("home", s, "home.earthquake")), [true, false]);
+  assert.deepEqual(["CA", "FL"].map((s) => has("home", s, "home.wind_deductible")), [false, true]);
+  assert.deepEqual(["CA", "FL"].map((s) => has("auto", s, "auto.pip")), [false, true]);
+});
+
+test("no label belongs to two parameters of one policy, except a combined liability limit", () => {
+  for (const type of LISTED_TYPES) {
+    for (const field of ["labels", "deductibles"]) {
+      const owner = new Map();
+      for (const d of DEFS[type]) {
+        for (const label of new Set((d[field] || []).map(normal))) {
+          assert.ok(label, d.key);
+          if (owner.has(label)) assert.deepEqual([owner.get(label), d.key], ["auto.bi", "auto.pd"], label);
+          else owner.set(label, d.key);
+        }
+      }
+    }
+  }
+});
+
+test("the state comes from the client's answer, then from a written address", () => {
+  const at = (over) => assetState({ name: "", meta: "", facts: [], attrs: {}, ...over });
+  assert.equal(at({ meta: "Single-family home · Naples, FL" }), "FL");
+  assert.equal(at({ facts: ["12 Hill Rd, Napa, CA 94558"] }), "CA");
+  assert.equal(at({ facts: ["Miami, Florida"] }), "FL");
+  assert.equal(at({ meta: "Home · Naples, FL", attrs: { uw: { state: "CA" } } }), "CA");
+  for (const meta of ["Vehicle · financed", "Condo", "Home, large", "Naples FL", "Built by Smith, CO-OP"]) assert.equal(at({ meta }), "", meta);
+  assert.deepEqual(attrsInState({ floodZone: true, uw: { traits: ["coastal"] } }, "FL"), { floodZone: true, uw: { traits: ["coastal"], state: "FL" } });
+  assert.deepEqual(attrsInState(null, "CA"), { uw: { state: "CA" } });
+});
+
+test("the demo home reads from its three policies", () => {
+  const { asset, entity } = findAsset("home-marina");
+  const fresh = asset.policies.map((p) => ({ ...p, status: "active", renewalInDays: 100, effectiveInDays: -100 }));
+  const r = list("home", "FL", fresh, { meta: asset.meta, around: entity.assets.flatMap((a) => a.policies || []) });
+  assert.deepEqual(said(r.row("home.dwelling")), ["carried", "$920,000"]);
+  assert.deepEqual(said(r.row("home.deductible")), ["carried", "$5,000 deductible"]);
+  assert.deepEqual(said(r.row("home.wind_deductible")), ["carried", "2% ($18,400) deductible"]);
+  assert.deepEqual(said(r.row("home.flood")), ["carried", "$250,000"]);
+  assert.deepEqual(said(r.row("home.water_backup")), ["carried", "$10K"]);
+  assert.deepEqual(said(r.row("home.ordinance_law")), ["carried", "10%"]);
+  assert.deepEqual(said(r.row("home.scheduled_valuables")), ["carried", "$25K"]);
+  assert.deepEqual(said(r.row("home.mold")), ["none", ""]);
+  assert.equal(r.bands[0].rows[0].key, "home.dwelling");
+  assert.equal(Object.values(r.counts).reduce((a, b) => a + b, 0), r.counts.total * 2, "every row is counted once");
+  assert.equal(r.counts.total, r.rows.length);
+});
+
+test("a car: two amounts, a deductible, and extras without one", () => {
+  const car = live("Personal auto", {
+    coverages: [cover("Bodily injury (per person)", "$100,000"), cover("Bodily injury (per accident)", "$300,000"), cover("Collision", "ACV"), cover("Comprehensive", "ACV"), cover("Property damage liability", "$50,000")],
+    endorsements: ["Roadside assistance", "Rental reimbursement $40/day, 30 days"], deductibles: [["Collision", "$500"], ["Comprehensive", "$0"]],
+  });
+  const r = list("auto", "CA", [car]);
+  assert.deepEqual(said(r.row("auto.bi")), ["carried", "$100,000 / $300,000"]);
+  assert.deepEqual(said(r.row("auto.collision")), ["carried", "$500 deductible"]);
+  assert.deepEqual(said(r.row("auto.comprehensive")), ["carried", "No deductible"]);
+  assert.deepEqual(said(r.row("auto.roadside")), ["carried", "Included"]);
+  assert.deepEqual(said(r.row("auto.rental")), ["carried", "$40/day, 30 days"]);
+  assert.equal(r.row("auto.pip"), undefined);
+  assert.deepEqual(r.other, []);
+  const one = list("auto", "FL", [live("Personal auto", { coverages: [cover("Combined single limit", "$500,000")] })]);
+  assert.deepEqual([said(one.row("auto.bi")), said(one.row("auto.pd"))], [["carried", "$500,000"], ["carried", "$500,000"]]);
+});
+
+test("a label with one word more is not read, and is still shown as typed", () => {
+  const r = list("home", "FL", [live("Homeowners (HO-3)", {
+    coverages: [cover("Dwelling under renovation", "$10,000"), cover("Dwelling deductible", "$5,000")],
+    endorsements: ["Water backup of the boat house $5K"], deductibles: [["Flood", "Separate NFIP policy"]],
+  })]);
+  for (const key of ["home.dwelling", "home.water_backup", "home.flood"]) assert.equal(r.row(key).status, "none", key);
+  assert.deepEqual(r.other[0].text, ["Dwelling under renovation: $10,000", "Dwelling deductible: $5,000", "Water backup of the boat house $5K", "Flood deductible: Separate NFIP policy"]);
+});
+
+test("a dash only where a policy in force says so", () => {
+  const no = { coverages: [cover("Flood", "Excluded"), cover("Water backup", "Not covered")], endorsements: ["Mold excluded", "Loss assessment waived"] };
+  const r = list("home", "FL", [live("Homeowners (HO-3)", no)]);
+  for (const key of ["home.flood", "home.water_backup", "home.mold", "home.loss_assessment"]) assert.deepEqual(said(r.row(key)), ["denied", ""], key);
+  assert.equal(r.row("home.sinkhole").status, "none");
+  const over = list("home", "FL", [live("Homeowners (HO-3)", { ...no, renewalInDays: -40 })]);
+  assert.equal(over.row("home.flood").status, "none");
+  const both = list("home", "FL", [live("Homeowners (HO-3)", no), live("Flood (NFIP)", { coverages: [cover("Building", "$250,000")] })]);
+  assert.deepEqual(said(both.row("home.flood")), ["carried", "$250,000"]);
+});
+
+test("ended, not started and unconfirmed policies are not carried", () => {
+  const flood = (over) => list("home", "FL", [live("Flood (NFIP)", { coverages: [cover("Building", "$250,000")], ...over })]);
+  assert.equal(flood({ renewalInDays: -40 }).row("home.flood").status, "ended");
+  assert.equal(flood({ status: "cancelled" }).row("home.flood").status, "ended");
+  assert.equal(flood({ effectiveInDays: 9 }).row("home.flood").status, "pending");
+  assert.equal(flood({ status: null }).row("home.flood").status, "unclear");
+  assert.equal(flood({ status: null }).counts.carried, 0);
+  assert.deepEqual(flood({ renewalInDays: -40, coverages: [cover("Odd", "$1")] }).other, []);
+});
+
+test("rows that cannot apply are left out", () => {
+  assert.equal(list("auto", "CA", []).row("auto.gap"), undefined);
+  assert.ok(list("auto", "CA", [], { meta: "Vehicle · financed" }).row("auto.gap"));
+  assert.ok(list("auto", "CA", [live("Personal auto", { interests: [["Lienholder", "Bank"]] })]).row("auto.gap"));
+  const condo = list("home", "FL", [], { meta: "Condo" });
+  assert.equal(condo.row("home.other_structures"), undefined);
+  assert.equal(condo.bands[0].rows.at(-1).key, "home.loss_assessment");
+  assert.equal(list("home", "FL", [live("Renters")]).row("home.dwelling"), undefined);
+  assert.equal(list("home", "FL", []).row("home.windstorm_policy"), undefined);
+  assert.equal(list("home", "FL", [live("Homeowners (HO-3)", { endorsements: ["Windstorm or hail exclusion"] })]).row("home.windstorm_policy").status, "denied");
+  assert.deepEqual(said(list("home", "FL", [live("Windstorm", { coverages: [cover("Wind / hail", "$920,000")] })]).row("home.windstorm_policy")), ["carried", "$920,000"]);
+  assert.equal(homeForm({ meta: "Rental property", policies: [] }), "landlord");
+});
+
+test("a FAIR Plan policy brings its two rows, and the wrap-around is its own policy", () => {
+  assert.equal(list("home", "CA", [live("Homeowners (HO-3)")]).row("home.fair_plan"), undefined);
+  const fair = live("Dwelling", { carrier: "California FAIR Plan", coverages: [cover("Dwelling", "$900,000")] });
+  const r = list("home", "CA", [fair]);
+  assert.deepEqual([r.row("home.fair_plan").status, r.row("home.wraparound").status], ["carried", "none"]);
+  assert.deepEqual(said(r.row("home.dwelling")), ["carried", "$900,000"]);
+  const both = list("home", "CA", [fair, live("Difference in conditions", { coverages: [cover("Personal liability", "$300,000")] })]);
+  assert.equal(both.row("home.wraparound").status, "carried");
+});
+
+test("an umbrella on another asset of the owner counts, and nothing else there does", () => {
+  const around = [live("Umbrella", { coverages: [cover("Each occurrence", "$1M")] }), live("Flood (NFIP)", { id: "x" })];
+  const r = list("home", "FL", [], { around });
+  assert.deepEqual(said(r.row("home.umbrella")), ["carried", "$1M"]);
+  assert.equal(r.row("home.flood").status, "none");
+  assert.deepEqual(r.other, []);
+});
+
+test("the plain list has only what every state's list has, and none of their notes", () => {
+  for (const type of LISTED_TYPES) {
+    const panels = PANEL_STATES.map((s) => panelOf(type, s)), plain = plainPanel(panels);
+    const keys = entries(plain).map((e) => e.key);
+    for (const p of panels) assert.ok(keys.every((k) => entries(p).some((e) => e.key === k)));
+    assert.ok(entries(plain).every((e) => !e.note && !e.source));
+    assert.ok(plain.top.length >= 5);
+  }
+});
