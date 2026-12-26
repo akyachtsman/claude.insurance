@@ -3,37 +3,50 @@
 // underwriter decides.
 import { el } from "../../dom.js";
 import { advanceRequest, approveEnhancement, authEpoch, findAsset, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
-import { DECIDED, ageText, pipelineColumns, stageActions, stageTitle } from "../logic/pipeline.js";
+import { DECIDED, ageText, kindName, pipelineColumns, stageActions, stageTitle } from "../logic/pipeline.js";
 import { deskPage, emptyState, loadFailed, pill } from "./shell.js";
 
 const CONFIRM = {
   declined: { title: "Decline this request?", body: "The client will see it as declined. The desk cannot reopen it.", confirm: "Decline", kind: "danger" },
   approved: { title: "Approve this request?", body: "The client will see it as approved and gets an email if email is set up.", confirm: "Approve", kind: "primary" },
 };
+// The same two steps on a claim or proof of insurance. Neither sends an email.
+const CONFIRM_KIND = {
+  claim: { approved: { title: "Mark this claim settled?", body: "The client will see it as settled. The desk cannot reopen it.", confirm: "Mark settled", kind: "primary" } },
+  certificate: { approved: { title: "Mark this ready?", body: "Send the file in the messages first. The desk cannot reopen it.", confirm: "Mark ready", kind: "primary" } },
+};
+const CLOSE = { title: "Close this request?", body: "The client will see it as closed. The desk cannot reopen it.", confirm: "Close it", kind: "danger" };
+const confirmFor = (to, kind) => {
+  const own = CONFIRM_KIND[kind];
+  return own ? (to === "declined" ? CLOSE : own[to]) : CONFIRM[to];
+};
+const saidFor = (to, kind) => (CONFIRM_KIND[kind] && to !== "broker_review" ? `Now: ${stageTitle(to, kind)}.` : SAID[to]);
 const SAID = { broker_review: "Work started.", underwriting: "Sent to underwriters.", approved: "Request approved.", declined: "Request declined." };
 
-export const stagePill = (status) => pill(stageTitle(status), DECIDED[status] ? DECIDED[status].pill : "pill-warning");
+export const stagePill = (status, kind) => pill(stageTitle(status, kind), DECIDED[status] ? DECIDED[status].pill : "pill-warning");
 
-// `showStage` is for a page with no stage columns around the card.
-export function requestCard(r, { role, clientName, onMoved, showStage = false }) {
+// `showStage` is for a page with no stage columns around the card; `open: false` for
+// the request's own page, whose messages start with the client's words.
+export function requestCard(r, { role, clientName, onMoved, showStage = false, open = true }) {
   const found = r.assetId ? findAsset(r.assetId) : null;
   const login = authEpoch();
   const card = el("article", { class: "card d-req", attrs: { "data-request": r.id } }, [
-    showStage ? stagePill(r.status) : null,
-    el("h3", { class: "card-title", text: r.subject }),
-    el("p", { class: "card-sub", text: [clientName, found ? found.asset.name : r.context].filter(Boolean).join(" · ") || "Client name not shared yet" }),
-    el("p", { class: "d-req__msg", text: r.message }),
+    showStage ? stagePill(r.status, r.kind) : null,
+    el(open ? "h3" : "h2", { class: "card-title" }, [open ? el("a", { attrs: { href: `#/desk/request/${r.id}` }, text: r.subject }) : el("span", { text: r.subject })]),
+    el("p", { class: "card-sub", text: [kindName(r.kind), clientName, found ? found.asset.name : r.context].filter(Boolean).join(" · ") || "Client name not shared yet" }),
+    open ? el("p", { class: "d-req__msg", text: r.message }) : null,
     el("p", { class: "card-sub", text: ageText(r.createdInDays) }),
   ]);
-  const buttons = stageActions(role, r.status).map(({ to, label }) => {
+  const buttons = stageActions(role, r.status, r.kind).map(({ to, label }) => {
     const btn = el("button", { class: to === "declined" ? "btn btn-danger" : "btn", attrs: { type: "button" }, text: label });
     btn.addEventListener("click", async () => {
       window.House.message(btn, "");
-      if (CONFIRM[to] && !(await window.House.confirm({ ...CONFIRM[to], opener: btn }))) return;
+      const ask = confirmFor(to, r.kind);
+      if (ask && !(await window.House.confirm({ ...ask, opener: btn }))) return;
       // Asked by one login, never done as another.
       if (authEpoch() !== login) return;
       const done = window.House.busy(btn, "Saving…");
-      const res = await (to === "approved" ? approveEnhancement(r.id, r.status) : advanceRequest(r.id, to, r.status));
+      const res = await (to === "approved" && r.kind === "change" ? approveEnhancement(r.id, r.status) : advanceRequest(r.id, to, r.status));
       if (res.stale) {
         window.House.toast("Someone else has already moved this request. Showing where it is now.");
         onMoved();
@@ -44,7 +57,7 @@ export function requestCard(r, { role, clientName, onMoved, showStage = false })
         window.House.message(btn, "That was not saved. Reload the page and try again.", { after: acts });
         return;
       }
-      window.House.toast(SAID[to]);
+      window.House.toast(saidFor(to, r.kind));
       onMoved();
     });
     return btn;
@@ -82,8 +95,8 @@ export async function renderPipeline(alive) {
     decided.length ? el("section", { class: "d-decided" }, [
       el("h2", { text: `Decided (${decided.length})` }),
       el("ul", { class: "d-list" }, decided.map((r) => el("li", {}, [
-        el("div", {}, [el("b", { text: r.subject }), el("span", { class: "card-sub", text: [names.get(r.owner), ageText(r.createdInDays)].filter(Boolean).join(" · ") })]),
-        stagePill(r.status),
+        el("div", {}, [el("a", { attrs: { href: `#/desk/request/${r.id}` }, text: r.subject }), el("span", { class: "card-sub", text: [names.get(r.owner), ageText(r.createdInDays)].filter(Boolean).join(" · ") })]),
+        stagePill(r.status, r.kind),
       ]))),
     ]) : null,
   ]);

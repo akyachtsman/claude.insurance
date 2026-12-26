@@ -62,6 +62,8 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
     Account page for which kinds the client gets.
   - `access.js` — password reset by email and "Choose your password"; both render before the guard.
     `supabase.js` takes an emailed link's tokens out of the hash before `main.js` runs and signs in with them.
+  - `second-step.js` — two-step sign-in: the code page the guard (and "Choose your password") shows first, and the card on the Security page.
+  - `conversation.js` — a request as messages, files and steps, live through Realtime; the claim and proof-of-insurance dialogs.
 - `js/keep/logic/` (pure, unit-tested, no DOM): `analysis` (asset → coverage analysis, reuses
   `rules.js`; an in-force policy proves a cover, `assets.held` only fills in where the policies are
   silent, and pass `entityPolicies(entity)` so an umbrella filed elsewhere counts), `standards` (the
@@ -85,9 +87,11 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
 The staff portal: its own frame, menu and pages, sharing no screen with the Keep. Built on the house
 components (`styles/components.css`, `window.House`); `css/desk.css` only places them (`d-` prefixed).
 - `js/desk/views/`: `shell.js` (frame, `DESK_NAV`, `mayOpen`, one back control, remembered filters, table and
-  field helpers), `coverage.js` (board, asset file, clients), `pipeline.js`, `underwriters.js` (list, profile,
-  market finder), `underwriter-form.js` (add, change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
-  insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, Help desk model tier).
+  field helpers), `coverage.js` (board, asset file, clients), `pipeline.js`, `request.js` (one request, with the
+  Keep's `messageThread`), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
+  change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
+  insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
+  Help desk model tier).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons),
   `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),

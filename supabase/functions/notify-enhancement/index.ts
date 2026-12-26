@@ -541,7 +541,7 @@ Deno.serve(async (req: Request) => {
     // table. The suppression bypass survived the redesign for exactly those
     // rows. Codex #256, on the redesign commit. Not selecting them is the
     // cheapest way to make a relapse impossible rather than merely absent.
-    .select("id, owner, subject, message, context, status")
+    .select("id, owner, kind, subject, message, context, status")
     .eq("id", requestId)
     .maybeSingle();
   if (rowErr || !row) return json({ error: "not_found" }, 404);
@@ -630,22 +630,22 @@ Deno.serve(async (req: Request) => {
     // (Both addresses were resolved and validated above, before the claim.)
     const brokerMail = await sendEmail(
       BROKER_EMAIL,
-      `New enhancement request: ${row.subject}`,
-      shell("New policy enhancement request", [
-        `<b>${esc(clientName)}</b> has requested a policy enhancement${ctx}.`,
+      `New request: ${row.subject}`,
+      shell("New request from a client", [
+        `<b>${esc(clientName)}</b> has sent you a request${ctx}.`,
         `<b>Subject:</b> ${esc(row.subject)}`,
         `<b>Details:</b><br>${esc(row.message)}`,
-        `Review and give final approval in the broker console.`,
+        `Open The Keep to review it and reply.`,
       ]),
     );
     const clientMail = await sendEmail(
       clientEmail,
       `We received your request: ${row.subject}`,
       shell("Your request has been received", [
-        `Hi ${esc(clientName)}, we've received your policy enhancement request${ctx} and sent it to your broker for review.`,
+        `Hi ${esc(clientName)}, we've received your request${ctx} and sent it to your broker for review.`,
         `<b>Subject:</b> ${esc(row.subject)}`,
         `<b>Details:</b><br>${esc(row.message)}`,
-        `You'll get another email once it has final approval.`,
+        `You can follow it, and add messages and files, under My requests in The Keep.`,
       ]),
     );
 
@@ -694,6 +694,11 @@ Deno.serve(async (req: Request) => {
     return json({ error: "forbidden" }, 403);
   }
   if (prof?.role !== "underwriter") return json({ error: "forbidden" }, 403);
+
+  // Only a change to cover gets an underwriter's approval. A settled claim or a
+  // finished proof of insurance also reads "approved", and its client must not be
+  // told that a policy change was approved.
+  if (row.kind !== "change") return json({ error: "bad_kind" }, 409);
 
   // STAGE CHECK. Without it any authorized caller could ask this function to
   // announce an approval for a request in ANY state — including a DECLINED one,

@@ -4,12 +4,14 @@ import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getHelpModel, getUser, setHelpModel } from "../../supabase.js";
 import { HELP_MODEL_CHOICES, PRICES_AS_AT, helpModelLabel, priceLine } from "../../keep/logic/help-model.js";
+import { secondStepCard } from "../../keep/views/second-step.js";
 import { deskPage, facts, section } from "./shell.js";
 
 export function renderSettings() {
   const user = getUser();
   deskPage({ active: "settings", title: "Settings" }, [
     section("You", facts([["Name", user.name], ["Email", user.email], ["Role", user.role === "underwriter" ? "Underwriter" : "Broker"]])),
+    secondStepCard(),
     helpTierCard(),
   ]);
 }

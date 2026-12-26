@@ -2,7 +2,7 @@
 // Pure (pipeline.test.mjs). The stored stages are the client portal's
 // (keep/logic/requests.js); only the desk's words for them live here, so the two
 // sides can never hold different stages.
-import { REQUEST_STAGES, isPending } from "../../keep/logic/requests.js";
+import { REQUEST_KINDS, REQUEST_STAGES, isPending, statusDisplay } from "../../keep/logic/requests.js";
 
 const COLUMN_WORDS = {
   requested: { title: "New", hint: "Not picked up yet" },
@@ -12,7 +12,12 @@ const COLUMN_WORDS = {
 export const OPEN_STAGES = REQUEST_STAGES.map((s) => s.key).filter((k) => COLUMN_WORDS[k]);
 export const DECIDED = { approved: { title: "Approved", pill: "pill-success" }, declined: { title: "Declined", pill: "pill-danger" } };
 
-export function stageTitle(status) {
+// A claim or proof of insurance keeps its own words ("With the insurer", "Ready").
+const isChange = (kind) => !kind || kind === "change";
+export const kindName = (kind) => (isChange(kind) ? "" : REQUEST_KINDS[kind].name);
+
+export function stageTitle(status, kind) {
+  if (!isChange(kind)) return statusDisplay(status, kind).label;
   if (Object.prototype.hasOwnProperty.call(COLUMN_WORDS, status)) return COLUMN_WORDS[status].title;
   if (Object.prototype.hasOwnProperty.call(DECIDED, status)) return DECIDED[status].title;
   return "";
@@ -34,7 +39,15 @@ export function pipelineColumns(requests) {
 
 // What this person may do to a request now. The database holds the same rule
 // (er_broker_update / er_underwriter_update); this decides what to SHOW.
-export function stageActions(role, status) {
+// A claim or proof of insurance has no underwriting decision: the broker finishes it.
+export function stageActions(role, status, kind) {
+  if (!isChange(kind)) {
+    if (role !== "broker" || !isPending(status)) return [];
+    const finish = { to: "approved", label: kind === "claim" ? "Mark settled" : "Mark ready" };
+    const next = status === "requested" ? { to: "broker_review", label: "Start work" }
+      : kind === "claim" && status === "broker_review" ? { to: "underwriting", label: "Send to insurer" } : finish;
+    return [next, { to: "declined", label: "Close" }];
+  }
   if (role === "broker" && status === "requested") return [{ to: "broker_review", label: "Start work" }, { to: "declined", label: "Decline" }];
   if (role === "broker" && status === "broker_review") return [{ to: "underwriting", label: "Send to underwriters" }, { to: "declined", label: "Decline" }];
   if (role === "underwriter" && status === "underwriting") return [{ to: "approved", label: "Approve" }, { to: "declined", label: "Decline" }];

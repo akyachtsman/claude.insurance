@@ -12,8 +12,9 @@ import { awaitingRenewal } from "../logic/analysis.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { renews } from "../logic/renewals.js";
 import { validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
-import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, notifyEnhancement } from "../../supabase.js";
+import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement } from "../../supabase.js";
 import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { claimAndProofButtons, keepLive } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
 import { explainPolicyQuestion } from "../logic/help.js";
 
@@ -119,6 +120,7 @@ export function renderKeepPolicy(params, id) {
       expiryBadge(policy),
       el("a", { class: "btn btn-primary", attrs: { href: `#/keep/request/${policy.id}` } }, [icon("spark", { size: 18 }), el("span", { text: "Request enhancement" })]),
     ]),
+    el("div", { class: "k-headacts k-reqacts" }, claimAndProofButtons(policy.id)),
     ...notices,
     el("div", { class: "k-two" }, [el("div", {}, main), el("div", {}, facts)]),
     el("p", { class: "k-maint" }, [icon("lock", { size: 16 }), el("span", { text: `Maintained by your broker (${policy.agent}) · encrypted & private` })]),
@@ -180,7 +182,7 @@ export async function renderKeepRequest(policyId, params) {
 
   const form = el("form", {}, [
     el("h1", { class: "k-h1", text: "Request a policy enhancement" }),
-    el("p", { class: "k-sub", text: "Tell your broker what you'd like to add or change. They review every request and give final approval — you'll be emailed at each step." }),
+    el("p", { class: "k-sub", text: "Tell your broker what you'd like to add or change. They review every request, and you can follow each step under My requests." }),
     found ? el("div", { class: "k-reqctx" }, [
       el("span", { class: `k-cic k-cic--${found.policy.cic}` }, [icon(found.policy.icon, { size: 22 })]),
       el("div", {}, [
@@ -209,21 +211,26 @@ export async function renderKeepRequest(policyId, params) {
 // them from the Broker desk's pipeline (js/desk/views/pipeline.js).
 export async function renderKeepRequests() {
   const current = renderGuard();
-  const requests = await loadEnhancementRequests();
+  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadRequestMessages()]);
   if (!current()) return;
+  const replies = (r) => {
+    const n = (messages || []).filter((m) => m.requestId === r.id).length;
+    return n ? `${n} ${n === 1 ? "message" : "messages"}` : "Write a message";
+  };
 
   const when = (days) => days == null ? "" : (days === 0 ? "Today" : days === -1 ? "Yesterday" : `${Math.abs(days)} days ago`);
 
   function card(r) {
-    const info = stageInfo(r.status);
+    const info = stageInfo(r.status, r.kind);
     return el("div", { class: "k-reqcard" }, [
-      el("h2", { class: "k-reqcard__subj", text: r.subject }),
+      el("h2", { class: "k-reqcard__subj" }, [ilink(`#/keep/conversation/${r.id}`, r.subject)]),
       r.context ? el("div", { class: "k-reqcard__ctx", text: r.context }) : null,
-      requestStepper(r.status),
+      requestStepper(r.status, r.kind),
       el("div", { class: "k-reqcard__stage" }, [icon(info.declined ? "alert" : info.terminal ? "check" : "spark", { size: 14 }), el("span", { text: info.wait })]),
       el("p", { class: "k-reqcard__msg", text: r.message }),
       el("div", { class: "k-reqcard__foot" }, [
         el("span", { class: "k-reqcard__when", text: when(r.createdInDays) }),
+        el("a", { class: "k-ilink", attrs: { href: `#/keep/conversation/${r.id}` }, text: replies(r) }),
       ]),
     ]);
   }
@@ -233,14 +240,16 @@ export async function renderKeepRequests() {
     el("div", { class: "k-reqhead" }, [
       el("div", {}, [
         el("h1", { class: "k-h1", text: "My requests" }),
-        el("p", { class: "k-sub", text: "Policy enhancements you've asked your broker for." }),
+        el("p", { class: "k-sub", text: "What you've asked your broker for, and where each one stands." }),
       ]),
       el("a", { class: "btn btn-primary", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
     ]),
+    el("div", { class: "k-headacts k-reqacts" }, claimAndProofButtons()),
     requests.length
       ? el("div", { class: "k-reqlist" }, requests.map(card))
       : el("div", { class: "k-empty", text: "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change." }),
   ], { read: true });
   mount(view);
+  keepLive(renderKeepRequests);
 }
 

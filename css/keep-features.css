@@ -138,6 +138,40 @@ button.k-year__tile[aria-pressed="true"] { border-color: var(--color-accent); ba
 .k-install { display: grid; justify-items: start; gap: var(--space-3); font: 400 var(--font-base)/1.5 var(--font-sans); }
 .k-install p { margin: 0; }
 
+/* ── The conversation on a request (views/conversation.js) ───────────────── */
+.k-reqacts { margin-bottom: var(--space-4); }
+.k-reqacts:empty { display: none; }
+.k-reqcard__subj a { display: inline-flex; align-items: center; min-height: 44px; }
+.k-reqcard .k-headacts:not(:empty) { margin-top: var(--space-4); }
+.k-msgs { display: grid; gap: var(--space-3); margin: var(--space-6) 0; padding: 0; list-style: none; }
+.k-msg { justify-self: start; max-width: min(560px, 88%); padding: var(--space-3) var(--space-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow-wrap: anywhere; }
+.k-msg.is-mine { justify-self: end; background: var(--color-accent-light); }
+.k-msg p { margin: 0; }
+.k-msg__who { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); font: 400 var(--font-sm)/1.5 var(--font-sans); color: var(--color-text-secondary); }
+.k-msg__who strong { color: var(--color-text-primary); }
+.k-msg__body { font: 400 var(--font-base)/1.55 var(--font-sans); white-space: pre-line; }
+.k-msg .btn { margin-top: var(--space-2); max-width: 100%; }
+.k-msg .btn span, .k-files .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-msgs__note { color: var(--color-text-secondary); }
+.k-compose { display: grid; gap: var(--space-2); }
+.k-compose textarea { width: 100%; }
+.k-compose__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.k-compose__row [type="submit"] { margin-left: auto; }
+.k-compose__row input:focus-visible + label { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+.k-compose__file { min-width: 0; overflow-wrap: anywhere; }
+.k-files { margin-top: var(--space-8); }
+.k-files h2 { font: 700 var(--font-xl) var(--font-display); margin: 0 0 var(--space-3); }
+.k-files ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.k-files li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.k-files .btn { max-width: 100%; }
+
+/* ── Two-step sign-in (views/second-step.js) ─────────────────────────────── */
+.k-code { font-variant-numeric: tabular-nums; letter-spacing: 0.2em; }
+.k-codeleave { width: 100%; }
+.twofa > div:nth-child(2) { flex: 1 1 260px; }
+.k-qr { display: block; width: 200px; height: 200px; margin: 0 auto; padding: 8px; background: #fff; }
+.k-secret code { font-size: var(--font-base); overflow-wrap: anywhere; }
+
 /* ── Add an asset: the cover it should carry (views/assets.js) ───────────── */
 .k-preview { margin-top: var(--space-8); }
 .k-preview h2 { margin: 0; font: 700 var(--font-xl) var(--font-display); }

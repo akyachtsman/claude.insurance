@@ -2750,10 +2750,10 @@ const CORS = {
 // A structurally valid, UNSIGNED JWT. Nothing verifies it: the signature is
 // checked server-side, and every server call is intercepted. supabase-js reads
 // `exp`/`sub` from the payload, so those have to be real.
-function fakeJwt(sub) {
+function fakeJwt(sub, claims = {}) {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const exp = Math.floor(Date.now() / 1000) + 3600;
-  return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, exp, aud: 'authenticated', role: 'authenticated' })}.sig`;
+  return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, exp, aud: 'authenticated', role: 'authenticated', ...claims })}.sig`;
 }
 
 // Read `sub` back out of an unsigned JWT — how the REST fixture tells which
@@ -2772,6 +2772,8 @@ const KEEP_USERS = {
   // offline harness can exercise. So these scenarios test what is RENDERED and
   // what is SENT; the denials are measured in the migration's own probe.
   k: { uid: '33333333-3333-3333-3333-333333333333', email: 'broker@example.com', name: 'Demo Broker', role: 'broker' },
+  // Not a demo address, which is refused a password reset and two-step sign-in.
+  c: { uid: '55555555-5555-5555-5555-555555555555', email: 'client@harborline.test', name: 'Real Client', role: 'client' },
   w: { uid: '44444444-4444-4444-4444-444444444444', email: 'underwriter@example.com', name: 'Demo Underwriter', role: 'underwriter' },
 };
 
@@ -3970,6 +3972,38 @@ test('S21: an answer already rendered is cleared when another tab signs out', as
     'the credited record values survived the sign-out').toHaveCount(0);
 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S75)
+// The message that another tab logged in can arrive before the browser has shared
+// the stored session with this one. WebKit does that now and then; here the stored
+// session is held back on purpose, so every browser does.
+test('S75: a login in another tab reaches this one, even when the browser shares it late', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  await seedKeepSession(page, 'a');
+  await page.goto('./#/keep/account');
+  await expect(page.locator('.k-h1')).toHaveText(/account/i, { timeout: 15_000 });
+  const other = await context.newPage();
+  await seedKeepSession(other, 'a');
+  await other.goto('./#/keep/account');
+  await other.getByRole('button', { name: /sign out/i }).first().click();
+  await expect(page.locator('.k-authcard')).toBeVisible();
+
+  await page.evaluate((key) => {
+    const read = Storage.prototype.getItem;
+    window.missed = 0;
+    Storage.prototype.getItem = function (k) {
+      if (k === key && !window.shared) { window.missed += 1; return null; }
+      return read.call(this, k);
+    };
+  }, `sb-${SB_REF}-auth-token`);
+  await other.locator('.k-authcard input[type=text]').fill('user');
+  await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
+  await other.getByRole('button', { name: /log in/i }).click();
+  await expect(other.locator('.k-authcard')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.missed), { message: 'this tab never looked for the new session' }).toBeGreaterThan(0);
+  await page.evaluate(() => { window.shared = true; });
+  await expect(page.locator('.k-h1'), 'this tab stayed on the login page').toHaveText(/account/i);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -5755,7 +5789,8 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
 // Serve the Keep's own tables from `tables` and apply writes to them, so a test
 // sees after a reload what the page saved. Registered after `seedKeepSession`,
 // so it answers first; a table it does not hold falls through to that fixture.
-async function routeTables(page, tables) {
+// `stamps[table]` are the columns the database fills in on an insert.
+async function routeTables(page, tables, stamps = {}) {
   const writes = [];
   const cors = { ...CORS, 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' };
   await page.route(REST_RE, async (route) => {
@@ -5772,7 +5807,7 @@ async function routeTables(page, tables) {
     let rows = tables[table].filter(matches);
     if (req.method() === 'PATCH') rows.forEach((r) => Object.assign(r, body));
     if (req.method() === 'DELETE') tables[table] = tables[table].filter((r) => !rows.includes(r));
-    if (req.method() === 'POST') { rows = [].concat(body).map((b, i) => ({ id: `new-${table}-${tables[table].length + i}`, created_at: '2026-12-01T00:00:00Z', ...b })); tables[table].push(...rows); }
+    if (req.method() === 'POST') { rows = [].concat(body).map((b, i) => ({ id: `new-${table}-${tables[table].length + i}`, created_at: '2026-12-01T00:00:00Z', ...stamps[table], ...b })); tables[table].push(...rows); }
     if (req.method() !== 'GET') writes.push({ method: req.method(), table, body, rows: rows.length });
     const one = /pgrst\.object/.test(req.headers()['accept'] || '');
     return route.fulfill({ status: req.method() === 'POST' ? 201 : 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(one ? (rows[0] ?? null) : rows) });
@@ -6327,6 +6362,339 @@ test('S61: the site can be installed, and Account offers it once', async ({ page
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIOS 50 and 64 — A request as a conversation; claims and proof (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S50, S64)
+// ─────────────────────────────────────────────────────────────────────────────
+// Answers Supabase Realtime's join and returns `push`, which tells the page that a
+// message was added. Both wire formats are answered: an array, or an object.
+async function routeRealtime(page) {
+  let send = null;
+  await page.routeWebSocket(/\/realtime\/v1\//, (ws) => {
+    ws.onMessage((raw) => {
+      const m = JSON.parse(raw), list = Array.isArray(m);
+      const [joinRef, ref, topic, event, payload] = list ? m : [m.join_ref, m.ref, m.topic, m.event, m.payload];
+      const out = (r, ev, body) => ws.send(JSON.stringify(list ? [joinRef, r, topic, ev, body] : { ref: r, topic, event: ev, payload: body }));
+      const changes = payload?.config?.postgres_changes;
+      out(ref, 'phx_reply', { status: 'ok', response: changes ? { postgres_changes: changes.map((c, i) => ({ ...c, id: i + 1 })) } : {} });
+      if (event === 'phx_join' && changes) {
+        send = () => out(null, 'postgres_changes', { ids: [2], data: { schema: 'public', table: 'request_messages', type: 'INSERT', commit_timestamp: '2026-12-22T15:00:00Z', columns: [], record: {}, errors: null } });
+      }
+    });
+  });
+  return async () => { await expect.poll(() => Boolean(send), { message: 'the page never asked for live updates' }).toBe(true); send(); };
+}
+const requestRow = (uid, over = {}) => ({ id: 'q1', owner: uid, kind: 'claim', status: 'broker_review', subject: 'Claim on Home', message: 'Happened on December 20, 2026.',
+  context: 'Home · Harbour House', policy_id: 'p1', asset_id: 'a1', entity_id: 'e1', created_at: '2026-12-21T10:00:00Z', ...over });
+
+test('S64: a client and a broker talk on a request, with a file, and a reply appears by itself', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), enhancement_requests: [requestRow(u.uid)],
+    request_messages: [{ id: 'm1', request_id: 'q1', author: 'broker-id', author_role: 'broker', body: 'Please send a photo.', file_path: null, file_name: null, created_at: '2026-12-22T15:01:00Z' }] };
+  const writes = await routeTables(page, tables, { request_messages: { author: u.uid, author_role: 'client' } });
+  const push = await routeRealtime(page);
+  const uploads = [];
+  await page.route(/\/storage\/v1\//, async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-headers': '*' } });
+    const path = decodeURIComponent(new URL(req.url()).pathname);
+    // The file itself. "No content" keeps the page where it is, as a download does:
+    // WebKit starts no download from an answer the test makes up.
+    if (req.method() === 'GET') { signing.opened.push(new URL(req.url()).searchParams.get('download')); return route.fulfill({ status: 204 }); }
+    if (path.includes('/object/sign/')) {
+      if (signing.hold) await new Promise((done) => { signing.release = done; });
+      return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ signedURL: `${path.replace('/storage/v1', '')}?token=t` }) });
+    }
+    uploads.push(path);
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"Key":"k","Id":"i"}' });
+  });
+  const signing = { hold: false, release: null, opened: [] };
+
+  await page.goto('./#/keep/requests');
+  await page.getByRole('link', { name: '1 message' }).click();
+  const bubbles = page.locator('.k-msg');
+  await expect(bubbles).toHaveCount(2);
+  await expect(bubbles.nth(1)).toContainText('Please send a photo.');
+  await expect(page.locator('.k-step.is-current')).toContainText('With your broker');
+
+  // An empty message and a wrong file are refused here, with nothing sent.
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await send.click();
+  await expect(page.locator('.k-compose .k-error')).toHaveText('Write a message or attach a file.');
+  await page.locator('#msg-file').setInputFiles({ name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('x') });
+  await expect(page.locator('.k-compose .k-error')).toContainText('Choose a PDF or a photo');
+  expect(uploads).toHaveLength(0);
+  expect(writes).toHaveLength(0);
+
+  await page.locator('#msg-file').setInputFiles({ name: 'Kitchen floor.png', mimeType: 'image/png', buffer: Buffer.from('x') });
+  await page.getByLabel('Write a message').fill('Here it is.');
+  // The message fails after its file went up: nothing is lost, what is being sent
+  // can't be edited meanwhile, and trying again does not send the file twice.
+  let fail = null;
+  await page.route(/\/rest\/v1\/request_messages/, async (route) => {
+    if (route.request().method() !== 'POST' || fail) return route.fallback();
+    await new Promise((done) => { fail = done; });
+    return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' });
+  });
+  await send.click();
+  await expect.poll(() => Boolean(fail)).toBe(true);
+  await expect(page.getByLabel('Write a message')).not.toBeEditable();
+  await expect(page.locator('#msg-file')).toBeDisabled();
+  fail();
+  await expect(page.locator('.k-compose .k-error')).toContainText('could not be sent');
+  await expect(page.getByLabel('Write a message')).toHaveValue('Here it is.');
+  await expect(page.getByLabel('Write a message')).toBeEditable();
+  await page.locator('.k-compose').getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(bubbles).toHaveCount(3);
+  await expect(bubbles.nth(2)).toContainText('You');
+  await expect(bubbles.nth(2).getByRole('button', { name: 'Kitchen floor.png' })).toBeVisible();
+  await expect(page.getByLabel('Write a message')).toHaveValue('');
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0]).toMatch(/\/request-files\/q1\/[0-9a-f-]{36}\/Kitchen-floor\.png$/);
+  expect(Object.keys(writes[0].body).sort(), 'the author, role and time are the database\'s to set').toEqual(['body', 'file_name', 'file_path', 'request_id']);
+
+  // The broker replies while a message is half written: it appears, and the typing stays.
+  await page.getByLabel('Write a message').fill('Also');
+  tables.request_messages.push({ id: 'm9', request_id: 'q1', author: 'broker-id', author_role: 'broker', body: 'Thank you.', file_path: null, file_name: null, created_at: '2026-12-23T15:01:00Z' });
+  await push();
+  await expect(bubbles).toHaveCount(4);
+  await expect(page.getByLabel('Write a message')).toHaveValue('Also');
+
+  // Two updates whose reads finish in the wrong order: the older answer is dropped.
+  let slow = null;
+  const old = JSON.stringify(tables.request_messages);
+  await page.route(/\/rest\/v1\/request_messages/, async (route) => {
+    if (route.request().method() !== 'GET' || slow) return route.fallback();
+    await new Promise((done) => { slow = done; });
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: old });
+  });
+  await push();
+  await expect.poll(() => Boolean(slow)).toBe(true);
+  tables.request_messages.push({ id: 'm10', request_id: 'q1', author: 'broker-id', author_role: 'broker', body: 'One more thing.', file_path: null, file_name: null, created_at: '2026-12-23T15:02:00Z' });
+  await push();
+  await expect(bubbles).toHaveCount(5);
+  const overtaken = page.waitForResponse(/request_messages/);
+  slow();
+  await (await overtaken).finished();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 100); }));
+  await expect(bubbles).toHaveCount(5);
+  expect(await fitProblems(page.locator('.k-msgs'))).toEqual([]);
+  expect(await fitProblems(page.locator('.k-compose'))).toEqual([]);
+
+  // The file is also under Documents.
+  await page.goto('./#/keep/documents');
+  await expect(page.locator('.k-files').getByRole('button', { name: 'Download Kitchen floor.png' })).toBeVisible();
+
+  // Another login begins in another tab while the messages load: what comes back for
+  // the last one never reaches the screen.
+  let release = null;
+  await page.route(/\/rest\/v1\/request_messages/, async (route) => {
+    if (route.request().method() !== 'GET' || release) return route.fallback();
+    await new Promise((done) => { release = done; });
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' },
+      body: JSON.stringify([{ ...tables.request_messages[0], body: 'For the last login only.' }]) });
+  });
+  await page.goto('./#/keep/conversation/q1');
+  await expect.poll(() => Boolean(release)).toBe(true);
+  const other = await context.newPage();
+  await seedKeepSession(other, 'a');
+  const signInAgain = async () => {
+    await other.goto('./#/keep/account');
+    await other.getByRole('button', { name: /sign out/i }).first().click();
+    await other.locator('.k-authcard input[type=text]').fill('user');
+    await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
+    await other.getByRole('button', { name: /log in/i }).click();
+    await expect(other.locator('.k-authcard')).toHaveCount(0);
+  };
+  await signInAgain();
+  await expect(bubbles).toHaveCount(5);
+  const late = page.waitForResponse(/request_messages/);
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 100); }));
+  await expect(bubbles).toHaveCount(5);
+  await expect(page.locator('#app')).not.toContainText('For the last login only.');
+
+  // A file downloads, but not once another login has begun: the link would still work.
+  const photo = bubbles.getByRole('button', { name: 'Kitchen floor.png' });
+  await photo.click();
+  await expect.poll(() => signing.opened).toEqual(['Kitchen floor.png']);
+  await expect(bubbles).toHaveCount(5);
+  signing.hold = true;
+  await photo.click();
+  await expect.poll(() => Boolean(signing.release)).toBe(true);
+  await signInAgain();
+  await expect(photo).toBeEnabled();
+  signing.release();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 300); }));
+  expect(signing.opened).toHaveLength(1);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S50: a claim and proof of insurance start from a policy and follow their own steps', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), enhancement_requests: [], request_messages: [] };
+  const writes = await routeTables(page, tables);
+  await routeRealtime(page);
+
+  await page.goto('./#/keep/policy/p1');
+  await page.getByRole('button', { name: 'Report a claim' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Report a claim' });
+  await expect(dialog.getByLabel('Policy')).toHaveValue('p1');
+  expect(await fitProblems(dialog)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Send to your broker' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Choose the day it happened.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'Report a claim' }).click();
+  await dialog.getByLabel('Day it happened').fill('2026-01-15');
+  await dialog.getByLabel('What happened').fill('A pipe burst.');
+  await dialog.getByRole('button', { name: 'Send to your broker' }).click();
+  await expect(page.locator('.k-reqcard h1')).toHaveText('Claim on Homeowners (HO-3)');
+  await expect(page.locator('.k-msg')).toContainText('Happened on January 15, 2026.');
+  await expect(page.locator('.k-step')).toHaveText([/Reported/, /With your broker/, /With the insurer/, /Settled/]);
+  expect(writes[0].body).toMatchObject({ kind: 'claim', policy_id: 'p1', asset_id: 'a1', entity_id: 'e1' });
+
+  await page.goto('./#/keep/requests');
+  await page.getByRole('button', { name: 'Get proof of insurance' }).click();
+  const proof = page.getByRole('dialog', { name: 'Get proof of insurance' });
+  await proof.getByLabel('Policy').selectOption('p3');
+  await proof.getByLabel('Who needs it').fill('First Bank');
+  await proof.getByRole('button', { name: 'Send to your broker' }).click();
+  await expect(page.locator('.k-reqcard h1')).toHaveText('Proof of insurance for First Bank');
+  await expect(page.locator('.k-step')).toHaveText([/Asked for/, /Being prepared/, /Ready/]);
+  expect(writes[1].body).toMatchObject({ kind: 'certificate', policy_id: 'p3' });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S65: two-step sign-in is set up with an app, asked for at log in, and turned off', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+
+  // A shared demo login can't turn it on: everyone else would be locked out.
+  const demo = await page.context().newPage();
+  await seedKeepSession(demo, 'a');
+  await demo.goto('./#/keep/security');
+  await demo.getByRole('button', { name: 'Turn on' }).click();
+  await expect(demo.getByRole('dialog')).toContainText('Not on a demo login');
+  await demo.close();
+
+  const u = await seedKeepSession(page, 'c');
+  const state = { status: null, removed: 0 };
+  const factors = () => (state.status ? [{ id: 'f1', factor_type: 'totp', friendly_name: 'Authenticator app', status: state.status }] : []);
+  const session = (aal) => ({ ...sessionFor(u), access_token: fakeJwt(u.uid, { aal }), user: { ...userObj(u), factors: factors() } });
+  await page.route(AUTH_RE, async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.replace('/auth/v1', '');
+    const json = (body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'access-control-allow-methods': '*', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-methods': '*' } });
+    if (path === '/factors') {
+      state.status = 'unverified';
+      return json({ id: 'f1', type: 'totp', totp: { secret: 'ABCD2345', uri: 'otpauth://x', qr_code: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><path fill="#000" d="M0 0h20v20H0z"/></svg>' } });
+    }
+    if (path === '/factors/f1/challenge') return json({ id: 'c1', type: 'totp', expires_at: 9999999999 });
+    if (path === '/factors/f1/verify') {
+      if (JSON.parse(req.postData()).code !== '123456') return json({ code: 'mfa_verification_failed', error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' }, 422);
+      state.status = 'verified';
+      return json(session('aal2'));
+    }
+    if (path === '/factors/f1') { state.status = null; state.removed += 1; return json({ id: 'f1' }); }
+    if (path === '/token') return json(session('aal1'));
+    if (path === '/logout') return route.fulfill({ status: 204, headers: CORS });
+    return json({ ...userObj(u), factors: factors() });
+  });
+
+  await page.goto('./#/keep/security');
+  const card = page.locator('.twofa');
+  const setup = page.getByRole('dialog', { name: 'Turn on two-step sign-in' });
+  await expect(card).toContainText('Off.');
+
+  // Leaving while it is being set up: the secret never opens over another page, and
+  // nothing is left half set up.
+  let enroll = null;
+  await page.route(/\/auth\/v1\/factors$/, async (route) => {
+    if (route.request().method() !== 'POST' || enroll) return route.fallback();
+    await new Promise((done) => { enroll = done; });
+    return route.fallback();
+  });
+  await card.getByRole('button', { name: 'Turn on' }).click();
+  await expect.poll(() => Boolean(enroll)).toBe(true);
+  await page.goto('./#/keep/account');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/account/i);
+  enroll();
+  await expect.poll(() => state.removed).toBe(1);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  state.removed = 0;
+  await page.goto('./#/keep/security');
+  await expect(card).toContainText('Off.');
+
+  await card.getByRole('button', { name: 'Turn on' }).click();
+  await expect(setup.getByRole('img', { name: /scan/i })).toBeVisible();
+  expect(await setup.getByRole('img', { name: /scan/i }).evaluate((i) => i.naturalWidth), 'the code to scan did not draw').toBeGreaterThan(0);
+  await expect(setup).toContainText('ABCD2345');
+  expect(await fitProblems(setup)).toEqual([]);
+
+  // Backing out leaves nothing half set up.
+  await page.keyboard.press('Escape');
+  await expect(setup).toHaveCount(0);
+  await expect.poll(() => state.removed).toBe(1);
+  await expect(card).toContainText('Off.');
+
+  await card.getByRole('button', { name: 'Turn on' }).click();
+  await setup.getByLabel(/6-digit code/).fill('111111');
+  await setup.getByRole('button', { name: 'Turn on' }).click();
+  await expect(setup.getByRole('alert')).toContainText("That code didn't match");
+  await setup.getByLabel(/6-digit code/).fill('123 456');
+  await setup.getByRole('button', { name: 'Turn on' }).click();
+  await expect(card).toContainText('On.');
+
+  // A new log in stops at the code, before any record is asked for.
+  await page.evaluate(() => { localStorage.clear(); });
+  await page.goto('about:blank');
+  await page.addInitScript(([key, s]) => { if (!sessionStorage.getItem('once')) { sessionStorage.setItem('once', '1'); localStorage.setItem(key, s); } }, [`sb-${SB_REF}-auth-token`, JSON.stringify(session('aal1'))]);
+  const reads = [];
+  page.on('request', (r) => { if (REST_RE.test(r.url())) reads.push(r.url()); });
+  await page.goto('./#/keep/insurance');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter your code');
+  await page.goto('./#/desk');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter your code');
+  await page.goto('./#/keep/insurance');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter your code');
+  expect(reads, 'records were asked for before the second step').toEqual([]);
+  expect(await fitProblems(page.locator('.k-authcard'))).toEqual([]);
+  await page.getByLabel('6-digit code').fill('12');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Enter the 6 digits your app shows.');
+  await page.getByLabel('6-digit code').fill('123456');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/polic/i);
+
+  // A reset link asks for the code first, then for the new password.
+  await page.evaluate((uid) => { sessionStorage.removeItem('once'); sessionStorage.setItem('keep.password-setup', uid); }, u.uid);
+  await page.goto('./#/keep/set-password');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter your code');
+  await page.getByLabel('6-digit code').fill('123456');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Choose your password');
+
+  await page.goto('./#/keep/security');
+  await card.getByRole('button', { name: 'Turn off' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
+  await expect(card).toContainText('Off.');
+  expect(state.status).toBeNull();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 test('S56: adding an asset shows the cover it should carry as its value and owner change', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
@@ -6836,6 +7204,47 @@ test('S43: a broker moves a request through underwriting, and a refused move is 
   await refused.getByRole('button', { name: 'Send to underwriters' }).click();
   await expect(refused.getByRole('alert')).toBeVisible();
   await expect(refused.getByRole('button', { name: 'Send to underwriters' })).toBeEnabled();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S63: a broker opens a claim from the pipeline, answers it, and settles it in its own words', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  tables.enhancement_requests.push({ id: 'r-claim', owner: KEEP_USERS.a.uid, kind: 'claim', asset_id: 'home1', subject: 'Claim on Homeowners', message: 'A pipe burst.', status: 'underwriting', created_at: `${dayOffset(-2)}T00:00:00Z` });
+  const sent = await seedDesk(page, 'k', { tables });
+  const messages = [];
+  await page.route(/\/rest\/v1\/request_messages/, async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fallback();
+    const json = (body) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (req.method() !== 'POST') return json(messages);
+    messages.push({ id: `m${messages.length}`, author: KEEP_USERS.k.uid, author_role: 'broker', file_path: null, file_name: null, created_at: '2026-12-22T15:01:00Z', ...JSON.parse(req.postData()) });
+    return json(messages[messages.length - 1]);
+  });
+  await routeRealtime(page);
+
+  await page.goto('./#/desk/pipeline');
+  await page.getByRole('link', { name: 'Claim on Homeowners' }).click();
+  await expect(page).toHaveURL(/#\/desk\/request\/r-claim$/);
+  const card = page.locator('[data-request="r-claim"]');
+  await expect(card.locator('.pill')).toHaveText('With the insurer');
+  await expect(card).toContainText('Claim · Avery Harlow');
+  await expect(page.locator('.k-msg').first()).toContainText('Client');
+
+  await page.getByLabel('Write a message').fill('The insurer has agreed to pay.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.k-msg')).toHaveCount(2);
+  await expect(page.locator('.k-msg').nth(1)).toContainText('You');
+  expect(messages[0]).toMatchObject({ request_id: 'r-claim', body: 'The insurer has agreed to pay.' });
+  expect(await fitProblems(page.locator('.d-page'))).toEqual([]);
+
+  await card.getByRole('button', { name: 'Mark settled' }).click();
+  await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: 'Mark settled' }).click();
+  await expect(card.locator('.pill')).toHaveText('Settled');
+  await expect(card.getByRole('button')).toHaveCount(0);
+  expect(sent).toEqual([{ id: 'r-claim', from: 'underwriting', body: expect.objectContaining({ status: 'approved' }) }]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

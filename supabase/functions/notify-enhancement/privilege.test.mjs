@@ -407,6 +407,14 @@ test("the service-role CALLER path is gone", () => {
   );
 });
 
+test("the approval email is refused for anything but a change to cover, before the claim", () => {
+  assert.ok(/\.select\("[^"]*\bkind\b[^"]*"\)/.test(code), "the request's kind is no longer read");
+  const role = code.indexOf('prof?.role !== "underwriter"');
+  const guard = code.search(/if \(row\.kind !== "change"\) return json\(/);
+  const claim = code.search(/claimNotification\(\s*requestId\s*,\s*"approved"/);
+  assert.ok(role > 0 && guard > role && claim > guard, "the kind check must sit on the approval path, ahead of the claim");
+});
+
 test("the claim goes to the claim table, and the old stamp columns are not written", () => {
   // Both branches must claim through the one helper, which is the only writer of
   // the server-only table.
@@ -1223,6 +1231,9 @@ const BENIGN_STATEMENT = new RegExp(
   // at all (measured across all 87 statements).
   "alter\\s+table\\s+[\\w.]+\\s+(?:add|drop|alter)\\b|" +
   "alter\\s+policy\\b|" +
+  // Live updates. Publishing a table grants nothing: Realtime sends a row only to
+  // a session whose own privileges and SELECT policies let it read that row.
+  "alter\\s+publication\\s+supabase_realtime\\s+(?:add|drop)\\s+table\\b|" +
   // DML and documentation
   "insert\\s+into\\b|update\\s+[\\w.]+\\s+(?:p\\s+)?set\\b|delete\\s+from\\b|" +
   "comment\\s+on\\b|" +
@@ -2107,6 +2118,8 @@ test("every STATEMENT in every migration is a kind this suite has reasoned about
     // search_path and EXECUTE ACL are each asserted elsewhere
     ["create or replace function public.claim_notification(p_request uuid, p_event text) returns timestamptz language sql security definer as $$ insert into public.enhancement_notifications (request_id, event) select 1 $$", "benign"],
     ["comment on table public.x is 'hi'", "benign"],
+    ["alter publication supabase_realtime add table public.x", "benign"],
+    ["alter publication supabase_realtime owner to anon", "unknown"],
     ["update public.entities set label = 'x'", "benign"],
     ["select public.f()", "benign"],
     // The fail-closed arm — forms nobody here uses, which must be loud rather
