@@ -3,7 +3,7 @@
 
 import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { getUser, secondStepFactor, enterCode, startSecondStep, cancelSecondStep, removeSecondStep, signOut } from "../../supabase.js";
+import { authEpoch, getUser, secondStepFactor, enterCode, startSecondStep, cancelSecondStep, removeSecondStep, signOut } from "../../supabase.js";
 import { isDemoAddress } from "../logic/auth-link.js";
 import { formDialog, dialogField } from "./dialogs.js";
 import { authPage, submitButton } from "./access.js";
@@ -112,7 +112,8 @@ async function turnOn(opener) {
 async function turnOff(factorId, opener) {
   const yes = await window.House.confirm({ title: "Turn off two-step sign-in?", body: "Your password alone will open the Keep.", confirm: "Turn off", opener });
   if (!yes) return false;
+  const epoch = authEpoch();
   const res = await removeSecondStep(factorId);
-  if (!res.ok) window.House.notice({ title: "It is still on", body: res.error, opener });
+  if (!res.ok && authEpoch() === epoch) window.House.notice({ title: "It is still on", body: res.error, opener });
   return res.ok;
 }

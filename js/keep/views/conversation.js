@@ -115,9 +115,11 @@ function bubble(m) {
 }
 
 export async function openFile({ filePath, fileName }, opener) {
+  const epoch = authEpoch();
   opener.disabled = true;
   const url = await fileLink(filePath, fileName);
   opener.disabled = false;
+  if (authEpoch() !== epoch) return;   // the link is the last login's, and would work for anyone
   if (url) location.assign(url);   // a download, so the page stays where it is
   else window.House.notice({ title: "The file couldn't be opened", body: "Check your connection and try again.", opener });
 }
@@ -192,7 +194,7 @@ async function startRequest(built, policyId, epoch) {
     context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, 300) : null, epoch });
   if (!res.ok) return "Your request couldn't be sent. Please try again.";
   await notifyEnhancement(res.id, "requested");
-  go(`#/keep/conversation/${res.id}`);
+  if (authEpoch() === epoch) go(`#/keep/conversation/${res.id}`);
   return "";
 }
 const lineOf = (policyId) => policies().find((r) => r.policy.id === policyId)?.policy.line;

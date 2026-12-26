@@ -6368,9 +6368,16 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   await page.route(/\/storage\/v1\//, async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-headers': '*' } });
-    uploads.push(decodeURIComponent(new URL(req.url()).pathname));
+    const path = decodeURIComponent(new URL(req.url()).pathname);
+    if (req.method() === 'GET') return route.fulfill({ status: 200, headers: { 'content-disposition': 'attachment; filename="Kitchen floor.png"', 'content-type': 'image/png' }, body: 'x' });
+    if (path.includes('/object/sign/')) {
+      if (signing.hold) await new Promise((done) => { signing.release = done; });
+      return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ signedURL: `${path.replace('/storage/v1', '')}?token=t` }) });
+    }
+    uploads.push(path);
     return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"Key":"k","Id":"i"}' });
   });
+  const signing = { hold: false, release: null };
 
   await page.goto('./#/keep/requests');
   await page.getByRole('link', { name: '1 message' }).click();
@@ -6460,11 +6467,15 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   await expect.poll(() => Boolean(release)).toBe(true);
   const other = await context.newPage();
   await seedKeepSession(other, 'a');
-  await other.goto('./#/keep/account');
-  await other.getByRole('button', { name: /sign out/i }).first().click();
-  await other.locator('.k-authcard input[type=text]').fill('user');
-  await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
-  await other.getByRole('button', { name: /log in/i }).click();
+  const signInAgain = async () => {
+    await other.goto('./#/keep/account');
+    await other.getByRole('button', { name: /sign out/i }).first().click();
+    await other.locator('.k-authcard input[type=text]').fill('user');
+    await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
+    await other.getByRole('button', { name: /log in/i }).click();
+    await expect(other.locator('.k-authcard')).toHaveCount(0);
+  };
+  await signInAgain();
   await expect(bubbles).toHaveCount(5);
   const late = page.waitForResponse(/request_messages/);
   release();
@@ -6472,6 +6483,21 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   await page.evaluate(() => new Promise((done) => { setTimeout(done, 100); }));
   await expect(bubbles).toHaveCount(5);
   await expect(page.locator('#app')).not.toContainText('For the last login only.');
+
+  // A file downloads, but not once another login has begun: the link would still work.
+  const photo = bubbles.getByRole('button', { name: 'Kitchen floor.png' });
+  const downloads = [];
+  page.on('download', (d) => downloads.push(d.suggestedFilename()));
+  await photo.click();
+  await expect.poll(() => downloads).toEqual(['Kitchen floor.png']);
+  signing.hold = true;
+  await photo.click();
+  await expect.poll(() => Boolean(signing.release)).toBe(true);
+  await signInAgain();
+  await expect(photo).toBeEnabled();
+  signing.release();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 300); }));
+  expect(downloads).toHaveLength(1);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
