@@ -124,6 +124,12 @@ test("a dash only where a policy in force says so", () => {
   assert.deepEqual(said(both.row("home.flood")), ["carried", "$250,000"]);
 });
 
+test("a deductible does not outweigh an exclusion on the same policy", () => {
+  const r = list("auto", "CA", [live("Personal auto", { coverages: [cover("Collision", "Excluded")], deductibles: [["Collision", "$500"]] })]);
+  assert.deepEqual([said(r.row("auto.collision")), r.counts.carried], [["denied", ""], 0]);
+  assert.deepEqual(r.other[0].text, ["Collision deductible: $500"]);
+});
+
 test("ended, not started and unconfirmed policies are not carried", () => {
   const flood = (over) => list("home", "FL", [live("Flood (NFIP)", { coverages: [cover("Building", "$250,000")], ...over })]);
   assert.equal(flood({ renewalInDays: -40 }).row("home.flood").status, "ended");
@@ -156,6 +162,8 @@ test("a FAIR Plan policy brings its two rows, and the wrap-around is its own pol
   assert.deepEqual(said(r.row("home.dwelling")), ["carried", "$900,000"]);
   const both = list("home", "CA", [fair, live("Difference in conditions", { coverages: [cover("Personal liability", "$300,000")] })]);
   assert.equal(both.row("home.wraparound").status, "carried");
+  assert.deepEqual(said(both.row("home.liability")), ["carried", "$300,000"]);
+  assert.deepEqual(both.other, []);
 });
 
 test("an umbrella on another asset of the owner counts, and nothing else there does", () => {

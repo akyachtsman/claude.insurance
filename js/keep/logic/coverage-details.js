@@ -49,7 +49,8 @@ const FAIR_PLAN = /\bfair plan\b/i;
 
 function groupsOf(policy, type) {
   const line = policy.line || "", groups = [];
-  if (/difference in conditions|wrap-?\s?around/i.test(line)) return ["wraparound"];
+  // It fills in a home policy, so its lines are the home's own covers too.
+  if (/difference in conditions|wrap-?\s?around/i.test(line)) return ["wraparound", "own"];
   if (/earthquake/i.test(line)) return ["earthquake"];
   if (FAIR_PLAN.test(`${policy.carrier || ""} ${line}`)) groups.push("fair-plan");
   if (OWN[type].includes(facet(policy)) || groups.length) groups.push("own");
@@ -130,9 +131,9 @@ function readPolicy(def, policy, lines, groups) {
   // A separate policy is the cover itself, whatever its lines are called.
   const present = named && def.value !== "deductible";
   const wrongPlace = def.ownOnlyDenies && !named;
-  const has = !wrongPlace && (carried.length > 0 || (def.value === "deductible" && charged.length > 0) || (present && !denied.length));
-  const used = [...(wrongPlace ? [] : [...carried, ...charged]), ...denied];
-  if (!has) return denied.length ? { policy, carries: false, value: "", used } : null;
+  const has = !wrongPlace && (carried.length > 0 || (def.value === "deductible" && charged.length > 0 && !denied.length) || (present && !denied.length));
+  if (!has) return denied.length ? { policy, carries: false, value: "", used: denied } : null;
+  const used = [...carried, ...charged, ...denied];
 
   const best = Math.min(...carried.map((l) => order.indexOf(l.label)));
   const values = carried.filter((l) => l.label === order[best] && l.value).map((l) => l.value);
