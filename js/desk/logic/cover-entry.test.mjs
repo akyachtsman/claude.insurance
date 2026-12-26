@@ -32,6 +32,12 @@ test("the form starts from what is recorded, else from the policy's text", () =>
   assert.deepEqual([row("home.mold").shown, row("home.cyber").shown, row("home.dwelling").shown], [false, false, true]);
 });
 
+test("what a cover pays is never filled in as its deductible", () => {
+  const { row } = form("auto", live("Personal auto", { coverages: [{ label: "Collision", limit: "$40,000" }, { label: "Comprehensive", limit: "$40,000" }], deductibles: [["Comprehensive", "$250"]] }));
+  assert.deepEqual([row("auto.collision").answer, row("auto.collision").value], ["yes", ""]);
+  assert.deepEqual([row("auto.comprehensive").answer, row("auto.comprehensive").value], ["yes", "$250"]);
+});
+
 test("a separate policy asks only about its own cover", () => {
   assert.deepEqual(form("home", live("Flood (NFIP)")).rows.map((r) => r.def.key), ["home.flood"]);
   assert.ok(form("home", live("Homeowners")).rows.length > 35);

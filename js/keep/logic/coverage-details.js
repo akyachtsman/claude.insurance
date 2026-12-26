@@ -133,7 +133,7 @@ export function withRecorded(policy, defs) {
   // combined liability limit): once either changes, the other goes on in a row of its own.
   const rows = policy.coverages.map((c) => ({ c, label: normal(c && c.label), changed: false, stands: [], before: [] }));
   const named = (def) => def.name.replace(/ \(.*\)$/, "");
-  const after = [], gone = new Map();
+  const after = [], gone = new Map(), open = new Map();
   for (const def of defs) {
     // "Windstorm on a separate policy" says nothing of the wind cover in the home's own.
     if (own && def.ownOnlyDenies) continue;
@@ -145,7 +145,11 @@ export function withRecorded(policy, defs) {
       known = known.filter((k) => CONTENTS.includes(k) === contents);
     }
     const about = rows.filter((r) => r.c && known.includes(r.label));
-    if (!entry) { about.forEach((r) => r.stands.push(def)); continue; }
+    if (!entry) {
+      about.forEach((r) => r.stands.push(def));
+      known.forEach((k) => open.set(k, [...(open.get(k) || []), def]));
+      continue;
+    }
     const { has, value } = entry;
     const instead = !has || main || CORE.includes(def.key) ? "" : [named(def), value].filter(Boolean).join(" ");
     known.forEach((k) => gone.set(k, { has, instead }));
@@ -175,11 +179,14 @@ export function withRecorded(policy, defs) {
     ...policy, typed, deductibles,
     coverages: [...rows.flatMap((r) => [...r.before, ...(r.changed ? r.stands.map((d) => ({ ...r.c, label: named(d) })) : [r.c])]), ...after],
     // An endorsement gives way too, to the recorded amount where no row above states it.
-    // One that turns the cover down stays when the broker says the same.
-    endorsements: [...new Set(policy.endorsements.map((e) => {
-      const { label, turnedDown } = typeof e === "string" ? readEndorsement(e) : {};
+    // One that turns the cover down stays when the broker says the same. One about two
+    // covers goes on for the one with no answer.
+    endorsements: [...new Set(policy.endorsements.flatMap((e) => {
+      const { label, turnedDown, value } = typeof e === "string" ? readEndorsement(e) : {};
       const now = gone.get(label) || gone.get(turnedDown);
-      return !now || (!now.has && !gone.has(label)) ? e : now.instead;
+      if (!now || (!now.has && !gone.has(label))) return [e];
+      const rest = gone.has(label) ? [open.get(label), value] : [open.get(turnedDown), "excluded"];
+      return [now.instead, ...(rest[0] || []).map((d) => `${named(d)} ${rest[1]}`.trim())];
     }))].filter((e) => e !== ""),
   };
 }

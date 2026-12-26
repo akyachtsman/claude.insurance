@@ -38,7 +38,9 @@ function suggestion(def, policy, type) {
   const says = textSays(def, policy, type);
   if (!says || (!says.carries && def.fact)) return null;
   const bare = says.value === asDeductible("0") ? "$0" : says.value === "Included" ? "" : says.value.replace(/ deductible$/i, "");
-  const value = says.carries ? typedValue(bare) : "";
+  // "Collision: $40,000" is what it pays, not the deductible.
+  const other = def.value === "deductible" && !/deductible/i.test(says.value);
+  const value = says.carries && !other ? typedValue(bare) : "";
   return { answer: says.carries ? "yes" : "no", value: mistake(def, value) ? "" : value, text: says.used.map((l) => l.text).join(" · ") };
 }
 

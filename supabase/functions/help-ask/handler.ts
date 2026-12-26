@@ -452,9 +452,9 @@ export function coverWords(text: unknown): string {
 }
 const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [])].map(coverWords);
 
-// What the broker recorded on one policy, and the typed labels it replaces. A label
-// that names two covers (a combined limit) is replaced once both are recorded. On a
-// separate flood policy "Building" is its flood limit, and "Contents" is another.
+// What the broker recorded on one policy, and for a typed label it replaces, the covers
+// that label still speaks for: a combined limit goes on for the half with no answer. On
+// a separate flood policy "Building" is its flood limit, and "Contents" is another.
 const CONTENTS = ["contents", "personal property"];
 function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[]) {
   const keys = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
@@ -462,18 +462,28 @@ function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[])
   const all: CoverName[] = [...known, ...keys.filter((k) => !known.some((n) => n.key === k))
     .map((key) => ({ key, name: key.split(".").pop()!.replace(/_/g, " ") }))];
   const type = (keys[0] ?? "").split(".")[0];
-  const open = new Set(names.filter((n) => n.key.startsWith(`${type}.`) && !keys.includes(n.key)).flatMap(labelsOf));
+  // Without an amount, or with only a deductible, the typed limit still holds.
+  const replaces = (n: CoverName) => keys.includes(n.key) && (!terms![n.key].has || Boolean(terms![n.key].value && n.value !== "deductible"));
   const kind = /home|dwelling|condo|renters|difference in conditions/i.test(line) ? "" : (/flood|earthquake|windstorm|umbrella/i.exec(line) ?? [""])[0].toLowerCase();
   const main = kind ? known.find((n) => n.policy === kind && n.policyLabels) : undefined;
-  const replaced = new Set(main
-    ? main.policyLabels!.filter((l) => !terms![main.key].has || !CONTENTS.includes(l)).map(coverWords)
-    : known.flatMap(labelsOf).filter((l) => !open.has(l)));
+  const speaksFor = new Map<string, { gone: boolean; rest: string[] }>();
+  const add = (label: string, n: CoverName) => {
+    const at = speaksFor.get(label) ?? { gone: false, rest: [] };
+    speaksFor.set(label, replaces(n) ? { ...at, gone: true } : { ...at, rest: [...at.rest, n.name] });
+  };
+  if (main) main.policyLabels!.filter((l) => !terms![main.key].has || !CONTENTS.includes(l)).forEach((l) => add(coverWords(l), main));
+  else for (const n of names.filter((n) => n.key.startsWith(`${type}.`))) new Set(labelsOf(n)).forEach((l) => add(l, n));
+  // The names a typed limit is sent under: its own, or what is left of it.
+  const typed = (label: unknown) => {
+    const at = speaksFor.get(coverWords(label));
+    return at?.gone ? at.rest : [String(label)];
+  };
   const facts = all.slice(0, RECORDED_PER_POLICY).map((n) => {
     const { has, value } = terms![n.key];
     const amount = value && n.value === "deductible" && !/deductible/i.test(value) ? `${value} deductible` : value;
     return { label: `${n.name}, recorded by the broker`, value: !has ? "not on this policy" : amount || "included" };
   });
-  return { facts, replaced };
+  return { facts, typed };
 }
 
 async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCoverNames"]): Promise<RecordFact[]> {
@@ -624,8 +634,8 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     const recorded = recordedOn(p.line, p.terms, names);
     for (const f of recorded.facts) facts.push({ kind: "policy", name: p.line, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
-      if (c && c.label && c.limit != null && !recorded.replaced.has(coverWords(c.label))) {
-        facts.push({ kind: "policy", name: p.line, label: `${c.label} limit`, value: String(c.limit) });
+      if (c && c.label && c.limit != null) {
+        for (const label of recorded.typed(c.label)) facts.push({ kind: "policy", name: p.line, label: `${label} limit`, value: String(c.limit) });
       }
     }
   }

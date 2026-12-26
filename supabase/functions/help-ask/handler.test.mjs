@@ -1011,8 +1011,11 @@ test("what a broker recorded replaces the typed limit", async () => {
   const sent = await read(terms, typed);
   for (const line of ['"Dwelling, recorded by the broker": "$700,000"', '"Deductible, recorded by the broker": "$2,500 deductible"', '"Flood, recorded by the broker": "not on this policy"', '"Loss of use limit": "$50,000"']) assert.ok(sent.includes(line), line);
   assert.ok(!sent.includes("$500,000"), "the replaced limit still reached the prompt");
-  // Half of a combined limit is not all of it.
-  assert.ok((await read({ "auto.bi": { has: true, value: "$100,000" } }, [{ label: "CSL", limit: "$900,000" }])).includes("$900,000"));
+  // Half of a combined limit is not all of it: the rest goes on under its own name.
+  const half = await read({ "auto.bi": { has: false, value: "" } }, [{ label: "CSL", limit: "$900,000" }]);
+  assert.ok(half.includes('"Property damage limit": "$900,000"') && !half.includes('"CSL limit"'));
+  // An answer without an amount leaves the typed one.
+  assert.ok((await read({ "home.dwelling": { has: true, value: "" } }, typed)).includes("$500,000"));
   // A flood policy's "Building" is its flood limit; its "Contents" is another.
   const flood = await read({ "home.flood": { has: true, value: "$200,000" } }, [{ label: "Building", limit: "$100,000" }, { label: "Contents", limit: "$40,000" }], undefined, "Flood (NFIP)");
   assert.deepEqual(["$200,000", "$100,000", "$40,000"].map((v) => flood.includes(v)), [true, false, true]);

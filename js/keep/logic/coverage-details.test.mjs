@@ -272,6 +272,8 @@ test("a recorded cover replaces its own rows and no other's", () => {
   assert.deepEqual(half.coverages, [cover("Bodily injury liability", "Not covered"), cover("Property damage liability", "$500,000")]);
   assert.equal(analyzeAsset({ type: "auto", attrs: {}, held: [], policies: [half] }, {}).mustHave.find((c) => c.id === "auto-liability").basis, "missing");
   assert.deepEqual(rec("Personal auto", csl, { "auto.bi": yes("$100,000 / $300,000"), "auto.pd": yes("$50,000") }).coverages, [cover("Bodily injury liability", "$100,000 / $300,000"), cover("Property damage liability", "$50,000")]);
+  const said = (text) => rec("Personal auto", [], { "auto.bi": text.includes("excluded") ? yes("$100,000") : no }, { endorsements: [text] }).endorsements;
+  assert.deepEqual([said("Combined single limit $500,000"), said("Liability CSL excluded")], [["Property damage liability $500,000"], ["Property damage liability excluded"]]);
   // So does half of "Physical damage", and advice stays while the new limit is below it.
   assert.deepEqual(rec("Personal auto", [cover("Physical damage", "$30,000")], { "auto.collision": no }).coverages, [cover("Collision", "Not covered"), cover("Comprehensive", "$30,000")]);
   const advised = (value) => rec("Homeowners", [{ ...cover("Personal liability", "$300,000"), recommended: "$500,000" }], { "home.liability": yes(value) }).coverages[0].recommended;
