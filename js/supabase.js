@@ -282,7 +282,7 @@ export async function setPassword(password) {
 // ── Two-step sign-in ────────────────────────────────────────────────────────
 // The authenticator to ask for a code from, or null when this session needs none.
 // This only decides what to show: the database is what refuses a session that has
-// not entered its code (supabase/proposed/20261227100000_second_step.sql).
+// not entered its code (supabase/migrations/20261226004514_second_step.sql).
 export async function secondStepNeeded(session) {
   const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (!data || data.nextLevel !== "aal2" || data.currentLevel === "aal2") return null;

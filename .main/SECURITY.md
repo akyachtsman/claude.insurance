@@ -28,6 +28,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_policies` are covered inside `private.staff_for`. A new table a signed-in person can
   reach needs the same policy (`supabase/proposed/tests/second_step.sql` fails without it). A lost phone: the owner
   removes the factor in the dashboard (Authentication → Users) after checking who is asking. Demo logins are refused in the app only.
+  The advisors warn that `second_step_done()` is callable when signed in: intended, it answers only about the caller.
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
   read-only to clients (broker-written, the system of record). Deleting an asset or entity cascades to
   its policies, so the app refuses while any is on file; RLS itself does not.

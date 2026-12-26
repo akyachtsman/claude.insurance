@@ -1,4 +1,6 @@
--- Two-step sign-in is enforced by the database. NOT APPLIED: needs the owner's approval.
+-- Two-step sign-in is enforced by the database. APPLIED 2026-12-26 (UTC) as version
+-- 20261226004514, with the owner's approval. Applied with some comments left out,
+-- every statement as here.
 --
 -- Someone who turned on two-step sign-in and has entered only their password holds
 -- a session at level "aal1". The Keep asks them for the code, but a stolen password
@@ -67,9 +69,18 @@ as $$
   )
 $$;
 
--- Every table named here is live. Any table added later that a signed-in person can
+-- Any table added later that a signed-in person can
 -- reach needs the same "second_step" policy: the last check in
 -- tests/second_step.sql names one that was left out.
+--
+-- ── Checked ─────────────────────────────────────────────────────────────────
+-- supabase/proposed/tests/second_step.sql passed on a local copy of the schema before
+-- this was applied. On the live database, after: all 15 policies, the function and its
+-- grant read back as written, only `rule_settings` (public settings) is left out, and
+-- the three demo logins read what they did before. Nobody had an authenticator, so the
+-- refusal itself was checked on the local copy only. The security advisors add one
+-- warning, that a signed-in person can call second_step_done(). It is intended: the
+-- policies run as the caller, and it answers only about the caller.
 --
 -- ── Inverse ─────────────────────────────────────────────────────────────────
 --   drop policy "second_step" on each table above;
