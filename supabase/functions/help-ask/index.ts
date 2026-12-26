@@ -36,7 +36,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
 // surprise. Version VERIFIED against the npm registry on 2026-10-06 (latest
 // 0.131.0) rather than recalled.
 import Anthropic from "npm:@anthropic-ai/sdk@0.131.0";
-import { handle, resolveSupabaseKey } from "./handler.ts";
+import { handle, resolveSupabaseKey, type CoverName } from "./handler.ts";
 import type { HelpTopic } from "./prompt.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -118,6 +118,25 @@ async function loadGuide(): Promise<HelpTopic[] | null> {
   }
 }
 
+// The names a broker's recorded covers go by, from the same served content. Unlike the
+// guide it is not required: the handler names a cover by its key when this fails.
+let coverNamesCache: CoverName[] | null = null;
+async function loadCoverNames(): Promise<CoverName[] | null> {
+  if (coverNamesCache?.length) return coverNamesCache;
+  try {
+    const res = await fetch(`${APP_URL}/content/coverage-parameters.json`, {
+      headers: { "Cache-Control": "no-cache" },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+    const lists = Object.values(await res.json()).filter(Array.isArray) as CoverName[][];
+    coverNamesCache = lists.flat().filter((n) => n && n.key && n.name);
+    return coverNamesCache;
+  } catch {
+    return null;
+  }
+}
+
 const callerClient = (authz: string) =>
   createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authz } }, auth: { persistSession: false },
@@ -159,6 +178,7 @@ Deno.serve((req: Request) =>
     // a hard timeout. One reservation, one call.
     anthropic: new Anthropic({ apiKey: ANTHROPIC_API_KEY, timeout: 60_000, maxRetries: 0 }),
     loadGuide,
+    loadCoverNames,
     appUrl: APP_URL,
     helpModel: HELP_MODEL,
     hasKeys: HAS_KEYS,

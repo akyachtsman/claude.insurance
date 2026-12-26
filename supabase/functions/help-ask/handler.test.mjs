@@ -14,7 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  handle, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
+  coverWords, handle, recordedOn, separateKind, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
   resolveSupabaseKey, DEFAULT_API_KEY_NAME,
 } from "./handler.ts";
 
@@ -668,6 +668,7 @@ const SENTINEL_TABLES = {
   policies: [{ asset_id: "a1", line: "SENT-line", carrier: "SENT-carrier", number: "SENT-number",
                renewal_date: "2027-03-12", premium_amount: 2400, premium_period: "yr",
                coverages: [{ label: "SENT-cov-label", limit: "SENT-cov-limit" }],
+               terms: { "home.flood": { has: true, value: "SENT-term-value" } }, terms_checked_at: "SENT-checked-at",
                naic: "SENT-naic", form: "SENT-form", status: "SENT-status",
                named_insured: "SENT-named-insured", agent: "SENT-agent", agent_contact: "SENT-agent-contact",
                claims: "SENT-claims", payment_plan: "SENT-payment-plan", billing_status: "SENT-billing",
@@ -680,6 +681,8 @@ const SENTINEL_TABLES = {
 // Exactly what CLAUDE.md's "Anthropic is a sub-processor" paragraph lists.
 const MAY_CROSS = ["SENT-entity-name", "SENT-kind", "SENT-asset-name", "SENT-type",
                    "SENT-line", "SENT-carrier", "SENT-number", "SENT-cov-label", "SENT-cov-limit",
+                   // `terms`, added 2026-12-26: the same limits, as the broker recorded them.
+                   "SENT-term-value",
                    // Added 2026-10-09 with `effective_date` (asserted by value
                    // below, being a date): without them the prompt's own
                    // invitation to judge "still active" had nothing but
@@ -975,6 +978,81 @@ test("coverages are capped per policy — the column is unbounded and re-sent ev
   const seenLabels = many.filter((c) => sent.includes(`${c.label} limit`)).length;
   assert.ok(seenLabels > 0, "no coverage lines reached the prompt at all — the test is vacuous");
   assert.ok(seenLabels <= 20, `${seenLabels} coverage lines crossed the boundary; CLAUDE.md documents a cap of 20`);
+});
+
+test("a typed label is read the same way here and in the browser", async () => {
+  const { normal } = await import("../../../js/keep/logic/coverage-details.js");
+  const lists = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"));
+  const labels = Object.values(lists).flat().flatMap((d) => [d.name, ...(d.labels ?? []), ...(d.policyLabels ?? []), ...(d.sharedLabels ?? [])]);
+  assert.ok(labels.length > 200);
+  for (const l of labels.flatMap((l) => [l, `${l} (Coverage A)`, `${l} coverage limit`, `${l} & more, per occurrence limit`])) assert.equal(coverWords(l), normal(l), l);
+});
+
+test("a separate policy is told apart as the browser does", async () => {
+  const { separateKinds } = await import("../../../js/keep/logic/coverage-details.js");
+  const lines = ["Homeowners (HO-3)", "Dwelling", "Dwelling fire", "Condo (HO-6)", "Renters", "Personal auto", "Flood (NFIP)", "Private flood", "Homeowners flood", "Dwelling flood", "Windstorm", "Wind & Hail", "Hail", "Wind-only dwelling", "Earthquake", "Homeowners earthquake", "Umbrella", "Personal umbrella liability", "Homeowners umbrella", "Workers' comp umbrella", "Difference in conditions", "Wrap-around flood", "California FAIR Plan", "FAIR Plan wind", "General liability", ""];
+  for (const line of lines) for (const carrier of ["Acme", "California FAIR Plan", null]) {
+    const kind = separateKinds({ line, carrier }, "home").find((k) => ["flood", "earthquake", "windstorm", "umbrella"].includes(k)) ?? "";
+    assert.equal(separateKind(line, carrier), kind, `${line} / ${carrier}`);
+  }
+});
+
+test("a typed limit is replaced here where the browser replaces it", async () => {
+  const { withRecorded } = await import("../../../js/keep/logic/coverage-details.js");
+  const lists = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"));
+  const LINES = { home: ["Homeowners (HO-3)", "Flood (NFIP)", "Wind & Hail", "Earthquake", "Umbrella"], auto: ["Personal auto"] };
+  for (const [type, lines] of Object.entries(LINES)) for (const line of lines) for (const d of lists[type]) {
+    for (const label of [...(d.labels ?? []), ...(d.policyLabels ?? []), ...(d.sharedLabels ?? [])]) {
+      for (const answer of [{ has: true, value: "$777" }, { has: true, value: "" }, { has: false, value: "" }]) {
+        const policy = { line, carrier: "Acme", status: "active", coverages: [{ label, limit: "$111" }], endorsements: [], deductibles: [], terms: { [d.key]: answer } };
+        const kept = withRecorded(policy, lists[type]).coverages.some((c) => c.limit === "$111");
+        assert.equal(recordedOn(policy, lists[type]).typed(label).length > 0, kept, `${line}: ${label}, ${d.key} ${JSON.stringify(answer)}`);
+      }
+    }
+  }
+});
+
+test("what a broker recorded replaces the typed limit", async () => {
+  const NAMES = [
+    { key: "home.dwelling", name: "Dwelling", labels: ["dwelling"] },
+    { key: "home.deductible", name: "Deductible", value: "deductible", labels: [] },
+    { key: "home.flood", name: "Flood", labels: ["flood"], policy: "flood", policyLabels: ["building", "dwelling", "contents"] },
+    { key: "auto.bi", name: "Bodily injury", labels: ["bodily injury", "csl"] },
+    { key: "auto.pd", name: "Property damage", labels: ["property damage", "csl"] },
+  ];
+  const read = async (terms, coverages, loadCoverNames = async () => NAMES, line = "Home") => {
+    let sent = "";
+    const { d } = deps({
+      tables: seed({ policies: [{ asset_id: "a1", line, carrier: "Acme", number: "HO-1", renewal_date: "2027-03-12", coverages, terms }] }),
+      anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } },
+      d: { loadCoverNames },
+    });
+    await ask(d);
+    return sent;
+  };
+  const typed = [{ label: "Dwelling (Coverage A)", limit: "$500,000" }, { label: "Loss of use", limit: "$50,000" }];
+  const terms = { "home.flood": { has: false, value: "" }, "home.dwelling": { has: true, value: "$700,000" }, "home.deductible": { has: true, value: "$2,500" } };
+  const sent = await read(terms, typed);
+  for (const line of ['"Dwelling, recorded by the broker": "$700,000"', '"Deductible, recorded by the broker": "$2,500 deductible"', '"Flood, recorded by the broker": "not on this policy"', '"Loss of use limit": "$50,000"']) assert.ok(sent.includes(line), line);
+  assert.ok(!sent.includes("$500,000"), "the replaced limit still reached the prompt");
+  // Half of a combined limit is not all of it: the rest goes on under its own name.
+  const half = await read({ "auto.bi": { has: false, value: "" } }, [{ label: "CSL", limit: "$900,000" }]);
+  assert.ok(half.includes('"Property damage limit": "$900,000"') && !half.includes('"CSL limit"'));
+  // An answer without an amount leaves the typed one.
+  assert.ok((await read({ "home.dwelling": { has: true, value: "" } }, typed)).includes("$500,000"));
+  // A flood policy's "Building" is its flood limit; its "Contents" is another.
+  const flood = await read({ "home.flood": { has: true, value: "$200,000" } }, [{ label: "Building", limit: "$100,000" }, { label: "Contents", limit: "$40,000" }], undefined, "Flood (NFIP)");
+  assert.deepEqual(["$200,000", "$100,000", "$40,000"].map((v) => flood.includes(v)), [true, false, true]);
+  // Every parameter of a type answered: all of them are sent, and they push out nothing.
+  const HOME = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8")).home;
+  const all = await read(Object.fromEntries(HOME.map((d, i) => [d.key, { has: true, value: `$${7000 + i}` }])), typed, async () => HOME);
+  HOME.forEach((d, i) => assert.ok(all.includes(`"$${7000 + i}`), d.key));
+  assert.ok(all.indexOf('"renews"') < all.indexOf("recorded by the broker"));
+  const wind = await read({ "home.windstorm_policy": { has: true, value: "$400,000" } }, [{ label: "Building", limit: "$100,000" }], async () => HOME, "Wind & Hail");
+  assert.ok(wind.includes("$400,000") && !wind.includes("$100,000"));
+  // Nothing recorded, nothing fetched; and without the names the facts still stand.
+  await read({}, typed, async () => assert.fail("the names were read for nothing"));
+  assert.ok((await read({ "home.personal_property": { has: true, value: "$9" } }, [], async () => null)).includes('"personal property, recorded by the broker": "$9"'));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

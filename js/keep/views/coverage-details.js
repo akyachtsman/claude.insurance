@@ -5,21 +5,24 @@ import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
-import { ensureData, saveAssetAttrs } from "../../supabase.js";
+import { ensureData, loadChecklists, saveAssetAttrs } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
-import { LISTED_TYPES, PANEL_STATES, assetState, attrsInState, coverageDetails, plainPanel, stateName } from "../logic/coverage-details.js";
+import { LISTED_TYPES, PANEL_STATES, assetState, attrsInState, coverageDetails, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
 import { US_STATES } from "../logic/underwriting.js";
 import { detailSection, expiryBadge, ilink, renderGuard } from "./shell.js";
 
-// The list for this asset: null for a kind that has none yet, `{ failed: true }`
+// The list for this asset, with the rows its brokerage shows clients (every row with
+// `all`, for the broker's own screens): null for a kind that has none yet, `{ failed: true }`
 // when it could not be read, so the rest of the page still opens.
-export async function loadCoverageList(asset) {
+export async function loadCoverageList(asset, { all = false } = {}) {
   if (!LISTED_TYPES.includes(asset.type)) return null;
   const state = assetState(asset);
   try {
-    const [defs, ...panels] = await Promise.all([getCoverageParameters(),
+    const [defs, lists, ...panels] = await Promise.all([getCoverageParameters(), loadChecklists(),
       ...(PANEL_STATES.includes(state) ? [state] : PANEL_STATES).map((code) => getCoveragePanel(asset.type, code))]);
-    return { state, defs: defs[asset.type], panel: panels.length === 1 ? panels[0] : plainPanel(panels) };
+    if (!lists.ok) return { state, failed: true };
+    const listed = all ? panels : panels.map((p) => shownPanel(p, lists.of(p.state).choices));
+    return { state, defs: defs[asset.type], panel: listed.length === 1 ? listed[0] : plainPanel(listed), choices: lists.of(state).choices };
   } catch (err) {
     console.warn("coverage list failed to load —", err.message);
     return { state, failed: true };
@@ -53,22 +56,28 @@ const VALUE = {
 };
 const WHY = {
   denied: "Your policy says this is not covered.",
+  recorded: "Your broker recorded that your policy does not cover this.",
   unclear: "Your records don't say whether this policy is in force. Ask your broker to confirm.",
 };
 
-function rowEl(r) {
+const dayOf = (stamp) => new Date(stamp).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const ASK = { denied: "Ask my broker about this", ended: "Ask my broker about this", none: "Ask my broker to check", unclear: "Ask my broker to check" };
+
+function rowEl(r, asset) {
   const words = [el("span", { class: "k-cov__name", text: r.name }), el("span", { class: "k-cov__pays", text: r.pays })];
   const more = [
-    WHY[r.status] ? el("p", { text: WHY[r.status] }) : null,
+    WHY[r.status] ? el("p", { text: r.recorded && r.status === "denied" ? WHY.recorded : WHY[r.status] }) : null,
     r.note ? el("p", {}, [
       el("span", { text: `${r.note} ` }),
       r.source ? el("a", { attrs: { href: r.source.url, target: "_blank", rel: "noopener" }, text: `Source: ${r.source.name}` }) : null,
     ]) : null,
-    ...r.from.map(({ policy, text }) => el("p", { class: "k-cov__from" }, [
+    ...r.from.map(({ policy, text, recorded }) => el("p", { class: "k-cov__from" }, [
       el("span", { text: "On file: " }), ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"),
       text.length ? el("span", { text: ` · ${text.join(" · ")}` }) : null,
+      recorded && policy.termsCheckedAt ? el("span", { text: ` · Checked by your broker on ${dayOf(policy.termsCheckedAt)}` }) : null,
       expiryBadge(policy),
     ])),
+    ASK[r.status] ? el("p", {}, [ilink(`#/keep/request?asset=${asset.id}&row=${r.key}`, ASK[r.status])]) : null,
   ].filter(Boolean);
   const main = [el("span", { class: "k-cov__words" }, words), VALUE[r.status](r)];
   if (!more.length) return el("li", { class: "k-cov__row", attrs: { "data-key": r.key } }, [el("div", { class: "k-cov__main" }, main)]);
@@ -78,9 +87,9 @@ function rowEl(r) {
   return el("li", { class: "k-cov__row", attrs: { "data-key": r.key } }, [button, body]);
 }
 
-const TITLE = { top: "Most popular", common: "Common options" };
-function bandEl({ id, rows }) {
-  const list = el("ul", { class: "k-cov__list" }, rows.map(rowEl));
+const TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };
+function bandEl({ id, rows }, asset) {
+  const list = el("ul", { class: "k-cov__list" }, rows.map((r) => rowEl(r, asset)));
   if (id === "top") return el("div", { class: "k-cov__band", attrs: { "data-band": id } }, [el("h3", { class: "k-cov__h", text: TITLE[id] }), list]);
   const on = rows.filter((r) => r.status === "carried").length;
   const button = el("button", { class: "k-cov__h k-cov__open", attrs: { type: "button" } }, [
@@ -134,7 +143,7 @@ export function coverageSection(asset, entity, { state, defs, panel, failed }) {
         el("span", { text: summary(counts) }),
         state ? ilink(`#/keep/shop/${asset.id}`, "Change state") : null,
       ]),
-      ...bands.filter((b) => b.rows.length).map(bandEl),
+      ...bands.filter((b) => b.rows.length).map((b) => bandEl(b, asset)),
       other.length ? el("div", { class: "k-cov__band k-cov__other" }, [
         el("h3", { class: "k-cov__h", text: "Other items on your policies" }),
         ...other.map(({ policy, text }) => el("p", {}, [ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"), el("span", { text: `: ${text.join(" · ")}` })])),

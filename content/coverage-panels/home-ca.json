@@ -12,7 +12,7 @@
     { "key": "home.earthquake", "note": "Your home insurer must offer it. It is not part of the home policy unless you buy it.", "source": { "name": "Insurance Code 10081", "url": "https://california.public.law/codes/insurance_code_section_10081" } },
     { "key": "home.flood", "note": "A home policy does not cover it. The federal program pays up to $250,000 on the building and $100,000 on belongings. Below a burn scar, rain can bring mudflow.", "source": { "name": "FloodSmart", "url": "https://www.floodsmart.gov/whats-covered" } },
     { "key": "home.fair_plan", "note": "It pays for no water damage, theft or liability." },
-    { "key": "home.wraparound", "note": "Without it, the home has no liability or theft cover." }
+    { "key": "home.wraparound", "ask": "It warns a client that a FAIR Plan policy leaves out liability and theft.", "note": "Without it, the home has no liability or theft cover." }
   ],
   "common": [
     { "key": "home.perils" },
@@ -21,7 +21,7 @@
     { "key": "home.contents_replacement" },
     { "key": "home.roof_valuation" },
     { "key": "home.water_backup" },
-    { "key": "home.water_damage" },
+    { "key": "home.water_damage", "ask": "It warns a client when the policy limits water damage." },
     { "key": "home.mold" },
     { "key": "home.scheduled_valuables" },
     { "key": "home.special_limits" },

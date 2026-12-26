@@ -1213,6 +1213,9 @@ const BENIGN_STATEMENT = new RegExp(
   // function is EXECUTABLE BY PUBLIC unless revoked — so blanket-allowing
   // function creation let a client pre-consume a claim with 21/21 green.
   "create\\s+(?:unique\\s+)?(?:table|index|policy|trigger|view|materialized\\s+view|type|domain|extension|sequence)\\b|" +
+  // Replacing a view keeps its grants and drops its options, so only one that says
+  // again that it reads as the caller.
+  "create\\s+or\\s+replace\\s+view\\s+[\\w.]+\\s+with\\s*\\(security_invoker\\s*=\\s*true\\)\\s+as\\b|" +
   "drop\\s+(?:policy|trigger|index|view|function|table|type|domain|constraint)\\b|" +
   // ALTER TABLE: only the subforms that cannot move ownership or RLS bypass.
   // ⚠️ `owner to` is deliberately NOT here, and neither is `force row level

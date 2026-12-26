@@ -48,6 +48,10 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_companies` and `desk_underwriters` hold the names and contact details of real people: only the
   brokers of that brokerage read or change them (`20261225184704_underwriter_list.sql`). Anyone can
   change the demo brokerage's list, so no real person goes in it.
+  A broker's only write to a client's policy is `save_policy_terms` (`policies.terms`, `terms_checked_at`), and only
+  `save_coverage_checklist` writes `coverage_checklists`. Both check the brokerage, the role and the second step, refuse
+  a save over a version not read, and log each change in `coverage_log`, which only that brokerage's brokers read.
+  `terms` refuses seven digits in a row, so no account or loan number goes in it.
   There is still no lead-reading UI: brokers get leads via Supabase and email.
 - **Outreach:** a broker may insert an `outreach_messages` row only for a client of their own brokerage who
   has not opted out of that kind (`private.outreach_allowed`; the kind comes from `outreach_campaigns`, never
@@ -105,8 +109,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   number (secret); `policies.number` is borderline, treated as secret. Only the owning client reads
   either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; `anon` INSERT-only, nobody
   SELECT), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). `public` holds two views,
-  `desk_clients` and `desk_policies`, both `security_invoker`; one definer function reads `policies`: `private.desk_policy_rows()`, without `interests` and with
-  the last four characters of `number`, for the client's own broker; `help-ask` sends `number`, not `interests`.
+  `desk_clients` and `desk_policies`, both `security_invoker`; the definer functions that read `policies` are `private.desk_policy_rows()`, without `interests` and with
+  the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker; `help-ask` sends `number`, not `interests`.
   Check 3 (column grant / definer reader) is **not applied, accepted**: a household is one login,
   and a column revoke would break `loadTree`'s `select("*")`. **Revisit trigger:** any staff SELECT
   policy on `policies`, a second login on one client's records, or a new credential column; any of
