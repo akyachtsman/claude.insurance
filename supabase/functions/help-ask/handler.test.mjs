@@ -14,7 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  coverWords, handle, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
+  coverWords, handle, recordedOn, separateKind, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
   resolveSupabaseKey, DEFAULT_API_KEY_NAME,
 } from "./handler.ts";
 
@@ -988,6 +988,30 @@ test("a typed label is read the same way here and in the browser", async () => {
   for (const l of labels.flatMap((l) => [l, `${l} (Coverage A)`, `${l} coverage limit`, `${l} & more, per occurrence limit`])) assert.equal(coverWords(l), normal(l), l);
 });
 
+test("a separate policy is told apart as the browser does", async () => {
+  const { separateKinds } = await import("../../../js/keep/logic/coverage-details.js");
+  const lines = ["Homeowners (HO-3)", "Dwelling", "Dwelling fire", "Condo (HO-6)", "Renters", "Personal auto", "Flood (NFIP)", "Private flood", "Homeowners flood", "Dwelling flood", "Windstorm", "Wind & Hail", "Hail", "Wind-only dwelling", "Earthquake", "Homeowners earthquake", "Umbrella", "Personal umbrella liability", "Homeowners umbrella", "Workers' comp umbrella", "Difference in conditions", "Wrap-around flood", "California FAIR Plan", "FAIR Plan wind", "General liability", ""];
+  for (const line of lines) for (const carrier of ["Acme", "California FAIR Plan", null]) {
+    const kind = separateKinds({ line, carrier }, "home").find((k) => ["flood", "earthquake", "windstorm", "umbrella"].includes(k)) ?? "";
+    assert.equal(separateKind(line, carrier), kind, `${line} / ${carrier}`);
+  }
+});
+
+test("a typed limit is replaced here where the browser replaces it", async () => {
+  const { withRecorded } = await import("../../../js/keep/logic/coverage-details.js");
+  const lists = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"));
+  const LINES = { home: ["Homeowners (HO-3)", "Flood (NFIP)", "Wind & Hail", "Earthquake", "Umbrella"], auto: ["Personal auto"] };
+  for (const [type, lines] of Object.entries(LINES)) for (const line of lines) for (const d of lists[type]) {
+    for (const label of [...(d.labels ?? []), ...(d.policyLabels ?? []), ...(d.sharedLabels ?? [])]) {
+      for (const answer of [{ has: true, value: "$777" }, { has: true, value: "" }, { has: false, value: "" }]) {
+        const policy = { line, carrier: "Acme", status: "active", coverages: [{ label, limit: "$111" }], endorsements: [], deductibles: [], terms: { [d.key]: answer } };
+        const kept = withRecorded(policy, lists[type]).coverages.some((c) => c.limit === "$111");
+        assert.equal(recordedOn(policy, lists[type]).typed(label).length > 0, kept, `${line}: ${label}, ${d.key} ${JSON.stringify(answer)}`);
+      }
+    }
+  }
+});
+
 test("what a broker recorded replaces the typed limit", async () => {
   const NAMES = [
     { key: "home.dwelling", name: "Dwelling", labels: ["dwelling"] },
@@ -1024,6 +1048,8 @@ test("what a broker recorded replaces the typed limit", async () => {
   const all = await read(Object.fromEntries(HOME.map((d, i) => [d.key, { has: true, value: `$${7000 + i}` }])), typed, async () => HOME);
   HOME.forEach((d, i) => assert.ok(all.includes(`"$${7000 + i}`), d.key));
   assert.ok(all.indexOf('"renews"') < all.indexOf("recorded by the broker"));
+  const wind = await read({ "home.windstorm_policy": { has: true, value: "$400,000" } }, [{ label: "Building", limit: "$100,000" }], async () => HOME, "Wind & Hail");
+  assert.ok(wind.includes("$400,000") && !wind.includes("$100,000"));
   // Nothing recorded, nothing fetched; and without the names the facts still stand.
   await read({}, typed, async () => assert.fail("the names were read for nothing"));
   assert.ok((await read({ "home.personal_property": { has: true, value: "$9" } }, [], async () => null)).includes('"personal property, recorded by the broker": "$9"'));

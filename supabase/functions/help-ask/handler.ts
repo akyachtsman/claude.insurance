@@ -423,7 +423,7 @@ const unavailable = (reason: string, extra: Record<string, unknown> = {}) =>
 // client's records read as empty. Verified against supabase/migrations/.
 interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
-export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[] }
+export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean }
 interface PolicyRow {
   line: string;
   carrier: string | null;
@@ -450,13 +450,24 @@ export function coverWords(text: unknown): string {
   }
   return s;
 }
+// Which separate policy this is, or "" for the home's or the car's own: the same answer
+// as `separateKinds` in the browser, held to it by handler.test.mjs too.
+export function separateKind(line: string, carrier: string | null): string {
+  if (/difference in conditions|wrap-?\s?around/i.test(line)) return "";
+  if (/earthquake/i.test(line)) return "earthquake";
+  if (/\bfair plan\b/i.test(`${carrier ?? ""} ${line}`)) return "";
+  if (/flood/i.test(line)) return "flood";
+  if (/wind|hail/i.test(line)) return "windstorm";
+  if (/errors|omission|\be&o\b|professional liab|worker|comp\b/i.test(line)) return "";
+  return /umbrella/i.test(line) ? "umbrella" : "";
+}
 const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [])].map(coverWords);
 
 // What the broker recorded on one policy, and for a typed label it replaces, the covers
 // that label still speaks for: a combined limit goes on for the half with no answer. On
 // a separate flood policy "Building" is its flood limit, and "Contents" is another.
 const CONTENTS = ["contents", "personal property"];
-function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[]) {
+export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names: CoverName[]) {
   const saved = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
   const known = names.filter((n) => saved.includes(n.key));
   // Only an answer that is sent may take a typed limit's place.
@@ -466,15 +477,22 @@ function recordedOn(line: string, terms: PolicyRow["terms"], names: CoverName[])
   const type = (keys[0] ?? "").split(".")[0];
   // Without an amount, or with only a deductible, the typed limit still holds.
   const replaces = (n: CoverName) => keys.includes(n.key) && (!terms![n.key].has || Boolean(terms![n.key].value && n.value !== "deductible"));
-  const kind = /home|dwelling|condo|renters|difference in conditions/i.test(line) ? "" : (/flood|earthquake|windstorm|umbrella/i.exec(line) ?? [""])[0].toLowerCase();
-  const main = kind ? known.find((n) => n.policy === kind && n.policyLabels) : undefined;
+  const kind = separateKind(line, carrier);
   const speaksFor = new Map<string, { gone: boolean; rest: string[] }>();
   const add = (label: string, n: CoverName) => {
     const at = speaksFor.get(label) ?? { gone: false, rest: [] };
     speaksFor.set(label, replaces(n) ? { ...at, gone: true } : { ...at, rest: [...at.rest, n.name] });
   };
-  if (main) main.policyLabels!.filter((l) => !terms![main.key].has || !CONTENTS.includes(l)).forEach((l) => add(coverWords(l), main));
-  else for (const n of names.filter((n) => n.key.startsWith(`${type}.`))) new Set(labelsOf(n)).forEach((l) => add(l, n));
+  const typedLabels = (Array.isArray(coverages) ? coverages : []).map((c) => coverWords(c?.label));
+  for (const n of names.filter((n) => n.key.startsWith(`${type}.`))) {
+    if (!kind) {
+      // "Windstorm on a separate policy" says nothing of the wind cover in the home's own.
+      if (!n.ownOnlyDenies) new Set(labelsOf(n)).forEach((l) => add(l, n));
+    } else if (n.policy === kind) {
+      const labels = (n.policyLabels ?? []).map(coverWords), first = labels.find((l) => typedLabels.includes(l)) ?? "";
+      labels.filter((l) => !terms![n.key]?.has || CONTENTS.includes(l) === CONTENTS.includes(first)).forEach((l) => add(l, n));
+    }
+  }
   // The names a typed limit is sent under: its own, or what is left of it.
   const typed = (label: unknown) => {
     const at = speaksFor.get(coverWords(label));
@@ -635,7 +653,7 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // every entry costs prompt tokens on every question the client asks.
     // They go last: the prompt has a total bound, and a long list of covers on one policy
     // must not push out another policy's dates.
-    const recorded = recordedOn(p.line, p.terms, names);
+    const recorded = recordedOn(p, names);
     for (const f of recorded.facts) covers.push({ kind: "policy", name: p.line, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null) {
