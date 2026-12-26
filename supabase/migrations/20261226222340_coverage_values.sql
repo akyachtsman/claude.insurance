@@ -1,7 +1,12 @@
 -- What each policy covers, recorded by the client's broker, and which rows of the
 -- coverage list clients see.
 --
--- PROPOSED, not applied. Needs the owner's approval.
+-- APPLIED 2026-12-26 on the owner's explicit approval, as version 20261226222340. Every
+-- statement as below; this header, the footer and most comments were left out of the
+-- call. The five function bodies match this file by hash. Probed live and rolled back:
+-- the broker saves both, a stale save changes nothing and a seven-digit value is refused;
+-- the client and underwriter logins and anon cannot save; no one writes the columns
+-- directly; the log shows only to the broker. get_advisors unchanged.
 --
 -- What it does:
 --   1. public.policies gains `terms` and `terms_checked_at`. `terms` holds one entry
