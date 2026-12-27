@@ -72,9 +72,12 @@ const BUSINESS_KINDS = [
   [/inland marine|\btools\b|^(?!.*equipment breakdown).*equipment/i, "equipment"],
 ];
 export const businessKind = (line) => (BUSINESS_KINDS.find(([words]) => words.test(line || "")) || [])[1] || "";
-// Policies that follow the company, so one filed with another of its assets counts.
+// Policies that follow the company, so one filed with another of its assets counts. The
+// owner's personal car or umbrella policy is not the company's.
 const COMPANY_WIDE = ["workers", "umbrella", "cyber", "employment", "directors", "professional", "crime", "auto"];
-const followsOwner = (policy, type) => (listOf(type) === "business" ? COMPANY_WIDE.includes(businessKind(policy.line)) : facet(policy) === "umbrella");
+const isCompanys = (line) => COMPANY_WIDE.includes(businessKind(line)) && !/\bpersonal\b/i.test(line)
+  && (businessKind(line) !== "auto" || /commercial|business|truck|fleet|hired/i.test(line));
+const followsOwner = (policy, type) => (listOf(type) === "business" ? isCompanys(policy.line || "") : facet(policy) === "umbrella");
 
 function groupsOf(policy, type) {
   const line = policy.line || "", groups = [];

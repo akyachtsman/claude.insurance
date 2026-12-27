@@ -368,6 +368,9 @@ test("a business reads its package policy, and the policies that follow the comp
   assert.deepEqual([at("hired_auto"), at("auto")], [["carried", "Included"], ["carried", "$1,000,000"]]);
   assert.deepEqual([at("umbrella_retention"), at("professional_retention")], [["none", ""], ["none", ""]], "a package policy's deductible is not theirs");
   assert.deepEqual([at("spoilage")[0], at("building")[0], at("improvements")[0]], ["carried", "none", "none"]);
+  // The owner's personal car and umbrella are not the company's.
+  const own = rows(cafe, [live("Personal auto", { coverages: [cover("Bodily injury", "$100,000 / $300,000")] }), live("Personal umbrella")]);
+  assert.deepEqual([own("auto"), own("umbrella")], [undefined, ["none", ""]]);
   // Rows that cannot apply stay out, unless a policy shows them.
   const shop = rows({ type: "commercial-space", name: "Unit 4 (leased)", meta: "", facts: [], attrs: { employees: 0 }, policies: [live("Commercial property", { coverages: [cover("Building", "$1")] })] });
   assert.deepEqual([shop("workers_comp"), shop("liquor"), shop("rental_income"), shop("building")], [undefined, undefined, undefined, ["carried", "$1"]]);
@@ -382,5 +385,8 @@ test("a recorded business cover is what the rest of the app reads", () => {
   assert.deepEqual(bop.deductibles, [["Property", "$5,000"]]);
   const check = analyzeAsset({ type: "business", attrs: {}, held: [], policies: [bop] }, SETTINGS);
   assert.deepEqual(check.mustHave.map((c) => [c.id, c.basis]), [["general-liability", "missing"], ["business-income", "missing"], ["commercial-property", "policy"]]);
+  const none = rec("Workers' compensation", {}, { "business.workers_comp": no });
+  const staffed = analyzeAsset({ type: "business", attrs: { employees: 6 }, held: [], policies: [none] }, SETTINGS);
+  assert.notEqual([...staffed.mustHave, ...staffed.recommended].find((c) => c.id === "workers-comp").status, "in-place");
   assert.deepEqual(rec("Workers' compensation", {}, { "business.workers_comp": yes("As the law requires"), "business.wc_states": yes("FL") }).coverages, [cover("Workers' compensation", "As the law requires")]);
 });

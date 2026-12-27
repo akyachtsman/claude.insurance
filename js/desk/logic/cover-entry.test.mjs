@@ -7,8 +7,8 @@ import { entryBands, mayMarkRest, termsFrom, typedValue } from "./cover-entry.js
 const json = (name) => JSON.parse(readFileSync(new URL(`../../../content/${name}.json`, import.meta.url), "utf8"));
 const DEFS = json("coverage-parameters");
 const live = (line, over = {}) => ({ id: line, line, carrier: "Acme", status: "active", renewalInDays: 200, effectiveInDays: -100, coverages: [], endorsements: [], deductibles: [], terms: {}, ...over });
-const form = (type, policy, choices, asset = {}) => {
-  const bands = entryBands({ type, meta: "", policies: [policy], ...asset }, policy, { defs: DEFS[listOf(type)], panel: json(`coverage-panels/${type}-fl`), choices });
+const form = (type, policy, choices, asset = {}, state = "FL") => {
+  const bands = entryBands({ type, meta: "", policies: [policy], ...asset }, policy, { defs: DEFS[listOf(type)], panel: json(`coverage-panels/${type}-${state.toLowerCase()}`), choices });
   const rows = bands.flatMap((b) => b.rows);
   return { bands, rows, row: (key) => rows.find((r) => r.def.key === key) };
 };
@@ -84,4 +84,17 @@ test("a business policy is asked about its own part of the list", () => {
   const gl = keys("General liability"), property = keys("Commercial property");
   assert.deepEqual([gl.includes("contents"), gl.includes("products"), property.includes("contents"), property.includes("products")], [false, true, true, false]);
   assert.ok(keys("General liability", { endorsements: ["Spoilage $5,000"] }).includes("spoilage"), "what the policy's text names is asked too");
+});
+
+test("a date is never read as limits", () => {
+  const pro = live("Professional liability", { coverages: [{ label: "Retroactive date", limit: "01/01/2020" }] });
+  assert.equal(form("business", pro).row("business.professional_retro").value, "01/01/2020");
+  const def = DEFS.business.find((d) => d.key === "business.professional_retro");
+  assert.equal(termsFrom([def], { [def.key]: { answer: "yes", value: "1/1/20" } }).terms[def.key].value, "1/1/20");
+  assert.deepEqual(["3/15/2024", "10/20/10"].map((v) => typedValue(v)), ["3/15/2024", "$10,000 / $20,000 / $10,000"]);
+});
+
+test("a separate policy stays separate where the state's list has no row for it", () => {
+  assert.deepEqual(form("home", live("Windstorm"), {}, {}, "CA").rows, []);
+  assert.deepEqual(form("business", live("Earthquake"), {}, {}, "FL").rows, []);
 });
