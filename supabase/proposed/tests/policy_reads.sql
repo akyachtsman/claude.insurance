@@ -1,4 +1,4 @@
--- Access checks for proposed/20261227_policy_reads.sql. Run on a LOCAL copy of the
+-- Access checks for migrations/20261227200813_policy_reads.sql. Run on a LOCAL copy of the
 -- schema only: it writes rows. Every line of output must start with "ok".
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000a', 'a@example.com'), ('00000000-0000-0000-0000-00000000000b', 'b@example.com'),

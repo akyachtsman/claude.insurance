@@ -78,7 +78,7 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   });
 
   const node = section("Read from a PDF", [box, result], {
-    sub: "Claude reads the declarations page and fills in the form for you to check. The file goes to Anthropic, which deletes it within 30 days, and is not kept here. Leave out pages with a loan number.",
+    sub: "Claude reads the declarations page and fills in the form for you to check. The file goes to Anthropic, which deletes it within 30 days, and is not kept here. For now, use a made-up policy, not a real client's.",
   });
   node.classList.add("d-pdf");
   return node;

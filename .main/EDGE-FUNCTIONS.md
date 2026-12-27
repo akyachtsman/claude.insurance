@@ -49,6 +49,8 @@ and checks its caller itself.
   Opus 5.6 keeps inputs and outputs 30 days, then they are deleted; the screens say so, so check it when the model changes.
 - Who may: a caller to whom `desk_policies` shows the policy, which is a broker of that client's brokerage past the
   second step. The demo broker login is published, so anyone can use it up to the caps.
+- Owner, 2026-12-27: made-up policies only for now. A real client's PDF needs a separate yes, and a private broker
+  account first. The card says so; when that changes, have it ask to leave out pages with a loan number.
 - Order: caller, file checks, policy, coverage names, reserve a `policy_reads` row, count, `countTokens` (free), one billed
   call, no retry. The row is deleted only when nothing was billed; a timeout keeps it. Caps: 10 an hour for one broker,
   40 a day for all, 80,000 tokens a file (about 25 pages).

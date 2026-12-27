@@ -1,11 +1,5 @@
 # supabase/proposed/ — written, NOT applied
 
-## 20261227_policy_reads.sql — waits for the owner's approval
-
-`policy_reads` (the spend caps of the `policy-read` function) and `save_policy_record` (a broker's save of the
-covers, dates and premium). Apply it before merging the code that uses it, then move it to `migrations/` under its
-applied version. `tests/policy_reads.sql` passes on a local copy (32 checks, 2026-12-27).
-
 ## ~~20261013_enhancement_notifications.sql~~ — APPLIED 2026-10-14
 
 **Now `migrations/20261014195128_enhancement_notifications.sql`.** Applied on the

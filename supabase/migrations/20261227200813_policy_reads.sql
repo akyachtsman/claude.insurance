@@ -1,7 +1,12 @@
 -- Reading a policy from its PDF, and letting a broker correct its dates and premium.
 --
--- NOT APPLIED. Needs the owner's explicit approval, and goes in BEFORE the code that
--- uses it is merged: the Record cover page saves through save_policy_record.
+-- APPLIED 2026-12-27 on the owner's explicit approval, as version 20261227200813. Every
+-- statement as below; this header, the footer and the comments were left out of the call.
+-- Both function bodies match this file by hash. Probed live and rolled back: the broker
+-- saves, each change is logged, and a stale save or a renewal on the start date is
+-- refused; the client, the underwriter, an account with no profile and anon cannot save;
+-- only the server reaches policy_reads. get_advisors: one new note, that policy_reads
+-- has row security and no policy, which is intended.
 --
 -- What it does:
 --   1. public.policy_reads: one row for each PDF read, who and when, nothing about the
