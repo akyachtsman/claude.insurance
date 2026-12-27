@@ -414,6 +414,9 @@ test("items a policy names one by one are the valuables it lists", () => {
     [["carried", "$48,000"], ["carried", "Included"], ["carried", "No deductible"], ["none", ""]]);
   assert.deepEqual(got.row("valuables.scheduled").from[0].text, ["Diamond ring: $22,000", "Watch: $15,000", "Necklace: $11,000"]);
   assert.deepEqual(got.other, []);
+  // With an amount missing, the total is not known.
+  const partly = list("valuables", "CA", [floater({ coverages: [items[0], cover("Watch", "To be confirmed")] })]).row("valuables.scheduled");
+  assert.deepEqual([partly.value, partly.from[0].text], ["Included", ["Diamond ring: $22,000", "Watch: To be confirmed"]]);
   // A total the policy states wins, and a percentage is no item.
   assert.equal(list("valuables", "CA", [floater({ coverages: [...items, cover("Total scheduled", "$50,000"), cover("Market value", "150%")] })]).row("valuables.scheduled").value, "$50,000");
   // The broker's total stands beside the items; "not on the policy" takes them away.
@@ -426,6 +429,14 @@ test("items a policy names one by one are the valuables it lists", () => {
   assert.deepEqual(withRecorded(stated, DEFS.valuables).coverages, [...items, cover("Total scheduled", "$48,000")], "a corrected total replaces the typed one");
   const check = (entry) => analyzeAsset({ type: "valuables", attrs: {}, held: [], policies: [withRecorded(floater({ terms: { "valuables.scheduled": entry } }), DEFS.valuables)] }, SETTINGS).mustHave[0].basis;
   assert.deepEqual([check({ has: true, value: "$60,000" }), check({ has: false, value: "" })], ["policy", "missing"]);
+  const stolen = (coverages, terms = {}) => {
+    const asset = { type: "valuables", attrs: {}, held: [], policies: [withRecorded(floater({ coverages, terms }), DEFS.valuables)] };
+    return whatIf({ asset, entity: { assets: [asset] }, event: eventsFor(asset)[0], loss: 20000 }).pays;
+  };
+  const no = { "valuables.scheduled": { has: false, value: "" } }, watch = cover("Watch", "To be confirmed");
+  assert.deepEqual([stolen(items), stolen(items, no), stolen([...items, cover("Worldwide", "Included")], no)], [20000, 0, 0]);
+  assert.deepEqual([stolen([items[0], watch]), stolen([cover("Blanket", "Not covered"), watch])], [null, null], "an item without its amount leaves it unknown");
+  assert.equal(stolen([cover("Blanket", "Not covered"), items[0]]), 20000);
 });
 
 test("a recorded amount or deductible reaches \"What if\" wherever the typed one did", () => {
@@ -445,6 +456,9 @@ test("a recorded amount or deductible reaches \"What if\" wherever the typed one
         const now = withRecorded({ ...typed, terms: { [def.key]: { has: true, value: "$200,000" } } }, DEFS[listOf(type)]);
         if (now.coverages.some((c) => c.limit === "$100,000")) continue;
         covers += 1;
+        const none = run(withRecorded({ ...typed, terms: { [def.key]: { has: false, value: "" } } }, DEFS[listOf(type)]), 200000);
+        // Turning down cover abroad says nothing about a theft at home.
+        if (type !== "valuables" || ["valuables.scheduled", "valuables.blanket"].includes(def.key)) assert.deepEqual([none.pays, none.policy], [0, null], `${line}, ${event.id}: ${label} not on the policy`);
         assert.equal(run(now, 200000).pays, 200000, `${line}, ${event.id}: ${label} became ${JSON.stringify(now.coverages)}`);
       }
       for (const label of def.deductibles || []) {

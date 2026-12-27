@@ -281,14 +281,18 @@ function linesOf(policy) {
   ];
 }
 
-// The things a policy names one by one ("Diamond ring: $22,000"): the amounts that no
-// parameter of the list accounts for. Only a list with an `items` parameter has them.
+// The things a policy names one by one ("Diamond ring: $22,000"): the rows that no
+// parameter of the list accounts for, where any has an amount. Only a list with an
+// `items` parameter has them.
 function itemsOn(lines, defs) {
   if (!defs.some((d) => d.items)) return [];
   const known = new Set(defs.flatMap((d) => d.labels).map(normal));
-  return lines.filter((l) => l.from === "coverage" && !l.denied && limitAmounts(l.value).length === 1 && !/%/.test(l.value) && !known.has(l.label));
+  const items = lines.filter((l) => l.from === "coverage" && !l.denied && !known.has(l.label));
+  return items.some(hasPrice) ? items : [];
 }
-const totalOf = (items) => `$${items.reduce((sum, l) => sum + limitAmounts(l.value)[0], 0).toLocaleString("en-US")}`;
+const hasPrice = (l) => limitAmounts(l.value).length === 1 && !/%/.test(l.value);
+// With any item's amount missing the total is not known: "".
+const totalOf = (items) => (items.every(hasPrice) ? `$${items.reduce((sum, l) => sum + limitAmounts(l.value)[0], 0).toLocaleString("en-US")}` : "");
 
 // What one policy says about one parameter, or null when it says nothing.
 function readPolicy(def, { policy, lines, groups, items }) {
@@ -306,7 +310,7 @@ function readPolicy(def, { policy, lines, groups, items }) {
   }
   if (def.items && own && items.length && !denied.length) {
     const stated = carried.find((l) => /\d/.test(l.value));
-    return { policy, carries: true, value: stated ? stated.value : totalOf(items), used: [...carried, ...items] };
+    return { policy, carries: true, value: stated ? stated.value : totalOf(items) || "Included", used: [...carried, ...items] };
   }
   // A separate policy is the cover itself, whatever its lines are called.
   const present = named && !def.detail && def.value !== "deductible";

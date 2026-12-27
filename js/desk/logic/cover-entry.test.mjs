@@ -89,15 +89,19 @@ test("a business policy is asked about its own part of the list", () => {
 test("the form for valuables starts from the items the policy names", () => {
   const floater = form("valuables", live("Scheduled personal property", { coverages: [{ label: "Diamond ring", limit: "$22,000" }, { label: "Watch", limit: "$15,000" }] }));
   assert.deepEqual([floater.row("valuables.scheduled").answer, floater.row("valuables.scheduled").value], ["yes", "$37,000"]);
+  const partly = form("valuables", live("Scheduled personal property", { coverages: [{ label: "Diamond ring", limit: "$22,000" }, { label: "Watch", limit: "To be confirmed" }] })).row("valuables.scheduled");
+  assert.deepEqual([partly.answer, partly.value], ["yes", ""], "a part of the total is not suggested as the total");
   const cargo = form("commercial-auto", live("Motor truck cargo", { coverages: [{ label: "Cargo", limit: "$100,000" }] }));
   assert.deepEqual(cargo.rows.map((r) => [r.def.key, r.value]), [["fleet.cargo", "$100,000"]]);
 });
 
-test("a date is never read as limits", () => {
+test("a date, a symbol or a percentage is never read as money", () => {
   const pro = live("Professional liability", { coverages: [{ label: "Retroactive date", limit: "01/01/2020" }] });
   assert.equal(form("business", pro).row("business.professional_retro").value, "01/01/2020");
   const def = DEFS.business.find((d) => d.key === "business.professional_retro");
   assert.equal(termsFrom([def], { [def.key]: { answer: "yes", value: "1/1/20" } }).terms[def.key].value, "1/1/20");
+  const auto = live("Commercial auto", { coverages: [{ label: "Covered auto symbols", limit: "7" }, { label: "Radius", limit: "50" }, { label: "Liability", limit: "1000000" }] });
+  assert.deepEqual(["which", "radius", "liability"].map((k) => form("commercial-auto", auto).row(`fleet.${k}`).value), ["7", "50", "$1,000,000"]);
   assert.deepEqual(["3/15/2024", "10/20/10"].map((v) => typedValue(v)), ["3/15/2024", "$10,000 / $20,000 / $10,000"]);
 });
 

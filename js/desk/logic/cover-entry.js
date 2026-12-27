@@ -18,7 +18,8 @@ function amount(text) {
 const DATE = /^\d{1,2}\/\d{1,2}\/\d{4}$/;
 export function typedValue(raw, def = {}) {
   const text = String(raw || "").replace(/\s+/g, " ").trim();
-  if (def.value === "date" || DATE.test(text)) return text;
+  // A fact is not money, so "7" is a symbol, "80" a percentage and "1/1/20" a date.
+  if ((def.fact && def.value !== "deductible") || DATE.test(text)) return text;
   const parts = text.split("/").map((p) => p.trim());
   const amounts = parts.length <= 3 ? parts.map(amount) : [null];
   if (amounts.includes(null)) return text;

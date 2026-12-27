@@ -507,8 +507,9 @@ export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names
   const ofType = names.filter((n) => n.key.startsWith(`${type}.`));
   if (!kind && ofType.some((n) => n.items && terms![n.key]?.has === false)) {
     const labelled = new Set(ofType.flatMap(labelsOf));
-    (Array.isArray(coverages) ? coverages : []).filter((c) => /\$|\d,\d|\d\s?[km]\b/i.test(String(c?.limit ?? "")) && !/%/.test(String(c?.limit)))
-      .map((c) => coverWords(c?.label)).filter((l) => !labelled.has(l)).forEach((l) => speaksFor.set(l, { gone: true, rest: [] }));
+    const items = (Array.isArray(coverages) ? coverages : []).filter((c) => !labelled.has(coverWords(c?.label)));
+    const priced = (c: { limit?: unknown }) => /\$|\d,\d|\d\s?[km]\b/i.test(String(c?.limit ?? "")) && !/%/.test(String(c?.limit));
+    if (items.some(priced)) items.forEach((c) => speaksFor.set(coverWords(c?.label), { gone: true, rest: [] }));
   }
   // The names a typed limit is sent under: its own, or what is left of it.
   const typed = (label: unknown) => {
