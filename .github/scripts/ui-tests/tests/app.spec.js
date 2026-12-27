@@ -8696,10 +8696,12 @@ test('S85: a client names someone who can view, sees when they last opened it, a
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S86: someone a client named reads every record and can change nothing', async ({ page, renderWitness }) => {
+test('S86: someone a client named reads every record and can change nothing', async ({ page, renderWitness, browserName }) => {
   renderWitness();
   const pageErrors = [];
-  page.on('pageerror', (e) => pageErrors.push(e.message));
+  // One of the pages is the Relationships map: S33 says why WebKit alone may raise this.
+  const RO_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
+  page.on('pageerror', (e) => { if (browserName !== 'webkit' || e.message !== RO_LOOP) pageErrors.push(e.message); });
   // A login made only for this: no profile, nothing of its own.
   await seedKeepSession(page, 'c');
   const tables = { ...sharedTables(), ...NONE_OF_THEIR_OWN, profiles: [] };
