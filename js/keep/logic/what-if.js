@@ -45,7 +45,7 @@ const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes", "storm"], [
 const BUILDING_WORDS = ["dwelling", "building", "buildings", "structure"];
 const FLOOD = whole(["flood", "floods", "flooding"], BUILDING_WORDS);
 const QUAKE = whole(["earthquake", "earthquakes", "quake"], ["earth", "movement", ...BUILDING_WORDS]);
-const CYBER = whole(["cyber", "breach"], ["data", "liability", "security", "privacy", "network", "response", "incident"]);
+const CYBER = whole(["cyber", "breach"], ["insurance", "data", "liability", "security", "privacy", "network", "response", "incident"]);
 
 const DWELLING = whole(["dwelling", "building", "buildings"], ["home", "house", "main", "structure", "replacement", "cost", "value"]);
 const BELONGINGS = whole(["personal", "contents", "belongings"], ["property", "household", "replacement", "cost", "value"]);

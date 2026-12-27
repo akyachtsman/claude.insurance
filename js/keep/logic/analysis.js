@@ -34,7 +34,7 @@ const PROOF = {
   "commercial-property": { keys: ["business"], line: /commercial property|business ?owner|\bbop\b/i, label: /business personal property|commercial property|building|contents/i, parts: [/business personal property|contents/i] },
   "business-income": { keys: ["business"], line: /business income|business interruption/i, label: /business income|business interruption|loss of income/i },
   "commercial-auto": { keys: ["commercial-auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability|auto liability/i, parts: [DAMAGE_LIABILITY] },
-  "workers-comp": { keys: ["workers"], wide: true },
+  "workers-comp": { keys: ["workers"], wide: true, denied: /worker/i },
   cyber: { keys: ["liability", "business", "other"], line: /cyber/i, label: /cyber/i, wide: true },
 };
 

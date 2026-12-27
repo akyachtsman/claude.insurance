@@ -8240,8 +8240,11 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
     { id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', meta: 'Single-family home · Naples, FL', value: 900000, attrs: {}, held: [] },
     { id: 'a2', entity_id: 'e1', type: 'auto', name: 'Blue Wagon', meta: 'Vehicle', value: null, attrs: { note: 'kept' }, held: [] },
     { id: 'a3', entity_id: 'e1', type: 'watercraft', name: 'Skiff', meta: '', value: null, attrs: {}, held: [] },
+    { id: 'a4', entity_id: 'e1', type: 'commercial-space', name: '4 Pier Lane (leased)', meta: 'Commercial space · Naples, FL', value: null, attrs: {}, held: [] },
   ];
   const policies = [
+    { id: 'p4', asset_id: 'a4', line: "Business owner's policy (BOP)", carrier: 'Acme', status: 'active', effective_date: dayOffset(-100), renewal_date: dayOffset(200),
+      coverages: [{ label: 'General liability', limit: '$1M / $2M' }, { label: 'Business income', limit: '12 months' }], endorsements: [], deductibles: [['Property', '$2,500']] },
     { id: 'p1', asset_id: 'a1', line: 'Homeowners (HO-3)', carrier: 'Acme', status: 'active', effective_date: dayOffset(-100), renewal_date: dayOffset(200),
       coverages: [{ label: 'Dwelling', limit: '$900,000' }, { label: 'Sinkhole', limit: 'Not covered' }], endorsements: ['Water backup $10K', 'Wine cellar rider'], deductibles: [['Hurricane', '2% ($18,000)']] },
     { id: 'p2', asset_id: 'a1', line: 'Flood (NFIP)', carrier: 'NFIP', status: 'active', effective_date: dayOffset(-400), renewal_date: dayOffset(-35), coverages: [{ label: 'Building', limit: '$250,000' }] },
@@ -8314,6 +8317,15 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   await expect(page.locator('.k-covsec')).not.toContainText('Florida');
   await expect(value('auto.collision')).toHaveText('$500 deductible');
   await expect(row('auto.um_property')).toHaveCount(1);
+
+  // Commercial property has its own list; the space is leased, so no row for a building.
+  await page.goto('./#/keep/asset/a4');
+  await expect(page.locator('.k-covsec')).toContainText('What commercial property can be insured for in Florida', { timeout: 15_000 });
+  await expect(value('business.liability')).toHaveText('$1M / $2M');
+  await expect(value('business.income')).toHaveText('12 months');
+  await expect(value('business.deductible')).toHaveText('$2,500 deductible');
+  await expect(value('business.improvements')).toHaveText('Not on file');
+  await expect(row('business.building')).toHaveCount(0);
 
   // A kind of asset with no list yet has no section.
   await page.goto('./#/keep/asset/a3');
@@ -8408,9 +8420,20 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   await expect(page.locator('.d-section').first()).toContainText('20 of 30 shown to clients');
   await narrow();
   await row('auto.pd').getByRole('checkbox').uncheck();
+  // One kind of asset is open at a time; the others unfold.
+  const kind = (type) => page.locator(`[data-asset="${type}"] > summary`);
+  await expect(row('home.loss_of_use')).toBeHidden();
+  await kind('home').click();
   await row('home.loss_of_use').getByRole('checkbox').uncheck();
   await row('home.cyber').getByRole('checkbox').check();
   await expect(page.locator('.d-section').first()).toContainText('19 of 30 shown to clients');
+  // A business and commercial property have the same rows, ticked apart.
+  await kind('business').click();
+  await kind('commercial-space').click();
+  await row('property.contents').getByRole('checkbox').uncheck();
+  await expect(row('business.contents').getByRole('checkbox')).toBeChecked();
+  await expect(page.locator('.d-formacts')).toContainText('4 changes not saved');
+  await row('property.contents').getByRole('checkbox').check();
   // Moving to the other state and back keeps what is not saved yet.
   await page.getByRole('tab', { name: 'California' }).click();
   await expect(row('home.earthquake')).toHaveCount(1);

@@ -423,7 +423,7 @@ const unavailable = (reason: string, extra: Record<string, unknown> = {}) =>
 // client's records read as empty. Verified against supabase/migrations/.
 interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
-export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean }
+export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean }
 interface PolicyRow {
   line: string;
   carrier: string | null;
@@ -452,7 +452,16 @@ export function coverWords(text: unknown): string {
 }
 // Which separate policy this is, or "" for the home's or the car's own: the same answer
 // as `separateKinds` in the browser, held to it by handler.test.mjs too.
-export function separateKind(line: string, carrier: string | null): string {
+const BUSINESS_KINDS: [RegExp, string][] = [
+  [/earthquake/i, "earthquake"], [/flood/i, "flood"], [/wind|\bhail\b/i, "windstorm"], [/worker|comp\b/i, "workers"],
+  [/umbrella|excess liab/i, "umbrella"], [/cyber|data breach/i, "cyber"], [/employment prac|\bepli?\b/i, "employment"],
+  [/director|\bd&o\b|management liab/i, "directors"], [/errors|omission|\be&o\b|professional|malpractice/i, "professional"],
+  [/liquor/i, "liquor"], [/crime|fidelity|dishonesty/i, "crime"], [/pollution|environmental/i, "pollution"],
+  [/builder'?s'? risk|course of construction|installation/i, "construction"], [/\bauto\b|vehicle|truck/i, "auto"],
+  [/inland marine|\btools\b|^(?!.*equipment breakdown).*equipment/i, "equipment"],
+];
+export function separateKind(line: string, carrier: string | null, list = "home"): string {
+  if (list === "business") return BUSINESS_KINDS.find(([words]) => words.test(line ?? ""))?.[1] ?? "";
   if (/difference in conditions|wrap-?\s?around/i.test(line)) return "";
   if (/earthquake/i.test(line)) return "earthquake";
   if (/\bfair plan\b/i.test(`${carrier ?? ""} ${line}`)) return "";
@@ -466,7 +475,7 @@ const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [
 // What the broker recorded on one policy, and for a typed label it replaces, the covers
 // that label still speaks for: a combined limit goes on for the half with no answer. On
 // a separate flood policy "Building" is its flood limit, and "Contents" is another.
-const CONTENTS = ["contents", "personal property"];
+const CONTENTS = ["contents", "personal property", "business personal property"];
 export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names: CoverName[]) {
   const saved = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
   const known = names.filter((n) => saved.includes(n.key));
@@ -477,7 +486,7 @@ export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names
   const type = (keys[0] ?? "").split(".")[0];
   // Without an amount, or with only a deductible, the typed limit still holds.
   const replaces = (n: CoverName) => keys.includes(n.key) && (!terms![n.key].has || Boolean(terms![n.key].value && n.value !== "deductible"));
-  const kind = separateKind(line, carrier);
+  const kind = separateKind(line, carrier, type);
   const speaksFor = new Map<string, { gone: boolean; rest: string[] }>();
   const add = (label: string, n: CoverName) => {
     const at = speaksFor.get(label) ?? { gone: false, rest: [] };
@@ -490,7 +499,7 @@ export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names
       if (!n.ownOnlyDenies) new Set(labelsOf(n)).forEach((l) => add(l, n));
     } else if (n.policy === kind) {
       const labels = (n.policyLabels ?? []).map(coverWords), first = labels.find((l) => typedLabels.includes(l)) ?? "";
-      labels.filter((l) => !terms![n.key]?.has || CONTENTS.includes(l) === CONTENTS.includes(first)).forEach((l) => add(l, n));
+      labels.filter((l) => n.detail || !terms![n.key]?.has || CONTENTS.includes(l) === CONTENTS.includes(first)).forEach((l) => add(l, n));
     }
   }
   // The names a typed limit is sent under: its own, or what is left of it.

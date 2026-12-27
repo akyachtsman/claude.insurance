@@ -1,6 +1,6 @@
 // desk/logic/cover-entry.js — pure: the form a broker records one policy's cover
 // in, and what is saved from it (policy.terms, one entry for each parameter).
-import { BANDS, asDeductible, homeForm, isShown, separateKinds, textSays } from "../../keep/logic/coverage-details.js";
+import { BANDS, asDeductible, businessKind, formOf, isShown, listOf, separateKinds, suits, textSays, tickKey } from "../../keep/logic/coverage-details.js";
 
 export const ANSWERS = { "": "Not recorded", yes: "On the policy", no: "Not on the policy" };
 
@@ -15,8 +15,10 @@ function amount(text) {
 
 // "300k" → "$300,000". "100/300" is how a pair of limits is written in thousands.
 // Anything else stays as typed: "30 days", "2%", "Replacement cost".
-export function typedValue(raw) {
+const DATE = /^\d{1,2}\/\d{1,2}\/\d{4}$/;
+export function typedValue(raw, def = {}) {
   const text = String(raw || "").replace(/\s+/g, " ").trim();
+  if (def.value === "date" || DATE.test(text)) return text;
   const parts = text.split("/").map((p) => p.trim());
   const amounts = parts.length <= 3 ? parts.map(amount) : [null];
   if (amounts.includes(null)) return text;
@@ -40,8 +42,14 @@ function suggestion(def, policy, type) {
   const bare = says.value === asDeductible("0") ? "$0" : says.value === "Included" ? "" : says.value.replace(/ deductible$/i, "");
   // "Collision: $40,000" is what it pays, not the deductible.
   const other = def.value === "deductible" && !/deductible/i.test(says.value);
-  const value = says.carries && !other ? typedValue(bare) : "";
+  const value = says.carries && !other ? typedValue(bare, def) : "";
   return { answer: says.carries ? "yes" : "no", value: mistake(def, value) ? "" : value, text: says.used.map((l) => l.text).join(" · ") };
+}
+
+// A business may hold its property and its liability on two policies, each asked about its own.
+function partOf({ line = "" }) {
+  if (businessKind(line) || /package|\bbop\b|business ?owner/i.test(line)) return "";
+  return /liab/i.test(line) ? "liability" : /property|building|business income|interruption/i.test(line) ? "property" : "";
 }
 
 // The rows for one policy, in bands. A separate flood policy asks about flood only.
@@ -49,17 +57,19 @@ function suggestion(def, policy, type) {
 export function entryBands(asset, policy, { defs, panel, choices = {} }) {
   const kinds = separateKinds(policy, asset.type);
   const byKey = new Map(defs.map((d) => [d.key, d]));
+  // Said by every state's rows: a windstorm policy asks nothing of a panel without one.
   const named = defs.some((d) => d.policy && kinds.includes(d.policy));
-  const form = asset.type === "home" ? homeForm(asset) : "";
+  const form = formOf(asset), part = listOf(asset.type) === "business" ? partOf(policy) : "";
   const terms = policy.terms || {};
-  const asked = (def) => terms[def.key] || (named ? kinds.includes(def.policy) : !def.forms || def.forms.includes(form));
+  const asked = (def) => terms[def.key] || (named ? kinds.includes(def.policy)
+    : (suits(def, form) && !def.apart && (!part || !def.part || def.part === part)) || Boolean(suggestion(def, policy, asset.type)));
   return BANDS.map((band) => ({
     band,
     rows: panel[band].map((e) => ({ e, def: byKey.get(e.key) })).filter(({ def }) => asked(def)).map(({ e, def }) => {
       const saved = terms[def.key];
       const hint = saved ? null : suggestion(def, policy, asset.type);
       return {
-        def, note: e.note || "", shown: isShown(band, def.key, choices), recorded: Boolean(saved),
+        def, note: e.note || "", shown: isShown(band, tickKey(asset.type, def.key), choices), recorded: Boolean(saved),
         answer: saved ? (saved.has ? "yes" : "no") : hint ? hint.answer : "",
         value: saved ? saved.value : hint ? hint.value : "",
         from: hint ? hint.text : "",
@@ -82,7 +92,7 @@ export function termsFrom(defs, answers, before = {}) {
     if (!a) continue;
     delete terms[def.key];
     if (!a.answer) continue;
-    const has = a.answer === "yes", value = has ? typedValue(a.value) : "";
+    const has = a.answer === "yes", value = has ? typedValue(a.value, def) : "";
     const wrong = has ? mistake(def, value) : "";
     if (wrong) errors[def.key] = wrong;
     terms[def.key] = { has, value };
