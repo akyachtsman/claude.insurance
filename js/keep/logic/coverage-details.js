@@ -17,10 +17,14 @@ import { US_STATES } from "./underwriting.js";
 
 // The states with their own panel. Elsewhere the list is the plain one.
 export const PANEL_STATES = ["CA", "FL"];
-export const LISTED_TYPES = ["auto", "home", "business", "commercial-space"];
-// The parameters of a kind of asset. A business and its premises share one list, and a
-// broker ticks its rows apart for each.
-export const listOf = (type) => (type === "commercial-space" ? "business" : type);
+export const LISTED_TYPES = ["auto", "home", "business", "commercial-space", "commercial-auto", "watercraft", "valuables", "other"];
+// The parameters of a kind of asset, by the first word of their keys. A business and its
+// premises share one list, and a broker ticks its rows apart for each.
+const LIST = { "commercial-space": "business", "commercial-auto": "fleet", watercraft: "boat", other: "land" };
+export const listOf = (type) => LIST[type] || type;
+// "Other" is land, or anything else at all, which no list can speak for.
+const LAND = /\b(?:land|lot|lots|acres?|acreage|parcel)\b/i;
+export const isListed = (asset) => LISTED_TYPES.includes(asset.type) && (asset.type !== "other" || LAND.test(`${asset.meta || ""} ${asset.name || ""}`));
 export const tickKey = (type, key) => (type === "commercial-space" ? key.replace(/^business\./, "property.") : key);
 export const BANDS = ["top", "common", "specialized"];
 
@@ -57,7 +61,10 @@ export function attrsInState(attrs, code) {
 }
 
 // ── What kind of asset it is ────────────────────────────────────────────────
-const OWN = { auto: ["auto"], home: ["home", "dwelling", "condo", "renters"] };
+const OWN = {
+  auto: ["auto"], home: ["home", "dwelling", "condo", "renters"], fleet: ["commercial-auto", "auto"],
+  boat: ["watercraft", "other"], valuables: ["valuables", "other"], land: ["home", "dwelling", "liability", "other"],
+};
 const facet = (p) => policyPresentation(p).key;
 const FAIR_PLAN = /\bfair plan\b/i;
 
@@ -79,14 +86,17 @@ const isCompanys = (line) => COMPANY_WIDE.includes(businessKind(line)) && !/\bpe
   && (businessKind(line) !== "auto" || /commercial|business|truck|fleet|hired/i.test(line));
 const followsOwner = (policy, type) => (listOf(type) === "business" ? isCompanys(policy.line || "") : facet(policy) === "umbrella");
 
+const isCargo = (line) => /\bcargo\b/i.test(line) && !/\bauto\b/i.test(line);
+
 function groupsOf(policy, type) {
   const line = policy.line || "", groups = [];
   if (listOf(type) === "business") return [businessKind(line) || "own"];
+  if (listOf(type) === "fleet" && isCargo(line)) return ["cargo"];
   // It fills in a home policy, so its lines are the home's own covers too.
   if (/difference in conditions|wrap-?\s?around/i.test(line)) return ["wraparound", "own"];
   if (/earthquake/i.test(line)) return ["earthquake"];
   if (FAIR_PLAN.test(`${policy.carrier || ""} ${line}`)) groups.push("fair-plan");
-  if (OWN[type].includes(facet(policy)) || groups.length) groups.push("own");
+  if (OWN[listOf(type)].includes(facet(policy)) || groups.length) groups.push("own");
   else groups.push(facet(policy));
   return groups;
 }
@@ -158,8 +168,8 @@ function labelsFor(def, groups) {
 // The covers those pages look for by name get a row even where none was typed.
 // `defs` are the parameters of the asset's own type: "Liability" means one thing on a
 // home policy and another on a car's.
-const CORE = ["business.liability", "business.contents", "business.building", "business.income", "business.cyber", "home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.earthquake", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
-const CORE_DEDUCTIBLES = { "business.deductible": "Property", "business.liability_deductible": "General liability", "business.professional_retention": "Retention", "business.umbrella_retention": "Retention", "business.wind_deductible": "Hurricane", "home.deductible": "All perils", "home.wind_deductible": "Hurricane", "auto.collision": "Collision", "auto.comprehensive": "Comprehensive" };
+const CORE = ["fleet.liability", "fleet.collision", "fleet.comprehensive", "boat.hull", "boat.liability", "valuables.scheduled", "business.liability", "business.contents", "business.building", "business.income", "business.cyber", "home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.earthquake", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
+const CORE_DEDUCTIBLES = { "business.deductible": "Property", "business.liability_deductible": "General liability", "business.professional_retention": "Retention", "business.umbrella_retention": "Retention", "business.wind_deductible": "Hurricane", "home.deductible": "All perils", "home.wind_deductible": "Hurricane", "auto.collision": "Collision", "auto.comprehensive": "Comprehensive", "fleet.collision": "Collision", "fleet.comprehensive": "Comprehensive", "boat.hull_deductible": "Hull", "boat.storm_deductible": "Named storm", "valuables.deductible": "All perils", "land.deductible": "All perils" };
 const CONTENTS = ["contents", "personal property", "business personal property"];
 const ON_BUILDING = ["flood", "earthquake", "windstorm"];
 export function withRecorded(policy, defs) {
@@ -173,6 +183,7 @@ export function withRecorded(policy, defs) {
   const rows = policy.coverages.map((c) => ({ c, label: normal(c && c.label), changed: false, stands: [], before: [] }));
   const named = (def) => def.name.replace(/ \(.*\)$/, "");
   const after = [], gone = new Map(), open = new Map();
+  const items = own ? itemsOn(linesOf(policy), defs) : [];
   // The endorsements that state an amount of cover.
   const added = policy.endorsements.filter((e) => typeof e === "string").map(readEndorsement).filter((e) => e.value && !isNothing(e.value));
   for (const def of defs) {
@@ -184,6 +195,11 @@ export function withRecorded(policy, defs) {
     if (main && entry && entry.has) {
       const contents = CONTENTS.includes(known.find((k) => rows.some((r) => r.c && r.label === k)));
       known = known.filter((k) => CONTENTS.includes(k) === contents);
+    }
+    // The broker's total stands beside the items; "not on the policy" takes them away.
+    if (def.items && items.length && entry) {
+      if (!entry.has) known.push(...items.map((l) => l.label));
+      else if (!rows.some((r) => r.c && known.includes(r.label)) && (!entry.value || sameAmount(entry.value, totalOf(items)))) continue;
     }
     const about = rows.filter((r) => r.c && known.includes(r.label));
     if (!entry) {
@@ -209,7 +225,7 @@ export function withRecorded(policy, defs) {
     if (!about.length && !main && !CORE.includes(def.key)) continue;
     const limit = !has ? "Not covered" : def.value === "deductible" || !value ? "Included" : value;
     // There the row keeps its name too: the flood check looks for the building's limit.
-    const label = !main ? named(def) : has && best ? about.find((r) => r.label === best).c.label : def.policy === "umbrella" ? "Umbrella liability" : ON_BUILDING.includes(def.policy) ? "Building" : named(def);
+    const label = def.items ? "Total scheduled" : !main ? named(def) : has && best ? about.find((r) => r.label === best).c.label : def.policy === "umbrella" ? "Umbrella liability" : ON_BUILDING.includes(def.policy) ? "Building" : named(def);
     // The broker's advice on the old limit still holds while the new one is below it.
     const advice = carried.filter((r) => r.label === best && r.c.recommended).map((r) => r.c.recommended).join(" / ");
     const short = has && limitAmounts(advice).some((want, i) => limitAmounts(limit)[i] < want);
@@ -247,6 +263,9 @@ export const asDeductible = (text) => (NO_DEDUCTIBLE.test(text) ? "No deductible
 // An amount of nothing is no cover, however it is typed.
 const isNothing = (text) => NOT_COVERED.test(text) || /^\s*0+(?:\.0+)?\s?%\s*$/.test(text);
 
+// "Lay-up period: None" and "Coinsurance: 0%" say how a policy works, not that a cover is absent.
+const saysNone = (def, line) => def.fact && def.value !== "deductible" && /^\s*(?:none|no|waived|\$?0+(?:\.0+)?\s?%?)\s*$/i.test(line.value);
+
 // Every line typed on a policy, each a coverage, an endorsement or a deductible.
 function linesOf(policy) {
   return [
@@ -265,8 +284,22 @@ function linesOf(policy) {
   ];
 }
 
+// The things a policy names one by one ("Diamond ring: $22,000"): the rows that no
+// parameter of the list accounts for, where any has an amount. Only a list with an
+// `items` parameter has them.
+function itemsOn(lines, defs) {
+  if (!defs.some((d) => d.items)) return [];
+  const known = new Set(defs.flatMap((d) => d.labels).map(normal));
+  const items = lines.filter((l) => l.from === "coverage" && !l.denied && !known.has(l.label));
+  return items.some(hasPrice) ? items : [];
+}
+// "Total for rings: $30,000" is a sum of other rows, not one more item.
+const hasPrice = (l) => limitAmounts(l.value).length === 1 && !/%/.test(l.value) && !/\b(?:total|aggregate|combined|overall)\b/.test(l.label);
+// With any item's amount missing the total is not known: "".
+const totalOf = (items) => (items.every(hasPrice) ? `$${items.reduce((sum, l) => sum + limitAmounts(l.value)[0], 0).toLocaleString("en-US")}` : "");
+
 // What one policy says about one parameter, or null when it says nothing.
-function readPolicy(def, policy, lines, groups) {
+function readPolicy(def, { policy, lines, groups, items }) {
   const own = groups.includes("own"), named = Boolean(def.policy) && groups.includes(def.policy);
   if (!own && !named) return null;
   const order = labelsFor(def, groups);
@@ -276,8 +309,12 @@ function readPolicy(def, policy, lines, groups) {
   for (const line of lines) {
     if (line.from === "deductible") {
       if (deductibles.includes(line.label) && isAmount(line.value)) charged.push(line);
-    } else if (order.includes(line.label)) (line.denied ? denied : carried).push(line);
+    } else if (order.includes(line.label)) (line.denied && !saysNone(def, line) ? denied : carried).push(line);
     else if (line.from === "endorsement" && order.includes(line.turnedDown)) denied.push(line);
+  }
+  if (def.items && own && items.length && !denied.length) {
+    const stated = carried.find((l) => /\d/.test(l.value));
+    return { policy, carries: true, value: stated ? stated.value : totalOf(items) || "Included", used: [...carried, ...items] };
   }
   // A separate policy is the cover itself, whatever its lines are called.
   const present = named && !def.detail && def.value !== "deductible";
@@ -293,11 +330,13 @@ function readPolicy(def, policy, lines, groups) {
   return { policy, carries: true, value, used };
 }
 
-const readable = (policy, type) => ({ policy, lines: linesOf(policy), groups: groupsOf(policy, type) });
+function readable(policy, type, defs) {
+  const lines = linesOf(policy);
+  return { policy, lines, groups: groupsOf(policy, type), items: itemsOn(lines, defs) };
+}
 // What the policy's own text says, before a broker has recorded anything.
-export function textSays(def, policy, type) {
-  const r = readable(policy, type);
-  return readPolicy(def, policy, r.lines, r.groups);
+export function textSays(def, policy, type, defs) {
+  return readPolicy(def, readable(policy, type, defs));
 }
 // The policies this one is besides the home or car policy itself ("flood").
 export function separateKinds(policy, type) {
@@ -305,8 +344,8 @@ export function separateKinds(policy, type) {
   return groups.includes("own") ? [] : groups;
 }
 
-function saysOf(def, { policy, lines, groups }) {
-  const text = readPolicy(def, policy, lines, groups);
+function saysOf(def, r) {
+  const { policy } = r, text = readPolicy(def, r);
   const entry = (policy.terms || {})[def.key];
   if (!entry) return text;
   const value = !entry.has ? "" : !entry.value ? (text && text.carries && text.value) || "Included" : def.value === "deductible" ? asDeductible(entry.value) : entry.value;
@@ -360,7 +399,7 @@ export function plainPanel(panels) {
 export function coverageDetails(asset, { defs, panel, around = [] }) {
   const policies = asset.policies || [];
   const all = [...policies, ...around.filter((p) => !policies.includes(p) && followsOwner(p, asset.type))];
-  const read = all.map((policy) => readable(policy, asset.type));
+  const read = all.map((policy) => readable(policy, asset.type, defs));
   const form = formOf(asset);
   const byKey = new Map(defs.map((d) => [d.key, d]));
   const used = new Set();

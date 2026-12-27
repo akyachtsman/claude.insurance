@@ -31,7 +31,7 @@ test("a row says where it was read, and what it replaces", () => {
   assert.deepEqual(readRow(row, { answer: "yes", value: "$650,000" }).was, { answer: "yes", value: "$650,000" });
   assert.deepEqual(readRow(row, { answer: "no", value: "" }).was, { answer: "no", value: "" });
   assert.deepEqual(readRow({ answer: "excluded", value: "", page: 0, quote: "" }, { answer: "no", value: "" }), { answer: "no", value: "", from: "Read from the PDF", was: null });
-  assert.equal(readRow({ answer: "covered", value: "2020", page: 1, quote: "" }, { answer: "", value: "" }, { value: "date" }).value, "2020", "a year is not an amount");
+  assert.equal(readRow({ answer: "covered", value: "2020", page: 1, quote: "" }, { answer: "", value: "" }, { fact: true }).value, "2020", "a year is not an amount");
 });
 
 test("a premium is kept by the year or the month", () => {

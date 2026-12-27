@@ -423,7 +423,7 @@ const unavailable = (reason: string, extra: Record<string, unknown> = {}) =>
 // client's records read as empty. Verified against supabase/migrations/.
 interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
-export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean }
+export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean; items?: boolean }
 interface PolicyRow {
   line: string;
   carrier: string | null;
@@ -462,6 +462,7 @@ const BUSINESS_KINDS: [RegExp, string][] = [
 ];
 export function separateKind(line: string, carrier: string | null, list = "home"): string {
   if (list === "business") return BUSINESS_KINDS.find(([words]) => words.test(line ?? ""))?.[1] ?? "";
+  if (list === "fleet" && /\bcargo\b/i.test(line) && !/\bauto\b/i.test(line)) return "cargo";
   if (/difference in conditions|wrap-?\s?around/i.test(line)) return "";
   if (/earthquake/i.test(line)) return "earthquake";
   if (/\bfair plan\b/i.test(`${carrier ?? ""} ${line}`)) return "";
@@ -501,6 +502,14 @@ export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names
       const labels = (n.policyLabels ?? []).map(coverWords), first = labels.find((l) => typedLabels.includes(l)) ?? "";
       labels.filter((l) => n.detail || !terms![n.key]?.has || CONTENTS.includes(l) === CONTENTS.includes(first)).forEach((l) => add(l, n));
     }
+  }
+  // "No items are listed" takes away the ones typed by name ("Diamond ring: $22,000").
+  const ofType = names.filter((n) => n.key.startsWith(`${type}.`));
+  if (!kind && ofType.some((n) => n.items && terms![n.key]?.has === false)) {
+    const labelled = new Set(ofType.flatMap(labelsOf));
+    const items = (Array.isArray(coverages) ? coverages : []).filter((c) => !labelled.has(coverWords(c?.label)));
+    const priced = (c: { limit?: unknown }) => /\$|\d,\d|\d\s?[km]\b/i.test(String(c?.limit ?? "")) && !/%/.test(String(c?.limit));
+    if (items.some(priced)) items.forEach((c) => speaksFor.set(coverWords(c?.label), { gone: true, rest: [] }));
   }
   // The names a typed limit is sent under: its own, or what is left of it.
   const typed = (label: unknown) => {

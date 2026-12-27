@@ -6,7 +6,7 @@ import { el } from "../../dom.js";
 import { fetchRules, getEntities, getUser, loadClients, loadGrants, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
-import { LISTED_TYPES, coverageDetails } from "../../keep/logic/coverage-details.js";
+import { coverageDetails, isListed } from "../../keep/logic/coverage-details.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { answerRows } from "../../keep/logic/underwriting.js";
 import { isPending } from "../../keep/logic/requests.js";
@@ -145,7 +145,7 @@ export async function renderAssetFile(id, alive) {
       { label: "Status", cell: (p) => policyPill(p) },
       { label: "Renews", sort: (p) => p.renewalInDays, cell: (p) => (["ok", "warn"].includes(policyKind(p)) ? renewText : dayText)(p.renewalInDays) || "No date" },
       { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
-      ...(role === "broker" && LISTED_TYPES.includes(asset.type) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
+      ...(role === "broker" && isListed(asset) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
     ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
     el("section", { class: "d-under" }, [
       el("h2", { class: "d-h2", text: "Underwriting" }),

@@ -68,7 +68,7 @@ export async function renderCoverEntry(policyId, alive) {
   const list = await loadCoverageList(asset, { all: true });
   if (!alive()) return;
   const title = `Record cover: ${policy.line || "Policy"}`;
-  if (!list) return page(title, asset.name, [emptyState({ title: "There is no coverage list for this kind of asset yet.", text: "Cars, homes, businesses and commercial property have one today." })]);
+  if (!list) return page(title, asset.name, [emptyState({ title: "There is no coverage list for this kind of asset.", text: "An asset filed under Other has a list only when it is land." })]);
   if (list.failed) return page(title, asset.name, [loadFailed(() => renderCoverEntry(policyId, alive))]);
 
   const bands = entryBands(asset, policy, list).map(({ band, rows }) => {
