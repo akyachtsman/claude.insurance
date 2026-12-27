@@ -6957,10 +6957,12 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       sent.push({ fn, body });
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
       const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
-      if (fn === 'save_policy_terms') {
+      if (fn === 'save_policy_record') {
         const policy = tables.policies.find((p) => p.id === body.p_policy);
         if ((policy.terms_checked_at || null) !== body.p_seen) return answer(null);
         Object.assign(policy, { terms: body.p_terms, terms_checked_at: stamp });
+        // A null leaves what is on file.
+        for (const [arg, col] of [['p_effective', 'effective_date'], ['p_renewal', 'renewal_date'], ['p_premium', 'premium_amount'], ['p_period', 'premium_period']]) if (body[arg] !== null) policy[col] = body[arg];
       } else {
         const list = (tables.checklists ||= []);
         const at = list.findIndex((r) => r.state === body.p_state);
@@ -8489,5 +8491,111 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   await client.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
   await client.goto('./#/keep/asset/home1');
   await expect(line('home.liability').locator('.k-cov__v')).toHaveText('$1,000,000', { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S80)
+// The answers are made up here: no file reaches Claude from a test.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S80: a policy PDF fills in the cover form for the broker to check', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: {} });
+  Object.assign(tables.policies[0], {
+    carrier: 'Example Mutual', number: '…6789', effective_date: '2098-01-05', renewal_date: '2099-01-05', premium_amount: 2100, premium_period: 'yr',
+    coverages: [{ label: 'Dwelling', limit: '$650,000' }], endorsements: [], deductibles: [], terms: {}, terms_checked_at: null,
+  });
+  const sent = await seedDesk(page, 'k', { tables });
+  const reads = [];
+  let reply = { ok: false, reason: 'too_long' }, release = null;
+  await page.route(/\/functions\/v1\/policy-read/, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS, body: 'ok' });
+    reads.push(route.request().postDataJSON());
+    if (release) await release;
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(reply) });
+  });
+  const row = (key) => page.locator(`[data-key="${key}"]`);
+  const card = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Read from a PDF' }) });
+  const pick = (name, body) => page.locator('#policy-pdf').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(body) });
+  const read = card.getByRole('button', { name: 'Read this PDF' });
+
+  await page.goto('./#/desk/cover/p1');
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
+  await expect(card).toContainText('Anthropic, which deletes it within 30 days');
+  await expect(read).toBeHidden();
+
+  // A file that is not a PDF is refused by its contents, and nothing leaves.
+  await pick('menu.pdf', 'PK not a pdf');
+  await expect(card).toContainText('menu.pdf is not a PDF.');
+  await expect(read).toBeHidden();
+  await pick('dec.pdf', '%PDF-1.7 made for a test');
+  await expect(card).toContainText('dec.pdf');
+  await expect(card).not.toContainText('is not a PDF');
+  expect(reads, 'a file was sent before the broker asked').toHaveLength(0);
+
+  // A refusal says what to do, and the form is as it was.
+  await read.click();
+  await expect(card).toContainText('This file is too long to read.');
+  await expect(row('home.dwelling').getByRole('textbox')).toHaveValue('$650,000');
+  expect(Buffer.from(reads[0].pdf, 'base64').toString()).toBe('%PDF-1.7 made for a test');
+  expect(Object.keys(reads[0]).sort()).toEqual(['keys', 'pdf', 'policyId']);
+  expect(reads[0].keys).toContain('home.flood');
+  expect(reads[0].keys, "California's row was asked about").not.toContain('home.earthquake');
+
+  // The answers land in the form with their page, and every band they are in opens.
+  reply = {
+    ok: true, model: 'claude-opus-5-6', kind: 'quote',
+    facts: { insurer: 'Example Mutual Insurance Company', insured: 'Pat Example', item: '1 Test Way, Naples, FL', last4: '1111', effective: '2099-01-05', renewal: '2099-07-05', premium: '$1,200.00', premiumFor: 'term', page: 1 },
+    rows: [
+      { key: 'home.dwelling', answer: 'covered', value: '700000', page: 2, quote: 'Coverage A $700,000' },
+      { key: 'home.flood', answer: 'excluded', value: '', page: 9, quote: 'loss caused by flood' },
+      { key: 'home.water_backup', answer: 'covered', value: '$10,000', page: 3, quote: 'Water Back Up $10,000' },
+      { key: 'home.not_a_row', answer: 'covered', value: '$1', page: 1, quote: '' },
+    ],
+  };
+  let go;
+  release = new Promise((resolve) => { go = resolve; });
+  await read.click();
+  await expect(card.getByRole('button', { name: /Reading/ })).toBeDisabled();
+  await expect(card.getByRole('button', { name: 'Remove the file' })).toBeDisabled();
+  go();
+  await expect(card).toContainText('3 rows are filled in from dec.pdf, made out to Pat Example, 1 Test Way, Naples, FL.');
+  await expect(card).toContainText('1 differs from the answer that was here.');
+  await expect(card).toContainText('A quote is not cover.');
+  await expect(card).toContainText("ends in 1111, and this policy's ends in 6789");
+  await expect(card).not.toContainText('Its insurer is');
+  await expect(card).toContainText('Read by AI: Anthropic (Opus).');
+  await expect(row('home.dwelling').getByRole('textbox')).toHaveValue('$700,000');
+  await expect(row('home.dwelling')).toContainText('Read from the PDF, page 2: “Coverage A $700,000”');
+  await expect(row('home.flood').getByRole('combobox')).toHaveValue('no');
+  await expect(row('home.water_backup').getByRole('textbox')).toBeVisible();
+  await expect(row('home.liability').getByRole('combobox'), 'a row the PDF is silent on was answered').toHaveValue('');
+  await expect(page.getByLabel('Premium', { exact: true })).toHaveValue('2400');
+  await expect(page.locator('.d-editform')).toContainText('The PDF shows $1,200.00 for 6 months. Before: the start date was Jan 5, 2098, the renewal date was Jan 5, 2099, the premium was 2100.');
+  expect(sent, 'reading a PDF saved something').toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+
+  // The answer it replaced is one press away.
+  await row('home.dwelling').getByRole('button', { name: 'Put back: $650,000' }).click();
+  await expect(row('home.dwelling').getByRole('textbox')).toHaveValue('$650,000');
+  await expect(row('home.dwelling')).not.toContainText('Read from the PDF');
+
+  // A renewal date before the start is refused; then the broker's save records it all.
+  const save = page.getByRole('button', { name: 'Save cover' });
+  await page.getByLabel('Renewal date').fill('2098-06-01');
+  await save.click();
+  await expect(page.locator('.d-editform')).toContainText('The renewal date must be after the start date.');
+  expect(sent).toHaveLength(0);
+  await page.getByLabel('Renewal date').fill('2100-01-05');
+  await save.click();
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  expect(sent).toEqual([{ fn: 'save_policy_record', body: {
+    p_policy: 'p1', p_seen: null, p_effective: '2099-01-05', p_renewal: '2100-01-05', p_premium: 2400, p_period: 'yr',
+    p_terms: { 'home.dwelling': { has: true, value: '$650,000' }, 'home.flood': { has: false, value: '' }, 'home.water_backup': { has: true, value: '$10,000' } },
+  } }]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
