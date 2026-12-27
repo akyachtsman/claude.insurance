@@ -1004,9 +1004,10 @@ test("a separate policy is told apart as the browser does", async () => {
 test("a typed limit is replaced here where the browser replaces it", async () => {
   const { withRecorded } = await import("../../../js/keep/logic/coverage-details.js");
   const lists = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"));
-  const LINES = { home: ["Homeowners (HO-3)", "Flood (NFIP)", "Wind & Hail", "Earthquake", "Umbrella"], auto: ["Personal auto"], business: ["Business owner's policy (BOP)", "Commercial property", "Flood (NFIP)", "Workers' compensation", "Cyber liability", "Commercial umbrella", "Professional liability", "Commercial auto", "Commercial crime", "Liquor liability"] };
+  const LINES = { home: ["Homeowners (HO-3)", "Flood (NFIP)", "Wind & Hail", "Earthquake", "Umbrella"], auto: ["Personal auto"], business: ["Business owner's policy (BOP)", "Commercial property", "Flood (NFIP)", "Workers' compensation", "Cyber liability", "Commercial umbrella", "Professional liability", "Commercial auto", "Commercial crime", "Liquor liability"],
+    fleet: ["Commercial auto", "Motor truck cargo"], boat: ["Watercraft", "Yacht policy"], valuables: ["Scheduled personal property", "Personal articles floater"], land: ["Vacant land liability"] };
   for (const [type, lines] of Object.entries(LINES)) for (const line of lines) for (const d of lists[type]) {
-    for (const label of [...(d.labels ?? []), ...(d.policyLabels ?? []), ...(d.sharedLabels ?? [])]) {
+    for (const label of [...(d.labels ?? []), ...(d.policyLabels ?? []), ...(d.sharedLabels ?? []), ...(d.items ? ["Diamond ring"] : [])]) {
       for (const answer of [{ has: true, value: "$777" }, { has: true, value: "" }, { has: false, value: "" }]) {
         const policy = { line, carrier: "Acme", status: "active", coverages: [{ label, limit: "$111" }], endorsements: [], deductibles: [], terms: { [d.key]: answer } };
         const kept = withRecorded(policy, lists[type]).coverages.some((c) => c.limit === "$111");

@@ -1,0 +1,17 @@
+{
+  "state": "FL",
+  "asset": "other",
+  "top": [
+    { "key": "land.liability", "note": "A home policy may cover vacant land you own. Ask your broker to confirm that it does." },
+    { "key": "land.medical" },
+    { "key": "land.structures", "note": "Ask how wind damage to fences and sheds is treated." },
+    { "key": "land.deductible" }
+  ],
+  "common": [
+    { "key": "land.recreation", "note": "Charging people to use the land often ends the cover." },
+    { "key": "land.timber_crops" }
+  ],
+  "specialized": [
+    { "key": "land.pollution" }
+  ]
+}

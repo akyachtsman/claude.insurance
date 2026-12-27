@@ -7,15 +7,15 @@ import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
 import { ensureData, loadChecklists, saveAssetAttrs } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
-import { LISTED_TYPES, PANEL_STATES, assetState, attrsInState, coverageDetails, listOf, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
+import { PANEL_STATES, assetState, attrsInState, coverageDetails, isListed, listOf, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
 import { US_STATES } from "../logic/underwriting.js";
 import { detailSection, expiryBadge, ilink, renderGuard } from "./shell.js";
 
 // The list for this asset, with the rows its brokerage shows clients (every row with
-// `all`, for the broker's own screens): null for a kind that has none yet, `{ failed: true }`
+// `all`, for the broker's own screens): null for an asset that has none, `{ failed: true }`
 // when it could not be read, so the rest of the page still opens.
 export async function loadCoverageList(asset, { all = false } = {}) {
-  if (!LISTED_TYPES.includes(asset.type)) return null;
+  if (!isListed(asset)) return null;
   const state = assetState(asset);
   try {
     const [defs, lists, ...panels] = await Promise.all([getCoverageParameters(), loadChecklists(),
@@ -111,7 +111,7 @@ function stateQuestion(asset) {
     [["", "Choose a state"], ...US_STATES].map(([v, t]) => el("option", { attrs: { value: v }, text: t })));
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Show its list" });
   const line = el("div", { class: "k-cov__askrow" }, [
-    el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "cov-state" }, text: asset.type === "auto" ? "Which state is it kept in?" : "Which state is it in?" }), pick]), save,
+    el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "cov-state" }, text: ["home", "business", "commercial-space", "other"].includes(asset.type) ? "Which state is it in?" : "Which state is it kept in?" }), pick]), save,
   ]);
   const form = el("form", { class: "k-cov__ask", attrs: { novalidate: "novalidate" } }, [line]);
   const current = renderGuard();
@@ -130,12 +130,12 @@ function stateQuestion(asset) {
   return form;
 }
 
-const WHAT = { auto: "a car", home: "a home", business: "a business", "commercial-space": "commercial property" };
+const WHAT = { auto: "a car", home: "a home", business: "a business", "commercial-space": "commercial property", "commercial-auto": "a business vehicle", watercraft: "a boat", valuables: "valuables", other: "land" };
 export function coverageSection(asset, entity, { state, defs, panel, failed }) {
   const title = "Coverage details";
   if (failed) return detailSection(title, "What this asset can be insured for", [el("div", { class: "k-empty", text: "This list couldn't be loaded. Reload the page to try again." })]);
   const { bands, counts, other } = coverageDetails(asset, { defs, panel, around: entityPolicies(entity) });
-    const node = detailSection(title, `What ${WHAT[asset.type]} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first`, [
+  const node = detailSection(title, `What ${WHAT[asset.type]} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first`, [
     state ? null : stateQuestion(asset),
     el("div", { class: "k-panel k-cov" }, [
       el("p", { class: "k-cov__sum" }, [

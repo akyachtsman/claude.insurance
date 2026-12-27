@@ -1,0 +1,29 @@
+{
+  "state": "FL",
+  "asset": "valuables",
+  "top": [
+    { "key": "valuables.scheduled", "note": "A home policy pays only a small amount for stolen jewelry." },
+    { "key": "valuables.blanket", "note": "Check the most it pays for one item." },
+    { "key": "valuables.deductible" }
+  ],
+  "common": [
+    { "key": "valuables.worldwide" },
+    { "key": "valuables.unexplained_loss", "note": "A home policy usually pays only for theft." },
+    { "key": "valuables.breakage" },
+    { "key": "valuables.flood_quake", "note": "A home policy leaves out flood, so this can be the only cover for art a storm surge reaches." },
+    { "key": "valuables.new_items", "note": "It ends after a set number of days unless you list the item." },
+    { "key": "valuables.appreciation" },
+    { "key": "valuables.pairs_sets" },
+    { "key": "valuables.appraisal", "note": "Ask for a new one every few years, because prices move." },
+    { "key": "valuables.storage", "note": "An item priced as kept in a vault may have no cover while you wear it." }
+  ],
+  "specialized": [
+    { "key": "valuables.valuation" },
+    { "key": "valuables.transit" },
+    { "key": "valuables.exhibition" },
+    { "key": "valuables.title" },
+    { "key": "valuables.wine" },
+    { "key": "valuables.instruments" },
+    { "key": "valuables.collections", "note": "Check the most it pays for one stamp, coin or card." }
+  ]
+}

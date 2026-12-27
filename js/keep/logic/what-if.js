@@ -222,6 +222,7 @@ function turnsDown(policy, label) {
 function refuses(policy, event) {
   if (event.named && turnsDown(policy, event.named)) return true;
   if (event.liability && turnsDown(policy, BODILY)) return true;
+  if (event.every && noSchedule(policy)) return true;
   const row = coverRow(policy, event);
   return Boolean(row) && !carried(row);
 }
@@ -290,12 +291,19 @@ function umbrellaLimit(policy, asset) {
 // What a schedule of valuables pays for all of it: the row for the whole schedule where
 // there is one, or else its items added up. A limit for each item, two such rows, or an
 // item without an amount leaves it unknown.
-const WHOLE_SCHEDULE = whole(["total", "schedule", "scheduled", "blanket", "aggregate", "combined", "limit", "property", "articles", "items", "valuables"], ["personal", "value", "overall"]);
+const WHOLE_SCHEDULE = whole(["total", "schedule", "scheduled", "blanket", "aggregate", "combined", "limit", "property", "articles", "items", "valuables"], ["personal", "value", "overall", "amount"]);
 function scheduledLimit(rows) {
   const totals = rows.filter((c) => WHOLE_SCHEDULE.test(c.label || ""));
   const amounts = (totals.length ? totals : rows).map((c) => limitAmount(c.limit));
   if (!amounts.length || totals.length > 1 || amounts.includes(null) || rows.some((c) => /(per|each|any one|single) /i.test(`${c.label} ${c.limit} `))) return null;
   return amounts.reduce((sum, n) => sum + n, 0);
+}
+
+// "Total scheduled: Not covered", with no priced item beside it. Turning down only the
+// blanket part says nothing about an item listed without its amount.
+function noSchedule(policy) {
+  const rest = (policy.coverages || []).filter(carried);
+  return turnsDown(policy, WHOLE_SCHEDULE) && !rest.some((c) => limitAmount(c.limit) != null) && (rest.every(included) || !turnsDown(policy, /blanket/i));
 }
 
 // → { policy, ended, refused, umbrella, limit, limitText, deductible, pays, umbrellaPays, you, note }

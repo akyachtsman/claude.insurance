@@ -18,7 +18,8 @@ function amount(text) {
 const DATE = /^\d{1,2}\/\d{1,2}\/\d{4}$/;
 export function typedValue(raw, def = {}) {
   const text = String(raw || "").replace(/\s+/g, " ").trim();
-  if (def.value === "date" || DATE.test(text)) return text;
+  // A fact is not money, so "7" is a symbol, "80" a percentage and "1/1/20" a date.
+  if ((def.fact && def.value !== "deductible") || DATE.test(text)) return text;
   const parts = text.split("/").map((p) => p.trim());
   const amounts = parts.length <= 3 ? parts.map(amount) : [null];
   if (amounts.includes(null)) return text;
@@ -36,8 +37,8 @@ function mistake(def, value) {
 
 // ── The form's rows ─────────────────────────────────────────────────────────
 // What the policy's own text suggests, for the broker to check before saving.
-function suggestion(def, policy, type) {
-  const says = textSays(def, policy, type);
+function suggestion(def, policy, type, defs) {
+  const says = textSays(def, policy, type, defs);
   if (!says || (!says.carries && def.fact)) return null;
   const bare = says.value === asDeductible("0") ? "$0" : says.value === "Included" ? "" : says.value.replace(/ deductible$/i, "");
   // "Collision: $40,000" is what it pays, not the deductible.
@@ -62,12 +63,12 @@ export function entryBands(asset, policy, { defs, panel, choices = {} }) {
   const form = formOf(asset), part = listOf(asset.type) === "business" ? partOf(policy) : "";
   const terms = policy.terms || {};
   const asked = (def) => terms[def.key] || (named ? kinds.includes(def.policy)
-    : (suits(def, form) && !def.apart && (!part || !def.part || def.part === part)) || Boolean(suggestion(def, policy, asset.type)));
+    : (suits(def, form) && !def.apart && (!part || !def.part || def.part === part)) || Boolean(suggestion(def, policy, asset.type, defs)));
   return BANDS.map((band) => ({
     band,
     rows: panel[band].map((e) => ({ e, def: byKey.get(e.key) })).filter(({ def }) => asked(def)).map(({ e, def }) => {
       const saved = terms[def.key];
-      const hint = saved ? null : suggestion(def, policy, asset.type);
+      const hint = saved ? null : suggestion(def, policy, asset.type, defs);
       return {
         def, note: e.note || "", shown: isShown(band, tickKey(asset.type, def.key), choices), recorded: Boolean(saved),
         answer: saved ? (saved.has ? "yes" : "no") : hint ? hint.answer : "",

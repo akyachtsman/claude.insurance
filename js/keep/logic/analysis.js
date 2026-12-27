@@ -13,6 +13,7 @@ import { policyKind, policyPresentation } from "./policies.js";
 // match the policy's own words. `denied` names the row that, marked not carried,
 // takes the cover off a line that would otherwise prove it (default: `label`).
 // `parts` are covers that count only together: turning one down is enough.
+// `unless` is another way to carry the cover, which stands when the first is turned down.
 // `wide` covers follow the person or company, so a policy on another asset of the
 // same entity counts too.
 const DAMAGE_LIABILITY = /^(?!.*insured motorist).*property damage/i;
@@ -29,7 +30,7 @@ const PROOF = {
   "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i, parts: [/^(?!.*other than collision).*collision/i, /comprehensive|other than collision/i] },
   "watercraft-hull": { keys: ["watercraft"], label: /hull|physical|agreed value/i },
   "watercraft-liability": { keys: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i },
-  "valuables-floater": { keys: ["valuables"] },
+  "valuables-floater": { keys: ["valuables"], denied: /total scheduled/i, unless: /blanket|unscheduled/i },
   "general-liability": { keys: ["business", "liability"], line: /general liab|business ?owner|\bbop\b/i, label: /general liab/i },
   "commercial-property": { keys: ["business"], line: /commercial property|business ?owner|\bbop\b/i, label: /business personal property|commercial property|building|contents/i, parts: [/business personal property|contents/i] },
   "business-income": { keys: ["business"], line: /business income|business interruption/i, label: /business income|business interruption|loss of income/i },
@@ -51,9 +52,11 @@ export const TAKES_AWAY = /exclu|declin|reject|waive|not cover/i;
 // Does the policy say, in so many words, that it does not carry this cover? A row
 // that does carry it wins over one that does not.
 function denies(policy, rule) {
+  const about = (words) => (policy.coverages || []).filter((c) => c && words.test(c.label || ""));
+  if (rule.unless && about(rule.unless).some((c) => !NOT_COVERED.test(c.limit || ""))) return false;
   const allTurnedDown = (words) => {
-    const about = (policy.coverages || []).filter((c) => c && words.test(c.label || ""));
-    return about.length > 0 && about.every((c) => NOT_COVERED.test(c.limit || ""));
+    const rows = about(words);
+    return rows.length > 0 && rows.every((c) => NOT_COVERED.test(c.limit || ""));
   };
   return [rule.denied || rule.label, ...(rule.parts || [])].filter(Boolean).some(allTurnedDown);
 }
