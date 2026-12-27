@@ -30,10 +30,10 @@ const fromText = ({ page, quote }) => `Read from the PDF${page ? `, page ${page}
 // One row of the form and what the PDF says about it. `was` is the answer it replaces,
 // when that was a different one.
 // → { answer, value, from, was: { answer, value } | null }
-export function readRow(row, now) {
+export function readRow(row, now, def) {
   const answer = row.answer === "excluded" ? "no" : "yes";
-  const value = answer === "yes" ? typedValue(row.value) : "";
-  const same = now.answer === answer && (answer === "no" || typedValue(now.value) === value);
+  const value = answer === "yes" ? typedValue(row.value, def) : "";
+  const same = now.answer === answer && (answer === "no" || typedValue(now.value, def) === value);
   return { answer, value, from: fromText(row), was: now.answer && !same ? { answer: now.answer, value: now.value } : null };
 }
 

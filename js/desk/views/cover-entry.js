@@ -44,7 +44,7 @@ function entryRow({ def, note, shown, answer, value, from }) {
   // Puts in what a PDF says, keeping the answer it replaces one press away.
   // → whether it replaced a different one
   function fill(said) {
-    const { answer: a, value: v, from: where, was } = readRow(said, { answer: pick.value, value: amount.value });
+    const { answer: a, value: v, from: where, was } = readRow(said, { answer: pick.value, value: amount.value }, def);
     if (a === "no" && ![...pick.options].some((o) => o.value === "no")) return null;
     set(a, v);
     const before = was && (was.answer === "yes" ? was.value || "Included" : ANSWERS.no);
