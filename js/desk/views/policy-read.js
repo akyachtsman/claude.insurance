@@ -4,8 +4,10 @@
 import { el } from "../../dom.js";
 import { readPolicyPdf } from "../../supabase.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
-import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText } from "../logic/policy-read.js";
+import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
 import { dateOf, section } from "./shell.js";
+
+const dayText = (day) => dateOf(Date.parse(`${day}T12:00`));
 
 const asDataUrl = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -112,7 +114,7 @@ export function factsCard(policy) {
       const onScreen = { effective: "the start date was", renewal: "the renewal date was", premium: "the premium was" };
       for (const key of ["effective", "renewal", "premium", "period"]) {
         if (!said[key] || said[key] === inputs[key].value) continue;
-        if (onScreen[key] && inputs[key].value) was.push(`${onScreen[key]} ${key === "premium" ? inputs[key].value : dateOf(Date.parse(`${inputs[key].value}T12:00`))}`);
+        if (onScreen[key] && inputs[key].value) was.push(`${onScreen[key]} ${key === "premium" ? inputs[key].value : dayText(inputs[key].value)}`);
         inputs[key].value = said[key];
         window.House.message(inputs[key], "");
       }
@@ -122,6 +124,14 @@ export function factsCard(policy) {
         was.length ? `Before: ${was.join(", ")}.` : "",
       ].filter(Boolean).join(" ");
       from.hidden = !from.textContent;
+    },
+    // Asks before a term that has not begun replaces the one in force. → may it be saved
+    async mayReplace(opener) {
+      const next = startsEarly({ effective: inputs.effective.value }, policy);
+      return !next || window.House.confirm({
+        title: "Replace the term in force?", confirm: "Save the new term", opener,
+        body: `This term starts on ${dayText(next)}, and the one on file runs until ${dayText(policy.renewalDate)}. Only one can be on file. If you save now, the client sees this policy as not started until then.`,
+      });
     },
     save() {
       const res = factsToSave(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])), policy);

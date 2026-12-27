@@ -95,6 +95,7 @@ export async function renderCoverEntry(policyId, alive) {
     const first = rows.find((r) => res.errors[r.def.key]);
     if (first) { first.node.closest("details")?.setAttribute("open", ""); first.amount.focus(); return; }
     if (!Object.keys(res.terms).length && !policy.termsCheckedAt && Object.values(dates.facts).every((v) => v === null)) { say("Nothing is recorded yet. Answer at least one row."); return; }
+    if (!(await facts.mayReplace(save)) || !alive()) return;
     const done = window.House.busy(save, "Saving…");
     const saved = await savePolicyRecord(policy, res.terms, dates.facts);
     if (!alive()) return;
