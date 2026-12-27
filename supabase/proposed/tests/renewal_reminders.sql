@@ -1,4 +1,4 @@
--- Checks for proposed/20261228100000_renewal_reminders.sql. Run on a LOCAL copy of the
+-- Checks for migrations/20261227195119_renewal_reminders.sql (applied). Run on a LOCAL copy of the
 -- schema only: it writes rows. Every line of output must start with "ok".
 \t on
 begin;

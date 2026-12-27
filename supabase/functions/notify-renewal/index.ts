@@ -10,8 +10,7 @@
 // is sent (renewal_reminder_clients, claim_renewal_reminders); the service key is used for
 // those two and for the Auth admin API, which holds the email addresses.
 //
-// CONFIRM APPLIED before deploying: the `renewal_reminders` migration. Without it every
-// run answers 500 and sends nothing.
+// It needs migration 20261227195119. Without it every run answers 500 and sends nothing.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.3.1";

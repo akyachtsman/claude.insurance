@@ -1,5 +1,8 @@
--- Renewal reminder emails: who is due one, and the record that one was sent. NOT APPLIED;
--- it needs the owner's approval.
+-- Renewal reminder emails: who is due one, and the record that one was sent. APPLIED
+-- 2026-12-27 as version 20261227195119, with the owner's approval. Read back afterwards:
+-- the three functions' text is the same as this file's, their access lists name postgres
+-- and, for the two in `public`, service_role only, the table has row security on, no
+-- policies and no grants, and no existing row changed.
 --
 -- `renewal_reminders` holds one row for each reminder: this policy, this renewal date, this
 -- many days ahead. The row is written before the email goes out, so no reminder is sent

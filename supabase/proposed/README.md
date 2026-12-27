@@ -114,7 +114,6 @@ same change that applies it.
 | file | why it is waiting |
 |---|---|
 | `20261006_profiles_no_client_insert.sql` | **Its security effect is already LIVE** — the `revoke insert` was applied 2026-10-09 as step 2 of `migrations/20261005120100_profiles_role_not_self_assignable.sql`, and verified as a client session (42501). What is left is its `drop policy` line alone: redundant (the policy is now narrower *and* dormant) and unrunnable through the Supabase MCP, which hangs on any DROP. A one-statement tidy-up for the Dashboard SQL editor, not a gate. |
-| `20261228100000_renewal_reminders.sql` | Owner approval. The record of renewal reminders sent and the two functions `notify-renewal` calls. Until it is applied every run of that function answers 500 and sends nothing. Checks: `tests/renewal_reminders.sql`. |
 
 ## ~~20261005_enhancement_request_stage_guard.sql~~ — APPLIED 2026-10-09
 
