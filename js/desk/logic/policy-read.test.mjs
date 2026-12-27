@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText } from "./policy-read.js";
+import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText, startsEarly } from "./policy-read.js";
 import * as fn from "../../../supabase/functions/policy-read/handler.ts";
 
 const policy = { number: "…6789", carrier: "Example Mutual Insurance Co.", effectiveDate: "2026-01-05", renewalDate: "2027-01-05", premiumAmount: 2100, premiumPeriod: "yr" };
@@ -59,6 +59,17 @@ test("only what changed is saved, and nothing on file is blanked", () => {
   const bare = { ...policy, effectiveDate: null, renewalDate: null, premiumAmount: null, premiumPeriod: null };
   assert.deepEqual(factsToSave({ effective: "", renewal: "", premium: "", period: "mo" }, bare), { ok: true, errors: {}, facts: { effective: null, renewal: null, premium: null, period: null } });
   assert.equal(factsToSave({ ...file, renewal: "2025-01-05" }, { ...policy, renewalDate: "2025-01-05" }).ok, true);
+});
+
+test("a term that has not begun does not quietly replace the one in force", () => {
+  const early = (effective, on = {}) => startsEarly({ effective }, { ...policy, status: "active", effectiveInDays: -356, renewalInDays: 9, ...on }, "2026-12-27");
+  assert.equal(early("2027-01-05"), "2027-01-05");
+  assert.equal(early("2026-12-27"), "", "it starts today");
+  assert.equal(early("2026-01-05"), "", "the term on file, unchanged");
+  assert.equal(early("2027-01-05", { renewalInDays: 0 }), "", "the old term has ended");
+  assert.equal(early("2027-02-05", { effectiveInDays: 9, renewalInDays: 374 }), "", "the term on file has not begun either");
+  assert.equal(early("2027-01-05", { renewalInDays: null }), "", "no term is on file");
+  assert.equal(early("2027-01-05", { status: "cancelled" }), "", "the old term was cancelled");
 });
 
 test("the wrong document is questioned, the right one is not", () => {

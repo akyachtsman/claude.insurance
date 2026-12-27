@@ -8506,7 +8506,7 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   const tables = deskTables();
   Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: {} });
   Object.assign(tables.policies[0], {
-    carrier: 'Example Mutual', number: '…6789', effective_date: '2098-01-05', renewal_date: '2099-01-05', premium_amount: 2100, premium_period: 'yr',
+    carrier: 'Example Mutual', number: '…6789', effective_date: '2020-01-05', renewal_date: '2099-01-05', premium_amount: 2100, premium_period: 'yr',
     coverages: [{ label: 'Dwelling', limit: '$650,000' }], endorsements: [], deductibles: [], terms: {}, terms_checked_at: null,
   });
   const sent = await seedDesk(page, 'k', { tables });
@@ -8575,7 +8575,7 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await expect(row('home.water_backup').getByRole('textbox')).toBeVisible();
   await expect(row('home.liability').getByRole('combobox'), 'a row the PDF is silent on was answered').toHaveValue('');
   await expect(page.getByLabel('Premium', { exact: true })).toHaveValue('2400');
-  await expect(page.locator('.d-editform')).toContainText('The PDF shows $1,200.00 for 6 months. Before: the start date was Jan 5, 2098, the renewal date was Jan 5, 2099, the premium was 2100.');
+  await expect(page.locator('.d-editform')).toContainText('The PDF shows $1,200.00 for 6 months. Before: the start date was Jan 5, 2020, the renewal date was Jan 5, 2099, the premium was 2100.');
   expect(sent, 'reading a PDF saved something').toHaveLength(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
 
@@ -8591,7 +8591,15 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await expect(page.locator('.d-editform')).toContainText('The renewal date must be after the start date.');
   expect(sent).toHaveLength(0);
   await page.getByLabel('Renewal date').fill('2100-01-05');
+  // The term on file is still running, so replacing it with a later one asks first.
   await save.click();
+  const ask = page.getByRole('dialog', { name: 'Replace the term in force?' });
+  await expect(ask).toContainText('This term starts on Jan 5, 2099, and the one on file runs until Jan 5, 2099.');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
+  expect(sent, 'saved without a yes').toHaveLength(0);
+  await save.click();
+  await ask.getByRole('button', { name: 'Save the new term' }).click();
   await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   expect(sent).toEqual([{ fn: 'save_policy_record', body: {
     p_policy: 'p1', p_seen: null, p_effective: '2099-01-05', p_renewal: '2100-01-05', p_premium: 2400, p_period: 'yr',
