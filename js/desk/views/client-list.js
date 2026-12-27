@@ -10,8 +10,8 @@ import { TERRITORY, panelName } from "../logic/territory.js";
 import { deskPage, emptyState, loadFailed, searchField, viewState } from "./shell.js";
 
 const TYPE_TITLE = { auto: "Cars", home: "Homes", business: "Businesses", "commercial-space": "Commercial property", "commercial-auto": "Business vehicles", watercraft: "Boats", valuables: "Valuables", other: "Land" };
-// A business and its premises share row names, so these say which one.
-const WHICH = { business: " (businesses)", "commercial-space": " (commercial property)" };
+// Kinds share row names ("Liability", "Deductible"), so these say which one.
+const WHICH = { business: " (businesses)", "commercial-space": " (commercial property)", "commercial-auto": " (business vehicles)", watercraft: " (boats)", valuables: " (valuables)", other: " (land)" };
 const BAND_TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };
 
 export async function renderClientList(alive) {

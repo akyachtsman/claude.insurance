@@ -422,6 +422,8 @@ test("items a policy names one by one are the valuables it lists", () => {
   assert.deepEqual(rec({ has: true, value: "" }), items);
   assert.deepEqual(rec({ has: true, value: "$60,000" }), [...items, cover("Total scheduled", "$60,000")]);
   assert.deepEqual(rec({ has: false, value: "" }), [cover("Total scheduled", "Not covered")]);
+  const stated = floater({ coverages: [...items, cover("Total scheduled", "$50,000")], terms: { "valuables.scheduled": { has: true, value: "$48,000" } } });
+  assert.deepEqual(withRecorded(stated, DEFS.valuables).coverages, [...items, cover("Total scheduled", "$48,000")], "a corrected total replaces the typed one");
   const check = (entry) => analyzeAsset({ type: "valuables", attrs: {}, held: [], policies: [withRecorded(floater({ terms: { "valuables.scheduled": entry } }), DEFS.valuables)] }, SETTINGS).mustHave[0].basis;
   assert.deepEqual([check({ has: true, value: "$60,000" }), check({ has: false, value: "" })], ["policy", "missing"]);
 });
@@ -456,4 +458,13 @@ test("a recorded amount or deductible reaches \"What if\" wherever the typed one
     }
   }
   assert.ok(covers > 20 && charges > 20, `${covers} covers, ${charges} deductibles`);
+});
+
+test("every deductible a broker records replaces the typed one on the policy", () => {
+  for (const [type, defs] of Object.entries(DEFS)) for (const def of defs.filter((d) => d.value === "deductible")) {
+    for (const label of def.deductibles) {
+      const now = withRecorded(live("Policy", { deductibles: [[label, "$1,000"]], terms: { [def.key]: { has: true, value: "$9,000" } } }), defs);
+      assert.deepEqual(now.deductibles, [[label, "$9,000"]], `${type}: ${def.key}`);
+    }
+  }
 });
