@@ -22,11 +22,11 @@ function entryRow({ def, note, shown, answer, value, from }) {
   const pick = el("select", { class: "input", attrs: { id, "aria-describedby": `${id}-about` } },
     Object.entries(ANSWERS).filter(([k]) => k !== "no" || !def.fact || answer === "no").map(([k, text]) => el("option", { attrs: { value: k }, text })));
   pick.value = answer;
-  const amount = el("input", { class: "input", attrs: { type: "text", autocomplete: "off", maxlength: String(VALUE_MAX), "aria-label": `${def.name}: amount or terms`, placeholder: def.value === "deductible" ? "Deductible" : "Amount, or blank for Included" } });
+  const amount = el("input", { class: "input", attrs: { type: "text", autocomplete: "off", maxlength: String(VALUE_MAX), "aria-label": `${def.name}: amount or terms`, placeholder: def.value === "deductible" ? "Deductible" : def.example || "Amount, or blank for Included" } });
   amount.value = value;
   const sync = () => { amount.hidden = pick.value !== "yes"; };
   pick.addEventListener("change", () => { sync(); window.House.message(amount, ""); if (pick.value === "yes") amount.focus(); });
-  amount.addEventListener("change", () => { amount.value = typedValue(amount.value); });
+  amount.addEventListener("change", () => { amount.value = typedValue(amount.value, def); });
   sync();
   const node = el("li", { class: "d-cover__row", attrs: { "data-key": def.key } }, [
     el("div", {}, [
@@ -53,11 +53,12 @@ export async function renderCoverEntry(policyId, alive) {
   const list = await loadCoverageList(asset, { all: true });
   if (!alive()) return;
   const title = `Record cover: ${policy.line || "Policy"}`;
-  if (!list) return page(title, asset.name, [emptyState({ title: "There is no coverage list for this kind of asset yet.", text: "Cars and homes have one today." })]);
+  if (!list) return page(title, asset.name, [emptyState({ title: "There is no coverage list for this kind of asset yet.", text: "Cars, homes, businesses and commercial property have one today." })]);
   if (list.failed) return page(title, asset.name, [loadFailed(() => renderCoverEntry(policyId, alive))]);
 
   const bands = entryBands(asset, policy, list).map(({ band, rows }) => ({ band, rows: rows.map(entryRow) }));
   const rows = bands.flatMap((b) => b.rows);
+  if (!rows.length) return page(title, asset.name, [emptyState({ title: "There is nothing to record for this policy.", text: `The ${list.state ? `${stateName(list.state)} ` : ""}list has no row for this kind of policy. The client still sees it under Policies.` })]);
   const filled = rows.filter((r) => r.from).length;
 
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Save cover" });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, coverageDetails, homeForm, normal, plainPanel, shownPanel, stateName, withRecorded } from "./coverage-details.js";
+import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, coverageDetails, homeForm, listOf, normal, plainPanel, shownPanel, stateName, withRecorded } from "./coverage-details.js";
 import { analyzeAsset } from "./analysis.js";
 import { reviewAsset } from "./standards.js";
 import { eventsFor, whatIf } from "./what-if.js";
@@ -28,12 +28,12 @@ test("every panel is complete on its own and names only parameters that exist", 
     assert.deepEqual([panel.asset, panel.state], [type, state]);
     const keys = entries(panel).map((e) => e.key);
     assert.equal(new Set(keys).size, keys.length, `${type} ${state} repeats a key`);
-    const known = new Set(DEFS[type].map((d) => d.key));
+    const known = new Set(DEFS[listOf(type)].map((d) => d.key));
     assert.deepEqual(keys.filter((k) => !known.has(k)), []);
   });
   for (const type of LISTED_TYPES) {
     const used = new Set(PANEL_STATES.flatMap((s) => entries(panelOf(type, s)).map((e) => e.key)));
-    assert.deepEqual(DEFS[type].filter((d) => !used.has(d.key) || !d.key.startsWith(`${type}.`) || !d.name || !d.pays), []);
+    assert.deepEqual(DEFS[listOf(type)].filter((d) => !used.has(d.key) || !d.key.startsWith(`${listOf(type)}.`) || !d.name || !d.pays), []);
   }
 });
 
@@ -49,10 +49,11 @@ test("a state's panel never speaks of the other state", () => {
 });
 
 test("no label belongs to two parameters of one policy, except a combined liability limit", () => {
-  for (const type of LISTED_TYPES) {
+  for (const type of Object.keys(DEFS)) {
     for (const field of ["labels", "deductibles"]) {
       const owner = new Map();
-      for (const d of DEFS[type]) {
+      // A separate policy's "Building" deductible is its own, not the package policy's.
+      for (const d of DEFS[type].filter((d) => field === "labels" || type !== "business" || !d.policy)) {
         for (const label of new Set((d[field] || []).map(normal))) {
           assert.ok(label, d.key);
           if (owner.has(label)) assert.deepEqual([owner.get(label), d.key], ["auto.bi", "auto.pd"], label);
@@ -348,4 +349,75 @@ test("a recorded deductible reaches every page", () => {
   const car = rec("Personal auto", [["Comprehensive", "$250"]], { "auto.collision": { has: true, value: "$500" }, "auto.comprehensive": { has: false, value: "" } });
   assert.deepEqual(car.deductibles, [["Collision", "$500"]]);
   assert.deepEqual(car.coverages, [cover("Collision", "Included"), cover("Comprehensive", "Not covered")]);
+});
+
+test("a business reads its package policy, and the policies that follow the company", () => {
+  const bop = live("Business owner's policy (BOP)", { coverages: [cover("General liability", "$1M / $2M"), cover("Business income", "12 months")], endorsements: ["Spoilage"], deductibles: [["Property", "$2,500"]] });
+  const wc = live("Workers' compensation"), van = live("Commercial auto", { coverages: [cover("Liability (CSL)", "$1,000,000")], endorsements: ["Hired & non-owned auto"] });
+  const cafe = { type: "business", name: "Coastal Cafe", meta: "Café / coffee shop", facts: [], attrs: {}, policies: [bop] };
+  const rows = (asset, around = []) => {
+    const got = coverageDetails(asset, { defs: DEFS.business, panel: panelOf(asset.type, "FL"), around: [...asset.policies, ...around] }).bands.flatMap((b) => b.rows);
+    return (key) => { const r = got.find((x) => x.key === `business.${key}`); return r && [r.status, r.value]; };
+  };
+  const at = rows(cafe, [wc, van]);
+  assert.deepEqual(at("liability"), ["carried", "$1M / $2M"]);
+  assert.deepEqual(at("income"), ["carried", "12 months"]);
+  assert.deepEqual(at("deductible"), ["carried", "$2,500 deductible"]);
+  assert.deepEqual(at("workers_comp"), ["carried", "Included"]);
+  assert.deepEqual(at("wc_states"), ["none", ""], "a policy does not prove its own details");
+  assert.deepEqual([at("hired_auto"), at("auto")], [["carried", "Included"], ["carried", "$1,000,000"]]);
+  assert.deepEqual([at("umbrella_retention"), at("professional_retention")], [["none", ""], ["none", ""]], "a package policy's deductible is not theirs");
+  assert.deepEqual([at("spoilage")[0], at("building")[0], at("improvements")[0]], ["carried", "none", "none"]);
+  // The owner's personal car and umbrella are not the company's.
+  const own = rows(cafe, [live("Personal auto", { coverages: [cover("Bodily injury", "$100,000 / $300,000")] }), live("Personal umbrella")]);
+  assert.deepEqual([own("auto"), own("umbrella")], [undefined, ["none", ""]]);
+  // Rows that cannot apply stay out, unless a policy shows them.
+  const shop = rows({ type: "commercial-space", name: "Unit 4 (leased)", meta: "", facts: [], attrs: { employees: 0 }, policies: [live("Commercial property", { coverages: [cover("Building", "$1")] })] });
+  assert.deepEqual([shop("workers_comp"), shop("liquor"), shop("rental_income"), shop("building")], [undefined, undefined, undefined, ["carried", "$1"]]);
+});
+
+test("a recorded business cover is what the rest of the app reads", () => {
+  const rec = (line, over, terms) => withRecorded(live(line, { ...over, terms }), DEFS.business);
+  const yes = (value) => ({ has: true, value }), no = { has: false, value: "" };
+  const bop = rec("Business owner's policy (BOP)", { coverages: [cover("Business personal property", "$180,000")], deductibles: [["Property", "$2,500"]] },
+    { "business.contents": yes("$250,000"), "business.liability": no, "business.deductible": yes("$5,000") });
+  assert.deepEqual(bop.coverages, [cover("Business personal property", "$250,000"), cover("General liability", "Not covered")]);
+  assert.deepEqual(bop.deductibles, [["Property", "$5,000"]]);
+  const check = analyzeAsset({ type: "business", attrs: {}, held: [], policies: [bop] }, SETTINGS);
+  assert.deepEqual(check.mustHave.map((c) => [c.id, c.basis]), [["general-liability", "missing"], ["business-income", "missing"], ["commercial-property", "policy"]]);
+  const none = rec("Workers' compensation", {}, { "business.workers_comp": no });
+  const staffed = analyzeAsset({ type: "business", attrs: { employees: 6 }, held: [], policies: [none] }, SETTINGS);
+  assert.notEqual([...staffed.mustHave, ...staffed.recommended].find((c) => c.id === "workers-comp").status, "in-place");
+  assert.deepEqual(rec("Workers' compensation", {}, { "business.workers_comp": yes("As the law requires"), "business.wc_states": yes("FL") }).coverages, [cover("Workers' compensation", "As the law requires")]);
+});
+
+test("a recorded amount or deductible reaches \"What if\" wherever the typed one did", () => {
+  const LINES = { home: ["Homeowners (HO-3)", "Flood (NFIP)", "Windstorm", "Earthquake"], auto: ["Personal auto"],
+    business: ["Business owner's policy (BOP)", "Commercial property", "General liability", "Cyber liability", "Workers' compensation"] };
+  let covers = 0, charges = 0;
+  for (const [type, lines] of Object.entries(LINES)) for (const line of lines) for (const event of eventsFor({ type })) {
+    const run = (policy, loss) => { const asset = { type, attrs: {}, held: [], policies: [policy] }; return whatIf({ asset, entity: { assets: [asset] }, event, loss }); };
+    for (const def of DEFS[type]) {
+      for (const label of new Set([...(def.labels || []), ...(def.policyLabels || [])])) {
+        // A part of the cover, or slander and false arrest, is not the limit for the event.
+        if (def.value === "deductible" || def.detail || def.key === "home.personal_injury") break;
+        const typed = live(line, { coverages: [cover(label, "$100,000")] });
+        // A label two covers share goes on speaking for the other one.
+        if (run(typed, 200000).pays !== 100000 || DEFS[type].filter((d) => [...(d.labels || []), ...(d.policyLabels || [])].map(normal).includes(normal(label))).length > 1) continue;
+        const now = withRecorded({ ...typed, terms: { [def.key]: { has: true, value: "$200,000" } } }, DEFS[type]);
+        if (now.coverages.some((c) => c.limit === "$100,000")) continue;
+        covers += 1;
+        assert.equal(run(now, 200000).pays, 200000, `${line}, ${event.id}: ${label} became ${JSON.stringify(now.coverages)}`);
+      }
+      for (const label of def.deductibles || []) {
+        const base = live(line, { coverages: DEFS[type].flatMap((d) => (d.labels || []).slice(0, 1)).map((l) => cover(l, "$900,000")), deductibles: [[label, "$1,000"]] });
+        const was = run(base, 50000).deductible;
+        if (!was || was.amount !== 1000 || def.value !== "deductible") continue;
+        charges += 1;
+        const now = withRecorded({ ...base, terms: { [def.key]: { has: true, value: "$10,000" } } }, DEFS[type]);
+        assert.equal(run(now, 50000).deductible.amount, 10000, `${line}, ${event.id}: ${label} deductible`);
+      }
+    }
+  }
+  assert.ok(covers > 20 && charges > 20, `${covers} covers, ${charges} deductibles`);
 });

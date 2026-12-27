@@ -995,12 +995,16 @@ test("a separate policy is told apart as the browser does", async () => {
     const kind = separateKinds({ line, carrier }, "home").find((k) => ["flood", "earthquake", "windstorm", "umbrella"].includes(k)) ?? "";
     assert.equal(separateKind(line, carrier), kind, `${line} / ${carrier}`);
   }
+  const { businessKind } = await import("../../../js/keep/logic/coverage-details.js");
+  for (const line of [...lines, "Business owner's policy (BOP)", "Commercial property", "General liability", "Workers' compensation", "Excess liability", "Cyber liability", "Data breach", "EPLI", "Employment practices liability", "Directors & officers", "D&O", "Management liability", "E&O", "Medical malpractice", "Liquor liability", "Commercial crime", "Pollution liability", "Builder's risk", "Commercial auto", "Motor truck cargo", "Inland marine", "Equipment breakdown", "Contractors equipment"]) {
+    assert.equal(separateKind(line, null, "business"), businessKind(line), line);
+  }
 });
 
 test("a typed limit is replaced here where the browser replaces it", async () => {
   const { withRecorded } = await import("../../../js/keep/logic/coverage-details.js");
   const lists = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"));
-  const LINES = { home: ["Homeowners (HO-3)", "Flood (NFIP)", "Wind & Hail", "Earthquake", "Umbrella"], auto: ["Personal auto"] };
+  const LINES = { home: ["Homeowners (HO-3)", "Flood (NFIP)", "Wind & Hail", "Earthquake", "Umbrella"], auto: ["Personal auto"], business: ["Business owner's policy (BOP)", "Commercial property", "Flood (NFIP)", "Workers' compensation", "Cyber liability", "Commercial umbrella", "Professional liability", "Commercial auto", "Commercial crime", "Liquor liability"] };
   for (const [type, lines] of Object.entries(LINES)) for (const line of lines) for (const d of lists[type]) {
     for (const label of [...(d.labels ?? []), ...(d.policyLabels ?? []), ...(d.sharedLabels ?? [])]) {
       for (const answer of [{ has: true, value: "$777" }, { has: true, value: "" }, { has: false, value: "" }]) {

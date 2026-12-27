@@ -1,19 +1,22 @@
 // desk/views/client-list.js — the brokerage's checklist of the coverage rows clients
 // see (#/desk/client-list): one for every client, with a panel for each state.
 import { el } from "../../dom.js";
+import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
 import { loadChecklists, saveChecklist } from "../../supabase.js";
-import { BANDS, LISTED_TYPES, isShown, startsShown } from "../../keep/logic/coverage-details.js";
+import { BANDS, LISTED_TYPES, isShown, listOf, startsShown, tickKey } from "../../keep/logic/coverage-details.js";
 import { changes, panelCount, withChoice } from "../logic/client-list.js";
 import { TERRITORY, panelName } from "../logic/territory.js";
-import { deskPage, emptyState, loadFailed, searchField, section, viewState } from "./shell.js";
+import { deskPage, emptyState, loadFailed, searchField, viewState } from "./shell.js";
 
-const TYPE_TITLE = { auto: "Cars", home: "Homes" };
+const TYPE_TITLE = { auto: "Cars", home: "Homes", business: "Businesses", "commercial-space": "Commercial property" };
+// A business and its premises share row names, so these say which one.
+const WHICH = { business: " (businesses)", "commercial-space": " (commercial property)" };
 const BAND_TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };
 
 export async function renderClientList(alive) {
   const head = { active: "settings", title: "What clients see", back: { href: "#/desk/settings", label: "Settings" },
-    sub: "Ticked rows appear on every client's car or home page. There is no list for a single client." };
+    sub: "Ticked rows appear on every client's page for that kind of asset. There is no list for a single client." };
   let defs, lists;
   const panels = {};
   try {
@@ -22,14 +25,14 @@ export async function renderClientList(alive) {
   } catch (err) { console.warn("client list failed to load —", err.message); lists = { ok: false }; }
   if (!alive()) return;
   if (!lists.ok) { deskPage(head, [loadFailed(() => renderClientList(alive))]); return; }
-  const byKey = new Map(LISTED_TYPES.flatMap((t) => defs[t]).map((d) => [d.key, d]));
+  const byKey = new Map(LISTED_TYPES.flatMap((t) => defs[listOf(t)]).map((d) => [d.key, d]));
   // What is on file and what is ticked now, kept while the broker moves between states.
   const states = Object.fromEntries(TERRITORY.map(({ code }) => [code, { ...lists.of(code), draft: lists.of(code).choices }]));
   deskPage({ ...head, states: (code) => statePanel({ code, panels: panels[code], byKey, st: states[code], alive }) }, []);
 }
 
 function statePanel({ code, panels, byKey, st, alive }) {
-  const search = viewState("client-list", { query: "" });
+  const search = viewState("client-list", { query: "", open: LISTED_TYPES.slice(0, 1) });
   const host = el("div", { class: "d-panel" });
   const pending = el("p", { class: "card-sub", attrs: { role: "status" } });
   const save = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: `Save the ${panelName(code)} list` });
@@ -44,26 +47,26 @@ function statePanel({ code, panels, byKey, st, alive }) {
     redraw.forEach((fn) => fn());
   };
 
-  function rowNode(band, e) {
-    const def = byKey.get(e.key);
-    const box = el("input", { class: "checkbox", attrs: { type: "checkbox", id: `list-${e.key}` } });
-    box.addEventListener("change", () => change([{ band, key: e.key }], box.checked));
-    redraw.push(() => { box.checked = isShown(band, e.key, st.draft); });
-    return el("li", { attrs: { "data-key": e.key } }, [box, el("label", { attrs: { for: `list-${e.key}` } }, [
-      el("b", { text: def.name }), el("code", { text: e.key }), el("span", { class: "card-sub", text: def.pays }),
+  function rowNode(panel, band, e) {
+    const def = byKey.get(e.key), key = tickKey(panel.asset, e.key);
+    const box = el("input", { class: "checkbox", attrs: { type: "checkbox", id: `list-${key}` } });
+    box.addEventListener("change", () => change([{ band, key }], box.checked));
+    redraw.push(() => { box.checked = isShown(band, key, st.draft); });
+    return el("li", { attrs: { "data-key": key } }, [box, el("label", { attrs: { for: `list-${key}` } }, [
+      el("b", { text: def.name }), el("code", { text: key }), el("span", { class: "card-sub", text: def.pays }),
     ])]);
   }
   function bandNode(panel, band, query) {
-    const entries = panel[band].filter((e) => !query || `${byKey.get(e.key).name} ${e.key}`.toLowerCase().includes(query));
+    const entries = panel[band].filter((e) => !query || `${byKey.get(e.key).name} ${tickKey(panel.asset, e.key)}`.toLowerCase().includes(query));
     if (!entries.length) return null;
-    const rows = entries.map((e) => ({ band, key: e.key }));
+    const rows = entries.map((e) => ({ band, key: tickKey(panel.asset, e.key) }));
     const all = (on, text) => el("button", { class: "btn", attrs: { type: "button", "aria-label": `${text}: ${TYPE_TITLE[panel.asset]}, ${BAND_TITLE[band]}` }, on: { click: () => change(rows, on) }, text });
     return el("div", { attrs: { "data-band": band } }, [
       el("div", { class: "d-ticks__head" }, [
         el("div", {}, [el("h3", { text: BAND_TITLE[band] }), el("p", { class: "card-sub", text: startsShown(band) ? "Starts ticked" : "Starts unticked" })]),
         all(true, "Tick all"), all(false, "Untick all"),
       ]),
-      el("ul", { class: "d-ticks" }, entries.map((e) => rowNode(band, e))),
+      el("ul", { class: "d-ticks" }, entries.map((e) => rowNode(panel, band, e))),
     ]);
   }
   function draw() {
@@ -71,9 +74,17 @@ function statePanel({ code, panels, byKey, st, alive }) {
     const query = search.query.trim().toLowerCase();
     const found = panels.map((panel) => ({ panel, bands: BANDS.map((b) => bandNode(panel, b, query)).filter(Boolean) })).filter((x) => x.bands.length);
     host.replaceChildren(...(found.length ? found.map(({ panel, bands }) => {
-      const count = el("p", { class: "card-sub" });
+      const count = el("span", { class: "card-sub" });
       redraw.push(() => { const n = panelCount(panel, st.draft); count.textContent = `${n.shown} of ${n.total} shown to clients`; });
-      return section(TYPE_TITLE[panel.asset], [count, ...bands]);
+      // One kind of asset at a time: a state's whole list is over two hundred rows.
+      const open = Boolean(query) || search.open.includes(panel.asset);
+      const node = el("details", { class: "card d-section d-cover", attrs: { "data-asset": panel.asset, ...(open ? { open: "open" } : {}) } }, [
+        el("summary", {}, [el("h2", { text: TYPE_TITLE[panel.asset] }), count, icon("chevron-down", { size: 20 })]), ...bands,
+      ]);
+      node.addEventListener("toggle", () => {
+        if (!search.query.trim()) search.open = LISTED_TYPES.filter((t) => (t === panel.asset ? node.open : search.open.includes(t)));
+      });
+      return node;
     }) : [emptyState({ title: "No rows match.", text: "Try part of a name or a key." })]));
     redraw.push(() => {
       const { hides, shows } = changes(panels, st.choices, st.draft);
@@ -88,10 +99,11 @@ function statePanel({ code, panels, byKey, st, alive }) {
   reset.addEventListener("click", () => { st.draft = {}; say(""); redraw.forEach((fn) => fn()); });
   save.addEventListener("click", async () => {
     const { hides, shows } = changes(panels, st.choices, st.draft);
-    const names = (list) => list.map((x) => byKey.get(x.key).name).join(", ");
+    const name = (x) => `${byKey.get(x.key).name}${WHICH[x.asset] || ""}`;
+    const names = (list) => list.map(name).join(", ");
     const body = [
       hides.length ? `Clients stop seeing: ${names(hides)}.` : "", shows.length ? `Clients start seeing: ${names(shows)}.` : "",
-      ...hides.filter((h) => h.ask).map((h) => `Think twice about ${byKey.get(h.key).name}. ${h.ask}`),
+      ...hides.filter((h) => h.ask).map((h) => `Think twice about ${name(h)}. ${h.ask}`),
     ].filter(Boolean);
     const ok = await window.House.confirm({ title: `Change the ${panelName(code)} list for every client?`, body: body.join(" "), confirm: "Save the list", opener: save });
     if (!ok || !alive()) return;

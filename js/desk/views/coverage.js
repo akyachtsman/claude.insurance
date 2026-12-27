@@ -156,7 +156,7 @@ export async function renderAssetFile(id, alive) {
 
 const recordedText = ({ terms, termsCheckedAt }) => (termsCheckedAt
   ? `${Object.keys(terms).length} recorded, checked ${dateOf(Date.parse(termsCheckedAt))}` : "Record cover");
-// What the client's own page says for a car or home.
+// What the client's own page says for a kind of asset that has a list.
 function listText(asset, entity, list) {
   if (!list || list.failed) return "";
   const { counts: c } = coverageDetails(asset, { ...list, around: entityPolicies(entity) });
