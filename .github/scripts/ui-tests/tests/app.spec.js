@@ -7340,6 +7340,45 @@ test('S78: each step and each broker message asks for an email to the client, an
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+test('S79: renewal reminder choices show only what was saved', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), profiles: [{ id: u.uid, full_name: u.name, role: 'client', reminder_email: true, reminder_schedule: [60, 30, 14, 7, 1] }] };
+  await routeTables(page, tables);
+  const saved = () => { const { reminder_email, reminder_schedule } = tables.profiles[0]; return [reminder_email, reminder_schedule]; };
+  await page.goto('./#/keep/account');
+  const sw = page.getByRole('switch', { name: 'Email reminders' });
+  const group = page.locator('.k-grp', { has: sw });
+  const day = (name) => group.getByRole('button', { name, exact: true });
+
+  await expect(sw).toBeChecked();
+  await day('60 days').click();
+  await expect(day('60 days')).toHaveAttribute('aria-pressed', 'false');
+  expect(saved()).toEqual([true, [30, 14, 7, 1]]);
+  await sw.click();
+  await expect(sw).not.toBeChecked();
+  expect(saved()).toEqual([false, [30, 14, 7, 1]]);
+  await expect(day('30 days')).toBeDisabled();
+  await page.reload();
+  await expect(sw).not.toBeChecked();
+
+  await sw.click();
+  for (const d of ['30 days', '14 days', '7 days', '1 day']) await day(d).click();
+  await expect(group.getByRole('status')).toHaveText('Choose at least one day, or no reminders are sent.');
+  expect(saved()).toEqual([true, []]);
+
+  // The server refuses: the page keeps the choice that is on file.
+  await page.route(/\/rest\/v1\/profiles/, (route) => (route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  await sw.click();
+  await expect(group.getByRole('status')).toHaveText("This wasn't saved. Please try again.");
+  await expect(sw).toBeChecked();
+  expect(saved()).toEqual([true, []]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 test('S44: the underwriter list says who is in network, and the finder ranks them for an asset', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];

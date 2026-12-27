@@ -66,6 +66,7 @@ on:
     paths:
       - "supabase/functions/help-ask/**"
       - "supabase/functions/notify-enhancement/**"
+      - "supabase/functions/notify-renewal/**"
       - ".github/workflows/functions-deploy.yml"
       # ⚠️ config.toml IS A DEPLOY INPUT, not documentation. The CLI reads it for
       # per-function settings (verify_jwt, import maps, entrypoints), so a
@@ -138,6 +139,11 @@ jobs:
             probe: '{"question":"ping"}'
           - fn: notify-enhancement
             probe: '{"requestId":"00000000-0000-0000-0000-000000000000","event":"requested"}'
+          # Started by renewal-reminders.yml with a GitHub token, so the gateway lets
+          # everything through (config.toml) and the function's own 401 is the right one.
+          - fn: notify-renewal
+            probe: '{}'
+            refused_by: function
     concurrency:
       group: functions-deploy-${{ matrix.fn }}
       cancel-in-progress: false
@@ -307,6 +313,7 @@ jobs:
         env:
           FN: https://bdsegmjcgfmgzuxwiplj.supabase.co/functions/v1/${{ matrix.fn }}
           PROBE: ${{ matrix.probe }}
+          REFUSED_BY: ${{ matrix.refused_by }}
         run: |
           set -u
 
@@ -352,6 +359,15 @@ jobs:
             404) echo "::error::404 — the function is not deployed at that slug."; exit 1 ;;
             *)   echo "::error::Unexpected $code. Expected 401 from the verify_jwt gateway."; exit 1 ;;
           esac
+          if [ "$REFUSED_BY" = function ]; then
+            printf '%s' "$body" | grep -q '"error"[[:space:]]*:[[:space:]]*"unauthorized"' || {
+              echo "::error::That 401 came from the gateway, which will refuse the daily job too."
+              echo "::error::config.toml must pin verify_jwt = false for ${{ matrix.fn }}."
+              exit 1
+            }
+            echo "OK: the worker boots, and refuses a caller with no token itself."
+            exit 0
+          fi
           if printf '%s' "$body" | grep -q '"error"[[:space:]]*:[[:space:]]*"unauthorized"'; then
             echo "::error::That 401 came from handler.ts, not from the gateway — so"
             echo "::error::verify_jwt is OFF and unauthenticated requests are reaching the"

@@ -68,7 +68,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 ## Privileges and RLS
 - **`service_role` holds no table privileges here** (only REFERENCES/TRIGGER/TRUNCATE); `BYPASSRLS` skips policies, not privileges. It works only where a
   migration grants it explicitly: `help_queries` (select, insert, delete), `help_settings`
-  (select), `enhancement_notifications` (select, insert), and EXECUTE on `claim_notification`.
+  (select), `enhancement_notifications` (select, insert), and EXECUTE on `claim_notification`,
+  `renewal_reminder_clients` and `claim_renewal_reminders`.
   Edge Functions read client tables as the caller (publishable key + their JWT). A new server-only
   table needs its own explicit grant **and** a line in `handler.ts`'s doc comment.
 - **Permissive policies OR their `using` and their `with check` independently.** For an UPDATE one
@@ -92,6 +93,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   policies `hs_broker_select`/`hs_broker_update`; `service_role` SELECT; `anon` nothing; nobody
   holds INSERT or DELETE; `updated_at`/`updated_by` stamped by an INVOKER trigger.
 - `enhancement_notifications`: `anon`/`authenticated` hold nothing, RLS on with zero policies.
+- `renewal_reminders`: nobody holds anything, `service_role` included; only its definer function writes.
 - `stamp_requested_notified` / `stamp_approved_notified` (SECURITY DEFINER) remain but EXECUTE is
   revoked from `authenticated`; their stamp columns are vestigial. If the 0029 advisor warning on
   `stamp_requested_notified` reappears, it is expected; do not "fix" it (the migration says why).
@@ -126,8 +128,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   this audit; never write a function in an exposed schema that reads `net.*`. The 2026-10-29
   revoke was applied through the Supabase connector on the owner's authorization for that
   migration, not the SQL Editor `data.md` → *MCP Configuration* names. The advisor's only
-  remaining notes are INFO `rls_enabled_no_policy` on `enhancement_notifications` and
-  `help_queries`, server-only by design.
+  remaining notes are INFO `rls_enabled_no_policy` on `enhancement_notifications`,
+  `help_queries` and `renewal_reminders`, server-only by design.
 
 ## Project settings the repo cannot check
 These are dashboard configuration, invisible to migrations, `pg_policies`, source scans and CI.

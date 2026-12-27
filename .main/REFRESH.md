@@ -31,7 +31,7 @@ For `cmd refresh repo` (only on the user's own ask: claude.directives `.main/COM
 | S9 keeps its own auth assertions | It asserts the form was prefilled and reads the password back before overwriting; the generic verifier fills destructively. |
 | `qa.yml`'s `unit-tests` job | No upstream equivalent: a deterministic blocking gate needing no browser or backend (#202). |
 | S31, S32, S34 fail on an unfinished fit check (`{ timeout: 10_000 }`) | Stricter than upstream's DISMISS, which records a budget note: an unfinished fit check has not shown the list fits. |
-| `cron-notify.yml` absent | No workflow here has a `schedule:` trigger. Install it with the first scheduled workflow, or record it as deliberate. |
+| `cron-notify.yml` absent | Deliberate. The one scheduled job, `renewal-reminders.yml`, only starts an Edge Function. The kit sends email from the runner, which would put the mailbox password and a database key in GitHub. |
 
 ## `refresh_kept` records
 - `.github/scripts/check-contrast.js`: the two pairs above.
