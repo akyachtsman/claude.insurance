@@ -30,9 +30,11 @@ import { renderUnderwriters, renderUnderwriter, renderFinder } from "./desk/view
 import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
 import { renderSettings } from "./desk/views/settings.js";
+import { renderCoverEntry } from "./desk/views/cover-entry.js";
+import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
-import { getSession, ensureData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded } from "./supabase.js";
+import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
@@ -180,6 +182,8 @@ async function dispatchKeep(rest, params, gen) {
   if (gen !== dispatchGen) return;
   if (factorId) return renderKeepSecondStep(factorId, route);
   await ensureData(session.user);
+  // A broker records cover and terms from their own desk, so an open tab reads again.
+  await refreshData();
   // The last gate before a signed-in view mounts. See the note on `dispatchGen`:
   // without this the page below renders under whatever session arrives next,
   // including none.
@@ -244,7 +248,8 @@ async function dispatchKeep(rest, params, gen) {
 // The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,
 // /request/:id (one request and its messages), /underwriters, /underwriter/:id,
 // /underwriter/new, /underwriter/:id/edit, /finder, /clients, /client/:id,
-// /outreach (with /draft, /write, /messages, /standard, /updates), /settings. Same guard
+// /outreach (with /draft, /write, /messages, /standard, /updates), /settings, /cover/:policyId
+// (record what a policy covers), /client-list (the rows clients see). Same guard
 // as the Keep, then the role: a client goes to the Keep,
 // and a route this role does not have goes to where the role starts. This picks
 // screens; the row policies decide what any of them can read.
@@ -283,6 +288,8 @@ async function dispatchDesk(rest, params, gen) {
     case "client": return renderClient(id, alive);
     case "outreach": return renderOutreach(id, params, alive);
     case "settings": return renderSettings();
+    case "cover": return renderCoverEntry(id, alive);
+    case "client-list": return renderClientList(alive);
   }
 }
 

@@ -6,6 +6,8 @@ import { el } from "../../dom.js";
 import { fetchRules, getEntities, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
+import { LISTED_TYPES, coverageDetails } from "../../keep/logic/coverage-details.js";
+import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { answerRows } from "../../keep/logic/underwriting.js";
 import { isPending } from "../../keep/logic/requests.js";
 import { formatPremium, policyKind, statusText } from "../../keep/logic/policies.js";
@@ -13,7 +15,7 @@ import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
 import { requestCard } from "./pipeline.js";
-import { dataTable, dayText, deskPage, emptyState, facts, loadFailed, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
+import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 // One read of everything the three pages share.
 async function loadDesk() {
@@ -112,6 +114,8 @@ export async function renderAssetFile(id, alive) {
     return;
   }
   const { asset, entity, client } = row;
+  const list = await loadCoverageList(asset);
+  if (!alive() || turn !== drawingAsset) return;
   const { mustHave, recommended } = analyzeAsset(asset, d.settings, entityPolicies(entity));
   const STATE = { "in-place": ["In place", "pill-success"], gap: ["Missing", "pill-danger"], suggested: ["Worth adding", "pill-info"] };
   const covers = [...mustHave, ...recommended];
@@ -140,13 +144,23 @@ export async function renderAssetFile(id, alive) {
       { label: "Status", cell: (p) => policyPill(p) },
       { label: "Renews", sort: (p) => p.renewalInDays, cell: (p) => (["ok", "warn"].includes(policyKind(p)) ? renewText : dayText)(p.renewalInDays) || "No date" },
       { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
-    ], asset.policies, "Policies") : el("p", { text: "No policies on file." })),
+      ...(role === "broker" && LISTED_TYPES.includes(asset.type) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
+    ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
     el("section", { class: "d-under" }, [
       el("h2", { class: "d-h2", text: "Underwriting" }),
       mine.length ? el("div", { class: "grid d-two" }, mine.map((r) => requestCard(r, { role, clientName: client && client.name, showStage: true, onMoved: () => renderAssetFile(id, alive) })))
         : el("p", { text: "No underwriting work for this asset." }),
     ]),
   ]);
+}
+
+const recordedText = ({ terms, termsCheckedAt }) => (termsCheckedAt
+  ? `${Object.keys(terms).length} recorded, checked ${dateOf(Date.parse(termsCheckedAt))}` : "Record cover");
+// What the client's own page says for a car or home.
+function listText(asset, entity, list) {
+  if (!list || list.failed) return "";
+  const { counts: c } = coverageDetails(asset, { ...list, around: entityPolicies(entity) });
+  return `The client's coverage list shows ${c.carried} of ${c.total} covers carried and ${c.none} not on file.`;
 }
 
 const POLICY_PILL = { ok: ["In force", "pill-success"], warn: ["Renews soon", "pill-warning"], exp: ["Expired", "pill-expired"], pending: ["Not started", ""], nostatus: ["Status not on file", ""] };

@@ -1,4 +1,4 @@
--- Checks for 20261227110000_step_emails.sql. Run on a LOCAL copy of the schema only: it
+-- Checks for migrations/20261227003809_step_emails.sql (applied). Run on a LOCAL copy of the schema only: it
 -- writes rows. Every line of output must start with "ok".
 \t on
 begin;

@@ -1,6 +1,7 @@
--- An email for the client at each step of a request. WRITTEN, NOT APPLIED.
--- BLOCKS THE notify-enhancement DEPLOY that sends these emails: until it is applied,
--- the function finds no claim for the new events and sends nothing for them.
+-- An email for the client at each step of a request. APPLIED 2026-12-27 (UTC) as version
+-- 20261227003809, with the owner's approval. Read back afterwards: the function's text is
+-- the same as this file's, its access list names postgres and service_role only, and no
+-- row changed.
 --
 -- `claim_notification` stays the one gate before an email, and now knows more events:
 --   a stage    `broker_review`, `underwriting`, `declined`, beside `requested` and
@@ -10,8 +11,8 @@
 --              `message:<its id>`. One email for each message at most. Two messages sent
 --              together can share one email, which always goes out after both.
 --
--- The caller, `requested` and `approved` are unchanged, so the function that is live
--- today keeps working after this is applied. EXECUTE stays with `service_role` only.
+-- `requested` and `approved` are unchanged, so the Edge Function from before this
+-- keeps working with it. EXECUTE stays with `service_role` only.
 
 alter table public.enhancement_notifications drop constraint enhancement_notifications_event_check;
 alter table public.enhancement_notifications add constraint enhancement_notifications_event_check

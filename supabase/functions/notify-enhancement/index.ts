@@ -111,7 +111,7 @@
 //          "function does not exist", the handler answers `claim_failed`, nothing
 //          is sent. FAIL-CLOSED — a dead endpoint, not a wrong email.
 //          ✅ APPLIED 2026-10-14, with the catalog read back and every probe run.
-//        *_step_emails — teaches claim_notification the steps and "message".
+//        20261227003809 — teaches claim_notification the steps and "message".
 //          Skipped: those events answer `already_notified` and send nothing.
 //          It revokes on no table, so the derived line below cannot name it.
 //          ⚠️ IT WAS NOT ON THE MACHINE-CHECKED LINE BELOW UNTIL THAT DAY, AND
