@@ -15,7 +15,7 @@ One line each: what is wrong, where, what decides it.
 
 ## Unverified
 - **No live broker or underwriter scenario:** S9 signs in as the client; S41–S44, S49 and S54 drive the staff screens over faked sessions, so the live row policies and request lifecycle are exercised by nobody. Decides: a live scenario with a staff login.
-- **Enhancement emails:** no enhancement email is proven sent. Decides: owner sets `SMTP_USER`, `SMTP_PASS` and `BROKER_EMAIL` (Supabase, Edge Functions → Secrets) and submits one test request.
+- **Request emails:** the broker email arrived on 2026-12-25, in spam. No email to a client is proven to arrive, because the demo client has no real mailbox. Decides: one request from a client with a real address, and a sender on the owner's own domain.
 - **`function_logs` channel:** no handler `console.error` has been observed there. Decides: the first billed non-answer (query in [EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)); fallback is a column on `help_queries` (migration, owner).
 - **Publishable-key path through the `help-ask` gateway** has never been exercised live (egress blocked; the smoke probe sends no `apikey`).
 - **`max_tokens: 8192` vs the 60s timeout** is reasoned, not measured. Decides: `where: "provider"` timeouts in the logs; fix is streaming.

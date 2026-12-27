@@ -2,20 +2,20 @@
 // one thing this person can do to it next. The broker gathers and sends; the
 // underwriter decides.
 import { el } from "../../dom.js";
-import { advanceRequest, approveEnhancement, authEpoch, findAsset, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
+import { advanceRequest, authEpoch, findAsset, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
 import { DECIDED, ageText, kindName, pipelineColumns, stageActions, stageTitle } from "../logic/pipeline.js";
 import { deskPage, emptyState, loadFailed, pill } from "./shell.js";
 
 const CONFIRM = {
-  declined: { title: "Decline this request?", body: "The client will see it as declined. The desk cannot reopen it.", confirm: "Decline", kind: "danger" },
-  approved: { title: "Approve this request?", body: "The client will see it as approved and gets an email if email is set up.", confirm: "Approve", kind: "primary" },
+  declined: { title: "Decline this request?", body: "The client gets an email and will see it as declined. The desk cannot reopen it.", confirm: "Decline", kind: "danger" },
+  approved: { title: "Approve this request?", body: "The client gets an email and will see it as approved.", confirm: "Approve", kind: "primary" },
 };
-// The same two steps on a claim or proof of insurance. Neither sends an email.
+// The same two steps on a claim or proof of insurance.
 const CONFIRM_KIND = {
-  claim: { approved: { title: "Mark this claim settled?", body: "The client will see it as settled. The desk cannot reopen it.", confirm: "Mark settled", kind: "primary" } },
-  certificate: { approved: { title: "Mark this ready?", body: "Send the file in the messages first. The desk cannot reopen it.", confirm: "Mark ready", kind: "primary" } },
+  claim: { approved: { title: "Mark this claim settled?", body: "The client gets an email and will see it as settled. The desk cannot reopen it.", confirm: "Mark settled", kind: "primary" } },
+  certificate: { approved: { title: "Mark this ready?", body: "Send the file in the messages first: the client's email says it is there. The desk cannot reopen it.", confirm: "Mark ready", kind: "primary" } },
 };
-const CLOSE = { title: "Close this request?", body: "The client will see it as closed. The desk cannot reopen it.", confirm: "Close it", kind: "danger" };
+const CLOSE = { title: "Close this request?", body: "The client gets an email and will see it as closed. The desk cannot reopen it.", confirm: "Close it", kind: "danger" };
 const confirmFor = (to, kind) => {
   const own = CONFIRM_KIND[kind];
   return own ? (to === "declined" ? CLOSE : own[to]) : CONFIRM[to];
@@ -46,7 +46,7 @@ export function requestCard(r, { role, clientName, onMoved, showStage = false, o
       // Asked by one login, never done as another.
       if (authEpoch() !== login) return;
       const done = window.House.busy(btn, "Saving…");
-      const res = await (to === "approved" && r.kind === "change" ? approveEnhancement(r.id, r.status) : advanceRequest(r.id, to, r.status));
+      const res = await advanceRequest(r.id, to, r.status);
       if (res.stale) {
         window.House.toast("Someone else has already moved this request. Showing where it is now.");
         onMoved();

@@ -1,7 +1,8 @@
-// notify-enhancement — emails the broker AND the client at both steps of a
-// policy-enhancement request:
-//   event "requested" — a client submits a request (caller must own the row)
-//   event "approved"  — the underwriter gives final approval
+// notify-enhancement — the emails about a client's request:
+//   event "requested" — a client submits it: broker and client (caller must own the row)
+//   event "approved"  — the underwriter approves a change to cover: broker and client
+//   any other step, and "message" (staff wrote on it): the client only, asked for by
+//   the broker or underwriter who did it. Words and the event list: emails.ts
 //
 // ⚠️ REWRITTEN 2026-10-13. EVERY TABLE ACCESS NOW GOES THROUGH THE CALLER'S OWN
 // CLIENT (anon key + their JWT), SO RLS SCOPES IT. The previous version built a
@@ -26,9 +27,9 @@
 // decision feature 003 made for help-ask, for the same reason.
 //
 // WHAT STILL USES THE SERVICE KEY, AND WHY IT IS NOT A TABLE READ. One thing:
-// `auth.admin.getUserById` on the "approved" path, to get the CLIENT's email
-// address so they can be told their own request was approved. The caller there
-// is the underwriter, who cannot read another user's auth record, and `profiles`
+// `auth.admin.getUserById` when STAFF are the caller, to get the CLIENT's email
+// address so they can be told about their own request. The caller there is the
+// broker or underwriter, who cannot read another user's auth record, and `profiles`
 // carries no email column (checked: id, full_name, role, created_at,
 // reminder_email, reminder_schedule). That is the GoTrue admin API, authorised
 // by the service-role JWT and unaffected by Postgres table grants — which is
@@ -37,10 +38,9 @@
 //
 // ⚠️ THE SERVICE-ROLE *CALLER* PATH IS GONE. The old code accepted the
 // service-role key in the Authorization header as an alternative to a signed-in
-// underwriter. Nothing uses it — the only two callers are
-// js/keep/views/policies-view.js ("requested", as the client) and
-// approveEnhancement() in js/supabase.js ("approved", as the underwriter), both
-// browser-side with the user's JWT. And it could not have worked anyway, for the
+// underwriter. Nothing uses it — the callers are the Keep's request forms
+// ("requested", as the client) and advanceRequest() and sendMessage() in
+// js/supabase.js (every other event, as staff), all browser-side with the user's JWT. And it could not have worked anyway, for the
 // privilege reason above. Removing it is what lets this function deploy with
 // verify_jwt ON; see supabase/config.toml.
 //
@@ -111,6 +111,9 @@
 //          "function does not exist", the handler answers `claim_failed`, nothing
 //          is sent. FAIL-CLOSED — a dead endpoint, not a wrong email.
 //          ✅ APPLIED 2026-10-14, with the catalog read back and every probe run.
+//        20261227003809 — teaches claim_notification the steps and "message".
+//          Skipped: those events answer `already_notified` and send nothing.
+//          It revokes on no table, so the derived line below cannot name it.
 //          ⚠️ IT WAS NOT ON THE MACHINE-CHECKED LINE BELOW UNTIL THAT DAY, AND
 //          NOT BECAUSE ANYONE FORGOT. The derivation in `privilege.test.mjs`
 //          took the tables this file names in `.from(...)`; this handler reaches
@@ -347,6 +350,7 @@ import nodemailer from "npm:nodemailer@10.6.7";
 // functions-deploy.yml watches that directory, so a change to it redeploys this
 // function too; a new shared directory would not be watched.
 import { resolveSupabaseKey } from "../help-ask/handler.ts";
+import { EVENTS, isReservedAddress, stepEmail } from "./emails.ts";
 
 // Validated at module load, not asserted away with `!`. With a missing value the
 // `!` deferred the failure to createClient(undefined, ...) inside the request
@@ -467,7 +471,7 @@ const claims = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession:
 // claimed" would silently swallow every notification the moment the migration
 // or the grant went missing, which is exactly how this function spent its whole
 // deployed life before PR #256.
-async function claimNotification(requestId: string, event: "requested" | "approved") {
+async function claimNotification(requestId: string, event: string) {
   const { data, error } = await claims.rpc("claim_notification", { p_request: requestId, p_event: event });
   if (error) return { claimed: null as string | null, error };
   return { claimed: (data as string | null) ?? null, error: null };
@@ -476,6 +480,7 @@ async function claimNotification(requestId: string, event: "requested" | "approv
 async function sendEmail(to: string, subject: string, html: string) {
   if (!mailer) return { sent: false, reason: "no_provider_key" };
   if (!to) return { sent: false, reason: "no_recipient" };
+  if (isReservedAddress(to)) return { sent: false, reason: "demo_address" };
   try {
     // `to` as an object is used as given, never parsed as an address list.
     await mailer.sendMail({ from: FROM_EMAIL, to: { name: "", address: to }, subject, html });
@@ -505,7 +510,7 @@ Deno.serve(async (req: Request) => {
   let payload: { requestId?: string; event?: string };
   try { payload = await req.json(); } catch { return json({ error: "bad_json" }, 400); }
   const { requestId, event } = payload || {};
-  if (!requestId || (event !== "requested" && event !== "approved")) return json({ error: "bad_request" }, 400);
+  if (!requestId || !event || !EVENTS.includes(event)) return json({ error: "bad_request" }, 400);
 
   // THE CALLER'S OWN CLIENT. Anon key plus their Authorization header, so every
   // query below is scoped by RLS exactly as it is in the browser. This is the
@@ -521,9 +526,19 @@ Deno.serve(async (req: Request) => {
   const user = userData?.user;
   if (!user) return json({ error: "unauthorized" }, 401);
 
-  // AUTH ADMIN ONLY — never a table. Used once, on the approved path, to resolve
-  // the client's email for their own notification. See the header comment.
+  // AUTH ADMIN ONLY — never a table. Used by the two staff branches, to resolve the
+  // client's email for their own notification. See the header comment.
   const authAdmin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+  const lookUpClient = async (owner: string) => {
+    const { data, error } = await authAdmin.auth.admin.getUserById(owner);
+    if (error) {
+      console.error(JSON.stringify({ where: "owner_lookup", code: error.code ?? null, message: error.message }));
+      return { failed: json({ error: "owner_lookup_failed" }, 502), clientEmail: "", clientName: "" };
+    }
+    const clientEmail = data?.user?.email || "";
+    const clientName = (data?.user?.user_metadata as { full_name?: string } | undefined)?.full_name || clientEmail;
+    return { failed: null, clientEmail, clientName };
+  };
 
   // The row, read as the caller. RLS decides: `er_select_own` for the owner on
   // the requested path, `er_underwriter_select` for the underwriter on the
@@ -675,7 +690,7 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true, event, broker: brokerMail, client: clientMail, stamped: claimed });
   }
 
-  // event === "approved" — the UNDERWRITER's decision.
+  // Everything below is asked for by STAFF, about a client's request.
   //
   // CLAUDE.md assigns the underwriting -> approved decision to the underwriter;
   // the broker advances a request only as far as underwriting, which is what the
@@ -693,12 +708,45 @@ Deno.serve(async (req: Request) => {
     console.error(JSON.stringify({ where: "profile_role", code: profErr.code, message: profErr.message }));
     return json({ error: "forbidden" }, 403);
   }
-  if (prof?.role !== "underwriter") return json({ error: "forbidden" }, 403);
+  if (prof?.role !== "underwriter" && prof?.role !== "broker") return json({ error: "forbidden" }, 403);
 
-  // Only a change to cover gets an underwriter's approval. A settled claim or a
-  // finished proof of insurance also reads "approved", and its client must not be
-  // told that a policy change was approved.
-  if (row.kind !== "change") return json({ error: "bad_kind" }, 409);
+  // ONE STEP, OR A NEW MESSAGE: an email to the client only. A change's approval is the
+  // one step that is not here, because it is the underwriter's and the broker gets it too.
+  if (event !== "approved" || row.kind !== "change") {
+    const email = stepEmail(row.kind, event);
+    if (!email) return json({ error: "bad_kind" }, 409);
+    if (!mailer) return json({ ok: true, event, client: { sent: false, reason: "no_provider_key" } });
+    // For a useful error only, as above. The claim checks the stage again.
+    if (event !== "message" && row.status !== event) {
+      return json({ error: "bad_stage", status: row.status, expected: event }, 409);
+    }
+    const { failed, clientEmail, clientName } = await lookUpClient(row.owner);
+    if (failed) return failed;
+    const badRecipients = missingRecipients({ client: clientEmail });
+    if (badRecipients) return badRecipients;
+
+    const { claimed, error: claimErr } = await claimNotification(requestId, event);
+    if (claimErr) {
+      console.error(JSON.stringify({ where: "claim_step", event, code: claimErr.code, message: claimErr.message }));
+      return json({ error: "claim_failed" }, 500);
+    }
+    if (!claimed) return json({ error: "already_notified" }, 409);
+
+    const clientMail = await sendEmail(
+      clientEmail,
+      `${email.title}: ${row.subject}`,
+      shell(email.title, [
+        `Hi ${esc(clientName)}, ${esc(email.line.charAt(0).toLowerCase() + email.line.slice(1))}`,
+        `<b>Subject:</b> ${esc(row.subject)}`,
+        `You can follow it, and add messages and files, under My requests in The Keep.`,
+      ]),
+    );
+    if (!clientMail.sent) console.error(JSON.stringify({ where: "step_send", event, client: clientMail.reason }));
+    return json({ ok: true, event, client: clientMail });
+  }
+
+  // event === "approved" on a change to cover — the UNDERWRITER's decision.
+  if (prof?.role !== "underwriter") return json({ error: "forbidden" }, 403);
 
   // STAGE CHECK. Without it any authorized caller could ask this function to
   // announce an approval for a request in ANY state — including a DECLINED one,
@@ -706,7 +754,7 @@ Deno.serve(async (req: Request) => {
   // before the update.
   //
   // ⚠️ BOTH "underwriting" AND "approved" are accepted, and the reason matters.
-  // This function does NOT own the transition: approveEnhancement() in
+  // This function does NOT own the transition: advanceRequest() in
   // js/supabase.js performs a direct RLS-guarded update to "approved" FIRST and
   // only then calls here, best-effort, for the email. So by the time this runs on
   // the normal path the row ALREADY reads "approved". An earlier version demanded
@@ -813,14 +861,8 @@ Deno.serve(async (req: Request) => {
   // both emails. Nothing has been sent at this point, so there is nothing to be
   // idempotent about. The lookup is a READ: doing it first cannot double-send,
   // and two concurrent invocations still resolve to one claim and one refusal.
-  const { data: ownerData, error: ownerErr } = await authAdmin.auth.admin.getUserById(row.owner);
-  if (ownerErr) {
-    console.error(JSON.stringify({ where: "owner_lookup", code: ownerErr.code ?? null, message: ownerErr.message }));
-    return json({ error: "owner_lookup_failed" }, 502);
-  }
-  const clientEmail = ownerData?.user?.email || "";
-  const clientName =
-    (ownerData?.user?.user_metadata as { full_name?: string } | undefined)?.full_name || clientEmail;
+  const { failed, clientEmail, clientName } = await lookUpClient(row.owner);
+  if (failed) return failed;
   // BROKER_EMAIL is in the same gate as the client address — round 10 validated
   // only the client here, and an unset BROKER_EMAIL burns the claim exactly the
   // same way. Codex #256 round 11.

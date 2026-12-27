@@ -1021,6 +1021,7 @@ export async function sendMessage(requestId, { body, file, epoch }) {
   const { data, error } = await supabase.from("request_messages").insert(row).select().single();
   if (error) { console.warn("sendMessage failed —", error.message); return { ok: false, error: "Your message could not be sent. Please try again." }; }
   if (file) uploadedTo.delete(file);
+  if (isStaff()) notifyEnhancement(requestId, "message"); // the client's email; nobody waits for it
   return { ok: true, message: adaptMessage(data) };
 }
 
@@ -1169,9 +1170,8 @@ export async function loadRequests() {
   return { ok: true, requests: data.map(adaptRequest) };
 }
 
-// Invoke the Edge Function to email everyone for an event ("requested" |
-// "approved"). Best-effort: the request is already saved; email may be off if
-// the provider key isn't configured yet.
+// Ask the Edge Function to email about a request: "requested", the stage it has moved
+// to, or "message". Best-effort: what it announces is already saved.
 export async function notifyEnhancement(requestId, event) {
   try {
     const { data, error } = await supabase.functions.invoke("notify-enhancement", { body: { requestId, event } });
@@ -1183,33 +1183,19 @@ export async function notifyEnhancement(requestId, event) {
   }
 }
 
-// Final approval. The status flip is a DIRECT RLS-guarded update; the Edge
-// Function only sends the email, best-effort.
-//
-// ⚠️ So RLS — not the function — is the enforcement point for the lifecycle, and
-// today's policies gate on ROLE ALONE (no `with check`, no status predicate), so
-// any broker or underwriter can set any request to any status from any status:
-// approve one still at "requested", or flip a declined one back to approved.
-// CLAUDE.md assigns underwriting -> approved to the underwriter. The fix is a
-// migration, written and waiting for owner approval in
-// supabase/proposed/20261005_enhancement_request_stage_guard.sql. Hardening the
-// function alone does NOT close this path.
-export async function approveEnhancement(requestId, from) {
-  const res = await advanceRequest(requestId, "approved", from);
-  if (res.ok) notifyEnhancement(requestId, "approved"); // best-effort email; don't block the UI on it
-  return res;
-}
-
 // Broker/underwriter stage change (broker_review, underwriting, approved,
 // declined). RLS enforces the role; sets approved_at when approving. `from` is
 // the stage on the person's screen: if someone else has moved the request since,
-// nothing is written and the answer is `{ ok: false, stale: true }`.
+// nothing is written and the answer is `{ ok: false, stale: true }`. The client is
+// emailed about the new stage, and nobody waits for that.
 export async function advanceRequest(requestId, status, from) {
   const patch = { status };
   if (status === "approved") patch.approved_at = new Date().toISOString();
   const { data, error } = await supabase.from("enhancement_requests").update(patch).eq("id", requestId).eq("status", from).select("id");
   if (error) { console.warn("advanceRequest failed —", error.message); return { ok: false, error: error.message }; }
-  return (data || []).length ? { ok: true } : { ok: false, stale: true };
+  if (!(data || []).length) return { ok: false, stale: true };
+  notifyEnhancement(requestId, status);
+  return { ok: true };
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────

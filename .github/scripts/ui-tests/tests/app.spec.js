@@ -7268,6 +7268,78 @@ test('S63: a broker opens a claim from the pipeline, answers it, and settles it 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+// Which emails the page asks for. Whether one is sent is the server's to decide.
+async function routeNotify(page) {
+  const asked = [];
+  await page.route(/\/functions\/v1\/notify-enhancement/, (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    asked.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"ok":true}' });
+  });
+  return asked;
+}
+
+test('S78: each step and each broker message asks for an email to the client, and nothing else does', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  tables.enhancement_requests.push({ id: 'q1', owner: KEEP_USERS.a.uid, kind: 'claim', subject: 'Claim on Home', message: 'A pipe burst.', status: 'broker_review', created_at: `${dayOffset(-2)}T00:00:00Z` });
+  await seedDesk(page, 'k', { tables });
+  const messages = { request_messages: [] };
+  await routeTables(page, messages, { request_messages: { author: KEEP_USERS.k.uid, author_role: 'broker', file_path: null, file_name: null } });
+  await routeRealtime(page);
+  const asked = await routeNotify(page);
+
+  await page.goto('./#/desk/pipeline');
+  const fresh = page.locator('[data-request="r-new"]');
+  await fresh.getByRole('button', { name: 'Start work' }).click();
+  await expect.poll(() => asked).toEqual([{ requestId: 'r-new', event: 'broker_review' }]);
+
+  // The question says the client is told; Cancel tells nobody.
+  const dialog = page.getByRole('dialog');
+  await page.locator('[data-stage="broker_review"] [data-request="r-new"]').getByRole('button', { name: 'Decline' }).click();
+  await expect(dialog).toContainText('The client gets an email');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(asked).toHaveLength(1);
+  await fresh.getByRole('button', { name: 'Decline' }).click();
+  await dialog.getByRole('button', { name: 'Decline' }).click();
+  await expect.poll(() => asked.at(-1)).toEqual({ requestId: 'r-new', event: 'declined' });
+
+  // Someone else moved it first: this click changed nothing, so it announces nothing.
+  tables.enhancement_requests.at(-1).status = 'underwriting';
+  await page.locator('[data-request="q1"]').getByRole('button', { name: 'Send to insurer' }).click();
+  await expect(page.locator('[data-stage="underwriting"] [data-request="q1"]')).toBeVisible();
+  expect(asked).toHaveLength(2);
+
+  // A reply asks for one, without its words.
+  await page.goto('./#/desk/request/q1');
+  await page.getByLabel('Write a message').fill('The insurer has agreed to pay.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.k-msg')).toHaveCount(2);
+  await expect.poll(() => asked.at(-1)).toEqual({ requestId: 'q1', event: 'message' });
+  await page.locator('[data-request="q1"]').getByRole('button', { name: 'Mark settled' }).click();
+  await dialog.getByRole('button', { name: 'Mark settled' }).click();
+  await expect.poll(() => asked.at(-1)).toEqual({ requestId: 'q1', event: 'approved' });
+  expect(asked).toHaveLength(4);
+
+  // The client's own message asks for none.
+  const keep = await context.newPage();
+  keep.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(keep, 'a');
+  await routeTables(keep, { ...browseTables(u.uid), enhancement_requests: [requestRow(u.uid)], ...messages }, { request_messages: { author: u.uid, author_role: 'client', file_path: null, file_name: null } });
+  await routeRealtime(keep);
+  const askedByClient = await routeNotify(keep);
+  await keep.goto('./#/keep/conversation/q1');
+  await keep.getByLabel('Write a message').fill('Thank you.');
+  await keep.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(keep.locator('.k-msg')).toHaveCount(3);
+  await keep.evaluate(() => new Promise((done) => { setTimeout(done, 200); }));
+  expect(askedByClient).toHaveLength(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 test('S44: the underwriter list says who is in network, and the finder ranks them for an asset', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];

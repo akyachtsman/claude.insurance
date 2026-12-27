@@ -31,7 +31,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   The advisors warn that `second_step_done()` is callable when signed in: intended, it answers only about the caller.
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
   read-only to clients (broker-written, the system of record). Deleting an asset or entity cascades to
-  its policies, so the app refuses while any is on file; RLS itself does not.
+  its policies, so the app refuses while any is on file, and so does the database (`keep_asset_with_policy`).
 - **Keys:** the publishable key ships in the browser (RLS is the guard). The `service_role` key is
   the `DB_SERVICE_KEY` GitHub secret, server-side only; `DB_URL` = the project URL. Never ship a
   service-role key. `ANTHROPIC_API_KEY` and the email provider key are Edge Function secrets only.
