@@ -12,7 +12,7 @@ import { inForceNote, renewalCounts } from "../logic/policies.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
-import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadEnhancementRequests } from "../../supabase.js";
+import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadEnhancementRequests, viewing } from "../../supabase.js";
 import { assetFilters } from "../logic/filters.js";
 import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
@@ -83,7 +83,7 @@ export function renderKeepAssets(params) {
     ]),
     rows.length
       ? assetBrowser(columns, rows, params)
-      : el("div", { class: "k-empty", text: "No assets yet — use Add asset to add one." }),
+      : el("div", { class: "k-empty", text: viewing() ? "No assets yet." : "No assets yet — use Add asset to add one." }),
   ]);
   mount(view);
 }
@@ -173,7 +173,7 @@ export async function renderKeepAsset(params, id) {
       fixes.length ? `${fixes.length} thing${fixes.length === 1 ? " needs" : "s need"} fixing` : "",
     ].filter(Boolean).join(" and ");
     sections.push(noticePanel(bare ? "out" : "gap", bare ? "This asset is not insured" : said,
-      `Ask here and ${BROKER_NAME} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
+      viewing() ? `${BROKER_NAME} can say what's available and what it costs.` : `Ask here and ${BROKER_NAME} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
   } else if (review.analyzed) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
   }

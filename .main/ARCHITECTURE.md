@@ -67,6 +67,11 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   - `access.js` — password reset by email and "Choose your password"; both render before the guard.
     `supabase.js` takes an emailed link's tokens out of the hash before `main.js` runs and signs in with them.
   - `second-step.js` — two-step sign-in: the code page the guard (and "Choose your password") shows first, and the card on the Security page.
+  - `sharing.js` — read-only access a client gives: "People who can view" on the Account page, "Shared with you"
+    (`#/keep/shared`), and the pages shown when records are locked or no longer shared. `openRecords(owner)` in
+    `supabase.js` picks whose records are open; while they are someone else's, `viewing()` is set, `loadTree` reads the
+    `shared_*` views, `main.js` opens only the routes `logic/sharing.js` lists, and `page()` takes out links to the rest.
+    **A button that writes must check `viewing()` itself**; S86 allow-lists the buttons a viewer sees.
   - `conversation.js` — a request as messages, files and steps, live through Realtime; the claim and proof-of-insurance dialogs.
 - `js/keep/logic/` (pure, unit-tested, no DOM): `analysis` (asset → coverage analysis, reuses
   `rules.js`; an in-force policy proves a cover, `assets.held` only fills in where the policies are
@@ -80,6 +85,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
   `filters`, `renewals` (months and the calendar file), `schedule` (the summary's rows and CSV), `entity-mark` (the map's gap and renewal marks),
+  `sharing` (whose records open, the routes a viewer may open, what the "Add a person" form accepts),
   `record-edit` (what an edit saves; a record with a policy under it is never client-deletable),
   `auth-link` (what an emailed link put in the hash; auth refusals in plain words),
   `asset-meta` (`ASSET_META`: asset-type icon/colour/label; the only one on the render path).

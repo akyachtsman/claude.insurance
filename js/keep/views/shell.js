@@ -14,7 +14,8 @@ import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { buildPdf, docLines, docName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityColorSuffix as colorSuffix, entityAvatarIcon, isIndividual } from "../logic/entity-display.js";
-import { authEpoch, getUser, getEntities, getEntity, getPrefs, getUnread, savePrefs, signOut } from "../../supabase.js";
+import { viewerMayOpen } from "../logic/sharing.js";
+import { authEpoch, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -406,6 +407,10 @@ function resultRow(r, tag, { option = false } = {}) {
   ]);
 }
 
+// The actions the search offers: for someone viewing another's records, only pages
+// they may open.
+const actionsFor = (q, limit) => matchActions(q, Infinity).filter((a) => mayFollow(a.href)).slice(0, limit);
+
 const RECORD_TAGS = { entity: "Entity", asset: "Asset", policy: "Policy", document: "Document" };
 
 // Top-nav search box: searches the user's records and surfaces matching actions.
@@ -434,7 +439,7 @@ function searchBox() {
     if (!q) { panel.replaceChildren(); return; }
     const rows = [];
     const records = searchRecords(q, getEntities(), 6);
-    const actions = matchActions(q, 4);
+    const actions = actionsFor(q, 4);
     if (records.length) {
       rows.push(el("div", { class: "k-search__lbl list-head", text: "Your records" }));
       records.forEach((r) => rows.push(resultRow(r, RECORD_TAGS[r.type] || "", { option: true })));
@@ -488,7 +493,7 @@ function landingCommand() {
     panel.replaceChildren();
     firstHref = null;
     if (!q) { wrap.classList.remove("is-open"); return; }
-    const actions = matchActions(q, 5);
+    const actions = actionsFor(q, 5);
     const records = searchRecords(q, getEntities(), 4);
     if (actions.length) {
       panel.appendChild(el("div", { class: "k-search__lbl", text: "Suggested actions" }));
@@ -582,6 +587,7 @@ function accountMenu() {
     el("a", { attrs: { href: "#/keep/messages" } }, [icon("mail", { size: 18 }), el("span", { text: "Messages" })]),
     el("a", { attrs: { href: "#/keep/requests" } }, [icon("spark", { size: 18 }), el("span", { text: "My requests" })]),
     el("a", { attrs: { href: "#/keep/updates" } }, [icon("book", { size: 18 }), el("span", { text: "Insurance updates" })]),
+    getShared().length ? el("a", { attrs: { href: "#/keep/shared" } }, [icon("handshake", { size: 18 }), el("span", { text: "Shared with you" })]) : null,
     el("a", { attrs: { href: "#/keep/account" } }, [icon("user", { size: 18 }), el("span", { text: "Account settings" })]),
     el("a", { attrs: { href: "#/keep/security" } }, [icon("shield", { size: 18 }), el("span", { text: "Security & privacy" })]),
     el("a", { attrs: { href: "#/keep/documents" } }, [icon("doc", { size: 18 }), el("span", { text: "Documents" })]),
@@ -655,6 +661,32 @@ function appBar(active) {
   ]);
 }
 
+// ── Viewing someone else's records ──────────────────────────────────────────
+const mayFollow = (href) => !viewing() || !href.startsWith("#/keep") || viewerMayOpen(keepSubRoute(href));
+
+// Says whose records these are, on every page.
+function viewerBar() {
+  const theirs = viewing();
+  return theirs && el("div", { class: "k-viewbar", attrs: { role: "note" } }, [
+    icon("user", { size: 18 }),
+    el("p", {}, [el("span", { text: "You are viewing " }), el("b", { text: `${theirs.name}’s insurance` }), el("span", { text: ". Read only." })]),
+    el("a", { class: "k-ilink", attrs: { href: "#/keep/shared" }, text: "Switch" }),
+  ]);
+}
+
+// Takes out every link to a page a viewer may not open (add, request, shop, help),
+// with whatever held only that link. A button that writes is left out where it is made.
+function dropClosedLinks(root) {
+  if (!viewing()) return root;
+  for (const a of root.querySelectorAll('a[href^="#/keep"]')) {
+    if (mayFollow(a.getAttribute("href"))) continue;
+    let box = a.parentElement;
+    a.remove();
+    while (box && box !== root && !box.childNodes.length) { const up = box.parentElement; box.remove(); box = up; }
+  }
+  return root;
+}
+
 // `active` is the KEEP_NAV key to light. `read: true` is a reading page or a
 // form: same frame and left edge, with its content capped at a readable width.
 function page(active, contentChildren, opts = {}) {
@@ -666,7 +698,7 @@ function page(active, contentChildren, opts = {}) {
   // list would land offset by the bar's own position. So it hangs from the
   // page instead, beside the bar, and goes with the page on the next route.
   const list = bar.querySelector(".k-search__panel");
-  return el("div", { class: `k-page k-page--${active}` }, [ribbon(), bar, el("div", { class: wrapClass }, contentChildren), list]);
+  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [ribbon(), bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
 }
 
 // For a view that awaits before it mounts: call at the start, then mount only if
@@ -700,6 +732,7 @@ const KEEP_LABELS = {
   "#/keep/review": "coverage review",
   "#/keep/updates": "updates",
   "#/keep/messages": "messages",
+  "#/keep/shared": "shared with you",
   "#/keep/account": "account",
   "#/keep/security": "security",
 };
@@ -785,6 +818,7 @@ const BACK_ELIGIBLE = {
   review: true,
   updates: true,
   messages: true,
+  shared: true,
 };
 
 // The Keep sub-route of a hash: "#/keep/entity/22?x=1" -> "entity", "#/keep" ->
@@ -809,7 +843,7 @@ function originRoute() {
   // `null` is a non-Keep route (the public site); an unlisted one is a Keep route
   // nobody has classified. Neither is offered — the guard script turns the second
   // into a build failure rather than leaving it to be noticed in review.
-  if (sub === null || BACK_ELIGIBLE[sub] !== true) return null;
+  if (sub === null || BACK_ELIGIBLE[sub] !== true || !mayFollow(prev)) return null;
   return prev;
 }
 
@@ -980,7 +1014,7 @@ function policySummaryCard(policy) {
 function policiesSection(asset) {
   const policies = asset.policies || [];
   return detailSection("Policies on file", `Maintained by your broker, ${BROKER_NAME}`, policies.length
-    ? [...policies.map(policySummaryCard), reminderNote()]
+    ? [...policies.map(policySummaryCard), viewing() ? null : reminderNote()]
     : el("div", { class: "k-empty", text: "No policies on file — ask your broker to add one." }));
 }
 

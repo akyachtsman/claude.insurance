@@ -5,7 +5,7 @@ import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
-import { ensureData, loadChecklists, saveAssetAttrs } from "../../supabase.js";
+import { ensureData, loadChecklists, saveAssetAttrs, viewing } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
 import { PANEL_STATES, assetState, attrsInState, coverageDetails, isListed, listOf, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
 import { US_STATES } from "../logic/underwriting.js";
@@ -77,7 +77,7 @@ function rowEl(r, asset) {
       recorded && policy.termsCheckedAt ? el("span", { text: ` · Checked by your broker on ${dayOf(policy.termsCheckedAt)}` }) : null,
       expiryBadge(policy),
     ])),
-    ASK[r.status] ? el("p", {}, [ilink(`#/keep/request?asset=${asset.id}&row=${r.key}`, ASK[r.status])]) : null,
+    ASK[r.status] && !viewing() ? el("p", {}, [ilink(`#/keep/request?asset=${asset.id}&row=${r.key}`, ASK[r.status])]) : null,
   ].filter(Boolean);
   const main = [el("span", { class: "k-cov__words" }, words), VALUE[r.status](r)];
   if (!more.length) return el("li", { class: "k-cov__row", attrs: { "data-key": r.key } }, [el("div", { class: "k-cov__main" }, main)]);
@@ -136,7 +136,7 @@ export function coverageSection(asset, entity, { state, defs, panel, failed }) {
   if (failed) return detailSection(title, "What this asset can be insured for", [el("div", { class: "k-empty", text: "This list couldn't be loaded. Reload the page to try again." })]);
   const { bands, counts, other } = coverageDetails(asset, { defs, panel, around: entityPolicies(entity) });
   const node = detailSection(title, `What ${WHAT[asset.type]} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first`, [
-    state ? null : stateQuestion(asset),
+    state || viewing() ? null : stateQuestion(asset),
     el("div", { class: "k-panel k-cov" }, [
       el("p", { class: "k-cov__sum" }, [
         el("b", { class: "k-cov__state", text: panel.state ? `${stateName(panel.state)} list` : state ? "Other states" : "General list" }),

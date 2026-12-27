@@ -8,7 +8,7 @@ import { icon } from "../../icons.js";
 import { go } from "../../main.js";
 import {
   addEnhancementRequest, authEpoch, fileLink, getEntities, getUser,
-  loadEnhancementRequests, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests,
+  loadEnhancementRequests, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
   FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
@@ -230,7 +230,7 @@ export function openCertificate(policyId, opener) {
 
 // The buttons for both, for the policy page and the list of requests.
 export function claimAndProofButtons(policyId) {
-  if (getUser()?.role !== "client" || !policies().length) return [];
+  if (viewing() || getUser()?.role !== "client" || !policies().length) return [];
   const button = (text, open) => {
     const b = el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text });
     b.addEventListener("click", () => open(policyId, b));

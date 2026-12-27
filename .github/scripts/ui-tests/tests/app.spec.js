@@ -8616,3 +8616,228 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   } }]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// READ-ONLY SHARING (S85–S87, offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios
+// Which rows a named person can read is the database's job, proved in
+// supabase/proposed/tests/shared_access.sql. These check the screens over an answer.
+// ─────────────────────────────────────────────────────────────────────────────
+const VIEWED = { owner: KEEP_USERS.b.uid, owner_name: 'Robin Mercer', since: '2026-12-01T00:00:00Z', locked: false };
+// What the `shared_*` views answer for one client: their rows, each with its owner.
+function sharedTables(over = {}) {
+  const own = (rows) => rows.map((r) => ({ ...r, owner: VIEWED.owner }));
+  const t = browseTables(VIEWED.owner);
+  t.assets[1].attrs = { state: 'FL' };
+  t.policies[0].documents = ['Declarations page'];
+  return {
+    shared_owners: [{ ...VIEWED }], shared_entities: t.entities, shared_assets: own(t.assets), shared_policies: own(t.policies),
+    shared_relationships: own([{ id: 'rel1', from_entity: 'e1', to_entity: 'e2', role: 'Owner', stake: '100%', created_at: '2026-01-01T00:00:00Z' }]),
+    shared_checklists: [], note_shared_open: [], ...over,
+  };
+}
+const NONE_OF_THEIR_OWN = { entities: [], assets: [], policies: [], entity_relationships: [] };
+
+test('S85: a client names someone who can view, sees when they last opened it, and removes them', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedKeepSession(page, 'c');
+  const tables = { access_grants: [
+    { id: 'g1', owner: KEEP_USERS.c.uid, name: 'Sam Client', email: 'sam@home.test', relation: 'partner', created_at: '2026-12-01T18:00:00Z', ended_at: null, last_opened_at: '2026-12-20T18:00:00Z' },
+    { id: 'g0', owner: KEEP_USERS.c.uid, name: 'Old Adviser', email: 'old@home.test', relation: 'adviser', created_at: '2026-10-01T18:00:00Z', ended_at: '2026-11-01T18:00:00Z', last_opened_at: null },
+  ] };
+  const writes = await routeTables(page, tables, { access_grants: { owner: KEEP_USERS.c.uid, ended_at: null, last_opened_at: null } });
+  const people = page.locator('.k-people'), current = people.locator('> .k-people__list li'), dialog = page.locator('dialog.dialog[open]');
+
+  await page.goto('./#/keep/account');
+  await expect(current).toHaveCount(1);
+  await expect(current).toContainText('Spouse or partner · sam@home.test');
+  await expect(current).toContainText('Last opened Dec 20, 2026');
+  await people.getByText('Past access (1)').click();
+  await expect(people.locator('.k-people__past')).toContainText('Oct 1, 2026 to Nov 1, 2026');
+
+  await people.getByRole('button', { name: 'Add a person' }).click();
+  expect(await fitProblems(dialog)).toEqual([]);
+  const submit = dialog.getByRole('button', { name: 'Let them view' });
+  await submit.click();
+  await expect(dialog.locator('.k-error')).toContainText('Enter their name');
+  await dialog.getByLabel('Name').fill('Dana Books');
+  await dialog.getByLabel('Email address').fill('SAM@home.test');
+  await submit.click();
+  await expect(dialog.locator('.k-error')).toContainText('can already view');
+  await dialog.getByLabel('Email address').fill('Dana@Books.test');
+  await expect(dialog.locator('.k-people__check')).toContainText('Whoever signs in as dana@books.test will see your records');
+  await dialog.getByLabel('Who they are to you').selectOption('accountant');
+  expect(writes, 'a refused form sends nothing').toHaveLength(0);
+  await submit.click();
+  await expect(current).toHaveCount(2);
+  await expect(current.nth(1)).toContainText('Not opened yet');
+  expect(writes).toEqual([{ method: 'POST', table: 'access_grants', rows: 1, body: { name: 'Dana Books', email: 'dana@books.test', relation: 'accountant' } }]);
+
+  // Remove asks first; Cancel changes nothing.
+  await current.nth(1).getByRole('button', { name: 'Remove Dana Books' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(writes).toHaveLength(1);
+  await current.nth(1).getByRole('button', { name: 'Remove Dana Books' }).click();
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(current).toHaveCount(1);
+  await expect(people.getByText('Past access (2)')).toBeVisible();
+  expect(Object.keys(writes[1].body)).toEqual(['ended_at']);
+
+  // A database that has not been given sharing yet says so; the page still works.
+  await page.route(/\/rest\/v1\/access_grants/, (route) => (route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({
+    status: 404, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: 'PGRST205', message: 'Could not find the table' }),
+  })));
+  await page.reload();
+  await expect(people).toContainText("Sharing isn't available yet.");
+  await expect(people.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Renewal reminders' })).toBeVisible();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S86: someone a client named reads every record and can change nothing', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  // A login made only for this: no profile, nothing of its own.
+  await seedKeepSession(page, 'c');
+  const tables = { ...sharedTables(), ...NONE_OF_THEIR_OWN, profiles: [] };
+  const writes = await routeTables(page, tables);
+  const bar = page.locator('.k-viewbar'), h1 = page.locator('h1');
+
+  await page.goto('./#/keep');
+  await expect(h1).toHaveText('Robin Mercer’s insurance');
+  await expect(bar).toContainText('You are viewing Robin Mercer’s insurance. Read only.');
+  await expect(page.locator('.k-att').first()).toBeVisible();
+  await expect.poll(() => writes.map((w) => [w.table, w.body])).toEqual([['note_shared_open', { p_owner: VIEWED.owner }]]);
+
+  // Every page of the records opens, names the client, and offers no way to write.
+  const pages = { 'insurance': '.k-ptable', 'summary': '.k-sched__sheet', 'what-if': '.k-wi', 'list': '.k-enttable', 'grid': '.k-etile', 'entities': '.k-relsvg',
+    'entity/e2': 'h1:text-is("Coastal Cafe")', 'assets': '.k-atable', 'asset/a1': 'h1:text-is("Harbour House")', 'asset/a3': 'h1:text-is("Van")',
+    'policy/p1': 'h1:text-is("Homeowners (HO-3)")', 'policy/p2': 'h1:text-is("Flood (NFIP)")', 'documents': '.k-doctable', 'review': '.k-rev' };
+  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'add-asset', 'add-entity', 'help'];
+  // An allow-list: a new button on these pages is a decision about viewers, not an oversight.
+  const HARMLESS = /^(clear filters|add( renewal)? to calendar|download .+|\d+ documents?|print or save as pdf|vertical|horizontal|ownership|by type|fit to screen|zoom (in|out)|how we check|sign out)$/i;
+  for (const [route, shown] of Object.entries(pages)) {
+    await page.goto(`./#/keep/${route}`);
+    await expect(page.locator(shown).first(), route).toBeVisible();
+    await expect(bar, route).toBeVisible();
+    const hrefs = await page.locator('a[href^="#/keep/"]').evaluateAll((as) => as.map((a) => a.getAttribute('href').slice(7).split(/[/?]/)[0]));
+    expect(hrefs.filter((r) => CLOSED.includes(r)), `closed links on ${route}`).toEqual([]);
+    const names = await page.locator('#app button.btn').evaluateAll((bs) => bs.map((b) => (b.getAttribute('aria-label') || b.textContent).trim()));
+    expect(names.filter((n) => !HARMLESS.test(n)), `buttons on ${route}`).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${route} scrolls sideways`).toBeLessThanOrEqual(0);
+  }
+  // What is redrawn after the page is up stays read only too, and no row opens on nothing.
+  await page.goto('./#/keep/what-if?asset=a3');
+  await page.locator('.k-wi__slider').evaluate((e) => { e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await expect(page.locator('.k-wi__result')).toContainText('Nothing on file would pay for this');
+  await expect(page.locator('a[href*="/request"]')).toHaveCount(0);
+  await page.goto('./#/keep/asset/a3');
+  await expect(page.locator('.k-cov__row').first()).toBeVisible();
+  const hollow = await page.locator('.k-cov__row button').evaluateAll((bs) => bs.filter((b) => !document.getElementById(b.getAttribute('aria-controls'))?.textContent).map((b) => b.textContent));
+  expect(hollow).toEqual([]);
+
+  // Reminder emails go to the client, so a viewer is not told of them.
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('.k-pcard').first()).toBeVisible();
+  await expect(page.locator('#app')).not.toContainText(/reminders|email you/i);
+
+  // Their name on the printed summary, and never "You" for the client.
+  await page.goto('./#/keep/summary');
+  await expect(page.locator('.k-sched__sheet')).toContainText('Robin Mercer · prepared');
+  await page.goto('./#/keep/list');
+  await expect(page.locator('.k-enttable')).toContainText('Client');
+  await expect(page.locator('.k-et', { hasText: /^You$/ })).toHaveCount(0);
+
+  // An address typed by hand goes home, and the search does not offer it.
+  for (const route of ['request/p1', 'add-asset', 'shop/a1', 'requests', 'help']) {
+    await page.goto(`./#/keep/${route}`);
+    await expect(page, route).toHaveURL(/#\/keep$/);
+  }
+  await page.locator('.k-search__in').fill('add asset');
+  await expect(page.locator('.k-search__panel a[href*="add-asset"]')).toHaveCount(0);
+
+  // The client ends access: the next read leaves nothing of theirs on screen.
+  tables.shared_owners = []; tables.shared_entities = []; tables.shared_assets = []; tables.shared_policies = [];
+  await page.goto('./#/keep');
+  await page.reload();
+  await expect(h1).toHaveText('Nothing to show yet');
+  await expect(page.locator('#app')).not.toContainText('Robin Mercer');
+  expect(writes.filter((w) => w.table !== 'note_shared_open')).toEqual([]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S87: a client can switch to records shared with them; a locked one asks for two-step sign-in; the desk lists viewers', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), ...sharedTables() };
+  tables.shared_entities = [{ ...tables.shared_entities[0], id: 's1', name: 'Robin' }];
+  tables.shared_assets = [{ ...tables.shared_assets[0], id: 'sa1', entity_id: 's1', name: 'Hill House' }];
+  tables.shared_policies = [];
+  tables.shared_owners.push({ owner: KEEP_USERS.w.uid, owner_name: 'Lee Locked', since: '2026-12-02T00:00:00Z', locked: true });
+  await routeTables(page, tables);
+  const bar = page.locator('.k-viewbar'), h1 = page.locator('h1');
+
+  // Their own records first, with every control.
+  await page.goto('./#/keep/assets');
+  await expect(page.getByRole('link', { name: 'Add asset' })).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await page.goto('./#/keep/shared');
+  const row = (name) => page.locator('.k-people__list li', { hasText: name });
+  await expect(row('Your own records')).toContainText('Open now');
+  await row('Robin Mercer').getByRole('button').click();
+  await expect(h1).toHaveText('Robin Mercer’s insurance');
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('.k-atable')).toContainText('Hill House');
+  await expect(page.locator('.k-atable')).not.toContainText('Harbour House');
+  await page.reload();
+  await expect(page.locator('.k-atable'), 'the choice survives a reload').toContainText('Hill House');
+
+  // A client who uses two-step sign-in: the way to turn it on, and no records.
+  await bar.getByRole('link', { name: 'Switch' }).click();
+  await row('Lee Locked').getByRole('button').click();
+  await expect(h1).toHaveText('Turn on two-step sign-in first');
+  await page.goto('./#/keep/assets');
+  await expect(h1).toHaveText('Turn on two-step sign-in first');
+  await page.getByRole('link', { name: 'Turn it on' }).click();
+  await expect(page.locator('.twofa')).toBeVisible();
+
+  // If the list of clients can't be read, records of one's own still open.
+  const down = (route) => (route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) }));
+  await page.route(/\/rest\/v1\/shared_owners/, down);
+  await page.goto('./#/keep/assets');
+  await page.reload();
+  await expect(page.locator('#app'), 'their own records must not stand in for the ones they chose').toContainText("We couldn't load this view");
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await expect(page.locator('.k-atable')).toContainText('Harbour House');
+  await page.unroute(/\/rest\/v1\/shared_owners/, down);
+  await page.reload();
+
+  // Back to their own.
+  await page.goto('./#/keep/shared');
+  await row('Robin Mercer').getByRole('button').click();
+  await expect(h1).toHaveText('Robin Mercer’s insurance');
+  await page.goto('./#/keep/shared');
+  await row('Your own records').getByRole('button').click();
+  await expect(h1).toContainText('Welcome back');
+
+  // The desk's client page names who can view, and who has not opened it yet.
+  const desk = await context.newPage();
+  desk.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedDesk(desk);
+  await routeTables(desk, { access_grants: [
+    { id: 'g1', owner: KEEP_USERS.a.uid, name: 'Dana Books', email: 'dana@books.test', relation: 'accountant', created_at: '2026-12-01T18:00:00Z', ended_at: null, last_opened_at: null },
+    { id: 'g2', owner: KEEP_USERS.a.uid, name: 'Old Adviser', email: 'old@home.test', relation: 'adviser', created_at: '2026-12-01T18:00:00Z', ended_at: '2026-12-02T18:00:00Z', last_opened_at: null },
+  ] });
+  await desk.goto(`./#/desk/client/${KEEP_USERS.a.uid}`);
+  const section = desk.locator('.d-section', { hasText: 'People who can view' });
+  await expect(section).toContainText('dana@books.test');
+  await expect(section).toContainText('Not opened yet');
+  await expect(section).not.toContainText('Old Adviser');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});

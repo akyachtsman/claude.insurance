@@ -8,13 +8,13 @@
 import { isNonprofitType } from "./entity-types.js";
 
 // Broad category shown as the Type pill. Derived purely from `kind`:
-//   personal → You (the account holder)
+//   personal → You (the account holder; "Client" to someone they let view)
 //   person   → Individual (spouse, partners, other people)
 //   business → Business · trust → Trust
 export function entityCategory(entity) {
   if (entity.kind === "business") return "Business";
   if (entity.kind === "trust") return "Trust";
-  if (entity.kind === "personal") return "You";
+  if (entity.kind === "personal") return entity.viewed ? "Client" : "You";
   return "Individual";
 }
 
@@ -65,6 +65,6 @@ export function entityAvatarIcon(entity) {
 // is "You"; everyone else shows their specific subtype/role. Accepts either a
 // full entity or a map node (which carries `subtype`/`sub`).
 export function entityMapSub(entity) {
-  if (entity.kind === "personal") return "You";
+  if (entity.kind === "personal") return entity.viewed ? "Client" : "You";
   return entity.subtype || entity.label || entity.sub || "";
 }

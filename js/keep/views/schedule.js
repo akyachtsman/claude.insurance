@@ -3,7 +3,7 @@
 
 import { el, mount } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
-import { getEntities, getUser } from "../../supabase.js";
+import { getEntities, getHolder } from "../../supabase.js";
 import { formatPremium, policyRows, policyStatusLabel } from "../logic/policies.js";
 import { scheduleGroups, scheduleCsv, limitLines } from "../logic/schedule.js";
 import { BROKER_NAME, backLink, dateFromDays, endDate, page, saveFile, startDate } from "./shell.js";
@@ -63,7 +63,7 @@ export function renderKeepSummary(params) {
     const total = groups.reduce((s, g) => s + g.premium, 0);
     sheet.replaceChildren(...[
       el("h1", { class: "k-h1", text: "Summary of insurance" }),
-      el("p", { class: "k-sub", text: `${getUser().name} · prepared ${dateFromDays(0)} by ${BROKER_NAME}` }),
+      el("p", { class: "k-sub", text: `${getHolder()} · prepared ${dateFromDays(0)} by ${BROKER_NAME}` }),
       ...groups.map((g) => groupTable(g, premiums.checked)),
       premiums.checked && groups.length > 1 && total ? el("p", { class: "k-sched__total k-sched__total--all", text: `Total annual premium, policies in force: ${usd(total)}` }) : null,
       el("p", { class: "k-sched__note", text: "This is a summary of the records on file on the date above. It is not a policy or a certificate of insurance, and it does not change any coverage. The policies themselves decide what is covered." }),

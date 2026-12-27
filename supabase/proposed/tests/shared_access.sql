@@ -1,4 +1,4 @@
--- Access checks for proposed/20261227_shared_access.sql. Run on a LOCAL copy of the
+-- Access checks for migrations/20261227201441_shared_access.sql. Run on a LOCAL copy of the
 -- schema only: it writes rows. Every line of output must start with "ok".
 --
 -- a  client, names people      b  another client          c  their broker

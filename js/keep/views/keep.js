@@ -9,7 +9,7 @@ import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
   ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests, loadRequestMessages,
-  recordsFailed,
+  recordsFailed, viewing,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
 import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
@@ -31,6 +31,7 @@ import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
 import { openFile } from "./conversation.js";
 import { secondStepCard } from "./second-step.js";
+import { peopleSection } from "./sharing.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
 
@@ -173,7 +174,7 @@ function attentionReport(entities, settings) {
   if (!entities.length) {
     return reportCard("bell", "Needs your attention", null, [
       el("div", { class: "k-report__empty" }, [
-        el("p", { text: "Nothing is on file yet. Start with the person, business or trust you want to protect." }),
+        el("p", { text: viewing() ? "Nothing is on file yet." : "Nothing is on file yet. Start with the person, business or trust you want to protect." }),
         el("a", { class: "btn btn-primary", attrs: { href: "#/keep/add-entity" } }, [icon("plus", { size: 18 }), el("span", { text: "Add entity" })]),
       ]),
     ]);
@@ -208,7 +209,7 @@ export async function renderKeepLanding() {
   // Independent reads, so they go out together rather than one after the other.
   const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
   if (!current()) return;
-  const user = getUser();
+  const user = getUser(), theirs = viewing();
   const first = user.name.split(" ")[0];
   const entities = getEntities();
 
@@ -226,13 +227,16 @@ export async function renderKeepLanding() {
     // Help credits this page as a topic, so a reader who follows the credit needs
     // the way back. Draws nothing otherwise: see `originRoute()` in shell.js.
     originBackRow(),
-    el("section", { class: "k-welcome" }, [
+    theirs ? el("div", {}, [
+      el("h1", { class: "k-h1", text: `${theirs.name}’s insurance` }),
+      el("p", { class: "k-sub", text: "What needs attention, and everything on file. Changes are made by the client or their broker." }),
+    ]) : el("section", { class: "k-welcome" }, [
       el("h1", { class: "k-welcome__h", text: `Welcome back, ${first}` }),
       el("p", { class: "k-welcome__p", text: "What would you like to accomplish today?" }),
       landingCommand(),
     ]),
     newMessages(),
-    el("div", { class: "k-home-cols" }, [
+    theirs ? attentionReport(entities, settings) : el("div", { class: "k-home-cols" }, [
       attentionReport(entities, settings),
       pendingRequestsReport(requests),
     ]),
@@ -247,7 +251,7 @@ export async function renderKeepLanding() {
         statTile("Coverage gaps", gaps, gaps ? "review recommended" : "none open", "#/keep/review"),
       ]),
     ]),
-    latestUpdate(),
+    theirs ? null : latestUpdate(),
   ]);
   mount(view);
 }
@@ -472,10 +476,9 @@ export function renderKeepAccount() {
       // file. "Member since" was a literal too; dropped rather than fabricated,
       // since profiles exposes no created_at the client can read.
       defList([["Name", user.name], ["Email", user.email],
-          ["Role", roleLabel(user.role)], ["Broker", BROKER_NAME]]),
+          ...(user.isClient ? [["Role", roleLabel(user.role)]] : []), ["Broker", BROKER_NAME]]),
     ]),
-    outreachSettings(),
-    buildReminderSettings(),
+    ...(user.isClient ? [peopleSection(), outreachSettings(), buildReminderSettings()] : []),
     installSection(),
     el("div", { class: "k-btn-row" }, [signOutButton("btn")]),
   ], { read: true });
@@ -490,7 +493,7 @@ const SECURITY_CARDS = [
   // sends a digest of the asking client's own records to an AI provider to ground
   // its answer. Stating it is not optional — the Keep's security page is where a
   // client goes to find out exactly this, and the help corpus quotes it back.
-  { ic: "user", t: "Private to you", b: "Row-level security means only you and your licensed broker can read your entities, assets and policies. No other client can ever see your data." },
+  { ic: "user", t: "Private to you", b: "Row-level security means only you, your licensed broker and anyone you name under People who can view can read your entities, assets and policies. No one else can." },
     // ⚠️ "Nothing else in the Keep sends your records anywhere" was in this card
   // for one commit and was not true: sending an enhancement request emails its
   // subject, message and policy/asset context to the broker through an email

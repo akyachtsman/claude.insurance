@@ -3,7 +3,7 @@
 
 import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { authEpoch, getUser, secondStepFactor, enterCode, startSecondStep, cancelSecondStep, removeSecondStep, signOut } from "../../supabase.js";
+import { authEpoch, getUser, secondStepFactor, enterCode, startSecondStep, cancelSecondStep, refreshData, removeSecondStep, signOut } from "../../supabase.js";
 import { isDemoAddress } from "../logic/auth-link.js";
 import { formDialog, dialogField } from "./dialogs.js";
 import { authPage, submitButton } from "./access.js";
@@ -56,9 +56,11 @@ export function secondStepCard() {
       ? "On. Each log in asks for your password and a code from your authenticator app."
       : "Off. Turn it on to ask for a code from your phone after your password.";
     action.replaceChildren(factorId
-      ? button("Turn off", "btn-secondary", async (b) => { if (await turnOff(factorId, b)) draw(); })
-      : button("Turn on", "btn-primary", async (b) => { if (await turnOn(b)) draw(); }));
+      ? button("Turn off", "btn-secondary", async (b) => { if (await turnOff(factorId, b)) changed(); })
+      : button("Turn on", "btn-primary", async (b) => { if (await turnOn(b)) changed(); }));
   }
+  // Records a client with a second step shares open, or close, with this person's own.
+  const changed = () => { refreshData(0); return draw(); };
   draw();
   return el("div", { class: "twofa" }, [
     el("span", { class: "k-cic" }, [icon("lock", { size: 26 })]),
