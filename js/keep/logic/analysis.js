@@ -29,7 +29,7 @@ const PROOF = {
   "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i, parts: [/^(?!.*other than collision).*collision/i, /comprehensive|other than collision/i] },
   "watercraft-hull": { keys: ["watercraft"], label: /hull|physical|agreed value/i },
   "watercraft-liability": { keys: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i },
-  "valuables-floater": { keys: ["valuables"] },
+  "valuables-floater": { keys: ["valuables"], denied: /total scheduled/i },
   "general-liability": { keys: ["business", "liability"], line: /general liab|business ?owner|\bbop\b/i, label: /general liab/i },
   "commercial-property": { keys: ["business"], line: /commercial property|business ?owner|\bbop\b/i, label: /business personal property|commercial property|building|contents/i, parts: [/business personal property|contents/i] },
   "business-income": { keys: ["business"], line: /business income|business interruption/i, label: /business income|business interruption|loss of income/i },

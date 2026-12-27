@@ -1,0 +1,40 @@
+{
+  "state": "FL",
+  "asset": "commercial-auto",
+  "top": [
+    { "key": "fleet.liability", "ask": "The law requires this cover.", "note": "Heavy trucks must carry at least $50,000 from 26,000 pounds, $100,000 from 35,000 and $300,000 from 44,000. Carrying goods across state lines takes more.", "source": { "name": "Florida Statutes 627.7415", "url": "https://www.flsenate.gov/Laws/Statutes/2026/627.7415" }},
+    { "key": "fleet.collision", "note": "Pays up to what the vehicle is worth, less your deductible." },
+    { "key": "fleet.comprehensive", "note": "This is what pays for a van flooded in a hurricane. Tools and goods inside are not included." },
+    { "key": "fleet.um", "note": "It comes with bodily injury cover unless it is turned down in writing.", "source": { "name": "Florida Statutes 627.727", "url": "https://www.flsenate.gov/Laws/Statutes/2025/627.727" }},
+    { "key": "fleet.pip", "ask": "The law requires this cover.", "note": "State law requires it on most vehicles." },
+    { "key": "fleet.medpay" },
+    { "key": "fleet.hired_auto", "note": "A personal car policy may pay little when an employee is working." }
+  ],
+  "common": [
+    { "key": "fleet.cargo", "note": "Contracts to carry goods usually ask for it. Your own goods are a separate cover." },
+    { "key": "fleet.rental", "note": "A working van can cost more to replace than a car, so check the daily amount." },
+    { "key": "fleet.towing" },
+    { "key": "fleet.hired_damage" },
+    { "key": "fleet.which", "note": "If only listed vehicles count, tell your broker the day you buy another." },
+    { "key": "fleet.drivers" },
+    { "key": "fleet.equipment" },
+    { "key": "fleet.trailers" },
+    { "key": "fleet.glass" },
+    { "key": "fleet.downtime" },
+    { "key": "fleet.gap" },
+    { "key": "fleet.value_basis" },
+    { "key": "fleet.additional_insureds" },
+    { "key": "fleet.radius", "note": "Tell your broker before you take work farther away." }
+  ],
+  "specialized": [
+    { "key": "fleet.specified_causes" },
+    { "key": "fleet.filings" },
+    { "key": "fleet.excluded_driver", "ask": "It warns a client that someone has no cover." },
+    { "key": "fleet.off_duty" },
+    { "key": "fleet.on_hook" },
+    { "key": "fleet.personal_use" },
+    { "key": "fleet.pollution" },
+    { "key": "fleet.subrogation" },
+    { "key": "fleet.lender" }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "state": "FL",
+  "asset": "watercraft",
+  "top": [
+    { "key": "boat.hull", "note": "Agreed value pays the stated sum on a total loss. Actual cash value pays less as the boat ages." },
+    { "key": "boat.hull_deductible" },
+    { "key": "boat.storm_deductible", "note": "It is usually higher than the hull deductible." },
+    { "key": "boat.liability", "note": "Some marinas ask for proof of it." },
+    { "key": "boat.medical" },
+    { "key": "boat.uninsured_boater" }
+  ],
+  "common": [
+    { "key": "boat.partial_loss", "note": "Sails, canvas and older machinery are often reduced for age either way." },
+    { "key": "boat.towing", "note": "A long tow is billed by the hour, so check the amount for each tow." },
+    { "key": "boat.fuel_spill", "note": "Federal law can make a boat owner pay up to $1,076,000 for a spill, and more for a very large boat.", "source": { "name": "Code of Federal Regulations, 33 CFR 138.230", "url": "https://www.ecfr.gov/current/title-33/section-138.230" }},
+    { "key": "boat.wreck_removal", "note": "Without it, a sunk boat can cost more to remove than it was worth." },
+    { "key": "boat.personal_effects", "note": "A home policy may already cover some of this." },
+    { "key": "boat.fishing_gear" },
+    { "key": "boat.trailer", "note": "A car policy covers injuries a trailer causes, but not the trailer itself." },
+    { "key": "boat.tender" },
+    { "key": "boat.navigation", "note": "The Bahamas usually have to be added before a trip there." },
+    { "key": "boat.layup", "ask": "It warns a client when the boat has no cover.", "note": "Using the boat in these months can leave it with no cover." },
+    { "key": "boat.haul_out", "note": "Check how early before a storm it starts to pay." }
+  ],
+  "specialized": [
+    { "key": "boat.operators", "note": "If the policy names operators, nobody else may drive." },
+    { "key": "boat.charter", "note": "Most boat policies exclude it. Tell your broker before you take paying guests." },
+    { "key": "boat.crew" },
+    { "key": "boat.shore_workers" },
+    { "key": "boat.non_owned" },
+    { "key": "boat.racing" },
+    { "key": "boat.storm_plan", "ask": "It warns a client when a storm claim could be refused.", "note": "If your insurer asked for a plan and has none, a storm claim can be cut or refused." },
+    { "key": "boat.lender" }
+  ]
+}

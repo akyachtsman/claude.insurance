@@ -8237,12 +8237,15 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   const assets = [
     { id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', meta: 'Single-family home · Naples, FL', value: 900000, attrs: {}, held: [] },
     { id: 'a2', entity_id: 'e1', type: 'auto', name: 'Blue Wagon', meta: 'Vehicle', value: null, attrs: { note: 'kept' }, held: [] },
-    { id: 'a3', entity_id: 'e1', type: 'watercraft', name: 'Skiff', meta: '', value: null, attrs: {}, held: [] },
+    { id: 'a3', entity_id: 'e1', type: 'other', name: 'Old press', meta: 'Other asset', value: null, attrs: {}, held: [] },
+    { id: 'a5', entity_id: 'e1', type: 'valuables', name: 'Rings', meta: 'Jewelry & watches', value: null, attrs: { uw: { state: 'FL' } }, held: [] },
     { id: 'a4', entity_id: 'e1', type: 'commercial-space', name: '4 Pier Lane (leased)', meta: 'Commercial space · Naples, FL', value: null, attrs: {}, held: [] },
   ];
   const policies = [
     { id: 'p4', asset_id: 'a4', line: "Business owner's policy (BOP)", carrier: 'Acme', status: 'active', effective_date: dayOffset(-100), renewal_date: dayOffset(200),
       coverages: [{ label: 'General liability', limit: '$1M / $2M' }, { label: 'Business income', limit: '12 months' }], endorsements: [], deductibles: [['Property', '$2,500']] },
+    { id: 'p5', asset_id: 'a5', line: 'Scheduled personal property', carrier: 'Acme', status: 'active', effective_date: dayOffset(-100), renewal_date: dayOffset(200),
+      coverages: [{ label: 'Diamond ring', limit: '$22,000' }, { label: 'Watch', limit: '$15,000' }], endorsements: ['Worldwide coverage'], deductibles: [['All-peril', '$0']] },
     { id: 'p1', asset_id: 'a1', line: 'Homeowners (HO-3)', carrier: 'Acme', status: 'active', effective_date: dayOffset(-100), renewal_date: dayOffset(200),
       coverages: [{ label: 'Dwelling', limit: '$900,000' }, { label: 'Sinkhole', limit: 'Not covered' }], endorsements: ['Water backup $10K', 'Wine cellar rider'], deductibles: [['Hurricane', '2% ($18,000)']] },
     { id: 'p2', asset_id: 'a1', line: 'Flood (NFIP)', carrier: 'NFIP', status: 'active', effective_date: dayOffset(-400), renewal_date: dayOffset(-35), coverages: [{ label: 'Building', limit: '$250,000' }] },
@@ -8325,9 +8328,15 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   await expect(value('business.improvements')).toHaveText('Not on file');
   await expect(row('business.building')).toHaveCount(0);
 
-  // A kind of asset with no list yet has no section.
+  // The items a policy names add up to what it lists.
+  await page.goto('./#/keep/asset/a5');
+  await expect(page.locator('.k-covsec')).toContainText('What valuables can be insured for in Florida', { timeout: 15_000 });
+  await expect(value('valuables.scheduled')).toHaveText('$37,000');
+  await expect(page.locator('.k-cov__other')).toHaveCount(0);
+
+  // An asset no list can speak for has no section.
   await page.goto('./#/keep/asset/a3');
-  await expect(page.locator('.k-ahero h1')).toHaveText('Skiff', { timeout: 15_000 });
+  await expect(page.locator('.k-ahero h1')).toHaveText('Old press', { timeout: 15_000 });
   await expect(page.locator('.k-covsec')).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

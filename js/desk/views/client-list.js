@@ -9,7 +9,7 @@ import { changes, panelCount, withChoice } from "../logic/client-list.js";
 import { TERRITORY, panelName } from "../logic/territory.js";
 import { deskPage, emptyState, loadFailed, searchField, viewState } from "./shell.js";
 
-const TYPE_TITLE = { auto: "Cars", home: "Homes", business: "Businesses", "commercial-space": "Commercial property" };
+const TYPE_TITLE = { auto: "Cars", home: "Homes", business: "Businesses", "commercial-space": "Commercial property", "commercial-auto": "Business vehicles", watercraft: "Boats", valuables: "Valuables", other: "Land" };
 // A business and its premises share row names, so these say which one.
 const WHICH = { business: " (businesses)", "commercial-space": " (commercial property)" };
 const BAND_TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };

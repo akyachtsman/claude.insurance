@@ -86,6 +86,13 @@ test("a business policy is asked about its own part of the list", () => {
   assert.ok(keys("General liability", { endorsements: ["Spoilage $5,000"] }).includes("spoilage"), "what the policy's text names is asked too");
 });
 
+test("the form for valuables starts from the items the policy names", () => {
+  const floater = form("valuables", live("Scheduled personal property", { coverages: [{ label: "Diamond ring", limit: "$22,000" }, { label: "Watch", limit: "$15,000" }] }));
+  assert.deepEqual([floater.row("valuables.scheduled").answer, floater.row("valuables.scheduled").value], ["yes", "$37,000"]);
+  const cargo = form("commercial-auto", live("Motor truck cargo", { coverages: [{ label: "Cargo", limit: "$100,000" }] }));
+  assert.deepEqual(cargo.rows.map((r) => [r.def.key, r.value]), [["fleet.cargo", "$100,000"]]);
+});
+
 test("a date is never read as limits", () => {
   const pro = live("Professional liability", { coverages: [{ label: "Retroactive date", limit: "01/01/2020" }] });
   assert.equal(form("business", pro).row("business.professional_retro").value, "01/01/2020");
