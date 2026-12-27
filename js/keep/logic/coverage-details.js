@@ -17,7 +17,11 @@ import { US_STATES } from "./underwriting.js";
 
 // The states with their own panel. Elsewhere the list is the plain one.
 export const PANEL_STATES = ["CA", "FL"];
-export const LISTED_TYPES = ["auto", "home"];
+export const LISTED_TYPES = ["auto", "home", "business", "commercial-space"];
+// The parameters of a kind of asset. A business and its premises share one list, and a
+// broker ticks its rows apart for each.
+export const listOf = (type) => (type === "commercial-space" ? "business" : type);
+export const tickKey = (type, key) => (type === "commercial-space" ? key.replace(/^business\./, "property.") : key);
 export const BANDS = ["top", "common", "specialized"];
 
 // ── Which rows clients see ──────────────────────────────────────────────────
@@ -26,7 +30,7 @@ export const BANDS = ["top", "common", "specialized"];
 export const startsShown = (band) => band !== "specialized";
 export const isShown = (band, key, choices = {}) => (typeof choices[key] === "boolean" ? choices[key] : startsShown(band));
 export function shownPanel(panel, choices) {
-  return { ...panel, ...Object.fromEntries(BANDS.map((b) => [b, panel[b].filter((e) => isShown(b, e.key, choices))])) };
+  return { ...panel, ...Object.fromEntries(BANDS.map((b) => [b, panel[b].filter((e) => isShown(b, tickKey(panel.asset, e.key), choices))])) };
 }
 
 export const stateName = (code) => (US_STATES.find(([k]) => k === code) || [])[1] || "";
@@ -57,8 +61,24 @@ const OWN = { auto: ["auto"], home: ["home", "dwelling", "condo", "renters"] };
 const facet = (p) => policyPresentation(p).key;
 const FAIR_PLAN = /\bfair plan\b/i;
 
+// The separate policies a business buys, by the words of the policy's line; first match
+// wins. "" is its package, property or general liability policy.
+const BUSINESS_KINDS = [
+  [/earthquake/i, "earthquake"], [/flood/i, "flood"], [/wind|\bhail\b/i, "windstorm"], [/worker|comp\b/i, "workers"],
+  [/umbrella|excess liab/i, "umbrella"], [/cyber|data breach/i, "cyber"], [/employment prac|\bepli?\b/i, "employment"],
+  [/director|\bd&o\b|management liab/i, "directors"], [/errors|omission|\be&o\b|professional|malpractice/i, "professional"],
+  [/liquor/i, "liquor"], [/crime|fidelity|dishonesty/i, "crime"], [/pollution|environmental/i, "pollution"],
+  [/builder'?s'? risk|course of construction|installation/i, "construction"], [/\bauto\b|vehicle|truck/i, "auto"],
+  [/inland marine|equipment(?! breakdown)|\btools\b/i, "equipment"],
+];
+export const businessKind = (line) => (BUSINESS_KINDS.find(([words]) => words.test(line || "")) || [])[1] || "";
+// Policies that follow the company, so one filed with another of its assets counts.
+const COMPANY_WIDE = ["workers", "umbrella", "cyber", "employment", "directors", "professional", "crime", "auto"];
+const followsOwner = (policy, type) => (listOf(type) === "business" ? COMPANY_WIDE.includes(businessKind(policy.line)) : facet(policy) === "umbrella");
+
 function groupsOf(policy, type) {
   const line = policy.line || "", groups = [];
+  if (listOf(type) === "business") return [businessKind(line) || "own"];
   // It fills in a home policy, so its lines are the home's own covers too.
   if (/difference in conditions|wrap-?\s?around/i.test(line)) return ["wraparound", "own"];
   if (/earthquake/i.test(line)) return ["earthquake"];
@@ -76,6 +96,21 @@ export function homeForm(asset) {
   if (keys.includes("home")) return "owner";
   return keys.includes("condo") ? "condo" : keys.includes("renters") ? "renter" : keys.includes("dwelling") ? "landlord" : "owner";
 }
+
+// Whether a business owns or leases its space, where its own words say so.
+const wordsOf = (asset) => [asset.name, asset.meta, ...(asset.facts || [])].join(" · ");
+function businessForm(asset) {
+  const words = wordsOf(asset);
+  if (/^commercial equipment/i.test(asset.meta || "")) return "equipment";
+  if (/\b(leased|leases|lease|rented|renting|tenant)\b/i.test(words)) return "leased";
+  return /\bowned\b|\bowner.occupied\b/i.test(words) || /^commercial property/i.test(asset.meta || "") ? "owned" : "";
+}
+export const formOf = (asset) => (asset.type === "home" ? homeForm(asset) : listOf(asset.type) === "business" ? businessForm(asset) : "");
+// A row for owners is left off a tenant's list. Where a business has not said, it stays.
+export const suits = (def, form) => !def.forms || !form || def.forms.includes(form);
+const servesFood = (asset) => (((asset.attrs || {}).uw || {}).traits || []).includes("cooking")
+  || /restaurant|caf[eé]\b|coffee|bakery|\bbar\b|tavern|brewery|winery|catering|kitchen|food|grocery|convenience|hotel|nightclub/i.test(wordsOf(asset));
+const noStaff = (asset) => (asset.attrs || {}).employees === 0;
 
 const hasLoan = (asset) => [asset.meta, ...(asset.facts || [])].some((t) => /\b(financed|leased|loan|lease)\b/i.test(t || ""))
   || (asset.policies || []).some((p) => (p.interests || []).some(([who]) => /lienholder|loss payee|lessor|mortgagee/i.test(who || "")));
@@ -120,9 +155,10 @@ function labelsFor(def, groups) {
 // The covers those pages look for by name get a row even where none was typed.
 // `defs` are the parameters of the asset's own type: "Liability" means one thing on a
 // home policy and another on a car's.
-const CORE = ["home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.earthquake", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
-const CORE_DEDUCTIBLES = { "home.deductible": "All perils", "home.wind_deductible": "Hurricane", "auto.collision": "Collision", "auto.comprehensive": "Comprehensive" };
-const CONTENTS = ["contents", "personal property"];
+const CORE = ["business.liability", "business.contents", "business.building", "business.income", "business.cyber", "home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.earthquake", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
+const CORE_DEDUCTIBLES = { "business.deductible": "Property", "business.wind_deductible": "Hurricane", "home.deductible": "All perils", "home.wind_deductible": "Hurricane", "auto.collision": "Collision", "auto.comprehensive": "Comprehensive" };
+const CONTENTS = ["contents", "personal property", "business personal property"];
+const ON_BUILDING = ["flood", "earthquake", "windstorm"];
 export function withRecorded(policy, defs) {
   const typed = { coverages: policy.coverages, endorsements: policy.endorsements, deductibles: policy.deductibles };
   const recorded = defs.filter((d) => (policy.terms || {})[d.key]);
@@ -139,7 +175,7 @@ export function withRecorded(policy, defs) {
   for (const def of defs) {
     // "Windstorm on a separate policy" says nothing of the wind cover in the home's own.
     if (own && def.ownOnlyDenies) continue;
-    const entry = policy.terms[def.key], main = !own && def.value !== "deductible" && groups.includes(def.policy);
+    const entry = policy.terms[def.key], main = !own && !def.detail && def.value !== "deductible" && groups.includes(def.policy);
     let known = [...labelsFor(def, groups), ...(own ? def.sharedLabels || [] : [])].map(normal);
     // Building and contents are apart on a separate policy: the value is its main one.
     if (main && entry && entry.has) {
@@ -170,7 +206,7 @@ export function withRecorded(policy, defs) {
     if (!about.length && !main && !CORE.includes(def.key)) continue;
     const limit = !has ? "Not covered" : def.value === "deductible" || !value ? "Included" : value;
     // There the row keeps its name too: the flood check looks for the building's limit.
-    const label = !main ? named(def) : has && best ? about.find((r) => r.label === best).c.label : def.policy === "umbrella" ? "Umbrella liability" : "Building";
+    const label = !main ? named(def) : has && best ? about.find((r) => r.label === best).c.label : def.policy === "umbrella" ? "Umbrella liability" : ON_BUILDING.includes(def.policy) ? "Building" : named(def);
     // The broker's advice on the old limit still holds while the new one is below it.
     const advice = carried.filter((r) => r.label === best && r.c.recommended).map((r) => r.c.recommended).join(" / ");
     const short = has && limitAmounts(advice).some((want, i) => limitAmounts(limit)[i] < want);
@@ -231,7 +267,8 @@ function readPolicy(def, policy, lines, groups) {
   const own = groups.includes("own"), named = Boolean(def.policy) && groups.includes(def.policy);
   if (!own && !named) return null;
   const order = labelsFor(def, groups);
-  const deductibles = (def.deductibles || []).map(normal);
+  // A package policy's own deductible is not what an umbrella or a cyber policy charges.
+  const deductibles = own && def.apart ? [] : (def.deductibles || []).map(normal);
   const carried = [], denied = [], charged = [];
   for (const line of lines) {
     if (line.from === "deductible") {
@@ -240,7 +277,7 @@ function readPolicy(def, policy, lines, groups) {
     else if (line.from === "endorsement" && order.includes(line.turnedDown)) denied.push(line);
   }
   // A separate policy is the cover itself, whatever its lines are called.
-  const present = named && def.value !== "deductible";
+  const present = named && !def.detail && def.value !== "deductible";
   const wrongPlace = def.ownOnlyDenies && !named;
   const has = !wrongPlace && (carried.length > 0 || (def.value === "deductible" && charged.length > 0 && !denied.length) || (present && !denied.length));
   if (!has) return denied.length ? { policy, carries: false, value: "", used: denied } : null;
@@ -319,15 +356,17 @@ export function plainPanel(panels) {
 // owner, where an umbrella may be. Every row of `panel` is shown (shownPanel). → { bands: [{ id, rows }], counts, other }.
 export function coverageDetails(asset, { defs, panel, around = [] }) {
   const policies = asset.policies || [];
-  const all = [...policies, ...around.filter((p) => !policies.includes(p) && facet(p) === "umbrella")];
+  const all = [...policies, ...around.filter((p) => !policies.includes(p) && followsOwner(p, asset.type))];
   const read = all.map((policy) => readable(policy, asset.type));
-  const form = asset.type === "home" ? homeForm(asset) : "";
+  const form = formOf(asset);
   const byKey = new Map(defs.map((d) => [d.key, d]));
   const used = new Set();
   const applies = (def, row) => {
     if (row.recorded) return true;
-    if (def.forms && !def.forms.includes(form)) return false;
+    if (!suits(def, form)) return asset.type !== "home" && row.status !== "none";
     if (def.when === "found") return row.status !== "none";
+    if (def.when === "staff") return row.status !== "none" || !noStaff(asset);
+    if (def.when === "food") return row.status !== "none" || servesFood(asset);
     if (def.when === "loan") return row.status !== "none" || hasLoan(asset);
     if (def.when === "fair-plan") return row.status !== "none" || read.some((r) => r.groups.includes("fair-plan") && !hasEnded(r.policy));
     return true;

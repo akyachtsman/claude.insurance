@@ -33,7 +33,7 @@ export function getBriefings() {
   return load("briefings");
 }
 
-// What a car or home can be insured for, and each state's own list of it
+// What each listed kind of asset can be insured for, and each state's own list of it
 // (js/keep/logic/coverage-details.js). `type` is an asset type, `state` a code.
 export function getCoverageParameters() {
   return load("coverage-parameters");

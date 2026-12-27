@@ -1,5 +1,5 @@
 // keep/views/coverage-details.js — "Coverage details" on an asset's page: every
-// parameter a car or home can be insured for in its state, most popular first, and
+// parameter an asset of a listed kind can be insured for in its state, most popular first, and
 // what is on file for each (logic/coverage-details.js decides both). Read-only.
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
@@ -7,7 +7,7 @@ import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
 import { ensureData, loadChecklists, saveAssetAttrs } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
-import { LISTED_TYPES, PANEL_STATES, assetState, attrsInState, coverageDetails, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
+import { LISTED_TYPES, PANEL_STATES, assetState, attrsInState, coverageDetails, listOf, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
 import { US_STATES } from "../logic/underwriting.js";
 import { detailSection, expiryBadge, ilink, renderGuard } from "./shell.js";
 
@@ -22,7 +22,7 @@ export async function loadCoverageList(asset, { all = false } = {}) {
       ...(PANEL_STATES.includes(state) ? [state] : PANEL_STATES).map((code) => getCoveragePanel(asset.type, code))]);
     if (!lists.ok) return { state, failed: true };
     const listed = all ? panels : panels.map((p) => shownPanel(p, lists.of(p.state).choices));
-    return { state, defs: defs[asset.type], panel: listed.length === 1 ? listed[0] : plainPanel(listed), choices: lists.of(state).choices };
+    return { state, defs: defs[listOf(asset.type)], panel: listed.length === 1 ? listed[0] : plainPanel(listed), choices: lists.of(state).choices };
   } catch (err) {
     console.warn("coverage list failed to load —", err.message);
     return { state, failed: true };
@@ -130,12 +130,12 @@ function stateQuestion(asset) {
   return form;
 }
 
+const WHAT = { auto: "a car", home: "a home", business: "a business", "commercial-space": "commercial property" };
 export function coverageSection(asset, entity, { state, defs, panel, failed }) {
   const title = "Coverage details";
   if (failed) return detailSection(title, "What this asset can be insured for", [el("div", { class: "k-empty", text: "This list couldn't be loaded. Reload the page to try again." })]);
   const { bands, counts, other } = coverageDetails(asset, { defs, panel, around: entityPolicies(entity) });
-  const what = asset.type === "auto" ? "car" : "home";
-  const node = detailSection(title, `What a ${what} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first`, [
+    const node = detailSection(title, `What ${WHAT[asset.type]} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first`, [
     state ? null : stateQuestion(asset),
     el("div", { class: "k-panel k-cov" }, [
       el("p", { class: "k-cov__sum" }, [

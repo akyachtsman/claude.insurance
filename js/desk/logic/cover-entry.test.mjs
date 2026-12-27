@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { listOf } from "../../keep/logic/coverage-details.js";
 import { entryBands, mayMarkRest, termsFrom, typedValue } from "./cover-entry.js";
 
 const json = (name) => JSON.parse(readFileSync(new URL(`../../../content/${name}.json`, import.meta.url), "utf8"));
 const DEFS = json("coverage-parameters");
 const live = (line, over = {}) => ({ id: line, line, carrier: "Acme", status: "active", renewalInDays: 200, effectiveInDays: -100, coverages: [], endorsements: [], deductibles: [], terms: {}, ...over });
-const form = (type, policy, choices) => {
-  const bands = entryBands({ type, meta: "", policies: [policy] }, policy, { defs: DEFS[type], panel: json(`coverage-panels/${type}-fl`), choices });
+const form = (type, policy, choices, asset = {}) => {
+  const bands = entryBands({ type, meta: "", policies: [policy], ...asset }, policy, { defs: DEFS[listOf(type)], panel: json(`coverage-panels/${type}-fl`), choices });
   const rows = bands.flatMap((b) => b.rows);
   return { bands, rows, row: (key) => rows.find((r) => r.def.key === key) };
 };
@@ -68,4 +69,19 @@ test("marking the rest leaves out facts and rows that apply to some assets", () 
   const left = [...DEFS.auto, ...DEFS.home].filter((d) => !mayMarkRest(d)).map((d) => d.key);
   for (const key of ["auto.excluded_driver", "auto.gap", "home.deductible", "home.fair_plan", "home.mortgagee"]) assert.ok(left.includes(key), key);
   for (const key of ["auto.bi", "home.flood", "home.water_backup"]) assert.ok(!left.includes(key), key);
+});
+
+test("a business policy is asked about its own part of the list", () => {
+  const cafe = { name: "312 Harbor Dr (leased)", facts: ["Food service"], attrs: { employees: 6 } };
+  const keys = (line, over) => form("commercial-space", live(line, over), {}, cafe).rows.map((r) => r.def.key.replace("business.", ""));
+  const bop = form("commercial-space", live("Business owner's policy (BOP)", { coverages: [{ label: "General liability", limit: "$1M / $2M" }], deductibles: [["Property", "$2,500"]] }), { "property.contents": false }, cafe);
+  assert.equal(bop.row("business.liability").value, "$1,000,000 / $2,000,000");
+  assert.equal(bop.row("business.deductible").value, "$2,500");
+  assert.deepEqual(["contents", "liability"].map((k) => bop.row(`business.${k}`).shown), [false, true]);
+  // The space is leased, and a package policy is not a workers' compensation or umbrella policy.
+  for (const k of ["building", "rental_income", "workers_comp", "umbrella", "umbrella_retention"]) assert.equal(bop.row(`business.${k}`), undefined, k);
+  assert.deepEqual(keys("Workers' compensation"), ["workers_comp", "employers_liability", "wc_states", "wc_officers"]);
+  const gl = keys("General liability"), property = keys("Commercial property");
+  assert.deepEqual([gl.includes("contents"), gl.includes("products"), property.includes("contents"), property.includes("products")], [false, true, true, false]);
+  assert.ok(keys("General liability", { endorsements: ["Spoilage $5,000"] }).includes("spoilage"), "what the policy's text names is asked too");
 });

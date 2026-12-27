@@ -55,7 +55,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
     `replaceRoute`) and the 12-month renewals chart. `schedule.js` — the summary of insurance (print, CSV).
   - `owners.js` — the ownership editor (Add entity, and the "Edit owners" dialog on an entity and the map).
   - `what-if-view.js` — "What if this happened?" (`logic/what-if`): who pays for a loss, from the limits on file.
-  - `coverage-details.js` — "Coverage details" on a car's or home's page (`logic/coverage-details`): every parameter
+  - `coverage-details.js` — "Coverage details" on the page of a car, home, business or commercial property (`logic/coverage-details`): every parameter
     of the asset's own state that the brokerage shows clients, and what the broker recorded or the policies' text says.
     A row that is not in place links to a request about it (`#/keep/request?asset=&row=`).
   - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. There is no service worker: nothing works offline and nothing is cached.
@@ -145,11 +145,13 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 - `content/outreach-messages.json` — the broker's message library; a blank is `{name}` and must be in
   `EXAMPLE` (`js/desk/logic/messages.js`). A message with `"to": "everyone"` is offered on `/outreach/write`.
   Adding or renaming one also needs a row in the live `outreach_campaigns` table (a unit test compares them).
-- `content/coverage-parameters.json` — what a car or home can be insured for: key, name, what it pays for, and the
+- `content/coverage-parameters.json` — what each listed kind of asset can be insured for: key, name, what it pays for, and the
   policy labels that count as it (whole labels only). A key never changes once used. `content/coverage-panels/<type>-<state>.json`
   — one complete list per state: which parameters, their order and band, that state's notes. The specialized band
   starts hidden from clients; the brokerage's checklist (`coverage_checklists`) says otherwise row by row. `ask` is why hiding
   a row needs a second look; `fact` in the definitions marks a row that is not a cover, so it is never "not covered". A figure in a note needs a `source`; no private insurer is named.
+  A business and commercial property share the `business` definitions (`listOf`), and the checklist keeps the second one's
+  ticks as `property.*` (`tickKey`). `part`, `detail` and `apart` say which of a company's policies a row is read from.
 - `content/help-guide.json` — the Help desk's corpus, read by both halves: the browser
   (suggestion chips, credited-source titles) and `help-ask` (the prompt, fetched from the served
   Pages copy at `${APP_URL}/content/help-guide.json`). Every topic's `route` must resolve to a real

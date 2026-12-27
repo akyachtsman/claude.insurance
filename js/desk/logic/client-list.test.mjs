@@ -22,7 +22,14 @@ test("the count follows the ticks", () => {
 
 test("a save names what clients lose and gain, and why to think twice", () => {
   const { hides, shows } = changes([FL], { "auto.glass": false }, { "auto.pd": false, "auto.storage": true });
-  assert.deepEqual(hides, [{ key: "auto.pd", ask: "The law requires this cover." }]);
+  assert.deepEqual(hides, [{ key: "auto.pd", asset: "auto", ask: "The law requires this cover." }]);
   assert.deepEqual(shows.map((s) => s.key), ["auto.glass", "auto.storage"]);
   assert.deepEqual(changes([FL], {}, { "auto.mexico": true }), { hides: [], shows: [] }, "a row this state does not list");
+});
+
+test("a business and commercial property are ticked apart, though they share rows", () => {
+  const panels = [panelOf("business-fl"), panelOf("commercial-space-fl")];
+  const { hides } = changes(panels, {}, { "property.contents": false });
+  assert.deepEqual(hides.map((h) => [h.key, h.asset]), [["business.contents", "commercial-space"]]);
+  assert.equal(panelCount(panels[0], { "property.contents": false }).shown, panelCount(panels[0], {}).shown);
 });

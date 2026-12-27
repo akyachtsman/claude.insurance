@@ -1,6 +1,6 @@
 // desk/logic/cover-entry.js — pure: the form a broker records one policy's cover
 // in, and what is saved from it (policy.terms, one entry for each parameter).
-import { BANDS, asDeductible, homeForm, isShown, separateKinds, textSays } from "../../keep/logic/coverage-details.js";
+import { BANDS, asDeductible, businessKind, formOf, isShown, listOf, separateKinds, suits, textSays, tickKey } from "../../keep/logic/coverage-details.js";
 
 export const ANSWERS = { "": "Not recorded", yes: "On the policy", no: "Not on the policy" };
 
@@ -44,22 +44,30 @@ function suggestion(def, policy, type) {
   return { answer: says.carries ? "yes" : "no", value: mistake(def, value) ? "" : value, text: says.used.map((l) => l.text).join(" · ") };
 }
 
+// A business may hold its property and its liability on two policies, each asked about its own.
+function partOf({ line = "" }) {
+  if (businessKind(line) || /package|\bbop\b|business ?owner/i.test(line)) return "";
+  return /liab/i.test(line) ? "liability" : /property|building|business income|interruption/i.test(line) ? "property" : "";
+}
+
 // The rows for one policy, in bands. A separate flood policy asks about flood only.
 // → [{ band, rows: [{ def, note, shown, answer, value, recorded, from }] }]
 export function entryBands(asset, policy, { defs, panel, choices = {} }) {
   const kinds = separateKinds(policy, asset.type);
   const byKey = new Map(defs.map((d) => [d.key, d]));
-  const named = defs.some((d) => d.policy && kinds.includes(d.policy));
-  const form = asset.type === "home" ? homeForm(asset) : "";
+  const listed = BANDS.flatMap((b) => panel[b].map((e) => byKey.get(e.key)));
+  const named = listed.some((d) => d.policy && kinds.includes(d.policy));
+  const form = formOf(asset), part = listOf(asset.type) === "business" ? partOf(policy) : "";
   const terms = policy.terms || {};
-  const asked = (def) => terms[def.key] || (named ? kinds.includes(def.policy) : !def.forms || def.forms.includes(form));
+  const asked = (def) => terms[def.key] || (named ? kinds.includes(def.policy)
+    : (suits(def, form) && !def.apart && (!part || !def.part || def.part === part)) || Boolean(suggestion(def, policy, asset.type)));
   return BANDS.map((band) => ({
     band,
     rows: panel[band].map((e) => ({ e, def: byKey.get(e.key) })).filter(({ def }) => asked(def)).map(({ e, def }) => {
       const saved = terms[def.key];
       const hint = saved ? null : suggestion(def, policy, asset.type);
       return {
-        def, note: e.note || "", shown: isShown(band, def.key, choices), recorded: Boolean(saved),
+        def, note: e.note || "", shown: isShown(band, tickKey(asset.type, def.key), choices), recorded: Boolean(saved),
         answer: saved ? (saved.has ? "yes" : "no") : hint ? hint.answer : "",
         value: saved ? saved.value : hint ? hint.value : "",
         from: hint ? hint.text : "",

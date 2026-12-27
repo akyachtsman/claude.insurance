@@ -14,7 +14,7 @@
 import { createClient } from "./vendor/supabase-js.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
-import { withRecorded } from "./keep/logic/coverage-details.js";
+import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
 import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
@@ -459,7 +459,7 @@ async function loadTree(knownUser) {
   const typeOf = new Map(assetRows.map((a) => [a.id, a.type]));
 
   // Index policies under their asset, assets under their entity.
-  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[typeOf.get(r.asset_id)] || [])), (p) => p._assetId);
+  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
   const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || []));
