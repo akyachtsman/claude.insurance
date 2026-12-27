@@ -3,13 +3,14 @@
 // the client list. All three show what the row policies let this login read:
 // with no access to client records yet, they say so rather than showing zeros.
 import { el } from "../../dom.js";
-import { fetchRules, getEntities, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
+import { fetchRules, getEntities, getUser, loadClients, loadGrants, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
 import { LISTED_TYPES, coverageDetails } from "../../keep/logic/coverage-details.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { answerRows } from "../../keep/logic/underwriting.js";
 import { isPending } from "../../keep/logic/requests.js";
+import { relationLabel } from "../../keep/logic/sharing.js";
 import { formatPremium, policyKind, statusText } from "../../keep/logic/policies.js";
 import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
@@ -197,8 +198,23 @@ export async function renderClients(alive) {
   ]);
 }
 
+// Who the client lets view their records, for the call that asks for a sign-in.
+function viewersSection({ ok, available, grants }) {
+  if (!available) return null;
+  const open = grants.filter((g) => !g.ended);
+  return section("People who can view", !ok ? el("p", { text: "This list couldn't be loaded. Reload the page to try again." })
+    : open.length ? dataTable([
+      { label: "Name", sort: (g) => g.name, cell: (g) => g.name },
+      { label: "Who they are", sort: (g) => relationLabel(g.relation), cell: (g) => relationLabel(g.relation) },
+      { label: "Signs in as", cell: (g) => g.email },
+      { label: "Added", sort: (g) => g.since, cell: (g) => dateOf(g.since) },
+      { label: "Last opened", sort: (g) => g.opened, cell: (g) => (g.opened ? dateOf(g.opened) : pill("Not opened yet", "pill-warning")) },
+    ], open, "People who can view") : el("p", { text: "Nobody. The client can add a spouse, accountant or adviser on their Account page." }),
+  { sub: "Read only, chosen by the client. Someone who has not opened it may still need a login set up for that address." });
+}
+
 export async function renderClient(id, alive) {
-  const d = await loadDesk();
+  const [d, people] = await Promise.all([loadDesk(), loadGrants(id)]);
   if (!alive()) return;
   const back = { href: "#/desk/clients", label: "Clients" };
   if (!d.ok) { failedPage({ active: "clients", title: "Client", back }, () => renderClient(id, alive)); return; }
@@ -207,5 +223,6 @@ export async function renderClient(id, alive) {
   const rows = d.rows.filter((r) => r.client && r.client.id === id);
   deskPage({ active: "clients", title: client.name, sub: `${rows.length} asset${rows.length === 1 ? "" : "s"}, most urgent first.`, back }, [
     rows.length ? boardTable(rows, { withClient: false }) : emptyState({ title: "No assets yet.", text: "Assets appear here as soon as the client adds them." }),
-  ]);
+    viewersSection(people),
+  ].filter(Boolean));
 }

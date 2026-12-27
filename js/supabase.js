@@ -19,6 +19,7 @@ import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js"
 import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
+import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
 
 const CONFIG = {
@@ -169,6 +170,9 @@ let endedLogin = null; // the key of the last login that ended (getSession)
 
 function announceLogin(key) {
   if (!key && loginKey) endedLogin = loginKey;
+  // Whose records are open ends with the person, not with each new login of theirs:
+  // entering a code can be one, and it is how a locked client's records open.
+  if (!key || key.split(":")[0] !== (loginKey || "").split(":")[0]) viewChoice.clear();
   loginKey = key;
   if (key) seenLogin = true;
   loginEpoch += 1;
@@ -337,6 +341,25 @@ export async function requestPasswordReset(email) {
   return error ? { ok: false, error } : { ok: true };
 }
 
+// ── Shared access: whose records are open ───────────────────────────────────
+// A client can name someone who may read their records (the `shared_*` views). While
+// that person looks at them the tree below holds the client's records and `viewing`
+// says whose. The choice lasts for this tab and this login.
+const VIEW_KEY = "keep.viewing";
+const viewChoice = {
+  get() { try { return sessionStorage.getItem(VIEW_KEY); } catch { return this.kept || null; } },
+  set(owner) { this.kept = owner; try { sessionStorage.setItem(VIEW_KEY, owner); } catch { /* private mode: only a reload is affected */ } },
+  clear() { this.kept = null; try { sessionStorage.removeItem(VIEW_KEY); } catch { /* private mode */ } },
+};
+// { owner, name, since, locked } of the client whose records are open, or null for
+// the person's own. `locked`: that client uses two-step sign-in and this login has not.
+export function viewing() { return cache ? cache.viewing : null; }
+export function getShared() { return cache ? cache.shared : []; }
+// Whose insurance the open records are, by name.
+export function getHolder() { return viewing()?.name || getUser()?.name || ""; }
+// `owner` is a client's id, or OWN (logic/sharing.js) for the person's own records.
+export function openRecords(owner) { viewChoice.set(owner); invalidate(); }
+
 // ── Keep data: load once, assemble the nested shape the views expect ─────────
 let cache = null;
 let cachedAt = 0;
@@ -419,7 +442,7 @@ async function loadTree(knownUser) {
   const user = knownUser || (await supabase.auth.getUser()).data.user;
   const uid = user ? user.id : null;
 
-  let [profileRes, entRes, assetRes, polRes, relRes, unreadRes] = await Promise.all([
+  let [profileRes, entRes, assetRes, polRes, relRes, unreadRes, sharedRes] = await Promise.all([
     supabase.from("profiles").select("full_name, role, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
     allRows(() => supabase.from("entities").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("assets").select("*").order("created_at").order("id")),
@@ -427,6 +450,7 @@ async function loadTree(knownUser) {
     allRows(() => supabase.from("entity_relationships").select("*").order("created_at").order("id")),
     // A broker reads their clients' messages too, so this names the owner.
     supabase.from("outreach_messages").select("id, subject").eq("owner", uid).is("read_at", null).order("sent_at", { ascending: false }).order("id").limit(50),
+    supabase.from("shared_owners").select("*").order("owner_name").order("owner"),
   ]);
 
   // Surface query failures (e.g. an RLS denial) instead of rendering silently empty.
@@ -447,6 +471,24 @@ async function loadTree(knownUser) {
     if (notShared(polRes.error)) polRes = { data: [], error: null };
     if (polRes.error) console.warn("loadTree: desk_policies query failed —", polRes.error.message);
   }
+  // Until its migration is applied nothing is shared, as with desk_policies. Any other
+  // failure costs the person their own records only when it hides whose they had open.
+  const hasOwn = Boolean(entRes.error || (entRes.data || []).length), chosen = viewChoice.get();
+  if (sharedRes.error && !notShared(sharedRes.error) && !STAFF.includes(profile.role)) {
+    if (chosen ? chosen !== OWN : !hasOwn) throw new Error(`shared records could not be read: ${sharedRes.error.message}`);
+    console.warn("loadTree: shared_owners query failed —", sharedRes.error.message);
+  }
+  const shared = STAFF.includes(profile.role) ? [] : (sharedRes.data || []).map((r) => ({ owner: r.owner, name: r.owner_name || "a client", since: r.since, locked: r.locked }));
+  const viewed = pickOwner(shared, chosen, hasOwn);
+  if (viewed) {
+    const theirs = (view, by) => allRows(() => supabase.from(view).select("*").eq("owner", viewed.owner).order(by).order("id"));
+    [entRes, assetRes, polRes, relRes] = await Promise.all([
+      theirs("shared_entities", "created_at"), theirs("shared_assets", "created_at"), theirs("shared_policies", "renewal_date"), theirs("shared_relationships", "created_at"),
+    ]);
+    for (const res of [entRes, assetRes, polRes, relRes]) if (res.error) console.warn("loadTree: shared records failed —", res.error.message);
+    // What the client sees as "Last opened". Nobody waits for it.
+    if (!viewed.locked) supabase.rpc("note_shared_open", { p_owner: viewed.owner }).then(({ error }) => { if (error) console.warn("note_shared_open failed —", error.message); });
+  }
   const entityRows = entRes.data || [];
   const assetRows = assetRes.data || [];
   const policyRows = polRes.data || [];
@@ -462,7 +504,7 @@ async function loadTree(knownUser) {
   const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
-  const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || []));
+  const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed)));
 
   const entityById = new Map(entities.map((e) => [e.id, e]));
   const relationships = relRows.map((r) => ({
@@ -476,15 +518,19 @@ async function loadTree(knownUser) {
     // "No owners" from a failed read must not be edited: saving would add the real
     // ones again. ensureData reads such a tree again.
     linksFailed: Boolean(relRes.error),
+    viewing: viewed,
+    shared,
     user: {
       name,
       initials: initialsOf(name),
       email: (user && user.email) || "",
       role: profile.role || "client",
       id: uid,
+      // False for someone who has a login only to view a client's records.
+      isClient: profile.role === "client",
     },
     // Messages from the broker not opened yet. A failed read only hides the notice.
-    unread: Array.isArray(unreadRes.data) ? unreadRes.data : [],
+    unread: !viewed && Array.isArray(unreadRes.data) ? unreadRes.data : [],
     entities,
     entityById,
     assets: allAssets,
@@ -497,7 +543,7 @@ async function loadTree(knownUser) {
 }
 
 // ── Row adapters (DB row → the stub's nested shape) ─────────────────────────
-function adaptEntity(row, assets) {
+function adaptEntity(row, assets, viewed) {
   return {
     id: row.id,
     owner: row.owner,
@@ -510,7 +556,8 @@ function adaptEntity(row, assets) {
     industry: row.industry || undefined,
     meta: row.meta || undefined,
     icon: row.kind === "business" ? "briefcase" : (row.kind === "trust" ? "doc" : undefined),
-    initials: row.kind === "personal" ? "ME" : initialsOf(row.name),
+    initials: row.kind === "personal" && !viewed ? "ME" : initialsOf(row.name),
+    viewed, // someone else's records: "You" would name the wrong person
     assets,
     // Every entity the client creates — including family members (People) — is
     // theirs to manage: listed in My Entities, clickable on the map, and
@@ -639,7 +686,9 @@ export const saveChecklist = (state, seen, choices) => saveSeen("save_coverage_c
 // The brokerage's checklist of coverage rows, for its brokers and its clients alike.
 // → { ok, of: (state) => ({ choices, seen }) }; a state never saved has no choices.
 export async function loadChecklists() {
-  const { data, error } = await supabase.from("coverage_checklists").select("state, choices, updated_at");
+  const theirs = viewing();
+  const { data, error } = await (theirs ? supabase.from("shared_checklists").select("state, choices, updated_at").eq("owner", theirs.owner)
+    : supabase.from("coverage_checklists").select("state, choices, updated_at"));
   if (error && !notShared(error)) console.warn("loadChecklists failed —", error.message);
   const rows = new Map((data || []).map((r) => [r.state, { choices: r.choices || {}, seen: r.updated_at }]));
   return { ok: !error || notShared(error), of: (state) => rows.get(state) || { choices: {}, seen: null } };
@@ -713,6 +762,7 @@ export function getMapData() {
     return {
       id: e.id,
       kind: e.kind,
+      viewed: e.viewed,
       subtype: e.subtype || e.label || "",
       name: e.name,
       // Raw record fields only — the view derives the display sub-label via the
@@ -967,6 +1017,8 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
   if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  // It would be filed under the viewer, about the client's policy.
+  if (viewing()) return { ok: false, error: "These records are read only." };
   const { data, error } = await supabase.from("enhancement_requests")
     .insert({
       owner: user.id, subject, message,
@@ -990,6 +1042,7 @@ const adaptMessage = (row) => ({
 // One request's messages, or every message the caller can see, oldest first.
 // null when they could not be read, which is not the same as having none.
 export async function loadRequestMessages(requestId) {
+  if (viewing()) return [];
   const { data, error } = await allRows(() => {
     const q = supabase.from("request_messages").select("*").order("created_at").order("id");
     return requestId ? q.eq("request_id", requestId) : q;
@@ -1059,6 +1112,7 @@ export async function loadMessages() {
   return { ok: true, messages: data.map(adaptOutreach) };
 }
 export async function loadDecisions() {
+  if (viewing()) return { ok: false, decisions: [] };
   const { data, error } = await allRows(() => supabase.from("outreach_decisions").select("*").order("decided_at", { ascending: false }).order("id"));
   if (error) { console.warn("loadDecisions failed —", error.message); return { ok: false, decisions: [] }; }
   return { ok: true, decisions: data.map(adaptDecision) };
@@ -1105,6 +1159,32 @@ export async function saveOutreachPref(kind, on, epoch) {
   const { data, error } = await supabase.from("profiles").update({ [`outreach_${kind}`]: on }).eq("id", user.id).select("id");
   if (error) console.warn("saveOutreachPref failed —", error.message);
   return { ok: !error && (data || []).length === 1 };
+}
+
+// ── People who can view (access_grants) ─────────────────────────────────────
+// `clientId` is the signed-in client, or one of a broker's clients on the desk.
+// `available: false` means the database has nowhere to keep them yet.
+export async function loadGrants(clientId) {
+  const { data, error } = await supabase.from("access_grants").select("*").eq("owner", clientId).order("created_at").order("id");
+  if (notShared(error)) return { ok: true, available: false, grants: [] };
+  if (error) { console.warn("loadGrants failed —", error.message); return { ok: false, available: true, grants: [] }; }
+  return { ok: true, available: true, grants: data.map((r) => ({
+    id: r.id, name: r.name, email: r.email, relation: r.relation, since: Date.parse(r.created_at),
+    ended: r.ended_at ? Date.parse(r.ended_at) : null, opened: r.last_opened_at ? Date.parse(r.last_opened_at) : null,
+  })) };
+}
+export async function addGrant(row, epoch) {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  const { error } = await supabase.from("access_grants").insert(row);
+  if (error) { console.warn("addGrant failed —", error.message); return { ok: false, error: grantProblem(error.code) }; }
+  return { ok: true };
+}
+// The database sets the time itself. Already ended in another tab counts as done.
+export async function endGrant(id) {
+  const { error } = await supabase.from("access_grants").update({ ended_at: new Date().toISOString() }).eq("id", id).is("ended_at", null);
+  if (error) console.warn("endGrant failed —", error.message);
+  return { ok: !error };
 }
 
 // ── Help desk (feature 003) ─────────────────────────────────────────────────
@@ -1165,7 +1245,10 @@ export async function loadEnhancementRequests() { return (await loadRequests()).
 
 // The same list, saying whether it could be read: an empty pipeline and an
 // unreadable one look alike otherwise.
+// Requests, their messages and decisions are not shared, and a viewer's own are about
+// other records: while someone else's records are open these three read nothing.
 export async function loadRequests() {
+  if (viewing()) return { ok: true, requests: [] };
   const { data, error } = await allRows(() => supabase.from("enhancement_requests").select("*").order("created_at", { ascending: false }).order("id"));
   if (error) { console.warn("loadRequests failed —", error.message); return { ok: false, requests: [] }; }
   return { ok: true, requests: data.map(adaptRequest) };

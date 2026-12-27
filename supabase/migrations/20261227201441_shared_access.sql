@@ -1,6 +1,10 @@
 -- Shared access: a client lets another person read their records, and nothing more.
 --
--- NOT APPLIED. Waiting for the owner's approval (supabase/proposed/README.md).
+-- APPLIED 2026-12-27 as version 20261227201441, with the owner's approval. Read back
+-- afterwards: the recorded text is this file's but for these lines, every other policy
+-- is unchanged, both Supabase Defaults queries return no rows, and the security advisor
+-- shows nothing new. Probed with the demo logins in a block that undid itself: named, a
+-- person read the client's rows and changed nothing; ended, they read none.
 --
 -- No existing table, policy, function or grant changes. A client's records stay
 -- readable by that client and their brokerage exactly as before; the person a

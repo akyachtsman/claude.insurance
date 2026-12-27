@@ -22,6 +22,8 @@ import { renderKeepSummary } from "./keep/views/schedule.js";
 import { renderKeepShop } from "./keep/views/shop-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { renderKeepMessages } from "./keep/views/messages-view.js";
+import { renderKeepShared, renderKeepLocked, renderKeepNothingShared } from "./keep/views/sharing.js";
+import { isOwnPage, viewerMayOpen } from "./keep/logic/sharing.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
 import { renderPipeline } from "./desk/views/pipeline.js";
@@ -34,7 +36,7 @@ import { renderCoverEntry } from "./desk/views/cover-entry.js";
 import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
-import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded } from "./supabase.js";
+import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
@@ -163,7 +165,8 @@ async function dispatch(parts, params, gen) {
 // (who pays for a loss), /policy/:id, /requests (My requests),
 // /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
 // Coverage review), /conversation/:id, /add-asset, /add-entity, /documents, /account, /security,
-// /help, /review (Coverage review), /updates (insurance updates), and before
+// /help, /review (Coverage review), /updates (insurance updates), /shared (clients who
+// let this person view their records), and before
 // sign-in /reset (ask for a password email) and /set-password.
 // Guards every route except those three behind a Supabase Auth session, and loads the
 // user's data once before rendering so the views can read it synchronously.
@@ -190,6 +193,8 @@ async function dispatchKeep(rest, params, gen) {
   if (gen !== dispatchGen) return;
   // Staff have their own portal; nothing in the Keep is for them.
   if (isStaff()) return location.replace("#/desk");
+  const instead = viewerPage(rest);
+  if (instead) return instead();
 
   switch (sub) {
     case undefined:
@@ -240,9 +245,25 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepUpdates();
     case "messages":
       return renderKeepMessages();
+    case "shared":
+      return renderKeepShared();
     default:
       return renderKeepLanding();
   }
+}
+
+// What someone who only views gets in place of the page asked for, or null for the
+// page itself. It refuses routes and adds none: every route is a `case` above.
+function viewerPage([sub]) {
+  const theirs = viewing();
+  if (theirs) {
+    if (!viewerMayOpen(sub)) return () => location.replace("#/keep");
+    return theirs.locked && !isOwnPage(sub) ? renderKeepLocked : null;
+  }
+  // Someone who only views, once no client shares with them, or a new client whose
+  // profile is not set up yet: nothing tells them apart, so the page speaks to both.
+  const nothing = !getUser().isClient && !getEntities().length && !recordsFailed();
+  return nothing && !sub ? renderKeepNothingShared : null;
 }
 
 // The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,

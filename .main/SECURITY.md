@@ -58,7 +58,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   from the page). The client may update only `read_at`. `outreach_decisions` is append-only for everyone.
   The demo broker login is published, so any visitor can write to the demo client: no real person belongs in
   the demo brokerage.
-- **Shared access** (`supabase/proposed/20261227_shared_access.sql`, not applied): a client names people by sign-in
+- **Shared access** (`supabase/migrations/20261227201441_shared_access.sql`): a client names people by sign-in
   address in `access_grants`: add and end only, ten open, the client's brokers read it. A named person reads through the
   `shared_*` views alone, never a table, and can change nothing but the opened stamp (`note_shared_open`).
   `private.shares()` decides whose records: the caller's own confirmed address, their second step, and the client's level

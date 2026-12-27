@@ -11,7 +11,7 @@ import { reviewEntities } from "../logic/standards.js";
 import { parsePct } from "../logic/ownership.js";
 import { entityCategory, entitySubtype, entityIndustry, isIndividual } from "../logic/entity-display.js";
 import { relationshipMap, relToolbar } from "./relmap-view.js";
-import { fetchRules, getEntities, getEntity, getMapData, getOwners, ownersKnown } from "../../supabase.js";
+import { fetchRules, getEntities, getEntity, getMapData, getOwners, ownersKnown, viewing } from "../../supabase.js";
 import { entityActions } from "./dialogs.js";
 import { canHaveOwners, editOwners } from "./owners.js";
 import {
@@ -42,7 +42,7 @@ function entitiesHead(active) {
     el("div", { class: "k-reqhead" }, [
       el("div", {}, [
         el("h1", { class: "k-h1", text: "Entities" }),
-        el("p", { class: "k-sub", text: "You, your businesses, and your trusts — the owners of the assets in your account." }),
+        el("p", { class: "k-sub", text: viewing() ? "The people, businesses and trusts that own the assets." : "You, your businesses, and your trusts — the owners of the assets in your account." }),
       ]),
       addEntityLink(),
     ]),
@@ -250,7 +250,7 @@ async function renderEntityCollection(layout) {
   const totalAssets = entities.reduce((s, e) => s + e.assets.length, 0);
   const totalGaps = entities.reduce((s, e) => s + entitySummary(e, settings).gaps, 0);
   const totalValue = entities.reduce((s, e) => s + entityValue(e), 0);
-  const mix = [entities.some((e) => e.kind === "personal") ? "you" : null,
+  const mix = [entities.some((e) => e.kind === "personal") ? (viewing() ? "the client" : "you") : null,
     businesses ? `${businesses} ${businesses === 1 ? "business" : "businesses"}` : null,
     individuals ? `${individuals} individual${individuals === 1 ? "" : "s"}` : null,
     trusts ? `${trusts} trust${trusts === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
@@ -263,7 +263,7 @@ async function renderEntityCollection(layout) {
 
   const view = page("list", [
     ...entitiesHead(layout),
-    entities.length ? el("div", {}, [stats, body]) : el("div", { class: "k-empty", text: "No entities yet. Add the person, business or trust you want to protect." }),
+    entities.length ? el("div", {}, [stats, body]) : el("div", { class: "k-empty", text: viewing() ? "No entities yet." : "No entities yet. Add the person, business or trust you want to protect." }),
   ]);
   mount(view);
 }
@@ -275,7 +275,7 @@ export function renderKeepEntities() {
   // Redraw only the chart on a control change; the toolbar keeps its own state.
   const host = el("div", { class: "k-relhost" });
   const drawMap = () => { host.textContent = ""; host.appendChild(relationshipMap()); };
-  const edit = getEntities().some(canHaveOwners) && el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Edit owners" });
+  const edit = !viewing() && getEntities().some(canHaveOwners) && el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Edit owners" });
   if (edit) edit.addEventListener("click", () => editOwners({ opener: edit }));
   const tools = relToolbar(drawMap, host, edit);
   drawMap();
@@ -359,7 +359,7 @@ export async function renderKeepEntity(params, id) {
     })),
   ]) : null;
   // Who owns this one, with the control to change it.
-  const editOwnersButton = canHaveOwners(entity) && el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Edit owners" });
+  const editOwnersButton = !viewing() && canHaveOwners(entity) && el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Edit owners" });
   if (editOwnersButton) editOwnersButton.addEventListener("click", () => editOwners({ entityId: entity.id, opener: editOwnersButton }));
   const owners = canHaveOwners(entity) ? getOwners(entity.id).map((r) => ({ ...r, ent: getEntity(r.from) })).filter((r) => r.ent) : [];
   const ownersBlock = canHaveOwners(entity) ? el("div", { class: "k-eowned k-eowners" }, [
@@ -405,7 +405,7 @@ export async function renderKeepEntity(params, id) {
     ]),
     entity.assets.length
       ? el("div", { class: "k-report__list" }, assets.map(assetRow))
-      : el("p", { class: "k-setnote", text: "No assets yet. Add a home, vehicle or valuable to check its cover." }),
+      : el("p", { class: "k-setnote", text: viewing() ? "No assets yet." : "No assets yet. Add a home, vehicle or valuable to check its cover." }),
   ]);
 
   const view = page("list", [

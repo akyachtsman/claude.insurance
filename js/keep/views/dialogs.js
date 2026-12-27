@@ -4,7 +4,7 @@
 
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
-import { ensureData, getEntities, getOwners, loadOwners, updateAsset, updateEntity, deleteAsset, deleteEntity } from "../../supabase.js";
+import { ensureData, getEntities, getOwners, loadOwners, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
 import { NAME_MAX, assetPatch, entityPatch, assetDeletion, entityDeletion } from "../logic/record-edit.js";
 
@@ -127,6 +127,7 @@ async function remove({ what, name, can, run, then, opener }) {
 }
 
 function actions(what, onEdit, onDelete) {
+  if (viewing()) return null; // someone else's records are read only
   const btn = (iconName, label, fn) => {
     const b = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": label, title: label } }, [window.House.icon(iconName)]);
     b.addEventListener("click", () => fn(b));

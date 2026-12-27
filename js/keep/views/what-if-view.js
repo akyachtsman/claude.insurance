@@ -4,7 +4,7 @@
 
 import { el, mount } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
-import { getAllAssets } from "../../supabase.js";
+import { getAllAssets, viewing } from "../../supabase.js";
 import { eventsFor, lossRange, whatIf } from "../logic/what-if.js";
 import { backLink, endDate, page } from "./shell.js";
 
@@ -105,11 +105,12 @@ function outcome({ asset, entity, event, loss }) {
 
   const ask = `What if: ${event.label.toLowerCase()} (${asset.name}). `
     + (r.you == null ? "Can you tell me what my policy would pay for this?" : `On a ${usd(loss)} loss I could be left paying ${usd(r.you)}. What would close that?`);
-  const askLink = el("a", { class: "btn btn-primary", text: "Ask your broker about this",
+  // The result is redrawn after page() has taken out a viewer's closed links.
+  const askLink = viewing() ? null : el("a", { class: "btn btn-primary", text: "Ask your broker about this",
     attrs: { href: r.policy ? `#/keep/request/${r.policy.id}?${new URLSearchParams({ message: ask })}` : `#/keep/request?${new URLSearchParams({ asset: asset.id, message: ask })}` } });
 
   if (r.policy && r.you == null) {
-    return [el("h2", { class: "k-wi__h", text: r.pays != null ? "What your umbrella policy would pay isn't on file" : r.limitText ? "A policy covers this, but the amount isn't on file" : "A policy may cover this, but it isn't on file" }), el("p", {}, [link(r.pays != null ? r.umbrella : r.policy)]), el("p", { text: r.note }), askLink];
+    return [el("h2", { class: "k-wi__h", text: r.pays != null ? "What your umbrella policy would pay isn't on file" : r.limitText ? "A policy covers this, but the amount isn't on file" : "A policy may cover this, but it isn't on file" }), el("p", {}, [link(r.pays != null ? r.umbrella : r.policy)]), el("p", { text: r.note }), askLink].filter(Boolean);
   }
 
   const share = (n) => Math.round((n / loss) * 1000) / 10;
