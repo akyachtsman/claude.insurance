@@ -14,7 +14,7 @@ insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000009', 'stranger@home.test'), ('00000000-0000-0000-0000-000000000008', 'pending@home.test'),
   ('00000000-0000-0000-0000-000000000006', 'careful@home.test'), ('00000000-0000-0000-0000-000000000001', 'm@clients.test'),
   ('00000000-0000-0000-0000-000000000002', 'user@example.com');
-update auth.users set email_confirmed_at = null where email = 'pending@home.test';
+update auth.users set email_confirmed_at = case when email <> 'pending@home.test' then now() end;
 insert into public.brokerages (id, name) values
   ('20000000-0000-0000-0000-000000000001', 'Ours'), ('20000000-0000-0000-0000-000000000002', 'Elsewhere');
 insert into public.profiles (id, full_name, role, brokerage_id) values
