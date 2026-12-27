@@ -390,3 +390,34 @@ test("a recorded business cover is what the rest of the app reads", () => {
   assert.notEqual([...staffed.mustHave, ...staffed.recommended].find((c) => c.id === "workers-comp").status, "in-place");
   assert.deepEqual(rec("Workers' compensation", {}, { "business.workers_comp": yes("As the law requires"), "business.wc_states": yes("FL") }).coverages, [cover("Workers' compensation", "As the law requires")]);
 });
+
+test("a recorded amount or deductible reaches \"What if\" wherever the typed one did", () => {
+  const LINES = { home: ["Homeowners (HO-3)", "Flood (NFIP)", "Windstorm", "Earthquake"], auto: ["Personal auto"],
+    business: ["Business owner's policy (BOP)", "Commercial property", "General liability", "Cyber liability", "Workers' compensation"] };
+  let covers = 0, charges = 0;
+  for (const [type, lines] of Object.entries(LINES)) for (const line of lines) for (const event of eventsFor({ type })) {
+    const run = (policy, loss) => { const asset = { type, attrs: {}, held: [], policies: [policy] }; return whatIf({ asset, entity: { assets: [asset] }, event, loss }); };
+    for (const def of DEFS[type]) {
+      for (const label of new Set([...(def.labels || []), ...(def.policyLabels || [])])) {
+        // A part of the cover, or slander and false arrest, is not the limit for the event.
+        if (def.value === "deductible" || def.detail || def.key === "home.personal_injury") break;
+        const typed = live(line, { coverages: [cover(label, "$100,000")] });
+        // A label two covers share goes on speaking for the other one.
+        if (run(typed, 200000).pays !== 100000 || DEFS[type].filter((d) => [...(d.labels || []), ...(d.policyLabels || [])].map(normal).includes(normal(label))).length > 1) continue;
+        const now = withRecorded({ ...typed, terms: { [def.key]: { has: true, value: "$200,000" } } }, DEFS[type]);
+        if (now.coverages.some((c) => c.limit === "$100,000")) continue;
+        covers += 1;
+        assert.equal(run(now, 200000).pays, 200000, `${line}, ${event.id}: ${label} became ${JSON.stringify(now.coverages)}`);
+      }
+      for (const label of def.deductibles || []) {
+        const base = live(line, { coverages: DEFS[type].flatMap((d) => (d.labels || []).slice(0, 1)).map((l) => cover(l, "$900,000")), deductibles: [[label, "$1,000"]] });
+        const was = run(base, 50000).deductible;
+        if (!was || was.amount !== 1000 || def.value !== "deductible") continue;
+        charges += 1;
+        const now = withRecorded({ ...base, terms: { [def.key]: { has: true, value: "$10,000" } } }, DEFS[type]);
+        assert.equal(run(now, 50000).deductible.amount, 10000, `${line}, ${event.id}: ${label} deductible`);
+      }
+    }
+  }
+  assert.ok(covers > 20 && charges > 20, `${covers} covers, ${charges} deductibles`);
+});

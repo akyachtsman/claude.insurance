@@ -159,7 +159,7 @@ function labelsFor(def, groups) {
 // `defs` are the parameters of the asset's own type: "Liability" means one thing on a
 // home policy and another on a car's.
 const CORE = ["business.liability", "business.contents", "business.building", "business.income", "business.cyber", "home.dwelling", "home.personal_property", "home.liability", "home.flood", "home.earthquake", "home.water_backup", "auto.bi", "auto.pd", "auto.collision", "auto.comprehensive"];
-const CORE_DEDUCTIBLES = { "business.deductible": "Property", "business.wind_deductible": "Hurricane", "home.deductible": "All perils", "home.wind_deductible": "Hurricane", "auto.collision": "Collision", "auto.comprehensive": "Comprehensive" };
+const CORE_DEDUCTIBLES = { "business.deductible": "Property", "business.liability_deductible": "General liability", "business.professional_retention": "Retention", "business.umbrella_retention": "Retention", "business.wind_deductible": "Hurricane", "home.deductible": "All perils", "home.wind_deductible": "Hurricane", "auto.collision": "Collision", "auto.comprehensive": "Comprehensive" };
 const CONTENTS = ["contents", "personal property", "business personal property"];
 const ON_BUILDING = ["flood", "earthquake", "windstorm"];
 export function withRecorded(policy, defs) {
