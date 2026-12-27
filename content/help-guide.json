@@ -125,7 +125,7 @@
       "title": "Your requests",
       "route": "#/keep/requests",
       "nav": "Account menu \u2192 My requests",
-      "body": "Enhancement requests you have sent your broker, with where each one has reached: submitted, broker review, underwriting, approved or declined.",
+      "body": "Enhancement requests you have sent your broker, with where each one has reached: submitted, broker review, underwriting, approved or declined. You also get an email when a request moves on or your broker writes to you about it.",
       "ask": "How do I check a request I sent?"
     },
     {
@@ -173,7 +173,7 @@
       "title": "Security and privacy",
       "route": "#/keep/security",
       "nav": "Account menu \u2192 Security & privacy",
-      "body": "How your account is protected and who can see your records: your entities, assets and policies are visible to you and your licensed broker, and no other client can see them. Two things leave the Keep. When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records go to our AI provider (Anthropic) to answer it. When you send an enhancement request, its details are emailed to your broker. Two-step sign-in is also turned on here: it asks for a code from an authenticator app on your phone after your password.",
+      "body": "How your account is protected and who can see your records: your entities, assets and policies are visible to you and your licensed broker, and no other client can see them. Two things leave the Keep. When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records go to our AI provider (Anthropic) to answer it. When you send a request, its details are emailed to your broker and to you, and as it moves on you get short emails that name it. What you and your broker write on it afterwards stays in the Keep. Two-step sign-in is also turned on here: it asks for a code from an authenticator app on your phone after your password.",
       "ask": "Who can see my information?"
     }
   ]

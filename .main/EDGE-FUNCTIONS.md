@@ -40,28 +40,36 @@ Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `not
 
 ## notify-enhancement
 - Every table access goes through the caller's client under RLS ([RULINGS.md](RULINGS.md)). The
-  underwriter's role comes from their own `profiles` row; on `requested` the client's email comes
-  from their own JWT. Callers: `js/keep/views/policies-view.js` (`requested`, as the client) and
-  `approveEnhancement()` in `js/supabase.js` (`approved`, as the underwriter). There is no
-  service-role caller path.
+  staff member's role comes from their own `profiles` row; on `requested` the client's email comes
+  from their own JWT. Callers: the Keep's request forms (`requested`, as the client);
+  `advanceRequest()` (the new stage) and `sendMessage()` (`message`) in `js/supabase.js`, as staff.
+  There is no service-role caller path.
+- Who is emailed: `requested` and a change's `approved` go to the broker and the client; every other
+  step and `message` go to the client only. The words and the event list are in `emails.ts`, and
+  `emails.test.mjs` fails when a stage in `js/keep/logic/requests.js` has none. A `message` email never
+  carries the message.
+- Addresses at `example.com`, `.net` and `.org` (the demo logins) are never sent to (`demo_address`).
 - Its API keys resolve through `resolveSupabaseKey`, imported from `../help-ask/handler.ts`: new key
   set first, legacy as the fallback ([HELP-DESK.md](HELP-DESK.md)). A missing key fails at boot.
-- One service-key use remains, not a table: `auth.admin.getUserById` on the `approved` path
+- One service-key use remains, not a table: `auth.admin.getUserById` when staff are the caller
   (`profiles` has no email). `privilege.test.mjs` pins it and fails on any `authAdmin.from(`.
 - Dedup: `public.claim_notification(uuid, text)` (SECURITY DEFINER, `search_path` pinned, EXECUTE
   `service_role` only) runs `insert … select … where <status matches> on conflict do nothing
-  returning` into `enhancement_notifications`, keyed `(request_id, event)`: one statement, no race.
+  returning` into `enhancement_notifications`, keyed `(request_id, event)`: one statement, no race. A stage can be claimed only while the
+  request is at it. For `message` it stores `message:<id>` of the newest staff message, so each
+  message is announced once at most.
 - Email goes over SMTP on port 465 (Edge Functions cannot use 25 or 587) from the mailbox in
   `SMTP_USER` / `SMTP_PASS`, to `BROKER_EMAIL` and the client. Optional: `SMTP_HOST` (default Gmail)
   and `FROM_EMAIL`. A move to a verified domain is a change of these secrets, not of code.
 - Order: return before claiming when the mailbox is unset; take the claim before any
   `sendEmail`. A configured-but-erroring provider leaves the claim taken with nothing delivered
-  (logged `where: "requested_send"`); there is no un-stamp, because one reopens unbounded resends.
+  (logged `where: "requested_send"`, `"approved_send"` or `"step_send"`); there is no un-stamp, because one reopens unbounded resends.
 - The `row.status` pre-check is for the error message only; the claim is the gate. The vestigial
   `requested_notified_at`/`approved_notified_at` are never selected.
 - The `requested` email must not be sent once the request has moved on (`bad_stage` refusal).
-- `approved` is refused (`bad_kind`) unless `kind` is `change`: a settled claim or finished proof of
-  insurance also reads `approved`, and is the broker's to finish.
+- `approved` on a `change` is the underwriter's to announce (`forbidden` for a broker). A settled claim
+  or finished proof of insurance also reads `approved`, and gets its own words. A step a kind does not
+  have is refused (`bad_kind`).
 - A session cannot read whether these secrets are set; with no mailbox the
   function answers 200 `{sent:false, reason:"no_provider_key"}`, so a 200 is not proof of mail.
 

@@ -410,9 +410,13 @@ test("the service-role CALLER path is gone", () => {
 test("the approval email is refused for anything but a change to cover, before the claim", () => {
   assert.ok(/\.select\("[^"]*\bkind\b[^"]*"\)/.test(code), "the request's kind is no longer read");
   const role = code.indexOf('prof?.role !== "underwriter"');
-  const guard = code.search(/if \(row\.kind !== "change"\) return json\(/);
+  // Any other kind takes the step branch, which always returns.
+  const guard = code.indexOf('if (event !== "approved" || row.kind !== "change") {');
+  const end = code.indexOf("\n  }\n", guard);
   const claim = code.search(/claimNotification\(\s*requestId\s*,\s*"approved"/);
-  assert.ok(role > 0 && guard > role && claim > guard, "the kind check must sit on the approval path, ahead of the claim");
+  assert.ok(role > 0 && guard > role && claim > end, "the kind check must sit after the role check, ahead of the approval claim");
+  assert.match(code.slice(guard, end), /return json\(\{ ok: true, event, client: clientMail \}\);\s*$/, "the step branch can fall through to the approval email");
+  assert.match(code.slice(end, claim), /if \(prof\?\.role !== "underwriter"\) return json\(\{ error: "forbidden" \}, 403\);/, "someone other than the underwriter can announce an approval");
 });
 
 test("the claim goes to the claim table, and the old stamp columns are not written", () => {
@@ -422,9 +426,9 @@ test("the claim goes to the claim table, and the old stamp columns are not writt
     /async function claimNotification\(/.test(code),
     "claimNotification is gone — the claim has moved somewhere this gate cannot see",
   );
-  for (const event of ["requested", "approved"]) {
+  for (const event of ['"requested"', '"approved"', "event"]) {
     assert.ok(
-      new RegExp(`claimNotification\\(\\s*requestId\\s*,\\s*["']${event}["']`).test(code),
+      new RegExp(`claimNotification\\(\\s*requestId\\s*,\\s*${event}\\s*\\)`).test(code),
       `the ${event} branch no longer claims through claimNotification`,
     );
   }
@@ -694,7 +698,7 @@ const BRANCHES = [
   {
     name: "requested",
     from: 'if (event === "requested")',
-    to: 'event === "approved"',
+    to: "const { data: prof",
     claim: 'claimNotification(requestId, "requested")',
     refusal: "already_notified",
     // Literal fragments that must be PRESENT and positioned before the first
@@ -703,6 +707,22 @@ const BRANCHES = [
     // before the sends, and the position-only assertion passed. These pin the
     // guard EXPRESSION, which a dead branch cannot satisfy.
     requires: ["if (!claimed)"],
+  },
+  {
+    // Every other step, and a new message: one branch, one claim, the client only.
+    name: "step",
+    from: 'if (event !== "approved" || row.kind !== "change") {',
+    to: 'if (prof?.role !== "underwriter")',
+    claim: "claimNotification(requestId, event)",
+    refusal: "already_notified",
+    requires: [
+      "if (!claimed)",
+      "if (!email) return json(",
+      'if (event !== "message" && row.status !== event) {',
+      "if (failed) return failed;",
+      "missingRecipients({ client: clientEmail })",
+      "if (badRecipients) return badRecipients;",
+    ],
   },
   {
     name: "approved",
@@ -778,17 +798,18 @@ for (const b of BRANCHES) {
 }
 
 test("every event the handler accepts is covered by a branch in the table above", () => {
-  // The isolation assertion. Without it, adding a third event would leave it
-  // ungated and every test here would still pass.
-  const accepted = [...code.matchAll(/event\s*!==\s*"([a-z_]+)"/g)].map((m) => m[1]);
-  assert.ok(accepted.length > 0, "could not read the accepted event names from the guard clause");
-  const covered = new Set(BRANCHES.map((b) => b.name));
-  const missing = accepted.filter((e) => !covered.has(e));
-  assert.deepEqual(missing, [], `these accepted events have no gate assertion: ${missing.join(", ")}`);
-  assert.equal(
-    accepted.length, BRANCHES.length,
-    `the handler accepts ${accepted.length} events but this table covers ${BRANCHES.length}`,
-  );
+  // The isolation assertion. An event is accepted only from EVENTS, "requested" and a
+  // change's "approved" have their own branch, and the step branch takes all the rest.
+  // So a claim or a send outside the three branches is one no test here covers.
+  assert.ok(code.includes("!EVENTS.includes(event)) return json({ error: \"bad_request\" }, 400)"), "the handler no longer refuses an unknown event");
+  for (const [what, re] of [["claim", /await claimNotification\(/g], ["send", /await sendEmail\(/g]]) {
+    const inside = BRANCHES.map((b) => {
+      const a = code.indexOf(b.from);
+      return code.slice(a, b.to ? code.indexOf(b.to, a) : code.length).match(re)?.length ?? 0;
+    });
+    assert.ok(inside.every((n) => n > 0), `a branch has no ${what}: ${inside}`);
+    assert.equal(inside.reduce((x, y) => x + y), code.match(re).length, `a ${what} sits outside the branches above`);
+  }
 });
 
 test("the requested branch keeps its bad_stage refusal", () => {
@@ -1623,13 +1644,14 @@ test("EVERY recipient is resolved and validated before either claim", () => {
   // API, which can fail on its own; that lookup must also precede the claim.
   const approved = code.slice(code.indexOf('if (row.status !== "underwriting"'));
   assert.ok(
-    approved.indexOf("auth.admin.getUserById") >= 0 &&
-    approved.indexOf("auth.admin.getUserById") < approved.indexOf('claimNotification(requestId, "approved")'),
+    approved.indexOf("await lookUpClient(row.owner)") >= 0 &&
+    approved.indexOf("if (failed) return failed;") > 0 &&
+    approved.indexOf("if (failed) return failed;") < approved.indexOf('claimNotification(requestId, "approved")'),
     "the owner lookup must run BEFORE the claim, or a lookup failure burns a claim that can never be retaken",
   );
   assert.ok(
-    /if \(ownerErr\) \{/.test(approved),
-    "the approved branch no longer checks the getUserById error, so a transient failure reads as 'no email'",
+    /getUserById\(owner\);\s*if \(error\) \{[\s\S]{0,250}?failed: json\(/.test(code),
+    "lookUpClient no longer checks the getUserById error, so a transient failure reads as 'no email'",
   );
 
 });
@@ -1665,10 +1687,9 @@ test("the claim FAILS CLOSED: an error is never read as 'already claimed'", () =
 
   // And both call sites must act on it: an error is `claim_failed` (500), never
   // the 409 that means someone else holds the claim.
-  const sites = [...code.matchAll(/claimNotification\(requestId,\s*"(requested|approved)"\)/g)];
-  assert.equal(sites.length, 2, `expected both branches to claim; found ${sites.length}`);
-  for (const [, event] of sites) {
-    const at = code.indexOf(`claimNotification(requestId, "${event}")`);
+  const sites = [...code.matchAll(/await claimNotification\(requestId,\s*([^)]+)\)/g)];
+  assert.equal(sites.length, 3, `expected each of the three branches to claim; found ${sites.length}`);
+  for (const { 1: event, index: at } of sites) {
     const after = code.slice(at, at + 600);
     assert.ok(
       /if\s*\(claimErr\)/.test(after) && /claim_failed/.test(after),
@@ -1714,7 +1735,7 @@ test("the claim is BOUND TO THE REQUEST'S STATUS, in the same statement", () => 
 
   // The predicate, both directions. A claim for an event may only be taken while
   // the request is at the status that event announces.
-  for (const [event, status] of [["requested", "requested"], ["approved", "approved"]]) {
+  for (const [event, status] of ["requested", "broker_review", "underwriting", "approved", "declined"].map((s) => [s, s])) {
     assert.ok(
       new RegExp(`p_event\\s*=\\s*'${event}'[\\s\\S]{0,80}?r\\.status\\s*=\\s*'${status}'`, "i").test(body),
       `public.${CLAIM_RPC} must refuse a '${event}' claim unless the request is still at status '${status}' — without it a declined request can still be announced as approved`,

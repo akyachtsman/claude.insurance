@@ -458,7 +458,7 @@ const BUSINESS_KINDS: [RegExp, string][] = [
   [/director|\bd&o\b|management liab/i, "directors"], [/errors|omission|\be&o\b|professional|malpractice/i, "professional"],
   [/liquor/i, "liquor"], [/crime|fidelity|dishonesty/i, "crime"], [/pollution|environmental/i, "pollution"],
   [/builder'?s'? risk|course of construction|installation/i, "construction"], [/\bauto\b|vehicle|truck/i, "auto"],
-  [/inland marine|equipment(?! breakdown)|\btools\b/i, "equipment"],
+  [/inland marine|\btools\b|^(?!.*equipment breakdown).*equipment/i, "equipment"],
 ];
 export function separateKind(line: string, carrier: string | null, list = "home"): string {
   if (list === "business") return BUSINESS_KINDS.find(([words]) => words.test(line ?? ""))?.[1] ?? "";

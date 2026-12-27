@@ -69,7 +69,7 @@ const BUSINESS_KINDS = [
   [/director|\bd&o\b|management liab/i, "directors"], [/errors|omission|\be&o\b|professional|malpractice/i, "professional"],
   [/liquor/i, "liquor"], [/crime|fidelity|dishonesty/i, "crime"], [/pollution|environmental/i, "pollution"],
   [/builder'?s'? risk|course of construction|installation/i, "construction"], [/\bauto\b|vehicle|truck/i, "auto"],
-  [/inland marine|equipment(?! breakdown)|\btools\b/i, "equipment"],
+  [/inland marine|\btools\b|^(?!.*equipment breakdown).*equipment/i, "equipment"],
 ];
 export const businessKind = (line) => (BUSINESS_KINDS.find(([words]) => words.test(line || "")) || [])[1] || "";
 // Policies that follow the company, so one filed with another of its assets counts.
