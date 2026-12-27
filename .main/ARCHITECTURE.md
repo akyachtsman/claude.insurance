@@ -95,14 +95,14 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   Keep's `messageThread`), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
-  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `client-list.js` (the
+  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `client-list.js` (the
   brokerage's checklist of the rows clients see, a panel for each state).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons),
   `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
   message, lists the blanks left, and picks who a message to many goes to), `cover-entry` (the form's rows, what a typed amount becomes, what is
-  saved), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
+  saved), `policy-read` (what a read PDF does to that form), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
   how a gap was settled, for both sides.
 - What a broker records sits in `policies.terms`, one `{ has, value }` for each parameter key; a key that is not there
   was never recorded. It outranks the policy's typed text everywhere: `withRecorded` (`logic/coverage-details.js`)
@@ -181,7 +181,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).
 - `supabase/seed/` — the demo seed in run order: `base_demo.sql` → `entity_relationships_demo.sql`
   → `assets_held_demo.sql`.
-- `supabase/functions/help-ask/` (`index.ts`, `handler.ts`, `prompt.ts`),
+- `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`),
   `supabase/functions/notify-enhancement/` and `supabase/functions/notify-renewal/`
   ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). `notify-lead` does not exist yet.
 - `supabase/templates/invite.html` — the rewritten Auth invite email.
