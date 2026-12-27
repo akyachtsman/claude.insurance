@@ -417,6 +417,15 @@ test("items a policy names one by one are the valuables it lists", () => {
   // With an amount missing, the total is not known.
   const partly = list("valuables", "CA", [floater({ coverages: [items[0], cover("Watch", "To be confirmed")] })]).row("valuables.scheduled");
   assert.deepEqual([partly.value, partly.from[0].text], ["Included", ["Diamond ring: $22,000", "Watch: To be confirmed"]]);
+  // A row for the whole schedule is never added to its items, whatever it is called.
+  const noun = ["", " limit", " value", " amount", " items", " property", " personal property", " articles", " schedule", " coverage", " for rings"];
+  for (const label of ["Total", "Aggregate", "Combined", "Overall", "Scheduled total", "Blanket total"].flatMap((w) => noun.map((n) => w + n))) {
+    const { value } = list("valuables", "CA", [floater({ coverages: [...items, cover(label, "$37,000")] })]).row("valuables.scheduled");
+    assert.ok(["$37,000", "Included"].includes(value) || (/^Blanket/.test(label) && value === "$48,000"), `${label}: ${value}`);
+  }
+  const totalled = list("valuables", "CA", [floater({ coverages: [...items, cover("Total", "$37,000")] })]).row("valuables.scheduled");
+  assert.equal(totalled.value, "$37,000");
+  assert.deepEqual(withRecorded(floater({ coverages: [...items, cover("Total", "$37,000")], terms: { "valuables.scheduled": { has: true, value: "$40,000" } } }), DEFS.valuables).coverages, [...items, cover("Total scheduled", "$40,000")]);
   // A total the policy states wins, and a percentage is no item.
   assert.equal(list("valuables", "CA", [floater({ coverages: [...items, cover("Total scheduled", "$50,000"), cover("Market value", "150%")] })]).row("valuables.scheduled").value, "$50,000");
   // The broker's total stands beside the items; "not on the policy" takes them away.

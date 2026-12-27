@@ -290,7 +290,8 @@ function itemsOn(lines, defs) {
   const items = lines.filter((l) => l.from === "coverage" && !l.denied && !known.has(l.label));
   return items.some(hasPrice) ? items : [];
 }
-const hasPrice = (l) => limitAmounts(l.value).length === 1 && !/%/.test(l.value);
+// "Total for rings: $30,000" is a sum of other rows, not one more item.
+const hasPrice = (l) => limitAmounts(l.value).length === 1 && !/%/.test(l.value) && !/\b(?:total|aggregate|combined|overall)\b/.test(l.label);
 // With any item's amount missing the total is not known: "".
 const totalOf = (items) => (items.every(hasPrice) ? `$${items.reduce((sum, l) => sum + limitAmounts(l.value)[0], 0).toLocaleString("en-US")}` : "");
 
