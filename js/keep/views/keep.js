@@ -495,7 +495,8 @@ const SECURITY_CARDS = [
   // for one commit and was not true: sending an enhancement request emails its
   // subject, message and policy/asset context to the broker through an email
   // provider. A privacy card that overstates is worse than one that says less.
-  { ic: "spark", t: "The Help desk uses AI", b: "When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records are sent to our AI provider (Anthropic) to answer it. No other client's records are ever included. (Email is the only other way anything leaves the Keep: a request you send is emailed to your broker and to you, and as it moves on you get short emails that name it.)" },
+  { ic: "spark", t: "The Help desk uses AI", b: "When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records are sent to our AI provider (Anthropic) to answer it. No other client's records are ever included." },
+  { ic: "doc", t: "Policy documents and AI", b: "Your broker can have the same provider read a policy document, to fill in what your policy covers. Your broker checks every answer before it is saved. The document is not kept here, and the provider deletes it within 30 days. (Email is the only other way anything leaves the Keep: a request you send is emailed to your broker and to you, and as it moves on you get short emails that name it.)" },
   { ic: "mail", t: "Invite-only access", b: "Accounts exist only by broker invitation. There is no public sign-up to your portal." },
   { ic: "check", t: "Least privilege", b: "The public website can only submit a request — it can never read client data. Privileged keys stay on our servers and never reach your browser." },
   { ic: "briefcase", t: "Never sold", b: "Your information is used only to advise you on coverage. We never sell or share it for marketing." },

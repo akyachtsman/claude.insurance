@@ -629,10 +629,21 @@ async function saveSeen(fn, args) {
   if (error) { console.warn(`${fn} failed —`, error.message); return { ok: false }; }
   return data ? { ok: true, stamp: data } : { ok: false, stale: true };
 }
-export async function savePolicyTerms(policy, terms) {
-  const res = await saveSeen("save_policy_terms", { p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms });
+// `facts`: { effective, renewal, premium, period }, null for each that did not change.
+export async function savePolicyRecord(policy, terms, facts) {
+  const res = await saveSeen("save_policy_record", {
+    p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
+    p_effective: facts.effective, p_renewal: facts.renewal, p_premium: facts.premium, p_period: facts.period,
+  });
   if (res.ok) invalidate();
   return res;
+}
+// One policy PDF, as base64, read by Claude for the Record cover form. Nothing is kept.
+// → { ok, model, kind, facts, rows } or { ok: false, reason }
+export async function readPolicyPdf({ policyId, keys, pdf }) {
+  const { data, error } = await supabase.functions.invoke("policy-read", { body: { policyId, keys, pdf } });
+  if (error) console.warn("readPolicyPdf failed —", error.message);
+  return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
 }
 export const saveChecklist = (state, seen, choices) => saveSeen("save_coverage_checklist", { p_state: state, p_seen: seen, p_choices: choices });
 

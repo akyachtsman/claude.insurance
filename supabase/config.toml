@@ -160,3 +160,6 @@ verify_jwt = true
 
 [functions.notify-enhancement]
 verify_jwt = true
+
+[functions.policy-read]
+verify_jwt = true

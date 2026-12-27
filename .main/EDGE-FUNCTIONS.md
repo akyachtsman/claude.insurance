@@ -1,7 +1,7 @@
 # Edge Functions and deploys — claude.insurance
 
-Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `notify-enhancement`
-(enhancement-request emails). Both deploy with `verify_jwt` ON.
+Three functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
+(enhancement-request emails) and `policy-read` (reads a policy PDF for a broker). All deploy with `verify_jwt` ON.
 
 ## Deploying
 - Deploy only through `.github/workflows/functions-deploy.yml`, which runs
@@ -9,7 +9,7 @@ Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `not
   Do not deploy by retyping source into `mcp__Supabase__deploy_edge_function`: it works from a
   session, but it takes content inline and a hand copy diverges silently. Prefer the path that
   uploads the file; the tool stays behind `ask` in `.claude/settings.json`.
-- It deploys a **named matrix** (`help-ask`, `notify-enhancement`), never a bare
+- It deploys a **named matrix** (`help-ask`, `notify-enhancement`, `policy-read`), never a bare
   `supabase functions deploy`, which would push every directory under `supabase/functions/`.
 - `help-ask` is three modules (`index.ts`, `handler.ts`, `prompt.ts`) and they deploy together.
 - Path filter: `supabase/functions/**` for its rows, `supabase/config.toml`, and the workflow itself
@@ -20,7 +20,7 @@ Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `not
   Functions read-write only, **not** Edge Function Secrets, expiry Never. Access cannot be widened
   after creation. The workflow's non-empty check does not prove the token is valid; a revoked token
   fails at the deploy step.
-- `supabase/config.toml` pins `verify_jwt = true` for both functions. An absent `[functions.*]`
+- `supabase/config.toml` pins `verify_jwt = true` for every function. An absent `[functions.*]`
   block preserves whatever is live, it does not apply the default. Only the CLI reads that file;
   the MCP deploy tool takes `verify_jwt` explicitly.
 - Smoke probes (never billable): an `OPTIONS` must return the handler's literal body `ok` (the
@@ -37,6 +37,22 @@ Two functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)) and `not
   it in the Dashboard. `desk-ask` was such a retired stub, deleted 2026-10-14; it is cited in
   comments and is **not** an older name for `help-ask`. It was the only local gateway control, so
   gateway behaviour can no longer be re-probed from a session.
+
+## policy-read
+- The Record cover form (`#/desk/cover/:policyId`) sends `{ policyId, keys, pdf }`, the PDF as base64, and gets suggestions
+  back: `{ kind, facts, rows }`. It stores neither the file nor the answer; the broker's own Save records it.
+- What crosses to Anthropic: the whole file, so whatever is printed in it (names, address, policy number, VIN), and the
+  served names of the coverage rows asked about. No database record. The security page and the help guide tell clients so.
+  Opus 5.6 keeps inputs and outputs 30 days, then they are deleted; the screens say so, so check it when the model changes.
+- Who may: a caller to whom `desk_policies` shows the policy, which is a broker of that client's brokerage past the
+  second step. The demo broker login is published, so anyone can use it up to the caps.
+- Order: caller, file checks, policy, coverage names, reserve a `policy_reads` row, count, `countTokens` (free), one billed
+  call, no retry. The row is deleted only when nothing was billed; a timeout keeps it. Caps: 10 an hour for one broker,
+  40 a day for all, 80,000 tokens a file (about 25 pages).
+- `service_role` touches `policy_reads` only. Logs hold a cause and counts, never a file name or its words.
+- The answer is constrained by a JSON schema and checked again (`readingFrom`): only rows asked about, no run of seven
+  digits in a quote, real dates only, four characters of the policy number. A PDF is untrusted: the prompt says so, and
+  the most a hostile one can do is fill the form wrongly for a broker to check.
 
 ## notify-enhancement
 - Every table access goes through the caller's client under RLS ([RULINGS.md](RULINGS.md)). The

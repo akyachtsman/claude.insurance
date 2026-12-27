@@ -66,6 +66,7 @@ on:
     paths:
       - "supabase/functions/help-ask/**"
       - "supabase/functions/notify-enhancement/**"
+      - "supabase/functions/policy-read/**"
       - ".github/workflows/functions-deploy.yml"
       # ⚠️ config.toml IS A DEPLOY INPUT, not documentation. The CLI reads it for
       # per-function settings (verify_jwt, import maps, entrypoints), so a
@@ -138,6 +139,9 @@ jobs:
             probe: '{"question":"ping"}'
           - fn: notify-enhancement
             probe: '{"requestId":"00000000-0000-0000-0000-000000000000","event":"requested"}'
+          # It reads Authorization before the body, so any body will do.
+          - fn: policy-read
+            probe: '{}'
     concurrency:
       group: functions-deploy-${{ matrix.fn }}
       cancel-in-progress: false

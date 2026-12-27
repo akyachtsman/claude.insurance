@@ -1,20 +1,20 @@
 // desk/views/cover-entry.js — record what one policy covers (#/desk/cover/:policyId):
 // one answer for each row of the asset's coverage list. The client's page shows the
-// amounts, and a dash for "Not on the policy".
+// amounts, and a dash for "Not on the policy". A PDF of the policy can fill it in
+// (policy-read.js); either way the broker's Save is what records it.
 import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { ensureData, findPolicy, savePolicyTerms } from "../../supabase.js";
+import { ensureData, findPolicy, savePolicyRecord } from "../../supabase.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { stateName } from "../../keep/logic/coverage-details.js";
 import { ANSWERS, VALUE_MAX, entryBands, mayMarkRest, termsFrom, typedValue } from "../logic/cover-entry.js";
+import { readRow } from "../logic/policy-read.js";
+import { factsCard, pdfCard } from "./policy-read.js";
 import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
 
 const BAND_TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };
 
-function rowsText(rows) {
-  const filled = rows.filter((r) => r.from).length;
-  return `${rows.length} ${rows.length === 1 ? "row" : "rows"}${filled ? `, ${filled} filled in` : ""}`;
-}
+const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} filled in` : ""}`;
 
 // One row: the answer, and the amount once the answer is yes.
 function entryRow({ def, note, shown, answer, value, from }) {
@@ -28,17 +28,32 @@ function entryRow({ def, note, shown, answer, value, from }) {
   pick.addEventListener("change", () => { sync(); window.House.message(amount, ""); if (pick.value === "yes") amount.focus(); });
   amount.addEventListener("change", () => { amount.value = typedValue(amount.value); });
   sync();
+  const read = el("div", { class: "d-cover__read" });
   const node = el("li", { class: "d-cover__row", attrs: { "data-key": def.key } }, [
     el("div", {}, [
       el("label", { attrs: { for: id }, text: def.name }), shown ? null : pill("Not shown to clients"),
       el("div", { attrs: { id: `${id}-about` } }, [
         el("p", { class: "card-sub", text: [def.pays, note].filter(Boolean).join(" ") }),
         from ? el("p", { class: "card-sub d-cover__from", text: `Filled in from the policy text: ${from}` }) : null,
+        read,
       ]),
     ]),
     el("div", { class: "d-cover__answer" }, [pick, amount]),
   ]);
-  return { def, node, pick, amount, from, sync };
+  const set = (a, v) => { pick.value = a; amount.value = v; sync(); window.House.message(amount, ""); };
+  // Puts in what a PDF says, keeping the answer it replaces one press away.
+  // → whether it replaced a different one
+  function fill(said) {
+    const { answer: a, value: v, from: where, was } = readRow(said, { answer: pick.value, value: amount.value });
+    if (a === "no" && ![...pick.options].some((o) => o.value === "no")) return null;
+    set(a, v);
+    const before = was && (was.answer === "yes" ? was.value || "Included" : ANSWERS.no);
+    const back = was ? el("button", { class: "btn", attrs: { type: "button" }, text: `Put back: ${before}` }) : null;
+    if (back) back.addEventListener("click", () => { set(was.answer, was.value); read.replaceChildren(); pick.focus(); });
+    read.replaceChildren(el("p", { class: "card-sub d-cover__from", text: where }), ...(back ? [back] : []));
+    return Boolean(was);
+  }
+  return { def, node, pick, amount, from, sync, fill };
 }
 
 export async function renderCoverEntry(policyId, alive) {
@@ -56,10 +71,14 @@ export async function renderCoverEntry(policyId, alive) {
   if (!list) return page(title, asset.name, [emptyState({ title: "There is no coverage list for this kind of asset yet.", text: "Cars and homes have one today." })]);
   if (list.failed) return page(title, asset.name, [loadFailed(() => renderCoverEntry(policyId, alive))]);
 
-  const bands = entryBands(asset, policy, list).map(({ band, rows }) => ({ band, rows: rows.map(entryRow) }));
+  const bands = entryBands(asset, policy, list).map(({ band, rows }) => {
+    const made = rows.map(entryRow);
+    return { band, rows: made, count: el("span", { class: "card-sub", text: rowsText(made.filter((r) => r.from).length, made.length) }) };
+  });
   const rows = bands.flatMap((b) => b.rows);
   const filled = rows.filter((r) => r.from).length;
 
+  const facts = factsCard(policy);
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Save cover" });
   const acts = el("div", { class: "d-formacts d-savebar" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel" })]);
   const say = (text) => window.House.message(save, text, { after: acts });
@@ -70,11 +89,13 @@ export async function renderCoverEntry(policyId, alive) {
     const answers = Object.fromEntries(rows.map((r) => [r.def.key, { answer: r.pick.value, value: r.amount.value }]));
     const res = termsFrom(list.defs, answers, policy.terms);
     for (const r of rows) window.House.message(r.amount, res.errors[r.def.key] || "", { after: r.amount });
+    const dates = facts.save();
+    if (!dates.ok) return;
     const first = rows.find((r) => res.errors[r.def.key]);
     if (first) { first.node.closest("details")?.setAttribute("open", ""); first.amount.focus(); return; }
-    if (!Object.keys(res.terms).length && !policy.termsCheckedAt) { say("Nothing is recorded yet. Answer at least one row."); return; }
+    if (!Object.keys(res.terms).length && !policy.termsCheckedAt && Object.values(dates.facts).every((v) => v === null)) { say("Nothing is recorded yet. Answer at least one row."); return; }
     const done = window.House.busy(save, "Saving…");
-    const saved = await savePolicyTerms(policy, res.terms);
+    const saved = await savePolicyRecord(policy, res.terms, dates.facts);
     if (!alive()) return;
     if (!saved.ok) {
       done();
@@ -86,6 +107,21 @@ export async function renderCoverEntry(policyId, alive) {
     if (!alive()) return;
     window.House.toast("Saved. The client's page shows it now.");
     finishAt(home);
+  }
+
+  // Each row the PDF answers, with its band opened: nothing is filled in out of sight.
+  function fillFrom(reading) {
+    facts.fill(reading.facts);
+    const said = new Map(reading.rows.map((r) => [r.key, r]));
+    let filled = 0, changed = 0;
+    for (const band of bands) {
+      const hit = band.rows.map((r) => (said.has(r.def.key) ? r.fill(said.get(r.def.key)) : null)).filter((c) => c !== null);
+      filled += hit.length;
+      changed += hit.filter(Boolean).length;
+      if (hit.length) band.node.open = true;
+      band.count.textContent = rowsText(band.rows.filter((r) => r.pick.value).length, band.rows.length);
+    }
+    return { filled, changed };
   }
 
   // What is left in a band after the declarations page has been typed in.
@@ -103,11 +139,11 @@ export async function renderCoverEntry(policyId, alive) {
     });
     return btn;
   }
-  const bandNode = (band, i) => el("details", { class: "card d-cover", attrs: { "data-band": band.band, ...(i === 0 ? { open: "open" } : {}) } }, [
-    el("summary", {}, [el("h2", { text: BAND_TITLE[band.band] }), el("span", { class: "card-sub", text: rowsText(band.rows) }), icon("chevron-down", { size: 20 })]),
+  const bandNode = (band, i) => (band.node = el("details", { class: "card d-cover", attrs: { "data-band": band.band, ...(i === 0 ? { open: "open" } : {}) } }, [
+    el("summary", {}, [el("h2", { text: BAND_TITLE[band.band] }), band.count, icon("chevron-down", { size: 20 })]),
     el("ul", { class: "d-cover__rows" }, band.rows.map((r) => r.node)),
     band.rows.some((r) => mayMarkRest(r.def)) ? markRest(band) : null,
-  ]);
+  ]));
 
   const typed = [
     ...policy.typed.coverages.map((c) => [c.label, c.limit]), ...policy.typed.deductibles.map(([k, v]) => [`${k} deductible`.replace(/deductible deductible$/i, "deductible"), v]),
@@ -117,7 +153,8 @@ export async function renderCoverEntry(policyId, alive) {
     el("p", { class: "d-lead", text: `Answer from the declarations page. A row left at “${ANSWERS[""]}” reads “Not on file” to the client, never a dash.` }),
     policy.termsCheckedAt ? el("p", { class: "card-sub", text: `Last checked on ${dateOf(Date.parse(policy.termsCheckedAt))}. Save again to confirm it for this term.` }) : null,
     filled ? el("p", { class: "banner d-banner", text: `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from the policy text. Check them: saving records them as your answer.` }) : null,
-    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [...bands.map(bandNode), acts]),
+    pdfCard({ policy, keys: rows.map((r) => r.def.key), alive, onRead: fillFrom }),
+    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [facts.node, ...bands.map(bandNode), acts]),
     typed.length ? section("On file as typed", el("ul", { class: "d-bullets" }, typed.map(([k, v]) => el("li", { text: [k, v].filter(Boolean).join(": ") })))) : null,
   ]);
 }
