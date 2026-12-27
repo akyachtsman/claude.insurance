@@ -345,12 +345,13 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 // types-only import that Deno strips, so it contributes nothing to the runtime
 // bundle, and both functions carry it identically. Pinning it would be noise.
 import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
-import nodemailer from "npm:nodemailer@10.6.7";
 // Shared with help-ask, which owns and tests it. It stays in help-ask/ because
 // functions-deploy.yml watches that directory, so a change to it redeploys this
 // function too; a new shared directory would not be watched.
 import { resolveSupabaseKey } from "../help-ask/handler.ts";
-import { EVENTS, isReservedAddress, stepEmail } from "./emails.ts";
+import { EVENTS, stepEmail } from "./emails.ts";
+import { esc } from "./escape.ts";
+import { mailer, sendEmail, shell } from "./mail.ts";
 
 // Validated at module load, not asserted away with `!`. With a missing value the
 // `!` deferred the failure to createClient(undefined, ...) inside the request
@@ -381,20 +382,7 @@ for (const [which, r] of [["secret", SECRET], ["publishable", PUBLISHABLE]] as c
 }
 const SERVICE_KEY = SECRET.key;
 const ANON_KEY = PUBLISHABLE.key;
-const SMTP_HOST = Deno.env.get("SMTP_HOST") || "smtp.gmail.com";
-const SMTP_USER = Deno.env.get("SMTP_USER") || "";
-const SMTP_PASS = Deno.env.get("SMTP_PASS") || "";
 const BROKER_EMAIL = Deno.env.get("BROKER_EMAIL") || "";
-const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || `The Keep <${SMTP_USER}>`;
-// Port 465 is fixed: Edge Functions cannot connect out on 25 or 587.
-const mailer = SMTP_USER && SMTP_PASS
-  ? nodemailer.createTransport({
-      host: SMTP_HOST, port: 465, secure: true,
-      auth: { user: SMTP_USER, pass: SMTP_PASS },
-      connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
-      disableFileAccess: true, disableUrlAccess: true,
-    })
-  : null;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -404,10 +392,6 @@ const CORS = {
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
-}
-
-function esc(s: string): string {
-  return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 }
 
 // ⚠️ EVERY RECIPIENT IS VALIDATED BEFORE EITHER CLAIM, and this helper exists so
@@ -475,32 +459,6 @@ async function claimNotification(requestId: string, event: string) {
   const { data, error } = await claims.rpc("claim_notification", { p_request: requestId, p_event: event });
   if (error) return { claimed: null as string | null, error };
   return { claimed: (data as string | null) ?? null, error: null };
-}
-
-async function sendEmail(to: string, subject: string, html: string) {
-  if (!mailer) return { sent: false, reason: "no_provider_key" };
-  if (!to) return { sent: false, reason: "no_recipient" };
-  if (isReservedAddress(to)) return { sent: false, reason: "demo_address" };
-  try {
-    // `to` as an object is used as given, never parsed as an address list.
-    await mailer.sendMail({ from: FROM_EMAIL, to: { name: "", address: to }, subject, html });
-    return { sent: true };
-  } catch (e) {
-    // The code only: the caller reads this, and a server's text can name the mailbox.
-    const { responseCode, code } = e as { responseCode?: number; code?: string };
-    return { sent: false, reason: `provider_${responseCode ?? code ?? "error"}` };
-  }
-}
-
-function shell(title: string, lines: string[]): string {
-  return `<div style="font-family:system-ui,Segoe UI,Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#231d3a">
-    <div style="background:#5b3ee6;color:#fff;padding:18px 22px;border-radius:14px 14px 0 0;font-weight:800;font-size:18px">Harborline · The Keep</div>
-    <div style="border:1px solid #ece7fb;border-top:none;border-radius:0 0 14px 14px;padding:22px">
-      <h2 style="margin:0 0 12px;font-size:18px">${esc(title)}</h2>
-      ${lines.map((l) => `<p style="margin:0 0 10px;font-size:14px;line-height:1.5;color:#3a3357">${l}</p>`).join("")}
-      <p style="margin:18px 0 0;font-size:12px;color:#8079a3">This is an automated notification from The Keep. Coverage changes are confirmed by your licensed broker.</p>
-    </div>
-  </div>`;
 }
 
 Deno.serve(async (req: Request) => {

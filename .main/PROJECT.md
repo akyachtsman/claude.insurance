@@ -26,7 +26,7 @@ Hash-routed SPA (`js/main.js`): a public marketing site + qualification question
 - `js/views/` — public views. `js/keep/views/` — Keep rendering. `js/keep/logic/` — pure, unit-tested, no DOM.
 - `js/rules.js` — needs/gap engine `(profile, settings) → needs[]`; thresholds come from settings, never hard-coded.
 - `js/supabase.js` — the only data client; the app always reads/writes real Supabase, no mocked data path ships.
-- `supabase/` — `migrations/` (live), `proposed/` (written, not applied), Edge Functions `help-ask` and `notify-enhancement`.
+- `supabase/` — `migrations/` (live), `proposed/` (written, not applied), Edge Functions `help-ask`, `notify-enhancement` and `notify-renewal`.
 - The Help desk (feature 003, `#/keep/help`) answers questions with the Claude API via `help-ask`.
 Full map: [ARCHITECTURE.md](ARCHITECTURE.md).
 

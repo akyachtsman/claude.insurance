@@ -149,7 +149,7 @@
       "title": "Account settings",
       "route": "#/keep/account",
       "nav": "Account menu \u2192 Account settings",
-      "body": "Your name and email, and your renewal-reminder preferences \u2014 the address reminders are sent to (shown there, changed by your broker) and how far ahead you want them. Reminder emails haven't started yet; until they do, add renewals to your calendar from the Policies page.",
+      "body": "Your name and email, and your renewal-reminder preferences \u2014 the address reminders are sent to (shown there, changed by your broker) and how far ahead you want them. You get one email on each day you chose, and a missed day is caught up. You can also add renewals to your calendar from the Policies page.",
       "ask": "How do I change my reminder settings?"
     },
     {

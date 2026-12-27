@@ -160,3 +160,11 @@ verify_jwt = true
 
 [functions.notify-enhancement]
 verify_jwt = true
+
+# The one `false`, and it is deliberate. Its only caller is the daily job in
+# .github/workflows/renewal-reminders.yml, which carries a token signed by GitHub, not by
+# this project, so the gateway would refuse it. The function checks that token itself
+# before anything else (notify-renewal/index.ts), and the deploy's smoke test checks that
+# it does.
+[functions.notify-renewal]
+verify_jwt = false
