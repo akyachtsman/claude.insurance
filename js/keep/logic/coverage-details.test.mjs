@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, coverageDetails, homeForm, isListed, listOf, normal, plainPanel, shownPanel, stateName, withRecorded } from "./coverage-details.js";
+import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, coverageDetails, homeForm, isListed, listOf, normal, plainPanel, shownPanel, stateName, withRecorded, textSays } from "./coverage-details.js";
 import { analyzeAsset } from "./analysis.js";
 import { reviewAsset } from "./standards.js";
 import { eventsFor, whatIf } from "./what-if.js";
@@ -406,6 +406,19 @@ test("a business vehicle, a boat and land read their own policies", () => {
   assert.deepEqual([["other", "Land / vacant lot"], ["other", "Other asset"], ["other", "Pilot plant"], ["watercraft", ""], ["person", "Land"]].map(([type, meta]) => isListed({ type, meta, name: "" })), [true, false, false, true, false]);
 });
 
+test("a fact of \"None\" is the fact, and never a missing cover", () => {
+  for (const [type, defs] of Object.entries(DEFS)) for (const def of defs.filter((d) => d.fact && d.value !== "deductible" && d.labels.length)) {
+    for (const value of ["None", "0%"]) {
+      const says = textSays(def, live("Policy", { coverages: [cover(def.labels[0], value)] }), type, defs);
+      if (says) assert.deepEqual([says.carries, says.value], [true, value], def.key);
+    }
+  }
+  const boat = (limit) => said(list("watercraft", "FL", [live("Watercraft", { coverages: [cover("Lay-up period", limit)] })]).row("boat.layup"));
+  assert.deepEqual([boat("None"), boat("Not covered")], [["carried", "None"], ["denied", ""]]);
+  const hull = said(list("watercraft", "FL", [live("Watercraft", { coverages: [cover("Hull", "None")] })]).row("boat.hull"));
+  assert.deepEqual(hull, ["denied", ""], "a cover of none is no cover");
+});
+
 test("items a policy names one by one are the valuables it lists", () => {
   const items = [cover("Diamond ring", "$22,000"), cover("Watch", "$15,000"), cover("Necklace", "$11,000")];
   const floater = (over) => live("Scheduled personal property", { coverages: items, endorsements: ["Worldwide coverage"], deductibles: [["All-peril", "$0"]], ...over });
@@ -438,6 +451,8 @@ test("items a policy names one by one are the valuables it lists", () => {
   assert.deepEqual(withRecorded(stated, DEFS.valuables).coverages, [...items, cover("Total scheduled", "$48,000")], "a corrected total replaces the typed one");
   const check = (entry) => analyzeAsset({ type: "valuables", attrs: {}, held: [], policies: [withRecorded(floater({ terms: { "valuables.scheduled": entry } }), DEFS.valuables)] }, SETTINGS).mustHave[0].basis;
   assert.deepEqual([check({ has: true, value: "$60,000" }), check({ has: false, value: "" })], ["policy", "missing"]);
+  const beside = (label, limit) => analyzeAsset({ type: "valuables", attrs: {}, held: [], policies: [withRecorded(floater({ coverages: [cover(label, limit)], terms: { "valuables.scheduled": { has: false, value: "" } } }), DEFS.valuables)] }, SETTINGS).mustHave[0].basis;
+  assert.deepEqual([beside("Blanket", "$50,000"), beside("Unscheduled items", "$50,000"), beside("Blanket", "Not covered")], ["policy", "policy", "missing"]);
   const stolen = (coverages, terms = {}) => {
     const asset = { type: "valuables", attrs: {}, held: [], policies: [withRecorded(floater({ coverages, terms }), DEFS.valuables)] };
     return whatIf({ asset, entity: { assets: [asset] }, event: eventsFor(asset)[0], loss: 20000 }).pays;

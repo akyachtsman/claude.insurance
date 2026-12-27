@@ -263,6 +263,9 @@ export const asDeductible = (text) => (NO_DEDUCTIBLE.test(text) ? "No deductible
 // An amount of nothing is no cover, however it is typed.
 const isNothing = (text) => NOT_COVERED.test(text) || /^\s*0+(?:\.0+)?\s?%\s*$/.test(text);
 
+// "Lay-up period: None" and "Coinsurance: 0%" say how a policy works, not that a cover is absent.
+const saysNone = (def, line) => def.fact && def.value !== "deductible" && /^\s*(?:none|no|waived|\$?0+(?:\.0+)?\s?%?)\s*$/i.test(line.value);
+
 // Every line typed on a policy, each a coverage, an endorsement or a deductible.
 function linesOf(policy) {
   return [
@@ -306,7 +309,7 @@ function readPolicy(def, { policy, lines, groups, items }) {
   for (const line of lines) {
     if (line.from === "deductible") {
       if (deductibles.includes(line.label) && isAmount(line.value)) charged.push(line);
-    } else if (order.includes(line.label)) (line.denied ? denied : carried).push(line);
+    } else if (order.includes(line.label)) (line.denied && !saysNone(def, line) ? denied : carried).push(line);
     else if (line.from === "endorsement" && order.includes(line.turnedDown)) denied.push(line);
   }
   if (def.items && own && items.length && !denied.length) {

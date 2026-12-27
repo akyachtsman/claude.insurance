@@ -101,6 +101,8 @@ test("a date, a symbol or a percentage is never read as money", () => {
   const def = DEFS.business.find((d) => d.key === "business.professional_retro");
   assert.equal(termsFrom([def], { [def.key]: { answer: "yes", value: "1/1/20" } }).terms[def.key].value, "1/1/20");
   const auto = live("Commercial auto", { coverages: [{ label: "Covered auto symbols", limit: "7" }, { label: "Radius", limit: "50" }, { label: "Liability", limit: "1000000" }] });
+  const layup = form("watercraft", live("Watercraft", { coverages: [{ label: "Lay-up period", limit: "None" }] })).row("boat.layup");
+  assert.deepEqual([layup.answer, layup.value], ["yes", "None"]);
   assert.deepEqual(["which", "radius", "liability"].map((k) => form("commercial-auto", auto).row(`fleet.${k}`).value), ["7", "50", "$1,000,000"]);
   assert.deepEqual(["3/15/2024", "10/20/10"].map((v) => typedValue(v)), ["3/15/2024", "$10,000 / $20,000 / $10,000"]);
 });
