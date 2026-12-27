@@ -42,53 +42,59 @@ function saveCardOrder(ids) {
   catch (e) { /* storage unavailable — ignore */ }
 }
 
-// Nothing sends reminder emails yet (OPEN.md), so the note under an asset's
-// policies says so and points at what does work.
 function reminderNote() {
   return el("p", { class: "k-note" }, [
     icon("bell", { size: 14 }),
-    el("span", { text: " Reminder emails haven't started yet. Add your renewals to your calendar from " }),
-    el("a", { class: "k-ilink", attrs: { href: "#/keep/insurance" }, text: "Policies" }), el("span", { text: "." }),
+    el("span", { text: getPrefs().email ? " We email you before a policy renews. Choose when in " : " Your renewal reminders are off. Turn them on in " }),
+    ilink("#/keep/account", "Account settings"), el("span", { text: "." }),
   ]);
 }
 
-// Interactive reminder-preference controls for the Account page. Mutates the
-// loaded prefs object in place and persists each change to the profile.
+// The Account page's renewal reminders. A choice shows only once it is saved, because
+// notify-renewal sends by what is on the profile.
 function buildReminderSettings() {
-  const p = getPrefs();
-  const persist = () => { savePrefs({ email: p.email, schedule: p.schedule }); };
+  const epoch = authEpoch();
+  let prefs = getPrefs();
   const chips = REMINDER_SCHEDULE.map((d) => {
-    const chip = el("button", { class: `k-chiptog${p.schedule.includes(d) ? " on" : ""}`, attrs: { type: "button", "aria-pressed": String(p.schedule.includes(d)) } }, [el("span", { text: `${d} day${d === 1 ? "" : "s"}` })]);
-    chip.addEventListener("click", () => {
-      if (!p.email) return;
-      const i = p.schedule.indexOf(d);
-      if (i >= 0) p.schedule.splice(i, 1); else p.schedule.push(d);
-      const on = p.schedule.includes(d);
-      chip.classList.toggle("on", on);
-      chip.setAttribute("aria-pressed", String(on));
-      persist();
-    });
+    const chip = el("button", { class: "k-chiptog", attrs: { type: "button" } }, [el("span", { text: `${d} day${d === 1 ? "" : "s"}` })]);
+    chip.addEventListener("click", () => change(chip, {
+      ...prefs,
+      schedule: prefs.schedule.includes(d) ? prefs.schedule.filter((x) => x !== d) : [...prefs.schedule, d],
+    }));
     return chip;
   });
-  const setChipsEnabled = (enabled) => chips.forEach((c) => { if (enabled) c.removeAttribute("disabled"); else c.setAttribute("disabled", "disabled"); });
-  setChipsEnabled(p.email);
+  const label = el("span", { class: "k-switch__label" });
+  const sw = el("button", { class: "k-switch", attrs: { type: "button", role: "switch", "aria-label": "Email reminders" } }, [el("span", { class: "k-switch__track" }), label]);
+  sw.addEventListener("click", () => change(sw, { ...prefs, email: !prefs.email }));
+  const note = el("p", { class: "k-setnote", attrs: { role: "status" } });
 
-  const sw = el("button", { class: `k-switch${p.email ? " on" : ""}`, attrs: { type: "button", role: "switch", "aria-checked": String(p.email), "aria-label": "Email reminders" } }, [
-    el("span", { class: "k-switch__track" }),
-    el("span", { class: "k-switch__label", text: p.email ? "On" : "Off" }),
-  ]);
-  sw.addEventListener("click", () => {
-    p.email = !p.email;
-    sw.classList.toggle("on", p.email);
-    sw.setAttribute("aria-checked", String(p.email));
-    sw.querySelector(".k-switch__label").textContent = p.email ? "On" : "Off";
-    setChipsEnabled(p.email);
-    persist();
-  });
+  const show = (problem) => {
+    sw.classList.toggle("on", prefs.email);
+    sw.setAttribute("aria-checked", String(prefs.email));
+    label.textContent = prefs.email ? "On" : "Off";
+    sw.disabled = false;
+    chips.forEach((chip, i) => {
+      const on = prefs.schedule.includes(REMINDER_SCHEDULE[i]);
+      chip.classList.toggle("on", on);
+      chip.setAttribute("aria-pressed", String(on));
+      chip.disabled = !prefs.email;
+    });
+    note.textContent = problem || (prefs.email && !prefs.schedule.length
+      ? "Choose at least one day, or no reminders are sent."
+      : "Changes save to your profile automatically.");
+  };
+  async function change(control, next) {
+    [sw, ...chips].forEach((c) => { c.disabled = true; });
+    const { ok } = await savePrefs(next, epoch);
+    if (ok) prefs = next;
+    show(ok ? "" : "This wasn't saved. Please try again.");
+    control.focus();
+  }
+  show();
 
   return detailGroup("bell", "Renewal reminders", [
     el("div", { class: "k-setrow" }, [
-      el("div", {}, [el("div", { class: "k-setrow__t", text: "Email reminders" }), el("div", { class: "k-setrow__s", text: "Get an email before each policy renews. These haven't started yet; your choices are saved for when they do." })]),
+      el("div", {}, [el("div", { class: "k-setrow__t", text: "Email reminders" }), el("div", { class: "k-setrow__s", text: "Get an email before each policy renews." })]),
       sw,
     ]),
     el("div", { class: "k-setlabel", text: "Remind me before each renewal at:" }),
@@ -96,7 +102,7 @@ function buildReminderSettings() {
     el("div", { class: "k-setrow" }, [
       el("div", {}, [el("div", { class: "k-setrow__t", text: "Send to" }), el("div", { class: "k-setrow__s", text: getUser().email })]),
     ]),
-    el("p", { class: "k-setnote", text: "Changes save to your profile automatically." }),
+    note,
   ]);
 }
 

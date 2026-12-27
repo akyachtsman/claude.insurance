@@ -1,0 +1,47 @@
+# Starts the renewal reminder emails once a day (supabase/functions/notify-renewal).
+#
+# The function decides who is due and never sends the same reminder twice, so running this
+# again is harmless, and a missed day is caught up over the next few.
+#
+# No secret is stored: GitHub signs a token for each run, and the function accepts only
+# this file, on main, in this repository. Renaming this file means changing
+# `WORKFLOW` in notify-renewal/reminders.ts as well.
+#
+# It is not claude.directives' cron-notify.yml, whose job sends the email itself and so
+# needs the mailbox password and a database key stored in GitHub.
+name: Renewal reminders
+
+on:
+  schedule:
+    # Not on the hour, when GitHub is busiest and may drop a run.
+    - cron: "17 8 * * *"
+      timezone: America/Los_Angeles
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: renewal-reminders
+  cancel-in-progress: false
+
+jobs:
+  send:
+    name: Send due reminders
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the server to send what is due
+        env:
+          FN: https://bdsegmjcgfmgzuxwiplj.supabase.co/functions/v1/notify-renewal
+        run: |
+          set -euo pipefail
+          token=$(curl -fsS --retry 3 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=notify-renewal" | jq -r .value)
+          code=$(curl -sS --max-time 200 -o /tmp/answer -w '%{http_code}' -X POST -H "Authorization: Bearer $token" "$FN")
+          echo "HTTP $code: $(cat /tmp/answer)"
+          if [ "$code" != 200 ]; then
+            echo "::error::Not every reminder was sent. The function's log in Supabase says why; whoever was not reached is tried again tomorrow."
+            exit 1
+          fi

@@ -1,7 +1,9 @@
 # Edge Functions and deploys — claude.insurance
 
-Three functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
-(enhancement-request emails) and `policy-read` (reads a policy PDF for a broker). All deploy with `verify_jwt` ON.
+Four functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
+(enhancement-request emails), `notify-renewal` (renewal reminders) and `policy-read` (reads a policy
+PDF for a broker). All deploy with `verify_jwt` ON except `notify-renewal`, which deploys with it OFF
+and checks its caller itself.
 
 ## Deploying
 - Deploy only through `.github/workflows/functions-deploy.yml`, which runs
@@ -9,7 +11,7 @@ Three functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `noti
   Do not deploy by retyping source into `mcp__Supabase__deploy_edge_function`: it works from a
   session, but it takes content inline and a hand copy diverges silently. Prefer the path that
   uploads the file; the tool stays behind `ask` in `.claude/settings.json`.
-- It deploys a **named matrix** (`help-ask`, `notify-enhancement`, `policy-read`), never a bare
+- It deploys a **named matrix** (one row per function), never a bare
   `supabase functions deploy`, which would push every directory under `supabase/functions/`.
 - `help-ask` is three modules (`index.ts`, `handler.ts`, `prompt.ts`) and they deploy together.
 - Path filter: `supabase/functions/**` for its rows, `supabase/config.toml`, and the workflow itself
@@ -20,16 +22,17 @@ Three functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `noti
   Functions read-write only, **not** Edge Function Secrets, expiry Never. Access cannot be widened
   after creation. The workflow's non-empty check does not prove the token is valid; a revoked token
   fails at the deploy step.
-- `supabase/config.toml` pins `verify_jwt = true` for every function. An absent `[functions.*]`
+- `supabase/config.toml` pins `verify_jwt` for every function. An absent `[functions.*]`
   block preserves whatever is live, it does not apply the default. Only the CLI reads that file;
   the MCP deploy tool takes `verify_jwt` explicitly.
 - Smoke probes (never billable): an `OPTIONS` must return the handler's literal body `ok` (the
   worker booted and resolved every module); an unauthenticated `POST` must return 401 whose body is
   **not** the handler's own `{"error":"unauthorized"}` (else `verify_jwt` is off). The probe body
-  must pass the handler's validation, because both handlers validate before reading
+  must pass the handler's validation, because those two handlers validate before reading
   `Authorization`: `help-ask` `{"question":"ping"}`; `notify-enhancement` an all-zeros `requestId`
   with a valid `event` (matches no row, so it cannot take a claim). Assert no response header.
-- Verify a deploy by `get_edge_function`: version moved, `verify_jwt: true`, `entrypoint_path`
+  `notify-renewal` is the other way round (`refused_by: function`): its 401 must be its own.
+- Verify a deploy by `get_edge_function`: version moved, `verify_jwt` as pinned, `entrypoint_path`
   under `/home/runner/work/…`, and each module's sha256 equal to the repo's. Not by the green tick.
 - `verify_jwt` is not user authentication: the publishable key is a valid project JWT and passes
   the gateway. It stops keyless traffic and malformed bearers only; the user gate is in each handler.
@@ -88,6 +91,26 @@ Three functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `noti
   have is refused (`bad_kind`).
 - A session cannot read whether these secrets are set; with no mailbox the
   function answers 200 `{sent:false, reason:"no_provider_key"}`, so a 200 is not proof of mail.
+
+- The mailbox and the frame of an email are in `mail.ts`, which `notify-renewal` uses too.
+
+## notify-renewal
+- Once a day, `.github/workflows/renewal-reminders.yml` calls it at 8:17 AM Pacific. GitHub can start
+  late or drop a run, and turns the schedule off after 60 days with no activity in the repository;
+  a failed run emails whoever last changed the schedule. Run it by hand from the Actions tab.
+- **Who may call it:** only that workflow file, on `main`, in this repository (by id). GitHub signs a
+  token for each run; `index.ts` checks the signature, issuer and audience, and `isOurJob` the rest.
+  No secret is stored. Renaming the workflow file means changing `WORKFLOW` in `reminders.ts`.
+- **Who is due:** `private.renewals_due()`: a client with reminders on, a policy in force by the same rule
+  as `policyKind()`, and the nearest day they chose that has arrived, for three days after it (so a
+  missed run is caught up). Days are counted in Pacific time.
+- One email per client per run, for everything due. It names the kind of policy, the insurer and the date;
+  no policy number, address or amount.
+- **Never twice:** `public.claim_renewal_reminders(uuid)` writes one row per policy, renewal date and day
+  into `renewal_reminders` before the send, and a claim is never undone. Nothing is claimed until the
+  mailbox accepts the login and the address is known. Two refused sends in a row stop the run.
+- The workflow's log is public, so the function answers it only `ok` or a reason. The counts are in the
+  function's own log (`where: "renewal_run"`); a failure names the client by id, never by address.
 
 ## The deploy header and `privilege.test.mjs`
 - `notify-enhancement/index.ts`'s deploy header carries the authoritative pre-deploy checks:

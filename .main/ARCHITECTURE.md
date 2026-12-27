@@ -174,20 +174,20 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `entity_relationships` (directed owner/trustee links), `assets`, `policies`,
   `enhancement_requests` (the Keep, auth-keyed); `help_queries` (Help desk throttle log, server-only);
   `outreach_campaigns`, `outreach_messages`, `outreach_decisions` (broker messages and settled gaps);
-  `help_settings` (singleton model tier); `enhancement_notifications` (server-only claim table).
+  `help_settings` (singleton model tier); `enhancement_notifications` and `renewal_reminders` (server-only claim tables).
   RLS on every table, default-deny. Grants and policies: [SECURITY.md](SECURITY.md).
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).
 - `supabase/seed/` — the demo seed in run order: `base_demo.sql` → `entity_relationships_demo.sql`
   → `assets_held_demo.sql`.
-- `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`) and
-  `supabase/functions/notify-enhancement/` ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)).
-  `notify-lead` and `notify-renewal` do not exist yet.
+- `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`),
+  `supabase/functions/notify-enhancement/` and `supabase/functions/notify-renewal/`
+  ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). `notify-lead` does not exist yet.
 - `supabase/templates/invite.html` — the rewritten Auth invite email.
-- `supabase/config.toml` — pins `verify_jwt = true` for every function.
+- `supabase/config.toml` — pins `verify_jwt` for each function.
 
 ## Other
 - `.github/workflows/` — `qa.yml` and `qa-live.yml` (callers of claude.directives' shared workflows,
-  `@v1`) and the project's `functions-deploy.yml`. No `.github/actions/`; the shared workflows read
+  `@v1`) and the project's `functions-deploy.yml` and `renewal-reminders.yml` (daily). No `.github/actions/`; the shared workflows read
   the `ui-suite`, `secret-scan` and `web-guards` composites from claude.directives. The watcher
   workflows are retired: a failed Pages build is not retried automatically and nothing sets a
   `codex-flagged` label.

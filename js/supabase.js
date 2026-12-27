@@ -755,14 +755,15 @@ export function getPrefs() {
   return cache ? cache.prefs : { email: true, schedule: [...REMINDER_SCHEDULE] };
 }
 
-export async function savePrefs(prefs) {
+export async function savePrefs(prefs, epoch) {
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false };
-  const { error } = await supabase.from("profiles")
+  if (loginChanged(user, epoch)) return { ok: false };
+  const { data, error } = await supabase.from("profiles")
     .update({ reminder_email: prefs.email, reminder_schedule: prefs.schedule })
-    .eq("id", user.id);
-  if (error) return { ok: false, error: error.message };
-  if (cache) { cache.prefs.email = prefs.email; cache.prefs.schedule = [...prefs.schedule]; }
+    .eq("id", user.id).select("id");
+  if (error) console.warn("savePrefs failed —", error.message);
+  if (error || (data || []).length !== 1) return { ok: false };
+  if (cache && authEpoch() === epoch) cache.prefs = prefs;
   return { ok: true };
 }
 
