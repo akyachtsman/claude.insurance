@@ -58,6 +58,13 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   from the page). The client may update only `read_at`. `outreach_decisions` is append-only for everyone.
   The demo broker login is published, so any visitor can write to the demo client: no real person belongs in
   the demo brokerage.
+- **Shared access** (`supabase/proposed/20261227_shared_access.sql`, not applied): a client names people by sign-in
+  address in `access_grants`: add and end only, ten open, the client's brokers read it. A named person reads through the
+  `shared_*` views alone, never a table, and can change nothing but the opened stamp (`note_shared_open`).
+  `private.shares()` decides whose records: the caller's own confirmed address, their second step, and the client's level
+  where the client uses two-step sign-in. A column is shared only once its function names it. Never shared:
+  `policies.interests`, all but the last four of `number`, `assets.attrs.uw`, requests, messages, profiles. The demo
+  client may name only `example.com` addresses. Matching by address rests on public sign-up being off (below).
 - **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
   SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.
 - **Vendored client:** `js/vendor/supabase-js.js`, pinned 2.112.4, reproducible through
@@ -111,10 +118,11 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   SELECT), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). `public` holds two views,
   `desk_clients` and `desk_policies`, both `security_invoker`; the definer functions that read `policies` are `private.desk_policy_rows()`, without `interests` and with
   the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker; `help-ask` sends `number`, not `interests`.
-  Check 3 (column grant / definer reader) is **not applied, accepted**: a household is one login,
-  and a column revoke would break `loadTree`'s `select("*")`. **Revisit trigger:** any staff SELECT
-  policy on `policies`, a second login on one client's records, or a new credential column; any of
-  these makes check 3 a merge blocker. No "readable by all, tighten later" deferral exists.
+  Check 3 (column grant / definer reader) is **not applied, accepted**: only the client reads the
+  table, and a column revoke would break `loadTree`'s `select("*")`. A person the client names reads
+  `private.shared_policy_rows()`, which leaves both out as staff's does. **Revisit trigger:** any
+  SELECT policy on `policies` for someone other than the owning client, or a new credential column;
+  either makes check 3 a merge blocker. No "readable by all, tighten later" deferral exists.
 - **Supabase defaults:** `20261029231313` revoked TRUNCATE, REFERENCES, TRIGGER and MAINTAIN from
   `anon`/`authenticated` on every data table and in `postgres`'s default privileges.
   `privilege.test.mjs` treats a REVOKE-only `ALTER DEFAULT PRIVILEGES` as benign and fails
@@ -187,9 +195,8 @@ A session asks the owner for the reading and never claims the setting from this 
   `22222222-2222-4222-8222-222222222222` is the seeded broker. Without `set local role` you are
   `postgres` and bypass RLS.
 - Wrap a write probe in `begin; … rollback;` (honoured), never insert-then-delete.
-- HTTPS to the project, `supabase.com` and the live site is blocked from a session; only
-  `raw.githubusercontent.com` and git transport work. So no real PostgREST, `/auth/v1` or function
-  call is possible from here.
+- Whether a session reaches the project, `supabase.com` and the live site depends on its environment's network
+  policy. Measure with one request before relying on a real PostgREST, `/auth/v1` or function call, or ruling one out.
 
 ## Demo data
 - Demo logins: [TESTING.md](TESTING.md). `auth.users` held exactly three `@example.com` rows until a
