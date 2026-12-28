@@ -45,7 +45,7 @@ export const SAMPLE = {
           policies: [
             {
               id: "ho3-marina", line: "Homeowners (HO-3)", form: "HO-3 (special)", cic: "home", icon: "home",
-              carrier: "Gulfstream P&C", naic: "12345", number: "HO-4471892",
+              carrier: "Sandpiper Mutual", naic: "12345", number: "HO-4471892",
               status: "active", effectiveInDays: -102, renewalInDays: 263, autoRenew: true,
               namedInsured: "Jordan & Alex Mercer", agent: "Rosa Alvarez", agentContact: "(239) 555-0142",
               details: [["Dwelling type", "Single-family"], ["Year built", "1998"], ["Construction", "Masonry"], ["Roof", "Replaced 2021"], ["Protection class", "3 · FEMA zone AE"]],
@@ -57,13 +57,13 @@ export const SAMPLE = {
                 { tag: "E", label: "Personal liability", limit: "$300,000", recommended: "$500,000" },
                 { tag: "F", label: "Medical payments", limit: "$5,000" },
               ],
-              endorsements: ["Water backup $10K", "Ordinance/law 10%", "Scheduled jewelry $25K"],
-              deductibles: [["All-peril", "$5,000"], ["Hurricane / wind", "2% ($18,400)"], ["Flood", "Separate NFIP policy"]],
+              endorsements: ["Water backup $10K", "Ordinance/law 25%", "Windstorm or hail excluded"],
+              deductibles: [["All-peril", "$5,000"], ["Flood", "Separate NFIP policy"]],
               premium: "$3,420 / yr", paymentPlan: "Monthly · $285", billingStatus: "Current",
               discounts: ["Bundle", "New roof", "Claims-free"],
               interests: [["Mortgagee", "Harbor Bank, N.A."], ["Loan number", "••••8830"], ["Loss payee", "Harbor Bank (1st)"]],
               documents: ["Declarations page", "Full policy", "Endorsements"],
-              claims: "1 claim — wind/hail, Sep 2022, paid $8,400",
+              claims: "1 claim — burst pipe, Sep 2022, paid $8,400",
             },
             {
               id: "flood-marina", line: "Flood (NFIP)", form: "Dwelling form", cic: "boat", icon: "flood",
@@ -83,7 +83,7 @@ export const SAMPLE = {
             },
             {
               id: "wind-marina", line: "Windstorm", form: "Wind-only", cic: "home", icon: "umbrella",
-              carrier: "Coastal Wind Pool", naic: "67890", number: "WS-7781",
+              carrier: "Palmshore Wind", naic: "67890", number: "WS-7781",
               status: "active", effectiveInDays: -388, renewalInDays: -23, autoRenew: false,
               namedInsured: "Jordan & Alex Mercer", agent: "Rosa Alvarez", agentContact: "(239) 555-0142",
               details: [["Construction", "Masonry"], ["Roof", "Replaced 2021"]],
@@ -102,7 +102,7 @@ export const SAMPLE = {
           meta: "Vehicle · financed",
           value: null,
           facts: ["Vehicle", "Financed", "Primary driver"],
-          attrs: {},
+          attrs: { uw: { state: "FL" } },
           held: ["auto-liability", "auto-physical"],
           policies: [
             {
@@ -114,9 +114,10 @@ export const SAMPLE = {
               coverages: [
                 { tag: "—", label: "Bodily injury liability", limit: "$250K / $500K" },
                 { tag: "—", label: "Property damage liability", limit: "$100,000" },
+                { tag: "—", label: "Personal injury protection (PIP)", limit: "$10,000" },
                 { tag: "—", label: "Collision", limit: "ACV" },
                 { tag: "—", label: "Comprehensive", limit: "ACV" },
-                { tag: "—", label: "Uninsured motorist", limit: "$250K / $500K" },
+                { tag: "—", label: "Uninsured motorist (non-stacked)", limit: "$250K / $500K" },
                 { tag: "—", label: "Medical payments", limit: "$5,000" },
               ],
               endorsements: ["Roadside assistance", "Rental reimbursement"],
@@ -151,7 +152,7 @@ export const SAMPLE = {
           policies: [
             {
               id: "floater-valuables", line: "Scheduled personal property", form: "Floater", cic: "gem", icon: "gem",
-              carrier: "Gulfstream P&C", naic: "12345", number: "SPP-3321",
+              carrier: "Sandpiper Mutual", naic: "12345", number: "SPP-3321",
               status: "active", effectiveInDays: -160, renewalInDays: 205, autoRenew: true,
               namedInsured: "Jordan Mercer", agent: "Rosa Alvarez", agentContact: "(239) 555-0142",
               details: [["Items", "3 scheduled"], ["Appraisals", "On file"]],
@@ -185,7 +186,7 @@ export const SAMPLE = {
           meta: "Commercial space · 1,800 sq ft",
           value: null,
           facts: ["Leased space", "1,800 sq ft", "Food service"],
-          attrs: { employees: 6, revenue: 850000 },
+          attrs: { employees: 6, revenue: 850000, uw: { state: "FL" } },
           held: ["general-liability"],
           policies: [
             {
@@ -214,7 +215,7 @@ export const SAMPLE = {
           meta: "Commercial auto · 2021",
           value: null,
           facts: ["Commercial auto", "2021"],
-          attrs: {},
+          attrs: { uw: { state: "FL" } },
           held: ["commercial-auto"],
           policies: [
             {
@@ -225,6 +226,7 @@ export const SAMPLE = {
               details: [["Vehicle", "2021 Ford Transit"], ["VIN", "••••2210"], ["Use", "Delivery"]],
               coverages: [
                 { tag: "—", label: "Liability (CSL)", limit: "$1,000,000" },
+                { tag: "—", label: "Personal injury protection (PIP)", limit: "$10,000" },
                 { tag: "—", label: "Collision", limit: "ACV" },
                 { tag: "—", label: "Comprehensive", limit: "ACV" },
               ],

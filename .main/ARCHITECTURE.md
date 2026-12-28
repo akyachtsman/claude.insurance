@@ -188,7 +188,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   RLS on every table, default-deny. Grants and policies: [SECURITY.md](SECURITY.md).
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).
 - `supabase/seed/` — the demo seed in run order: `base_demo.sql` → `entity_relationships_demo.sql`
-  → `assets_held_demo.sql`.
+  → `assets_held_demo.sql` → `demo_florida_policies.sql` (the sample policies as Florida would allow them).
 - `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`),
   `supabase/functions/notify-enhancement/` and `supabase/functions/notify-renewal/`
   ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). `notify-lead` does not exist yet.
