@@ -351,7 +351,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
 import { resolveSupabaseKey } from "../help-ask/handler.ts";
 import { EVENTS, stepEmail } from "./emails.ts";
 import { esc } from "./escape.ts";
-import { mailer, sendEmail, shell } from "./mail.ts";
+import { shell } from "./frame.ts";
+import { mailer, sendEmail } from "./mail.ts";
 
 // Validated at module load, not asserted away with `!`. With a missing value the
 // `!` deferred the failure to createClient(undefined, ...) inside the request

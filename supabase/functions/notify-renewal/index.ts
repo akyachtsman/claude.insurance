@@ -16,7 +16,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.3.1";
 import { resolveSupabaseKey } from "../help-ask/handler.ts";
 import { isReservedAddress } from "../notify-enhancement/emails.ts";
-import { mailer, sendEmail, shell } from "../notify-enhancement/mail.ts";
+import { shell } from "../notify-enhancement/frame.ts";
+import { mailer, sendEmail } from "../notify-enhancement/mail.ts";
 import { AUDIENCE, isOurJob, type Renewal, sendReminders } from "./reminders.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
