@@ -2831,6 +2831,10 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
   return { row: model === null ? null : { id: true, model, updated_at: '2026-10-14T00:00:00Z', updated_by: null }, deny, patches: [] };
 }
 
+// The smallest a button or field may be on this screen: 36px where a mouse or trackpad
+// points, 44px where a finger does (.main/GLOBAL_INDEX.md, Exceptions).
+const minTarget = (page) => page.evaluate(() => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 36 : 44));
+
 async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null, outreach = {} } = {}) {
   const u = KEEP_USERS[who];
   await page.addInitScript(([key, session]) => {
@@ -4756,6 +4760,7 @@ test('S29: the Keep nav is reachable at every width and the bar never overflows'
   // overflowed 21px and the wordmark truncated to "Ha…". Both endpoints were
   // clean. Every media-query boundary below is now sampled on BOTH sides,
   // because a discontinuity is exactly what a sparse list cannot see.
+  const target = await minTarget(page);
   for (const width of [320, 360, 382, 386, 390, 414, 480, 481, 500, 520, 560, 561, 600, 760, 761, 810, 900, 1024, 1129]) {
     // ⚠️ RESIZE, NOT RE-NAVIGATE. Media queries re-evaluate on resize, so the
     // page is mounted ONCE before this loop — 19 `goto`s cost ~17s on webkit
@@ -4772,7 +4777,7 @@ test('S29: the Keep nav is reachable at every width and the bar never overflows'
     // NOTHING IS CRUSHED TO ACHIEVE THAT. See the header: fitting and fitting
     // honestly are different claims, and only this one catches a flex item
     // being squeezed to nothing.
-    const squashed = await page.evaluate(() => {
+    const squashed = await page.evaluate((min) => {
       const bad = [];
       const mark = document.querySelector('.k-brand .k-mark');
       if (mark && mark.getBoundingClientRect().width < 24) bad.push(`brand logo ${Math.round(mark.getBoundingClientRect().width)}px`);
@@ -4785,15 +4790,15 @@ test('S29: the Keep nav is reachable at every width and the bar never overflows'
       if (name && getComputedStyle(name).display !== 'none' && name.scrollWidth > name.clientWidth + 1) {
         bad.push(`wordmark truncated to ${name.clientWidth}px of ${name.scrollWidth}`);
       }
-      // Every 44px control the Keep declares as a touch target.
+      // Every control the bar declares as a touch target.
       for (const sel of ['.k-pop--nav button', '.k-av--btn', '.k-bar__rt .k-iconbtn']) {
         document.querySelectorAll(sel).forEach((e) => {
           const r = e.getBoundingClientRect();
-          if (r.width > 0 && r.width < 42) bad.push(`${sel} ${Math.round(r.width)}px`);
+          if (r.width > 0 && r.width < min - 0.5) bad.push(`${sel} ${Math.round(r.width)}px`);
         });
       }
       return bad;
-    });
+    }, target);
     expect(squashed, `the bar fits ${width}px only by crushing: ${squashed.join(', ')}`).toHaveLength(0);
 
     // ⚠️ THE MENU INTERACTION IS CHECKED AT A SUBSET, NOT ALL 19 WIDTHS, AND
@@ -4877,7 +4882,8 @@ test('S29: the Keep nav is reachable at every width and the bar never overflows'
   // handler ignores a scroll that originates inside a menu — without that
   // second half the overflow would close the panel the moment it was used,
   // which is the fix defeating itself.
-  await page.setViewportSize({ width: 740, height: 320 });
+  // 240, not 320: with a mouse the links are 36px and the whole menu fits in 320.
+  await page.setViewportSize({ width: 740, height: 240 });
   await page.goto('./#/keep/list');
   await expect(page.locator('.k-h1')).toHaveText(/Entities/i, { timeout: 15_000 });
   await page.locator('.k-pop--nav button').click();
@@ -4885,7 +4891,7 @@ test('S29: the Keep nav is reachable at every width and the bar never overflows'
 
   const panel = page.locator('.k-pop--nav .k-menu');
   const pbox = await panel.boundingBox();
-  expect(pbox.y + pbox.height, 'the compact nav panel runs past the bottom of a 320px-tall viewport').toBeLessThanOrEqual(320);
+  expect(pbox.y + pbox.height, 'the compact nav panel runs past the bottom of a 240px-tall viewport').toBeLessThanOrEqual(240);
 
   const reach = await page.evaluate(async () => {
     const p = document.querySelector('.k-pop--nav .k-menu');
@@ -7452,15 +7458,16 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
     '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
     '/asset/home1': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
   const problems = [];
+  const target = await minTarget(page);
   for (const [path, backs] of Object.entries(pages)) {
     await page.goto(`./#/desk${path}`);
     await expect(deskH1(page), path).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('.d-back'), `${path}: ways back`).toHaveCount(backs);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (over > 0) problems.push(`${path || '/'}: ${over}px sideways`);
-    const small = await page.evaluate(() => [...document.querySelectorAll('.d-frame button, .d-nav a, .d-back, .d-frame select, .d-frame input:not([type=checkbox]), .d-frame summary, .d-head__acts a')]
-      .filter((e) => e.getClientRects().length).filter((e) => e.getBoundingClientRect().height < 43.5).map((e) => e.textContent.trim() || e.tagName));
-    if (small.length) problems.push(`${path || '/'}: under 44px: ${small.join(', ')}`);
+    const small = await page.evaluate((min) => [...document.querySelectorAll('.d-frame button, .d-nav a, .d-back, .d-frame select, .d-frame input:not([type=checkbox]), .d-frame summary, .d-head__acts a')]
+      .filter((e) => e.getClientRects().length).filter((e) => e.getBoundingClientRect().height < min - 0.5).map((e) => e.textContent.trim() || e.tagName), target);
+    if (small.length) problems.push(`${path || '/'}: under ${target}px: ${small.join(', ')}`);
   }
   expect(problems).toEqual([]);
 
@@ -8229,7 +8236,7 @@ test('S72: a client reads a message, replies, turns a kind off, and keeps a gap 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 76 — Coverage details on a car and a home (offline)
+// SCENARIO 76 — Coverage possibilities on a car and a home (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S76)
 // ─────────────────────────────────────────────────────────────────────────────
 test('S76: an asset lists every parameter of its own state, and what is on file', async ({ page, renderWitness }) => {
@@ -8271,8 +8278,16 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   });
   const row = (key) => page.locator(`.k-cov__row[data-key="${key}"]`);
   const value = (key) => row(key).locator('.k-cov__v');
+  const drop = page.getByRole('button', { name: /^Coverage possibilities/ });
 
+  // The list is a drop-down in the box that names the asset, closed until it is asked for.
   await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('.k-ahero').locator(drop)).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 });
+  await expect(drop).toContainText(/You carry \d+ of \d+/);
+  await expect(row('home.dwelling')).toBeHidden();
+  await drop.click();
+  await expect(drop).toHaveAttribute('aria-expanded', 'true');
+  await expect(row('home.dwelling')).toBeVisible();
   await expect(page.locator('.k-cov__state')).toHaveText('Florida list', { timeout: 15_000 });
   await expect(page.locator('.k-cov__row').first()).toHaveAttribute('data-key', 'home.dwelling');
   await expect(value('home.dwelling')).toHaveText('$900,000');
@@ -8297,13 +8312,16 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   await row('home.flood').getByRole('button').click();
   await expect(row('home.flood').locator('.k-cov__more')).toContainText('On file: Flood (NFIP) · Building: $250,000');
   await expect(row('home.flood').getByRole('link', { name: /Source/ })).toHaveAttribute('href', /floodsmart/);
-  const small = await page.evaluate(() => [...document.querySelectorAll('.k-covsec button')].filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < 44).length);
-  expect(small, 'a button under 44px').toBe(0);
+  const target = await minTarget(page);
+  const small = await page.evaluate((min) => [...document.querySelectorAll('.k-covsec button')].filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < min).length, target);
+  expect(small, `a button under ${target}px`).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
   // A car with no state on file asks for it once; a failed save says so.
   await page.goto('./#/keep/asset/a2');
   await expect(page.locator('.k-ahero h1')).toHaveText('Blue Wagon', { timeout: 15_000 });
+  await expect(drop, "another asset's list opens closed").toHaveAttribute('aria-expanded', 'false');
+  await drop.click();
   await expect(page.locator('.k-cov__state')).toHaveText('General list');
   await expect(value('auto.bi')).toHaveText('$250K / $500K');
   await expect(row('auto.pip')).toHaveCount(0);
@@ -8317,6 +8335,7 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   await show.click();
   await expect(page.locator('.k-cov__state')).toHaveText('California list', { timeout: 15_000 });
   expect(writes).toEqual([{ attrs: { note: 'kept', uw: { state: 'CA' } } }]);
+  await expect(drop, 'the list closed itself when its state was saved').toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.k-covsec')).not.toContainText('Florida');
   await expect(value('auto.collision')).toHaveText('$500 deductible');
   await expect(row('auto.um_property')).toHaveCount(1);
@@ -8487,6 +8506,7 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   await expect(line('home.deductible').locator('.k-cov__v')).toHaveText('Not on file');
   // The rest of the page agrees with the broker's record.
   await expect(client.locator('body')).not.toContainText('No policy on file shows: Personal liability');
+  await client.getByRole('button', { name: /^Coverage possibilities/ }).click();
   await line('home.flood').getByRole('button').click();
   await expect(line('home.flood')).toContainText('Your broker recorded that your policy does not cover this.');
   await line('home.flood').getByRole('link', { name: 'Ask my broker about this' }).click();
@@ -8737,6 +8757,7 @@ test('S86: someone a client named reads every record and can change nothing', as
   await expect(page.locator('.k-wi__result')).toContainText('Nothing on file would pay for this');
   await expect(page.locator('a[href*="/request"]')).toHaveCount(0);
   await page.goto('./#/keep/asset/a3');
+  await page.getByRole('button', { name: /^Coverage possibilities/ }).click();
   await expect(page.locator('.k-cov__row').first()).toBeVisible();
   const hollow = await page.locator('.k-cov__row button').evaluateAll((bs) => bs.filter((b) => !document.getElementById(b.getAttribute('aria-controls'))?.textContent).map((b) => b.textContent));
   expect(hollow).toEqual([]);

@@ -1,6 +1,6 @@
-// keep/views/coverage-details.js — "Coverage details" on an asset's page: every
-// parameter an asset of a listed kind can be insured for in its state, most popular first, and
-// what is on file for each (logic/coverage-details.js decides both). Read-only.
+// keep/views/coverage-details.js — "Coverage possibilities", the drop-down in the box that
+// names an asset: every parameter an asset of a listed kind can be insured for in its state,
+// most popular first, and what is on file for each (logic/coverage-details.js decides both).
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
@@ -9,7 +9,7 @@ import { ensureData, loadChecklists, saveAssetAttrs, viewing } from "../../supab
 import { entityPolicies } from "../logic/analysis.js";
 import { PANEL_STATES, assetState, attrsInState, coverageDetails, isListed, listOf, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
 import { US_STATES } from "../logic/underwriting.js";
-import { detailSection, expiryBadge, ilink, renderGuard } from "./shell.js";
+import { expiryBadge, ilink, renderGuard } from "./shell.js";
 
 // The list for this asset, with the rows its brokerage shows clients (every row with
 // `all`, for the broker's own screens): null for an asset that has none, `{ failed: true }`
@@ -102,7 +102,7 @@ function bandEl({ id, rows }, asset) {
 function summary(c) {
   const rest = [[c.denied, "not covered"], [c.ended, "ended"], [c.pending, "not started"], [c.unclear, "to confirm"], [c.none, "not on file"]]
     .filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(", ");
-  return `You carry ${c.carried} of ${c.total}.${rest ? ` The rest: ${rest}.` : ""}`;
+  return `You carry ${c.carried} of ${c.total}${rest ? ` · ${rest}` : ""}`;
 }
 
 // Which state's list to use, asked once and kept with the asset's other answers.
@@ -131,26 +131,33 @@ function stateQuestion(asset) {
 }
 
 const WHAT = { auto: "a car", home: "a home", business: "a business", "commercial-space": "commercial property", "commercial-auto": "a business vehicle", watercraft: "a boat", valuables: "valuables", other: "land" };
-export function coverageSection(asset, entity, { state, defs, panel, failed }) {
-  const title = "Coverage details";
-  if (failed) return detailSection(title, "What this asset can be insured for", [el("div", { class: "k-empty", text: "This list couldn't be loaded. Reload the page to try again." })]);
+// The asset whose list was left open, so it is still open after its state is saved and on
+// the way back from a policy.
+let openOn = null;
+export function coverageDropdown(asset, entity, { state, defs, panel, failed }) {
+  const drop = (note, children) => {
+    const button = el("button", { class: "k-covdrop", attrs: { type: "button" } }, [
+      el("span", { text: "Coverage possibilities" }), el("span", { class: "k-covdrop__n", text: note }),
+    ]);
+    const body = el("div", { class: "k-cov" }, children);
+    reveal(button, body, openOn === asset.id);
+    button.addEventListener("click", () => { openOn = body.hidden ? null : asset.id; });
+    return el("section", { class: "k-covsec" }, [el("h2", {}, [button]), body]);
+  };
+  if (failed) return drop("Couldn't be loaded", [el("p", { class: "k-cov__sum", text: "This list couldn't be loaded. Reload the page to try again." })]);
   const { bands, counts, other } = coverageDetails(asset, { defs, panel, around: entityPolicies(entity) });
-  const node = detailSection(title, `What ${WHAT[asset.type]} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first`, [
+  return drop(summary(counts), [
     state || viewing() ? null : stateQuestion(asset),
-    el("div", { class: "k-panel k-cov" }, [
-      el("p", { class: "k-cov__sum" }, [
-        el("b", { class: "k-cov__state", text: panel.state ? `${stateName(panel.state)} list` : state ? "Other states" : "General list" }),
-        el("span", { text: summary(counts) }),
-        state ? ilink(`#/keep/shop/${asset.id}`, "Change state") : null,
-      ]),
-      ...bands.filter((b) => b.rows.length).map((b) => bandEl(b, asset)),
-      other.length ? el("div", { class: "k-cov__band k-cov__other" }, [
-        el("h3", { class: "k-cov__h", text: "Other items on your policies" }),
-        ...other.map(({ policy, text }) => el("p", {}, [ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"), el("span", { text: `: ${text.join(" · ")}` })])),
-      ]) : null,
-      el("p", { class: "k-cov__foot", text: "“Not on file” means your records don't show it, not that you don't have it. Your policy decides what is covered." }),
+    el("p", { class: "k-cov__sum" }, [
+      el("span", { class: "k-cov__state", text: panel.state ? `${stateName(panel.state)} list` : state ? "Other states" : "General list" }),
+      el("span", { text: `What ${WHAT[asset.type]} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first` }),
+      state ? ilink(`#/keep/shop/${asset.id}`, "Change state") : null,
     ]),
+    ...bands.filter((b) => b.rows.length).map((b) => bandEl(b, asset)),
+    other.length ? el("div", { class: "k-cov__band k-cov__other" }, [
+      el("h3", { class: "k-cov__h", text: "Other items on your policies" }),
+      ...other.map(({ policy, text }) => el("p", {}, [ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"), el("span", { text: `: ${text.join(" · ")}` })])),
+    ]) : null,
+    el("p", { class: "k-cov__foot", text: "“Not on file” means your records don't show it, not that you don't have it. Your policy decides what is covered." }),
   ]);
-  node.classList.add("k-covsec");
-  return node;
 }

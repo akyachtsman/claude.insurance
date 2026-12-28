@@ -25,9 +25,17 @@
 3. Delete `styles/legacy.css` (three pins holding the house page base back on unmoved screens,
    scoped under `.legacy-screen`).
 
+## Compact signed-in screens (owner, 2026-12-27)
+- "I like tight designs", "Buttons are way too big." The Keep and the desk take a compact scale at the
+  end of `styles/tokens.css`, set on `body.in-keep` / `body.in-desk`: same token names, tighter
+  spacing, radii and headings. The public site keeps the open scale.
+- Buttons and fields are 36px with a mouse or trackpad, 44 and 48px under a finger
+  (`--size-target-min`, `--size-input-min`; [GLOBAL_INDEX.md](GLOBAL_INDEX.md), *Exceptions*). Never write the number in
+  a rule: use the token. Tests read the right one through `minTarget()`.
+
 ## Text, frame and buttons in the Keep (owner, 2026-12-25)
-- Five text sizes, by token: `--font-xs` 12, `--font-sm` 14, `--font-base` 16, `--font-xl` 20,
-  `--font-3xl` 30 (26 on a phone). Reading text is weight 400; names, figures and labels 700. Small
+- Five text sizes, by token: `--font-xs` 12, `--font-sm` 14, `--font-base` 16, `--font-xl` 18,
+  `--font-3xl` 24. Reading text is weight 400; names, figures and labels 700. Small
   caps only in table headers.
 - One frame and one left edge: `.k-wrap`. `page(…, { read: true })` caps a reading page's content at
   880px without moving its left edge.
@@ -42,6 +50,8 @@
   page and the Coverage review alike; never judge it a second way in a view.
 - An asset or a policy opens with `noticePanel()`: `out` (no cover in force, red), `gap` (cover is
   short, amber) or `ok`. Records follow in two columns (`.k-two`) from 960px.
+- What an asset can be insured for is the "Coverage possibilities" drop-down inside the asset's own box
+  (owner, 2026-12-27): closed at first, its button saying how much is carried. Never a second list below it.
 
 ## Entities, requests and Add asset (owner, 2026-12-25)
 - Rows, Cards and Map are links in a `nav` (each is a route), not tabs. The account holder's type

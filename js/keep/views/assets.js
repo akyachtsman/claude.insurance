@@ -16,7 +16,7 @@ import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities,
 import { assetFilters } from "../logic/filters.js";
 import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
-import { coverageSection, loadCoverageList } from "./coverage-details.js";
+import { coverageDropdown, loadCoverageList } from "./coverage-details.js";
 import { canAskWhatIf } from "./what-if-view.js";
 import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
 
@@ -155,13 +155,19 @@ export async function renderKeepAsset(params, id) {
   const sections = [
     el("div", { class: "k-rechead" }, [backLink("#/keep/assets", "assets"), assetActions(asset, entity)]),
     el("div", { class: "k-ahero" }, [
-      el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 34 })]),
-      el("div", {}, [
-        el("h1", { text: asset.name }),
-        entity ? el("div", { class: "k-facts" }, [el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name)])]) : null,
-        el("div", { class: "k-facts" }, asset.facts.map((f) => el("span", { text: f })).concat(asset.value ? [el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })])] : [])),
+      el("div", { class: "k-ahero__top" }, [
+        el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 24 })]),
+        el("div", {}, [
+          el("h1", { text: asset.name }),
+          el("div", { class: "k-facts" }, [
+            entity ? el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name)]) : null,
+            ...asset.facts.map((f) => el("span", { text: f })),
+            asset.value ? el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })]) : null,
+          ]),
+        ]),
+        el("a", { class: "btn k-shop__cta", attrs: { href: `#/keep/shop/${asset.id}` } }, [icon("search", { size: 18 }), el("span", { text: "Shop this asset" })]),
       ]),
-      el("a", { class: "btn k-shop__cta", attrs: { href: `#/keep/shop/${asset.id}` } }, [icon("search", { size: 18 }), el("span", { text: "Shop this asset" })]),
+      list ? coverageDropdown(asset, entity, list) : null,
     ]),
   ];
 
@@ -177,8 +183,6 @@ export async function renderKeepAsset(params, id) {
   } else if (review.analyzed) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
   }
-
-  if (list) sections.push(coverageSection(asset, entity, list));
 
   sections.push(el("div", { class: "k-two" }, [
     el("div", {}, [
