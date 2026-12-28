@@ -55,7 +55,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
     `replaceRoute`) and the 12-month renewals chart. `schedule.js` — the summary of insurance (print, CSV).
   - `owners.js` — the ownership editor (Add entity, and the "Edit owners" dialog on an entity and the map).
   - `what-if-view.js` — "What if this happened?" (`logic/what-if`): who pays for a loss, from the limits on file.
-  - `coverage-details.js` — "Coverage details" on the page of every kind of asset (of "other", only land; `logic/coverage-details`): every parameter
+  - `coverage-details.js` — the "Coverage possibilities" drop-down in the box that names every kind of asset (of "other", only land; `logic/coverage-details`): every parameter
     of the asset's own state that the brokerage shows clients, and what the broker recorded or the policies' text says.
     A row that is not in place links to a request about it (`#/keep/request?asset=&row=`).
   - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. There is no service worker: nothing works offline and nothing is cached.

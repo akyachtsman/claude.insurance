@@ -122,3 +122,33 @@
   /* layers — design.md §10 */
   --z-popover: 100; --z-dialog: 200; --z-toast: 300;
 }
+
+/* ── Compact scale for the signed-in screens (owner, 2026-12-27) ─────────────
+   The Keep and the Broker desk are working screens: the same names, tighter
+   values. The public site keeps the open scale above. --space-1 and --space-2
+   stay, so neighbouring targets are still 8px apart. */
+body:is(.in-keep, .in-desk) {
+  --space-3: 10px;
+  --space-4: 12px;
+  --space-5: 14px;
+  --space-6: 18px;
+  --space-8: 22px;
+  --space-10: 28px;
+  --space-12: 36px;
+  --space-16: 48px;
+
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+
+  --font-lg: 16px;
+  --font-xl: 18px;
+  --font-2xl: 20px;
+  --font-3xl: 24px;
+
+  --maxw-keep: 1200px;
+}
+/* With a mouse or trackpad, buttons and fields are 36px. A finger keeps 44 and 48. */
+@media (hover: hover) and (pointer: fine) {
+  body:is(.in-keep, .in-desk) { --size-target-min: 36px; --size-input-min: 36px; }
+}
