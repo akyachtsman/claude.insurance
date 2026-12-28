@@ -8285,6 +8285,9 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   await expect(page.locator('.k-ahero').locator(drop)).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 });
   await expect(drop).toContainText(/You carry \d+ of \d+/);
   await expect(row('home.dwelling')).toBeHidden();
+  // It sits in the middle of the box; on a phone it takes its own line.
+  const middle = await page.evaluate(() => { const at = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.left + r.width / 2; }; return Math.abs(at('.k-ahero') - at('.k-covdrop .btn')); });
+  expect(middle, 'the drop-down is off the middle of the box').toBeLessThanOrEqual(1);
   await drop.click();
   await expect(drop).toHaveAttribute('aria-expanded', 'true');
   await expect(row('home.dwelling')).toBeVisible();
@@ -8313,7 +8316,7 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   await expect(row('home.flood').locator('.k-cov__more')).toContainText('On file: Flood (NFIP) · Building: $250,000');
   await expect(row('home.flood').getByRole('link', { name: /Source/ })).toHaveAttribute('href', /floodsmart/);
   const target = await minTarget(page);
-  const small = await page.evaluate((min) => [...document.querySelectorAll('.k-covsec button')].filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < min).length, target);
+  const small = await page.evaluate((min) => [...document.querySelectorAll('.k-ahero .btn, .k-covsec button')].filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < min).length, target);
   expect(small, `a button under ${target}px`).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
@@ -8740,7 +8743,7 @@ test('S86: someone a client named reads every record and can change nothing', as
     'policy/p1': 'h1:text-is("Homeowners (HO-3)")', 'policy/p2': 'h1:text-is("Flood (NFIP)")', 'documents': '.k-doctable', 'review': '.k-rev' };
   const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'add-asset', 'add-entity', 'help'];
   // An allow-list: a new button on these pages is a decision about viewers, not an oversight.
-  const HARMLESS = /^(clear filters|add( renewal)? to calendar|download .+|\d+ documents?|print or save as pdf|vertical|horizontal|ownership|by type|fit to screen|zoom (in|out)|how we check|sign out)$/i;
+  const HARMLESS = /^(coverage possibilities.*|clear filters|add( renewal)? to calendar|download .+|\d+ documents?|print or save as pdf|vertical|horizontal|ownership|by type|fit to screen|zoom (in|out)|how we check|sign out)$/i;
   for (const [route, shown] of Object.entries(pages)) {
     await page.goto(`./#/keep/${route}`);
     await expect(page.locator(shown).first(), route).toBeVisible();
