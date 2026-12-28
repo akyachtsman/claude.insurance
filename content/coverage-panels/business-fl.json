@@ -62,7 +62,7 @@
     { "key": "business.debris" },
     { "key": "business.seasonal" },
     { "key": "business.construction" },
-    { "key": "business.vacancy", "note": "Many policies cut cover once a building has been empty for a while. Tell your broker first." },
+    { "key": "business.vacancy", "note": "Many policies cut cover once a building has been empty for 60 days in a row. Tell your broker first.", "source": { "name": "Insurance Journal", "url": "https://www.insurancejournal.com/magazines/mag-features/2009/11/01/158946.htm" } },
     { "key": "business.benefits" },
     { "key": "business.pollution" },
     { "key": "business.liability_deductible" },

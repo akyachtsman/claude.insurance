@@ -151,10 +151,11 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 - `content/outreach-messages.json` — the broker's message library; a blank is `{name}` and must be in
   `EXAMPLE` (`js/desk/logic/messages.js`). A message with `"to": "everyone"` is offered on `/outreach/write`.
   Adding or renaming one also needs a row in the live `outreach_campaigns` table (a unit test compares them).
-- `content/coverage-parameters.json` — what each listed kind of asset can be insured for: key, name, what it pays for, and the
-  policy labels that count as it (whole labels only). A key never changes once used. `content/coverage-panels/<type>-<state>.json`
-  — one complete list per state: which parameters, their order and band, that state's notes. The `company` band, on business vehicles only,
-  holds what the policy covers besides the vehicle (staff driving other cars). The specialized band
+- `content/coverage-parameters.json` — what each listed kind of asset can be insured for: key, our plain `name`, the `official` name
+  policies use (`unconfirmed` where no published policy or state source was checked: the page then says "Commonly called"), what it
+  pays for, and the policy labels that count as it (whole labels only; `words` reads a choice, stacked or not, inside another cover's label). A key never changes once used. `content/coverage-panels/<type>-<state>.json`
+  — one complete list per state: which parameters, their order and band, that state's notes. The `company` band, on business vehicles and commercial
+  property, holds what covers the business and not that asset (staff driving other cars, workers' compensation). The specialized band
   starts hidden from clients; the brokerage's checklist (`coverage_checklists`) says otherwise row by row. `ask` is why hiding
   a row needs a second look; `fact` in the definitions marks a row that is not a cover, so it is never "not covered". A figure in a note needs a `source`; no private insurer is named.
   A business and commercial property share the `business` definitions (`listOf`), and the checklist keeps the second one's

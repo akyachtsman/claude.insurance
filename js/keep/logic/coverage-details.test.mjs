@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, coverageDetails, homeForm, isListed, listOf, normal, plainPanel, shownPanel, stateName, withRecorded, textSays } from "./coverage-details.js";
+import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, bandTitle, coverageDetails, homeForm, isListed, listOf, normal, officialName, plainPanel, shownPanel, stateName, withRecorded, textSays } from "./coverage-details.js";
 import { analyzeAsset } from "./analysis.js";
 import { reviewAsset } from "./standards.js";
 import { eventsFor, whatIf } from "./what-if.js";
@@ -35,6 +35,41 @@ test("every panel is complete on its own and names only parameters that exist", 
     const used = new Set(PANEL_STATES.flatMap((s) => entries(panelOf(type, s)).map((e) => e.key)));
     assert.deepEqual(DEFS[listOf(type)].filter((d) => !used.has(d.key) || !d.key.startsWith(`${listOf(type)}.`) || !d.name || !d.pays), []);
   }
+});
+
+test("every row says the name policies use, and which ones nobody has confirmed", () => {
+  const all = Object.values(DEFS).flat();
+  for (const d of all) assert.match(d.official || "", /^[A-Z0-9][^“”]{2,79}$/, d.key);
+  const of = (key) => officialName(all.find((d) => d.key === key));
+  assert.equal(of("business.hired_auto"), "Official name: Hired and Non-Owned Auto Liability (HNOA)");
+  assert.equal(of("home.dwelling"), "Official name: Dwelling (usually Coverage A)");
+  assert.equal(of("auto.new_car"), "Commonly called: New Car Replacement");
+  assert.equal(list("home", "CA", []).row("home.wraparound"), undefined);
+  assert.equal(list("home", "CA", [live("Homeowners (HO-3)")]).row("home.dwelling").official, of("home.dwelling"));
+  assert.deepEqual(["commercial-auto", "commercial-space"].map((t) => bandTitle("company", t)), ["Covers your business, not this vehicle", "Covers your business, not this property"]);
+});
+
+test("stacked or not is read from the uninsured motorist line, and its amount still counts", () => {
+  const car = (label, limit) => list("auto", "FL", [live("Personal auto", { coverages: [cover(label, limit)] })]);
+  for (const [label, choice] of [["Uninsured motorist (non-stacked)", "Non-stacked"], ["Stacked uninsured motorist", "Stacked"], ["UM - stacked, per person", "Stacked"]]) {
+    const r = car(label, "$100,000");
+    assert.deepEqual([said(r.row("auto.um")), said(r.row("auto.um_stacking"))], [["carried", "$100,000"], ["carried", choice]], label);
+    assert.deepEqual(r.other, []);
+  }
+  for (const r of [car("Uninsured motorist", "$100,000"), car("Uninsured motorist (stacked)", "Rejected")]) assert.equal(r.row("auto.um_stacking").status, "none");
+  const typed = (e) => said(list("auto", "FL", [live("Personal auto", { endorsements: [e] })]).row("auto.um_stacking"));
+  assert.deepEqual(typed("Uninsured motorist (stacked) $100,000"), ["carried", "Stacked"]);
+  for (const e of ["Uninsured motorist (stacked) excluded", "Stacked uninsured motorist rejected", "Excludes stacked uninsured motorist"]) assert.deepEqual(typed(e), ["none", ""], e);
+  assert.equal(list("auto", "CA", []).row("auto.um_stacking"), undefined);
+});
+
+test("a cover is not read as a different one that sounds like it", () => {
+  const truck = list("commercial-auto", "FL", [live("Commercial auto", { coverages: [cover("Bobtail liability", "$1,000,000"), cover("Fire and theft", "ACV"), cover("Garagekeepers", "$50,000")] })],
+    { choices: { "fleet.off_duty": true, "fleet.specified_causes": true, "fleet.on_hook": true } });
+  for (const key of ["fleet.off_duty", "fleet.specified_causes", "fleet.on_hook"]) assert.equal(truck.row(key).status, "none", key);
+  assert.equal(truck.other[0].text.length, 3);
+  const home = list("home", "CA", [live("Homeowners (HO-3)", { endorsements: ["Guaranteed replacement cost"] })]);
+  assert.equal(home.row("home.extended_replacement").status, "none");
 });
 
 test("a state's panel never speaks of the other state", () => {

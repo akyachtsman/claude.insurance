@@ -9,7 +9,7 @@
     { "key": "home.liability" },
     { "key": "home.medical_payments" },
     { "key": "home.deductible", "note": "This is for any claim that is not a hurricane." },
-    { "key": "home.wind_deductible", "note": "You are offered $500, 2%, 5% or 10% of the dwelling amount. With the same insurer it is charged once a calendar year.", "source": { "name": "Florida Statutes 627.701", "url": "https://www.flsenate.gov/Laws/Statutes/2025/627.701" } },
+    { "key": "home.wind_deductible", "note": "The choices are $500, 2%, 5% or 10% of the dwelling amount. The $500 choice may be missing from $250,000 of dwelling cover, and 3% can replace 2% from $1 million. With the same insurer it is charged once a calendar year.", "source": { "name": "Florida Statutes 627.701", "url": "https://www.flsenate.gov/Laws/Statutes/2025/627.701" } },
     { "key": "home.flood", "note": "A home policy does not cover it. The federal program pays up to $250,000 on the building and $100,000 on belongings.", "source": { "name": "FloodSmart", "url": "https://www.floodsmart.gov/whats-covered" } }
   ],
   "common": [

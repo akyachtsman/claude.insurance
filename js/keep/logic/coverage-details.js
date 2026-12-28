@@ -26,8 +26,13 @@ export const listOf = (type) => LIST[type] || type;
 const LAND = /\b(?:land|lot|lots|acres?|acreage|parcel)\b/i;
 export const isListed = (asset) => LISTED_TYPES.includes(asset.type) && (asset.type !== "other" || LAND.test(`${asset.meta || ""} ${asset.name || ""}`));
 export const tickKey = (type, key) => (type === "commercial-space" ? key.replace(/^business\./, "property.") : key);
-// "company" is what a vehicle's policy covers besides the vehicle; most panels have none.
+// "company" is what covers the business rather than the asset; most panels have none.
 export const BANDS = ["top", "common", "company", "specialized"];
+const BAND_TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };
+export const bandTitle = (band, type) => BAND_TITLE[band] || `Covers your business, not this ${type === "commercial-auto" ? "vehicle" : "property"}`;
+// `name` is our own plain title and `official` the name policies use. One marked
+// `unconfirmed` was never checked against a published policy or a state source.
+export const officialName = (def) => `${def.unconfirmed ? "Commonly called" : "Official name"}: ${def.official}`;
 export const rowsIn = (panel, band) => panel[band] || [];
 
 // ── Which rows clients see ──────────────────────────────────────────────────
@@ -314,6 +319,14 @@ function readPolicy(def, { policy, lines, groups, items }) {
     } else if (order.includes(line.label)) (line.denied && !saysNone(def, line) ? denied : carried).push(line);
     else if (line.from === "endorsement" && order.includes(line.turnedDown)) denied.push(line);
   }
+  // The choice is a word in another cover's label: "Uninsured motorist (non-stacked)".
+  if (def.words && own && !carried.length) {
+    const has = (line, words) => ` ${line.label} `.includes(` ${words} `);
+    for (const line of lines.filter((l) => l.from !== "deductible" && !l.denied && (l.turnedDown || l.label) === l.label && def.words.in.some((w) => has(l, w)))) {
+      const [, value] = def.words.say.find(([w]) => has(line, w)) || [];
+      if (value) return { policy, carries: true, value, used: [line] };
+    }
+  }
   if (def.items && own && items.length && !denied.length) {
     const stated = carried.find((l) => /\d/.test(l.value));
     return { policy, carries: true, value: stated ? stated.value : totalOf(items) || "Included", used: [...carried, ...items] };
@@ -372,7 +385,7 @@ function readRow(def, entry, read) {
   // Where the cover is not in place, every policy that speaks of it is shown.
   const from = status === "carried" ? best : [...best, ...said.filter((r) => r.status !== status)];
   return {
-    key: def.key, name: def.name, pays: def.pays, note: entry.note || "", source: entry.source || null, status,
+    key: def.key, name: def.name, official: officialName(def), pays: def.pays, note: entry.note || "", source: entry.source || null, status,
     value: [...new Set(best.map((r) => r.value).filter(Boolean))].join(" and "),
     recorded: best.some((r) => r.recorded),
     from: from.map((r) => ({ policy: r.policy, text: r.used.map((l) => l.text), recorded: Boolean(r.recorded) })),

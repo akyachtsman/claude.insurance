@@ -7,7 +7,7 @@ import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
 import { ensureData, loadChecklists, saveAssetAttrs, viewing } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
-import { PANEL_STATES, assetState, attrsInState, coverageDetails, isListed, listOf, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
+import { PANEL_STATES, assetState, attrsInState, bandTitle, coverageDetails, isListed, listOf, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
 import { US_STATES } from "../logic/underwriting.js";
 import { expiryBadge, ilink, renderGuard } from "./shell.js";
 
@@ -64,7 +64,7 @@ const dayOf = (stamp) => new Date(stamp).toLocaleDateString("en-US", { month: "s
 const ASK = { denied: "Ask my broker about this", ended: "Ask my broker about this", none: "Ask my broker to check", unclear: "Ask my broker to check" };
 
 function rowEl(r, asset) {
-  const words = [el("span", { class: "k-cov__name", text: r.name }), el("span", { class: "k-cov__pays", text: r.pays })];
+  const words = [el("span", { class: "k-cov__name" }, [el("span", { text: r.name }), el("span", { class: "k-cov__official", text: r.official })]), el("span", { class: "k-cov__pays", text: r.pays })];
   const more = [
     WHY[r.status] ? el("p", { text: r.recorded && r.status === "denied" ? WHY.recorded : WHY[r.status] }) : null,
     r.note ? el("p", {}, [
@@ -87,13 +87,12 @@ function rowEl(r, asset) {
   return el("li", { class: "k-cov__row", attrs: { "data-key": r.key } }, [button, body]);
 }
 
-const TITLE = { top: "Most popular", common: "Common options", company: "Covers your business, not this vehicle", specialized: "Specialized options" };
 function bandEl({ id, rows }, asset) {
   const list = el("ul", { class: "k-cov__list" }, rows.map((r) => rowEl(r, asset)));
-  if (id === "top") return el("div", { class: "k-cov__band", attrs: { "data-band": id } }, [el("h3", { class: "k-cov__h", text: TITLE[id] }), list]);
+  if (id === "top") return el("div", { class: "k-cov__band", attrs: { "data-band": id } }, [el("h3", { class: "k-cov__h", text: bandTitle(id, asset.type) }), list]);
   const on = rows.filter((r) => r.status === "carried").length;
   const button = el("button", { class: "k-cov__h k-cov__open", attrs: { type: "button" } }, [
-    el("span", { text: TITLE[id] }), el("span", { class: "k-cov__n", text: `${on} of ${rows.length} on file` }),
+    el("span", { text: bandTitle(id, asset.type) }), el("span", { class: "k-cov__n", text: `${on} of ${rows.length} on file` }),
   ]);
   reveal(button, list);
   return el("div", { class: "k-cov__band", attrs: { "data-band": id } }, [el("h3", {}, [button]), list]);
@@ -161,6 +160,6 @@ export function coverageDropdown(asset, entity, { state, defs, panel, failed }) 
       el("h3", { class: "k-cov__h", text: "Other items on your policies" }),
       ...other.map(({ policy, text }) => el("p", {}, [ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"), el("span", { text: `: ${text.join(" · ")}` })])),
     ]) : null,
-    el("p", { class: "k-cov__foot", text: "“Not on file” means your records don't show it, not that you don't have it. Your policy decides what is covered." }),
+    el("p", { class: "k-cov__foot", text: "“Not on file” means your records don't show it, not that you don't have it. Your policy decides what is covered. “Commonly called” marks a name we have not checked against a published policy yet." }),
   ]);
 }

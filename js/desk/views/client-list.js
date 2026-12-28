@@ -4,7 +4,7 @@ import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
 import { loadChecklists, saveChecklist } from "../../supabase.js";
-import { BANDS, LISTED_TYPES, isShown, listOf, rowsIn, startsShown, tickKey } from "../../keep/logic/coverage-details.js";
+import { BANDS, LISTED_TYPES, bandTitle, isShown, listOf, officialName, rowsIn, startsShown, tickKey } from "../../keep/logic/coverage-details.js";
 import { changes, panelCount, withChoice } from "../logic/client-list.js";
 import { TERRITORY, panelName } from "../logic/territory.js";
 import { deskPage, emptyState, loadFailed, searchField, viewState } from "./shell.js";
@@ -12,11 +12,10 @@ import { deskPage, emptyState, loadFailed, searchField, viewState } from "./shel
 const TYPE_TITLE = { auto: "Cars", home: "Homes", business: "Businesses", "commercial-space": "Commercial property", "commercial-auto": "Business vehicles", watercraft: "Boats", valuables: "Valuables", other: "Land" };
 // Kinds share row names ("Liability", "Deductible"), so these say which one.
 const WHICH = { business: " (businesses)", "commercial-space": " (commercial property)", "commercial-auto": " (business vehicles)", watercraft: " (boats)", valuables: " (valuables)", other: " (land)" };
-const BAND_TITLE = { top: "Most popular", common: "Common options", company: "Covers your business, not this vehicle", specialized: "Specialized options" };
 
 export async function renderClientList(alive) {
   const head = { active: "settings", title: "What clients see", back: { href: "#/desk/settings", label: "Settings" },
-    sub: "Ticked rows appear on every client's page for that kind of asset. There is no list for a single client." };
+    sub: "Ticked rows appear on every client's page for that kind of asset. There is no list for a single client. “Commonly called” marks a name not yet checked against a published policy." };
   let defs, lists;
   const panels = {};
   try {
@@ -53,17 +52,17 @@ function statePanel({ code, panels, byKey, st, alive }) {
     box.addEventListener("change", () => change([{ band, key }], box.checked));
     redraw.push(() => { box.checked = isShown(band, key, st.draft); });
     return el("li", { attrs: { "data-key": key } }, [box, el("label", { attrs: { for: `list-${key}` } }, [
-      el("b", { text: def.name }), el("code", { text: key }), el("span", { class: "card-sub", text: def.pays }),
+      el("b", { text: def.name }), el("code", { text: key }), el("span", { class: "card-sub", text: officialName(def) }), el("span", { class: "card-sub", text: def.pays }),
     ])]);
   }
   function bandNode(panel, band, query) {
-    const entries = rowsIn(panel, band).filter((e) => !query || `${byKey.get(e.key).name} ${tickKey(panel.asset, e.key)}`.toLowerCase().includes(query));
+    const entries = rowsIn(panel, band).filter((e) => !query || `${byKey.get(e.key).name} ${byKey.get(e.key).official} ${tickKey(panel.asset, e.key)}`.toLowerCase().includes(query));
     if (!entries.length) return null;
     const rows = entries.map((e) => ({ band, key: tickKey(panel.asset, e.key) }));
-    const all = (on, text) => el("button", { class: "btn", attrs: { type: "button", "aria-label": `${text}: ${TYPE_TITLE[panel.asset]}, ${BAND_TITLE[band]}` }, on: { click: () => change(rows, on) }, text });
+    const all = (on, text) => el("button", { class: "btn", attrs: { type: "button", "aria-label": `${text}: ${TYPE_TITLE[panel.asset]}, ${bandTitle(band, panel.asset)}` }, on: { click: () => change(rows, on) }, text });
     return el("div", { attrs: { "data-band": band } }, [
       el("div", { class: "d-ticks__head" }, [
-        el("div", {}, [el("h3", { text: BAND_TITLE[band] }), el("p", { class: "card-sub", text: startsShown(band) ? "Starts ticked" : "Starts unticked" })]),
+        el("div", {}, [el("h3", { text: bandTitle(band, panel.asset) }), el("p", { class: "card-sub", text: startsShown(band) ? "Starts ticked" : "Starts unticked" })]),
         all(true, "Tick all"), all(false, "Untick all"),
       ]),
       el("ul", { class: "d-ticks" }, entries.map((e) => rowNode(panel, band, e))),
@@ -85,7 +84,7 @@ function statePanel({ code, panels, byKey, st, alive }) {
         if (!search.query.trim()) search.open = LISTED_TYPES.filter((t) => (t === panel.asset ? node.open : search.open.includes(t)));
       });
       return node;
-    }) : [emptyState({ title: "No rows match.", text: "Try part of a name or a key." })]));
+    }) : [emptyState({ title: "No rows match.", text: "Try part of a name, an official name or a key." })]));
     redraw.push(() => {
       const { hides, shows } = changes(panels, st.choices, st.draft);
       const n = hides.length + shows.length;
