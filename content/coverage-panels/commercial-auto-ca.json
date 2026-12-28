@@ -31,7 +31,7 @@
     { "key": "fleet.specified_causes" },
     { "key": "fleet.filings", "note": "Carrying goods for hire in this state takes a motor carrier permit, and the insurer files proof." },
     { "key": "fleet.excluded_driver", "ask": "It warns a client that someone has no cover." },
-    { "key": "fleet.off_duty" },
+    { "key": "fleet.off_duty", "note": "Driving for the carrier without a trailer or a load is a different cover, often called bobtail." },
     { "key": "fleet.on_hook" },
     { "key": "fleet.personal_use" },
     { "key": "fleet.pollution" },

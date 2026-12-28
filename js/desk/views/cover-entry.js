@@ -6,13 +6,11 @@ import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { ensureData, findPolicy, savePolicyRecord } from "../../supabase.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
-import { stateName } from "../../keep/logic/coverage-details.js";
+import { bandTitle, officialName, stateName } from "../../keep/logic/coverage-details.js";
 import { ANSWERS, VALUE_MAX, entryBands, mayMarkRest, termsFrom, typedValue } from "../logic/cover-entry.js";
 import { readRow } from "../logic/policy-read.js";
 import { factsCard, pdfCard } from "./policy-read.js";
 import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
-
-const BAND_TITLE = { top: "Most popular", common: "Common options", company: "Covers your business, not this vehicle", specialized: "Specialized options" };
 
 const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} filled in` : ""}`;
 
@@ -33,6 +31,7 @@ function entryRow({ def, note, shown, answer, value, from }) {
     el("div", {}, [
       el("label", { attrs: { for: id }, text: def.name }), shown ? null : pill("Not shown to clients"),
       el("div", { attrs: { id: `${id}-about` } }, [
+        el("p", { class: "card-sub", text: officialName(def) }),
         el("p", { class: "card-sub", text: [def.pays, note].filter(Boolean).join(" ") }),
         from ? el("p", { class: "card-sub d-cover__from", text: `Filled in from the policy text: ${from}` }) : null,
         read,
@@ -142,7 +141,7 @@ export async function renderCoverEntry(policyId, alive) {
     return btn;
   }
   const bandNode = (band, i) => (band.node = el("details", { class: "card d-cover", attrs: { "data-band": band.band, ...(i === 0 ? { open: "open" } : {}) } }, [
-    el("summary", {}, [el("h2", { text: BAND_TITLE[band.band] }), band.count, icon("chevron-down", { size: 20 })]),
+    el("summary", {}, [el("h2", { text: bandTitle(band.band, asset.type) }), band.count, icon("chevron-down", { size: 20 })]),
     el("ul", { class: "d-cover__rows" }, band.rows.map((r) => r.node)),
     band.rows.some((r) => mayMarkRest(r.def)) ? markRest(band) : null,
   ]));

@@ -8294,6 +8294,7 @@ test('S76: an asset lists every parameter of its own state, and what is on file'
   await expect(page.locator('.k-cov__state')).toHaveText('Florida list', { timeout: 15_000 });
   await expect(page.locator('.k-cov__row').first()).toHaveAttribute('data-key', 'home.dwelling');
   await expect(value('home.dwelling')).toHaveText('$900,000');
+  await expect(row('home.dwelling').locator('.k-cov__official')).toHaveText('Official name: Dwelling (usually Coverage A)');
   await expect(value('home.wind_deductible')).toHaveText('2% ($18,000) deductible');
   await expect(value('home.flood')).toHaveText('Ended');
   await expect(value('home.liability')).toHaveText('Not on file');
@@ -8448,7 +8449,9 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   await expect(row('home.earthquake')).toHaveCount(0);
   const saveList = page.getByRole('button', { name: 'Save the Florida list' });
   await expect(saveList).toBeDisabled();
-  await expect(page.locator('.d-section').first()).toContainText('20 of 30 shown to clients');
+  await expect(page.locator('.d-section').first()).toContainText('21 of 31 shown to clients');
+  await expect(row('auto.um_stacking')).toContainText('Official name: Stacked or Non-Stacked Uninsured Motorist');
+  await expect(row('auto.new_car')).toContainText('Commonly called: New Car Replacement');
   await narrow();
   await row('auto.pd').getByRole('checkbox').uncheck();
   // One kind of asset is open at a time; the others unfold.
@@ -8457,7 +8460,7 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   await kind('home').click();
   await row('home.loss_of_use').getByRole('checkbox').uncheck();
   await row('home.cyber').getByRole('checkbox').check();
-  await expect(page.locator('.d-section').first()).toContainText('19 of 30 shown to clients');
+  await expect(page.locator('.d-section').first()).toContainText('20 of 31 shown to clients');
   // A business and commercial property have the same rows, ticked apart.
   await kind('business').click();
   await kind('commercial-space').click();
@@ -8475,7 +8478,7 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   sent.length = 0;
   await saveList.click();
   const ask = page.getByRole('dialog');
-  await expect(ask).toContainText('Clients stop seeing: Property damage liability, Loss of use (Coverage D).');
+  await expect(ask).toContainText('Clients stop seeing: Property damage liability, Loss of use.');
   await expect(ask).toContainText('Think twice about Property damage liability. The law requires this cover.');
   await ask.getByRole('button', { name: 'Save the list' }).click();
   await expect(saveList).toBeDisabled();

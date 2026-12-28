@@ -2,7 +2,7 @@
 // it must answer in, and the checking of that answer. No imports: Node runs the tests.
 
 export interface CoverDef {
-  key: string; name: string; pays?: string; value?: string; example?: string; fact?: boolean;
+  key: string; name: string; official?: string; pays?: string; value?: string; example?: string; fact?: boolean;
   labels?: string[]; policyLabels?: string[]; deductibles?: string[];
 }
 export interface ReadRow { key: string; answer: "covered" | "excluded"; value: string; page: number; quote: string }
@@ -39,7 +39,7 @@ Never write a loan number, an account number, a full policy number, a driver's l
 
 export function question(defs: CoverDef[]): string {
   const lines = defs.map((d) => {
-    const names = [...new Set([...(d.labels || []), ...(d.policyLabels || []), ...(d.value === "deductible" ? d.deductibles || [] : [])])];
+    const names = [...new Set([...(d.official ? [d.official] : []), ...(d.labels || []), ...(d.policyLabels || []), ...(d.value === "deductible" ? d.deductibles || [] : [])])];
     return `- ${d.key}: ${d.name}. ${d.pays || ""}${d.value === "deductible" ? " (deductible)" : ""}` +
       `${names.length ? ` Also printed as: ${names.join(", ")}.` : ""}${d.example ? ` Example: ${d.example}.` : ""}`;
   });

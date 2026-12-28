@@ -15,9 +15,9 @@ test("only what differs from the starting list is kept", () => {
 });
 
 test("the count follows the ticks", () => {
-  assert.deepEqual(panelCount(FL, {}), { shown: 20, total: 30 });
-  assert.deepEqual(panelCount(CA, {}), { shown: 20, total: 31 });
-  assert.deepEqual(panelCount(FL, { "auto.glass": false, "auto.storage": true, "auto.pd": false }), { shown: 19, total: 30 });
+  assert.deepEqual(panelCount(FL, {}), { shown: 21, total: 31 });
+  assert.deepEqual(panelCount(CA, {}), { shown: 18, total: 30 });
+  assert.deepEqual(panelCount(FL, { "auto.glass": false, "auto.storage": true, "auto.pd": false }), { shown: 20, total: 31 });
 });
 
 test("a save names what clients lose and gain, and why to think twice", () => {

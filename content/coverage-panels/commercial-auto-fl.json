@@ -2,7 +2,7 @@
   "state": "FL",
   "asset": "commercial-auto",
   "top": [
-    { "key": "fleet.liability", "ask": "The law requires this cover.", "note": "Heavy trucks must carry at least $50,000 from 26,000 pounds, $100,000 from 35,000 and $300,000 from 44,000. Carrying goods across state lines takes more.", "source": { "name": "Florida Statutes 627.7415", "url": "https://www.flsenate.gov/Laws/Statutes/2026/627.7415" }},
+    { "key": "fleet.liability", "ask": "The law requires property damage cover on every vehicle, and more on heavy trucks.", "note": "Every vehicle must have property damage cover. Heavy trucks must carry at least $50,000 for injuries and damage together from 26,000 pounds, $100,000 from 35,000 and $300,000 from 44,000. Carrying goods across state lines takes more.", "source": { "name": "Florida Statutes 627.7415", "url": "https://www.flsenate.gov/Laws/Statutes/2026/627.7415" } },
     { "key": "fleet.collision", "note": "Pays up to what the vehicle is worth, less your deductible." },
     { "key": "fleet.comprehensive", "note": "This is what pays for a van flooded in a hurricane. Tools and goods inside are not included." },
     { "key": "fleet.um", "note": "It comes with bodily injury cover unless it is turned down in writing.", "source": { "name": "Florida Statutes 627.727", "url": "https://www.flsenate.gov/Laws/Statutes/2025/627.727" }},
@@ -32,7 +32,7 @@
     { "key": "fleet.specified_causes" },
     { "key": "fleet.filings" },
     { "key": "fleet.excluded_driver", "ask": "It warns a client that someone has no cover." },
-    { "key": "fleet.off_duty" },
+    { "key": "fleet.off_duty", "note": "Driving for the carrier without a trailer or a load is a different cover, often called bobtail." },
     { "key": "fleet.on_hook" },
     { "key": "fleet.personal_use" },
     { "key": "fleet.pollution" },
