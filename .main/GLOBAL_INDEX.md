@@ -29,9 +29,9 @@ Each departs from a shared rule. Details in [REFRESH.md](REFRESH.md).
 
 - **Palette** (`design.md`, the house palette; owner ruling, 2026-10-29). The project keeps its own
   colours and fonts, Direction C ([RULINGS.md](RULINGS.md)).
-- **36px buttons and fields with a mouse or trackpad** (`design.md`, targets of 44px and inputs of 48px;
-  owner, 2026-12-27: "Buttons are way too big"). Signed-in screens only; a touch screen keeps the
-  shared sizes ([DESIGN.md](DESIGN.md)).
+- **30px buttons and fields, and 14px field text, with a mouse or trackpad** (`design.md`, targets of 44px,
+  inputs of 48px and 16px; owner, 2026-12-27: "Buttons are way too big", and 2026-12-28: "the whole app is
+  too loose, too big"). Every screen; a touch screen keeps the shared sizes ([DESIGN.md](DESIGN.md)).
 - **Credential in the repo** (claude.directives `.main/GUARDRAILS.md` section 7;
   recorded as a deliberate divergence, with no dated user decision on record). The demo passwords
   are in [TESTING.md](TESTING.md) and `readCredentialFromClaude()` reads them for local runs.

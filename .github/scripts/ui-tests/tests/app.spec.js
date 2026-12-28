@@ -2831,9 +2831,9 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
   return { row: model === null ? null : { id: true, model, updated_at: '2026-10-14T00:00:00Z', updated_by: null }, deny, patches: [] };
 }
 
-// The smallest a button or field may be on this screen: 36px where a mouse or trackpad
+// The smallest a button or field may be on this screen: 30px where a mouse or trackpad
 // points, 44px where a finger does (.main/GLOBAL_INDEX.md, Exceptions).
-const minTarget = (page) => page.evaluate(() => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 36 : 44));
+const minTarget = (page) => page.evaluate(() => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 30 : 44));
 
 async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null, outreach = {} } = {}) {
   const u = KEEP_USERS[who];
@@ -5002,10 +5002,10 @@ test('S30: the brand sacrifice is app-bar only, and menu panels respect their re
   // sampling defect #275 was about. Scale the chrome further and the floor wins
   // over the measurement: measured at 48/46, real room 81px, applied 120px, the
   // panel 27px past the viewport with "Documents" unreachable even after
-  // scrolling the panel (Codex, #276). Two scales, because at 40/38 the floor
+  // scrolling the panel (Codex, #276). Two scales, because at the smaller the floor
   // overshoots without yet stranding anything — only the larger one shows harm,
   // and only the smaller one shows the overshoot alone.
-  for (const scale of [40, 48]) {
+  for (const scale of [48, 56]) {
     await page.keyboard.press('Escape');
     await expect(page.locator('.k-pop--nav.is-open')).toHaveCount(0);
     await page.evaluate((px) => {
@@ -5160,7 +5160,8 @@ async function typeAheadFit(page, { route, heading, input, panel, query }) {
     // Below 16px, iPhone Safari zooms the page when the field takes focus, and
     // the list is then placed in a zoomed visual viewport (design.md → Inputs).
     const px = await box.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
-    expect(px, `${input} is ${px}px; under 16px iPhone Safari zooms on focus`).toBeGreaterThanOrEqual(16);
+    const least = await minTarget(page) === 44 ? 16 : 14; // a mouse gets the smaller field text
+    expect(px, `${input} is ${px}px; under 16px iPhone Safari zooms on focus`).toBeGreaterThanOrEqual(least);
     await box.click();
     await box.fill(query);
     const list = page.locator(panel).first();
@@ -6858,7 +6859,7 @@ test('S53: the public site has a phone menu, a white button on blue, and one lef
     await expect(residential, 'Escape leaves the menu open').toBeHidden();
     await expect(toggle).toBeFocused();
     await toggle.click();
-    await page.locator('.cov-hero h1').click();
+    await page.locator('.cov-hero__def').click(); // below the open menu
     await expect(residential, 'a tap elsewhere leaves the menu open').toBeHidden();
     await toggle.click();
     await residential.click();
