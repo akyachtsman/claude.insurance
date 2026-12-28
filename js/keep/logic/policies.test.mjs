@@ -152,7 +152,7 @@ test("formatPremium renders from the numeric source, else the text", () => {
 
 test("sample policies are reachable and carry standard fields", () => {
   const { policy } = findPolicy("ho3-marina");
-  assert.equal(policy.carrier, "Gulfstream P&C");
+  assert.equal(policy.carrier, "Sandpiper Mutual");
   assert.ok(policy.coverages.length >= 6, "has Coverage A–F");
   assert.ok(policy.coverages.some((c) => c.recommended), "flags an underinsured limit");
   // The fixture carries `status` because the live adapter does (js/supabase.js

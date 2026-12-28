@@ -41,13 +41,16 @@ test("no flood policy, or a lapsed one, pays nothing and says why", () => {
 });
 
 test("a storm: a lapsed wind policy falls to the home policy only when that names wind", () => {
-  const named = run("home-marina", "storm", 200000);
+  const { asset } = findAsset("home-marina");
+  const home = (over) => run("home-marina", "storm", 200000, { policies: asset.policies.map((p) => (p.id === "ho3-marina" ? { ...p, endorsements: [], ...over } : p)) });
+  const named = home({ deductibles: [["All-peril", "$5,000"], ["Hurricane / wind", "2% ($18,400)"]] });
   assert.equal(named.policy.id, "ho3-marina");
   assert.equal(named.deductible.amount, 18400);
-  const { asset } = findAsset("home-marina");
-  const silent = run("home-marina", "storm", 200000, { policies: asset.policies.map((p) => (p.id === "ho3-marina" ? { ...p, deductibles: [["All-peril", "$5,000"]] } : p)) });
+  const silent = home({});
   assert.equal(silent.policy, null);
   assert.equal(silent.ended.id, "wind-marina");
+  // As the sample has it, the home policy leaves wind out: the storm is the client's.
+  assert.equal(run("home-marina", "storm", 200000).you, 200000);
 });
 
 test("a lawsuit goes past the policy limit into an umbrella, then to the client", () => {

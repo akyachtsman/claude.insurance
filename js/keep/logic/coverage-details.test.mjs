@@ -119,8 +119,8 @@ test("the demo home reads from its three policies", () => {
   assert.deepEqual(said(r.row("home.wind_deductible")), ["carried", "2% ($18,400) deductible"]);
   assert.deepEqual(said(r.row("home.flood")), ["carried", "$250,000"]);
   assert.deepEqual(said(r.row("home.water_backup")), ["carried", "$10K"]);
-  assert.deepEqual(said(r.row("home.ordinance_law")), ["carried", "10%"]);
-  assert.deepEqual(said(r.row("home.scheduled_valuables")), ["carried", "$25K"]);
+  assert.deepEqual(said(r.row("home.ordinance_law")), ["carried", "25%"]);
+  assert.deepEqual(said(r.row("home.windstorm_policy")), ["carried", "$920,000"]);
   assert.deepEqual(said(r.row("home.mold")), ["none", ""]);
   assert.equal(r.bands[0].rows[0].key, "home.dwelling");
   assert.equal(Object.values(r.counts).reduce((a, b) => a + b, 0), r.counts.total * 2, "every row is counted once");
