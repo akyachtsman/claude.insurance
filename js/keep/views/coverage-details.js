@@ -87,7 +87,7 @@ function rowEl(r, asset) {
   return el("li", { class: "k-cov__row", attrs: { "data-key": r.key } }, [button, body]);
 }
 
-const TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };
+const TITLE = { top: "Most popular", common: "Common options", company: "Covers your business, not this vehicle", specialized: "Specialized options" };
 function bandEl({ id, rows }, asset) {
   const list = el("ul", { class: "k-cov__list" }, rows.map((r) => rowEl(r, asset)));
   if (id === "top") return el("div", { class: "k-cov__band", attrs: { "data-band": id } }, [el("h3", { class: "k-cov__h", text: TITLE[id] }), list]);

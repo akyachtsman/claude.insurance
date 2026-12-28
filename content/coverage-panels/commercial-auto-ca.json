@@ -6,14 +6,12 @@
     { "key": "fleet.collision", "note": "Pays up to what the vehicle is worth, less your deductible." },
     { "key": "fleet.comprehensive", "note": "Tools and goods inside are not included." },
     { "key": "fleet.um", "note": "It comes with the policy unless it is turned down in writing." },
-    { "key": "fleet.medpay", "note": "This state has no no-fault cover, so this row pays your driver's bills right away." },
-    { "key": "fleet.hired_auto", "note": "A personal car policy may pay little when an employee is working." }
+    { "key": "fleet.medpay", "note": "This state has no no-fault cover, so this row pays your driver's bills right away." }
   ],
   "common": [
     { "key": "fleet.cargo", "note": "Contracts to carry goods usually ask for it. Your own goods are a separate cover." },
     { "key": "fleet.rental", "note": "A working van can cost more to replace than a car, so check the daily amount." },
     { "key": "fleet.towing" },
-    { "key": "fleet.hired_damage" },
     { "key": "fleet.which", "note": "If only listed vehicles count, tell your broker the day you buy another." },
     { "key": "fleet.drivers" },
     { "key": "fleet.equipment" },
@@ -24,6 +22,10 @@
     { "key": "fleet.value_basis" },
     { "key": "fleet.additional_insureds" },
     { "key": "fleet.radius", "note": "Tell your broker before you take work farther away." }
+  ],
+  "company": [
+    { "key": "fleet.hired_auto", "note": "Employees usually don't need to be named. An employee's own insurance usually pays first, and this usually doesn't protect the employee personally." },
+    { "key": "fleet.hired_damage" }
   ],
   "specialized": [
     { "key": "fleet.specified_causes" },

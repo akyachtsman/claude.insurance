@@ -26,7 +26,9 @@ export const listOf = (type) => LIST[type] || type;
 const LAND = /\b(?:land|lot|lots|acres?|acreage|parcel)\b/i;
 export const isListed = (asset) => LISTED_TYPES.includes(asset.type) && (asset.type !== "other" || LAND.test(`${asset.meta || ""} ${asset.name || ""}`));
 export const tickKey = (type, key) => (type === "commercial-space" ? key.replace(/^business\./, "property.") : key);
-export const BANDS = ["top", "common", "specialized"];
+// "company" is what a vehicle's policy covers besides the vehicle; most panels have none.
+export const BANDS = ["top", "common", "company", "specialized"];
+export const rowsIn = (panel, band) => panel[band] || [];
 
 // ── Which rows clients see ──────────────────────────────────────────────────
 // The specialized band starts hidden. `choices` holds only what the brokerage
@@ -34,7 +36,7 @@ export const BANDS = ["top", "common", "specialized"];
 export const startsShown = (band) => band !== "specialized";
 export const isShown = (band, key, choices = {}) => (typeof choices[key] === "boolean" ? choices[key] : startsShown(band));
 export function shownPanel(panel, choices) {
-  return { ...panel, ...Object.fromEntries(BANDS.map((b) => [b, panel[b].filter((e) => isShown(b, tickKey(panel.asset, e.key), choices))])) };
+  return { ...panel, ...Object.fromEntries(BANDS.map((b) => [b, rowsIn(panel, b).filter((e) => isShown(b, tickKey(panel.asset, e.key), choices))])) };
 }
 
 export const stateName = (code) => (US_STATES.find(([k]) => k === code) || [])[1] || "";
@@ -383,12 +385,12 @@ function readRow(def, entry, read) {
 // on top only where every panel puts it there.
 export function plainPanel(panels) {
   const [first, ...others] = panels;
-  const band = (panel, key) => BANDS.find((b) => panel[b].some((e) => e.key === key));
-  const out = { state: "", asset: first.asset, top: [], common: [], specialized: [] };
-  for (const e of BANDS.flatMap((b) => first[b])) {
+  const band = (panel, key) => BANDS.find((b) => rowsIn(panel, b).some((e) => e.key === key));
+  const out = { state: "", asset: first.asset, top: [], common: [], company: [], specialized: [] };
+  for (const e of BANDS.flatMap((b) => rowsIn(first, b))) {
     const bands = [band(first, e.key), ...others.map((p) => band(p, e.key))];
     if (bands.includes(undefined)) continue;
-    const at = bands.every((b) => b === "top") ? "top" : bands.includes("specialized") ? "specialized" : "common";
+    const at = bands.every((b) => b === bands[0]) ? bands[0] : bands.includes("specialized") ? "specialized" : "common";
     out[at].push({ key: e.key, ...(e.topFor ? { topFor: e.topFor } : {}) });
   }
   return out;
@@ -416,7 +418,7 @@ export function coverageDetails(asset, { defs, panel, around = [] }) {
 
   const bands = BANDS.map((id) => ({ id, rows: [] }));
   for (const id of BANDS) {
-    for (const entry of panel[id]) {
+    for (const entry of rowsIn(panel, id)) {
       const def = byKey.get(entry.key);
       const row = readRow(def, entry, read);
       if (!applies(def, row)) continue;

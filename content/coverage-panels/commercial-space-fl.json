@@ -57,7 +57,7 @@
     { "key": "business.personal_advertising" },
     { "key": "business.liability_deductible" },
     { "key": "business.liability_basis" },
-    { "key": "business.hired_auto", "note": "Useful even when the business owns no vehicle." },
+    { "key": "business.hired_auto", "note": "Useful even when the business owns no vehicle. Employees usually don't need to be named. An employee's own insurance usually pays first, and this usually doesn't protect the employee personally." },
     { "key": "business.auto" },
     { "key": "business.benefits" },
     { "key": "business.pollution" },
