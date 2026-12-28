@@ -11,7 +11,7 @@ import { findAsset } from "../fixtures/sample.mjs";
 const json = (name) => JSON.parse(readFileSync(new URL(`../../../content/${name}.json`, import.meta.url), "utf8"));
 const DEFS = json("coverage-parameters");
 const panelOf = (type, state) => json(`coverage-panels/${type}-${state.toLowerCase()}`);
-const entries = (p) => [...p.top, ...p.common, ...p.specialized];
+const entries = (p) => [...p.top, ...p.common, ...(p.company || []), ...p.specialized];
 const each = (fn) => LISTED_TYPES.forEach((type) => PANEL_STATES.forEach((state) => fn(panelOf(type, state), type, state)));
 
 const live = (line, over = {}) => ({ id: line, line, carrier: "Acme", status: "active", renewalInDays: 200, effectiveInDays: -100, coverages: [], endorsements: [], deductibles: [], ...over });
@@ -417,6 +417,19 @@ test("a fact of \"None\" is the fact, and never a missing cover", () => {
   assert.deepEqual([boat("None"), boat("Not covered")], [["carried", "None"], ["denied", ""]]);
   const hull = said(list("watercraft", "FL", [live("Watercraft", { coverages: [cover("Hull", "None")] })]).row("boat.hull"));
   assert.deepEqual(hull, ["denied", ""], "a cover of none is no cover");
+});
+
+test("what a van's policy covers besides the van is a group of its own", () => {
+  const van = live("Commercial auto", { coverages: [cover("Liability (CSL)", "$1,000,000")], endorsements: ["Hired & non-owned auto"] });
+  const plain = plainPanel(PANEL_STATES.map((s) => panelOf("commercial-auto", s)));
+  for (const panel of [...PANEL_STATES.map((s) => panelOf("commercial-auto", s)), plain]) {
+    const { bands } = coverageDetails({ type: "commercial-auto", meta: "", facts: [], policies: [van] }, { defs: DEFS.fleet, panel: shownPanel(panel, {}) });
+    assert.deepEqual(bands.filter((b) => b.rows.length).map((b) => b.id), ["top", "common", "company"], panel.state);
+    assert.deepEqual(bands.find((b) => b.id === "company").rows.map((r) => [r.key, r.status]), [["fleet.hired_auto", "carried"], ["fleet.hired_damage", "none"]]);
+  }
+  // One cover, one name, wherever it is listed.
+  const [a, b] = ["fleet", "business"].map((k) => DEFS[k].find((d) => d.key === `${k}.hired_auto`));
+  assert.deepEqual([a.name, a.pays], [b.name, b.pays]);
 });
 
 test("items a policy names one by one are the valuables it lists", () => {

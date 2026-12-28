@@ -4,7 +4,7 @@ import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
 import { loadChecklists, saveChecklist } from "../../supabase.js";
-import { BANDS, LISTED_TYPES, isShown, listOf, startsShown, tickKey } from "../../keep/logic/coverage-details.js";
+import { BANDS, LISTED_TYPES, isShown, listOf, rowsIn, startsShown, tickKey } from "../../keep/logic/coverage-details.js";
 import { changes, panelCount, withChoice } from "../logic/client-list.js";
 import { TERRITORY, panelName } from "../logic/territory.js";
 import { deskPage, emptyState, loadFailed, searchField, viewState } from "./shell.js";
@@ -12,7 +12,7 @@ import { deskPage, emptyState, loadFailed, searchField, viewState } from "./shel
 const TYPE_TITLE = { auto: "Cars", home: "Homes", business: "Businesses", "commercial-space": "Commercial property", "commercial-auto": "Business vehicles", watercraft: "Boats", valuables: "Valuables", other: "Land" };
 // Kinds share row names ("Liability", "Deductible"), so these say which one.
 const WHICH = { business: " (businesses)", "commercial-space": " (commercial property)", "commercial-auto": " (business vehicles)", watercraft: " (boats)", valuables: " (valuables)", other: " (land)" };
-const BAND_TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };
+const BAND_TITLE = { top: "Most popular", common: "Common options", company: "Covers your business, not this vehicle", specialized: "Specialized options" };
 
 export async function renderClientList(alive) {
   const head = { active: "settings", title: "What clients see", back: { href: "#/desk/settings", label: "Settings" },
@@ -57,7 +57,7 @@ function statePanel({ code, panels, byKey, st, alive }) {
     ])]);
   }
   function bandNode(panel, band, query) {
-    const entries = panel[band].filter((e) => !query || `${byKey.get(e.key).name} ${tickKey(panel.asset, e.key)}`.toLowerCase().includes(query));
+    const entries = rowsIn(panel, band).filter((e) => !query || `${byKey.get(e.key).name} ${tickKey(panel.asset, e.key)}`.toLowerCase().includes(query));
     if (!entries.length) return null;
     const rows = entries.map((e) => ({ band, key: tickKey(panel.asset, e.key) }));
     const all = (on, text) => el("button", { class: "btn", attrs: { type: "button", "aria-label": `${text}: ${TYPE_TITLE[panel.asset]}, ${BAND_TITLE[band]}` }, on: { click: () => change(rows, on) }, text });

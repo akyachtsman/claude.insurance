@@ -153,7 +153,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   Adding or renaming one also needs a row in the live `outreach_campaigns` table (a unit test compares them).
 - `content/coverage-parameters.json` — what each listed kind of asset can be insured for: key, name, what it pays for, and the
   policy labels that count as it (whole labels only). A key never changes once used. `content/coverage-panels/<type>-<state>.json`
-  — one complete list per state: which parameters, their order and band, that state's notes. The specialized band
+  — one complete list per state: which parameters, their order and band, that state's notes. The `company` band, on business vehicles only,
+  holds what the policy covers besides the vehicle (staff driving other cars). The specialized band
   starts hidden from clients; the brokerage's checklist (`coverage_checklists`) says otherwise row by row. `ask` is why hiding
   a row needs a second look; `fact` in the definitions marks a row that is not a cover, so it is never "not covered". A figure in a note needs a `source`; no private insurer is named.
   A business and commercial property share the `business` definitions (`listOf`), and the checklist keeps the second one's

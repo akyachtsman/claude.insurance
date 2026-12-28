@@ -1,6 +1,6 @@
 // desk/logic/cover-entry.js — pure: the form a broker records one policy's cover
 // in, and what is saved from it (policy.terms, one entry for each parameter).
-import { BANDS, asDeductible, businessKind, formOf, isShown, listOf, separateKinds, suits, textSays, tickKey } from "../../keep/logic/coverage-details.js";
+import { BANDS, asDeductible, businessKind, formOf, isShown, listOf, rowsIn, separateKinds, suits, textSays, tickKey } from "../../keep/logic/coverage-details.js";
 
 export const ANSWERS = { "": "Not recorded", yes: "On the policy", no: "Not on the policy" };
 
@@ -66,7 +66,7 @@ export function entryBands(asset, policy, { defs, panel, choices = {} }) {
     : (suits(def, form) && !def.apart && (!part || !def.part || def.part === part)) || Boolean(suggestion(def, policy, asset.type, defs)));
   return BANDS.map((band) => ({
     band,
-    rows: panel[band].map((e) => ({ e, def: byKey.get(e.key) })).filter(({ def }) => asked(def)).map(({ e, def }) => {
+    rows: rowsIn(panel, band).map((e) => ({ e, def: byKey.get(e.key) })).filter(({ def }) => asked(def)).map(({ e, def }) => {
       const saved = terms[def.key];
       const hint = saved ? null : suggestion(def, policy, asset.type, defs);
       return {

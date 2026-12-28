@@ -12,7 +12,7 @@ import { readRow } from "../logic/policy-read.js";
 import { factsCard, pdfCard } from "./policy-read.js";
 import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
 
-const BAND_TITLE = { top: "Most popular", common: "Common options", specialized: "Specialized options" };
+const BAND_TITLE = { top: "Most popular", common: "Common options", company: "Covers your business, not this vehicle", specialized: "Specialized options" };
 
 const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} filled in` : ""}`;
 
