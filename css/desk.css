@@ -5,7 +5,7 @@
 body.in-desk .site-header,
 body.in-desk .site-footer { display: none; }
 
-.d-frame { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; }
+.d-frame { display: grid; grid-template-columns: 184px minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; }
 .d-side {
   background: var(--color-text-primary); color: var(--color-surface);
   display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-6) var(--space-4);
@@ -16,7 +16,7 @@ body.in-desk .site-footer { display: none; }
 .d-brand b, .d-brand b + span { display: block; line-height: 1.25; }
 .d-brand b { font: 700 var(--font-lg) var(--font-display); }
 .d-brand b + span { font-size: var(--font-sm); }
-.d-nav { display: flex; flex-direction: column; gap: var(--space-2); }
+.d-nav { display: flex; flex-direction: column; gap: 2px; }
 .d-nav__link {
   display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); padding: 0 var(--space-3);
   border-radius: var(--radius-sm); color: var(--color-surface); font-weight: 600; text-decoration: none;
@@ -46,7 +46,7 @@ body.in-desk .site-footer { display: none; }
 .d-menuitem[aria-current="page"] { background: var(--color-info-bg); color: var(--color-info); }
 
 .d-main { min-width: 0; }
-.d-page { display: flex; flex-direction: column; gap: var(--space-4); max-width: 1320px; margin: 0; }
+.d-page { display: flex; flex-direction: column; gap: var(--space-4); max-width: 1040px; margin: 0; }
 .d-back { align-self: flex-start; }
 .d-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .d-head h1 { margin-bottom: var(--space-1); }
@@ -64,8 +64,10 @@ body.in-desk .site-footer { display: none; }
 
 /* A table keeps readable columns and scrolls inside its own frame. */
 .d-frame .table .pill { white-space: nowrap; }
-.d-frame .table th, .d-frame .table td { min-width: 112px; }
-.d-frame .table th:first-child, .d-frame .table td:first-child { min-width: 136px; }
+.d-frame .table th, .d-frame .table td { min-width: 88px; }
+.d-frame .table th:first-child, .d-frame .table td:first-child { min-width: 120px; }
+
+.d-frame .table th, .d-frame .table td { padding: var(--space-1) var(--space-2); }
 
 /* The underwriter list in its parts: approved, through a partner, not approved. */
 .d-group + .d-group { margin-top: var(--space-8); }
@@ -115,7 +117,7 @@ body.in-desk .site-footer { display: none; }
 .d-form { display: flex; flex-direction: column; gap: var(--space-4); }
 .d-traits { border: 0; margin: 0; padding: 0; min-width: 0; }
 .d-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
-.d-editform { display: flex; flex-direction: column; gap: var(--space-4); max-width: 960px; }
+.d-editform { display: flex; flex-direction: column; gap: var(--space-4); max-width: 800px; }
 .d-formgrid { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .d-checks { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: var(--space-2); }
 .d-formacts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
@@ -134,7 +136,7 @@ body.in-desk .site-footer { display: none; }
 .k-tier.d-tier { margin-bottom: 0; }
 
 /* Outreach: a message to copy, the library, and the updates clients see. */
-.d-body { min-height: 320px; line-height: 1.5; resize: vertical; }
+.d-body { min-height: 240px; line-height: 1.5; resize: vertical; }
 .d-section .field, .d-section .d-banner, .d-facts + .card-sub { margin-top: var(--space-4); }
 .d-section .card-sub + .d-msg, .d-section .d-banner + .d-update { margin-top: var(--space-3); }
 .d-blanks { margin-top: var(--space-3); color: var(--color-danger); font-weight: 600; }
@@ -163,7 +165,7 @@ body.in-desk .site-footer { display: none; }
 .d-cover__from { color: var(--color-info); overflow-wrap: anywhere; }
 .d-cover__read { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .d-cover__read:empty, .d-pdf__chosen[hidden], .upload [hidden] { display: none; }
-.d-pdf { max-width: 960px; }
+.d-pdf { max-width: 800px; }
 .d-pdf .upload, .d-pdf .d-banner + .card-sub, .d-pdf__facts + .card-sub { margin-top: var(--space-3); }
 .d-pdf__chosen { display: flex; align-items: center; justify-content: center; gap: var(--space-2); max-width: 100%; color: var(--color-text-primary); }
 .banner.d-pdf__warn { background: var(--color-warning-bg); color: var(--color-warning); }

@@ -25,20 +25,24 @@
 3. Delete `styles/legacy.css` (three pins holding the house page base back on unmoved screens,
    scoped under `.legacy-screen`).
 
-## Compact signed-in screens (owner, 2026-12-27)
-- "I like tight designs", "Buttons are way too big." The Keep and the desk take a compact scale at the
-  end of `styles/tokens.css`, set on `body.in-keep` / `body.in-desk`: same token names, tighter
-  spacing, radii and headings. The public site keeps the open scale.
-- Buttons and fields are 36px with a mouse or trackpad, 44 and 48px under a finger
+## Compact everywhere (owner, 2026-12-27 and 2026-12-28)
+- "I like tight designs", "Buttons are way too big", then "the whole app is too loose, too big ... You don't
+  have to take up the whole landscape." Both scales are in `styles/tokens.css`: `:root` is the public site's,
+  `body.in-keep` / `body.in-desk` a tighter one with the same names.
+- Width: the Keep and the public site stop at 960px, centred; a reading page's content at 680px; the desk
+  at 1040px beside a 184px menu. Never widen a page to fill the monitor.
+- Buttons and fields are 30px with a mouse or trackpad, 44 and 48px under a finger
   (`--size-target-min`, `--size-input-min`; [GLOBAL_INDEX.md](GLOBAL_INDEX.md), *Exceptions*). Never write the number in
   a rule: use the token. Tests read the right one through `minTarget()`.
+- Text in a field is `--font-input-min`, never `--font-base`: 14px with a mouse, 16px under a finger, where
+  less makes an iPhone zoom.
 
 ## Text, frame and buttons in the Keep (owner, 2026-12-25)
-- Five text sizes, by token: `--font-xs` 12, `--font-sm` 14, `--font-base` 16, `--font-xl` 18,
-  `--font-3xl` 24. Reading text is weight 400; names, figures and labels 700. Small
+- Five text sizes, by token: `--font-xs` 12, `--font-sm` 13, `--font-base` 14 (15 under a finger),
+  `--font-xl` 16, `--font-3xl` 20. Reading text is weight 400; names, figures and labels 700. Small
   caps only in table headers.
 - One frame and one left edge: `.k-wrap`. `page(…, { read: true })` caps a reading page's content at
-  880px without moving its left edge.
+  680px without moving its left edge.
 - One Back per page (`.link-action`, "← Parent"), no breadcrumb. A policy and an asset name their
   owner as links in the header instead. Switching between app-bar tabs draws no Back.
 - The lit tab is the section the page belongs to: an asset lights Assets, a policy Policies.

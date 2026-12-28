@@ -11,9 +11,9 @@
 :root {
   /* Larger, softer radii for the rounded "Soft consumer" language. */
   --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
-  --radius-xl: 28px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
   --radius-pill: 999px;
 
   --shadow-sm: 0 1px 3px rgba(35, 29, 58, 0.08), 0 1px 2px rgba(35, 29, 58, 0.06);
@@ -25,36 +25,36 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-10: 40px;
-  --space-12: 56px;
-  --space-16: 80px;
-  --space-20: 112px;
+  --space-5: 18px;
+  --space-6: 20px;
+  --space-8: 26px;
+  --space-10: 30px;
+  --space-12: 36px;
+  --space-16: 44px;
+  --space-20: 56px;
 
   --font-sans: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-display: "Quicksand", "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
   /* Body / utility type (<=24px utility cap). */
-  --font-sm: 14px;
-  --font-base: 16px;
-  --font-lg: 18px;
-  --font-xl: 20px;
-  --font-2xl: 24px;
+  --font-sm: 13px;
+  --font-base: 15px;
+  --font-lg: 16px;
+  --font-xl: 17px;
+  --font-2xl: 20px;
 
   /* Expressive display scale — heroes & section openers beyond 24px. */
-  --font-3xl: clamp(26px, 3.4vw, 30px);
-  --font-4xl: clamp(30px, 4.4vw, 40px);
-  --font-5xl: clamp(38px, 6vw, 56px);
-  --font-6xl: clamp(46px, 7.6vw, 72px);
+  --font-3xl: clamp(20px, 2.4vw, 22px);
+  --font-4xl: clamp(22px, 3vw, 28px);
+  --font-5xl: clamp(26px, 4vw, 34px);
+  --font-6xl: clamp(30px, 4.6vw, 42px);
   --leading-display: 1.08;
 
   /* Layout widths. */
-  --maxw-content: 720px;
-  --maxw-wide: 1120px;
-  --maxw-prose: 640px;
-  --maxw-keep: 1320px; /* the Keep is a data app — a wider frame than the marketing site */
+  --maxw-content: 640px;
+  --maxw-wide: 960px;
+  --maxw-prose: 560px;
+  --maxw-keep: 960px; /* the signed-in screens: one column of work, not the whole monitor */
 
   /* ── Colour tokens (Direction C / "harbor") ────────────────────────────────
      Moved here from a `[data-theme="harbor"]` block on 2026-10-06. `harbor` is
@@ -123,32 +123,33 @@
   --z-popover: 100; --z-dialog: 200; --z-toast: 300;
 }
 
-/* ── Compact scale for the signed-in screens (owner, 2026-12-27) ─────────────
-   The Keep and the Broker desk are working screens: the same names, tighter
-   values. The public site keeps the open scale above. --space-1 and --space-2
-   stay, so neighbouring targets are still 8px apart. */
+/* ── Compact scale (owner, 2026-12-27 and 2026-12-28) ────────────────────────
+   "Too loose, too big ... You don't have to take up the whole landscape." The
+   scale above is the public site's. The Keep and the Broker desk are working
+   screens: the same names, tighter again. --space-1 and --space-2 stay, so
+   neighbouring targets are still 8px apart. */
 body:is(.in-keep, .in-desk) {
-  --space-3: 10px;
-  --space-4: 12px;
-  --space-5: 14px;
-  --space-6: 18px;
-  --space-8: 22px;
-  --space-10: 28px;
-  --space-12: 36px;
-  --space-16: 48px;
+  --space-3: 8px;
+  --space-4: 10px;
+  --space-5: 12px;
+  --space-6: 14px;
+  --space-8: 18px;
+  --space-10: 22px;
+  --space-12: 28px;
+  --space-16: 36px;
 
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 16px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
 
-  --font-lg: 16px;
-  --font-xl: 18px;
-  --font-2xl: 20px;
-  --font-3xl: 24px;
-
-  --maxw-keep: 1200px;
+  --font-lg: 15px;
+  --font-xl: 16px;
+  --font-2xl: 18px;
+  --font-3xl: 20px;
 }
-/* With a mouse or trackpad, buttons and fields are 36px. A finger keeps 44 and 48. */
+/* With a mouse or trackpad, buttons and fields are 30px and text a step smaller.
+   A finger keeps 44 and 48, and 16px in a field. */
 @media (hover: hover) and (pointer: fine) {
-  body:is(.in-keep, .in-desk) { --size-target-min: 36px; --size-input-min: 36px; }
+  :root { --size-target-min: 30px; --size-input-min: 30px; --font-input-min: 14px; }
+  body:is(.in-keep, .in-desk) { --font-base: 14px; }
 }
