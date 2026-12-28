@@ -57,6 +57,9 @@ test("stacked or not is read from the uninsured motorist line, and its amount st
     assert.deepEqual(r.other, []);
   }
   for (const r of [car("Uninsured motorist", "$100,000"), car("Uninsured motorist (stacked)", "Rejected")]) assert.equal(r.row("auto.um_stacking").status, "none");
+  const typed = (e) => said(list("auto", "FL", [live("Personal auto", { endorsements: [e] })]).row("auto.um_stacking"));
+  assert.deepEqual(typed("Uninsured motorist (stacked) $100,000"), ["carried", "Stacked"]);
+  for (const e of ["Uninsured motorist (stacked) excluded", "Stacked uninsured motorist rejected", "Excludes stacked uninsured motorist"]) assert.deepEqual(typed(e), ["none", ""], e);
   assert.equal(list("auto", "CA", []).row("auto.um_stacking"), undefined);
 });
 

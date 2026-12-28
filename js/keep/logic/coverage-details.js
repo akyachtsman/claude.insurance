@@ -322,7 +322,7 @@ function readPolicy(def, { policy, lines, groups, items }) {
   // The choice is a word in another cover's label: "Uninsured motorist (non-stacked)".
   if (def.words && own && !carried.length) {
     const has = (line, words) => ` ${line.label} `.includes(` ${words} `);
-    for (const line of lines.filter((l) => l.from !== "deductible" && !l.denied && def.words.in.some((w) => has(l, w)))) {
+    for (const line of lines.filter((l) => l.from !== "deductible" && !l.denied && (l.turnedDown || l.label) === l.label && def.words.in.some((w) => has(l, w)))) {
       const [, value] = def.words.say.find(([w]) => has(line, w)) || [];
       if (value) return { policy, carries: true, value, used: [line] };
     }
