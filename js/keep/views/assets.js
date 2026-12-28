@@ -152,22 +152,26 @@ export async function renderKeepAsset(params, id) {
   const fixes = review.findings.filter((f) => f.group === "fix");
   const rest = covers.filter((c) => c.status !== "gap");
 
+  const coverage = list ? coverageDropdown(asset, entity, list) : null;
   const sections = [
     el("div", { class: "k-rechead" }, [backLink("#/keep/assets", "assets"), assetActions(asset, entity)]),
     el("div", { class: "k-ahero" }, [
       el("div", { class: "k-ahero__top" }, [
-        el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 24 })]),
-        el("div", {}, [
-          el("h1", { text: asset.name }),
-          el("div", { class: "k-facts" }, [
-            entity ? el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name)]) : null,
-            ...asset.facts.map((f) => el("span", { text: f })),
-            asset.value ? el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })]) : null,
+        el("div", { class: "k-ahero__who" }, [
+          el("span", { class: `k-cic k-cic--${meta.cic}` }, [icon(meta.icon, { size: 24 })]),
+          el("div", {}, [
+            el("h1", { text: asset.name }),
+            el("div", { class: "k-facts" }, [
+              entity ? el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name)]) : null,
+              ...asset.facts.map((f) => el("span", { text: f })),
+              asset.value ? el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })]) : null,
+            ]),
           ]),
         ]),
+        coverage && coverage.control,
         el("a", { class: "btn k-shop__cta", attrs: { href: `#/keep/shop/${asset.id}` } }, [icon("search", { size: 18 }), el("span", { text: "Shop this asset" })]),
       ]),
-      list ? coverageDropdown(asset, entity, list) : null,
+      coverage && coverage.list,
     ]),
   ];
 

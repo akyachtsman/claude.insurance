@@ -50,8 +50,9 @@
   page and the Coverage review alike; never judge it a second way in a view.
 - An asset or a policy opens with `noticePanel()`: `out` (no cover in force, red), `gap` (cover is
   short, amber) or `ok`. Records follow in two columns (`.k-two`) from 960px.
-- What an asset can be insured for is the "Coverage possibilities" drop-down inside the asset's own box
-  (owner, 2026-12-27): closed at first, its button saying how much is carried. Never a second list below it.
+- What an asset can be insured for is the "Coverage possibilities" drop-down in the middle of the asset's own box
+  (owner, 2026-12-27): a button between the name and "Shop this asset", saying how much is carried, that opens
+  the list under that row. Closed at first. Never a second list below it.
 
 ## Entities, requests and Add asset (owner, 2026-12-25)
 - Rows, Cards and Map are links in a `nav` (each is a route), not tabs. The account holder's type

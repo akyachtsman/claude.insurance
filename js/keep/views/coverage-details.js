@@ -134,20 +134,23 @@ const WHAT = { auto: "a car", home: "a home", business: "a business", "commercia
 // The asset whose list was left open, so it is still open after its state is saved and on
 // the way back from a policy.
 let openOn = null;
+// The button for the middle of the asset's box, and the list it opens under that row.
 export function coverageDropdown(asset, entity, { state, defs, panel, failed }) {
-  const drop = (note, children) => {
-    const button = el("button", { class: "k-covdrop", attrs: { type: "button" } }, [
-      el("span", { text: "Coverage possibilities" }), el("span", { class: "k-covdrop__n", text: note }),
+  const drop = (count, children) => {
+    const button = el("button", { class: "btn", attrs: { type: "button" } }, [
+      el("span", { text: "Coverage possibilities" }),
+      count ? el("span", { class: "k-covdrop__n" }, [el("span", { class: "visually-hidden", text: ". You carry " }), el("span", { text: count })]) : null,
     ]);
-    const body = el("div", { class: "k-cov" }, children);
+    const body = el("div", { class: "k-cov k-covsec" }, children);
     reveal(button, body, openOn === asset.id);
     button.addEventListener("click", () => { openOn = body.hidden ? null : asset.id; });
-    return el("section", { class: "k-covsec" }, [el("h2", {}, [button]), body]);
+    return { control: el("h2", { class: "k-covdrop" }, [button]), list: body };
   };
-  if (failed) return drop("Couldn't be loaded", [el("p", { class: "k-cov__sum", text: "This list couldn't be loaded. Reload the page to try again." })]);
+  if (failed) return drop("", [el("p", { class: "k-cov__sum", text: "This list couldn't be loaded. Reload the page to try again." })]);
   const { bands, counts, other } = coverageDetails(asset, { defs, panel, around: entityPolicies(entity) });
-  return drop(summary(counts), [
+  return drop(`${counts.carried} of ${counts.total}`, [
     state || viewing() ? null : stateQuestion(asset),
+    el("p", { class: "k-cov__sum k-cov__carry", text: summary(counts) }),
     el("p", { class: "k-cov__sum" }, [
       el("span", { class: "k-cov__state", text: panel.state ? `${stateName(panel.state)} list` : state ? "Other states" : "General list" }),
       el("span", { text: `What ${WHAT[asset.type]} can be insured for${panel.state ? ` in ${stateName(panel.state)}` : ""}, most popular first` }),

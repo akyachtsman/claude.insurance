@@ -380,7 +380,10 @@ a.k-ownrow:hover { background: var(--color-bg); color: inherit; }
 
 /* ── Coverage analysis ──────────────────────────────────────────────────────── */
 .k-ahero { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-xl); padding: var(--space-4) var(--space-5); margin-bottom: var(--space-4); box-shadow: var(--shadow-sm); }
-.k-ahero__top { display: flex; align-items: center; gap: var(--space-4); }
+/* The name, the coverage drop-down in the middle, and the button at the right edge. */
+.k-ahero__top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-3) var(--space-4); }
+.k-ahero__who { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.k-ahero__who > div { min-width: 0; }
 .k-ahero .k-cic { width: 44px; height: 44px; border-radius: 12px; }
 .k-ahero h1 { font: 700 var(--font-3xl) var(--font-display); }
 .k-facts { display: flex; gap: var(--space-4); flex-wrap: wrap; font: 400 var(--font-sm) var(--font-sans); color: var(--color-text-secondary); margin-top: 2px; }
@@ -808,8 +811,10 @@ a.k-prq:hover { box-shadow: var(--shadow-sm); transform: translateY(-1px); color
   .k-stats, .k-astats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* Asset and policy headers: the name keeps the row beside the icon and the
      renewal pill drops below it, so a two-word name is not broken over three. */
-  .k-phead, .k-ahero__top { flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
-  .k-phead > .k-cic, .k-ahero__top > .k-cic { display: none; }
+  .k-phead { flex-wrap: wrap; gap: var(--space-3) var(--space-4); }
+  .k-ahero__top { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .k-ahero__top > .k-shop__cta { grid-column: 1; justify-self: stretch; }
+  .k-phead > .k-cic, .k-ahero__who > .k-cic { display: none; }
   /* The replacement value is the same in every row: the note under the table has it. */
   .k-deptable .k-deprc { display: none; }
   .k-deptable .k-itable th, .k-deptable .k-itable td { padding: 8px 12px; }
@@ -817,7 +822,7 @@ a.k-prq:hover { box-shadow: var(--shadow-sm); transform: translateY(-1px); color
   .k-pcard__head { flex-wrap: wrap; gap: var(--space-2) 14px; }
   .k-pcard__t { flex: 1 1 calc(100% - 62px); }
   .k-pcard__foot { align-items: flex-end; }
-  .k-phead__t, .k-ahero__top > div { flex: 1 1 100%; min-width: 0; }
+  .k-phead__t { flex: 1 1 100%; min-width: 0; }
   .k-eband__who { flex-basis: 100%; }
   .k-eband__hero { text-align: left; }
   .k-search__in { width: 160px; }

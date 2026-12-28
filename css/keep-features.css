@@ -178,8 +178,7 @@ button.k-year__tile[aria-pressed="true"] { border-color: var(--color-accent); ba
 .k-preview .k-sub { margin: var(--space-1) 0 var(--space-4); }
 
 /* ── Shop this asset (views/shop-view.js) ─────────────────────────────────── */
-.k-shop__cta { flex: none; margin-left: auto; text-decoration: none; }
-@media (max-width: 760px) { .k-shop__cta { flex: 1 1 100%; margin-left: 0; justify-content: center; } }
+.k-shop__cta { grid-column: -2; justify-self: end; text-decoration: none; }
 .k-shop__head { display: flex; align-items: flex-start; gap: var(--space-4); margin: var(--space-4) 0; }
 .k-shop__asked { border-radius: var(--radius-md); margin-bottom: var(--space-4); }
 .card.k-shop { display: grid; gap: var(--space-6); }
@@ -200,14 +199,16 @@ button.k-year__tile[aria-pressed="true"] { border-color: var(--color-accent); ba
 .k-newmsg b { font: 700 var(--font-base) var(--font-display); }
 .k-notif__dot--msg { background: var(--color-info-bg); color: var(--color-info); }
 
-/* ── Coverage possibilities: the drop-down in an asset's box (views/coverage-details.js) */
-.k-covsec { margin-top: var(--space-3); border-top: 1px solid var(--color-border-hover); }
-.k-covsec h2, .k-cov h3 { margin: 0; }
-.k-covdrop, .k-cov__open, button.k-cov__main { border: 0; background: none; cursor: pointer; }
-.k-covdrop { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); position: relative; width: 100%; min-height: var(--size-target-min); margin-top: var(--space-2); padding: var(--space-1) 26px var(--space-1) 0; color: var(--color-accent-hover); font: 700 var(--font-base)/1.35 var(--font-display); text-align: left; }
-.k-covdrop .k-cov__chev { position: absolute; right: 0; top: calc(50% - 9px); }
-.k-covdrop__n { color: var(--color-text-secondary); font: 400 var(--font-sm)/1.45 var(--font-sans); }
+/* ── Coverage possibilities: the drop-down in the middle of an asset's box (views/coverage-details.js) */
+.k-covsec { margin-top: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--color-border-hover); }
+.k-covdrop, .k-cov h3 { margin: 0; }
+.k-covdrop { display: flex; }
+.k-cov__open, button.k-cov__main { border: 0; background: none; cursor: pointer; }
+.k-covdrop .btn { width: 100%; }
+.k-covdrop .btn[aria-expanded="true"] { border-color: var(--color-accent); background: var(--color-accent-light); }
+.k-covdrop__n { color: var(--color-text-secondary); font-weight: 400; }
 .k-cov__sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); margin: 0; padding: var(--space-1) 0 var(--space-2); color: var(--color-text-secondary); font: 400 var(--font-sm)/1.5 var(--font-sans); }
+.k-cov__carry { padding-bottom: 0; color: var(--color-text-primary); }
 .k-cov__state { color: var(--color-text-primary); font-weight: 700; }
 .k-cov__sum a { margin-left: auto; }
 .k-cov__band { border-top: 1px solid var(--color-border-hover); }
