@@ -94,7 +94,8 @@ and checks its caller itself.
 - A session cannot read whether these secrets are set; with no mailbox the
   function answers 200 `{sent:false, reason:"no_provider_key"}`, so a 200 is not proof of mail.
 
-- The mailbox and the frame of an email are in `mail.ts`, which `notify-renewal` uses too.
+- The mailbox is in `mail.ts` and the frame of an email in `frame.ts`; `notify-renewal` uses both. The frame is
+  plain, with a text version: Gmail put the earlier coloured one in spam.
 
 ## notify-renewal
 - Once a day, `.github/workflows/renewal-reminders.yml` calls it at 8:17 AM Pacific. GitHub can start
