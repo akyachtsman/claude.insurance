@@ -27,7 +27,9 @@ const TAKEN = "This asset already has an open placement for this cover.";
 const STALE = "This has changed since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const dayOf = (iso) => (iso ? dateOf(Date.parse(`${iso}T00:00:00`)) : "");
-const sub = (text) => (text ? el("div", { class: "card-sub", text }) : null);
+const sub = (text, cls = "") => (text ? el("div", { class: `card-sub ${cls}`.trim(), text }) : null);
+// What was typed on several lines is shown on them.
+const typed = (text) => el("div", { class: "d-typed", text });
 
 function stageCell(p) {
   const s = placementStage(p);
@@ -209,7 +211,7 @@ async function updateLine({ line, placement, opener }) {
       const res = await savePlacementLine(v.row, line);
       // Someone else's change, or an earlier save of this form whose answer was lost: the typing
       // stays to copy, and closing shows the line as it is now.
-      if (res.stale) { stale = true; return "Not saved: this line has changed since you opened it. Cancel to see it as it is now."; }
+      if (res.stale) { stale = true; return `Not saved: this line has changed since you opened it.${!othersRow.hidden && others.checked ? " The others were not changed." : ""} Cancel to see it as it is now.`; }
       if (!res.ok) return OFFLINE;
       after = `${line.name}: ${stageOf(v.row.stage).label.toLowerCase()}.`;
       if (!othersRow.hidden && others.checked && !(await endWaitingLines(placement.id, line.id)).ok) after = `${line.name} was saved. The others were not changed.`;
@@ -237,13 +239,13 @@ function linesTable(p, redraw) {
   };
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
-    { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note)]) },
-    { label: "Stage", sort: (l) => Object.keys(STAGES).indexOf(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), sub(!isLive(l) && l.reason ? l.reason : agoText(l.stageAt))]) },
+    { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note, "d-typed")]) },
+    { label: "Stage", sort: (l) => Object.keys(STAGES).indexOf(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt))]) },
     { label: "", cell: act },
     { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `${isExpired(l, today()) ? "Expired" : "Until"} ${dayOf(l.validUntil)}` : "")]) },
-    { label: "Limits", cell: (l) => l.limits },
+    { label: "Limits", cell: (l) => typed(l.limits) },
     { label: "Deductible", cell: (l) => l.deductible },
-    { label: "Leaves out", cell: (l) => l.leavesOut },
+    { label: "Leaves out", cell: (l) => typed(l.leavesOut) },
     { label: "Sent", sort: (l) => l.sentOn, cell: (l) => el("span", { class: "d-nowrap", text: dayOf(l.sentOn) }) },
   ], p.lines, "Underwriters approached");
 }
@@ -288,7 +290,8 @@ export async function renderPlacement(id, alive) {
   const [res, { clients }, directory, tree] = await Promise.all([loadPlacements(), loadClients(), loadDirectory(), refreshData()]);
   if (!alive() || turn !== drawing) return;
   const frame = { active: "pipeline", title: "Placement", back: { href: LIST, label: "Placements" } };
-  const redraw = () => renderPlacement(id, alive);
+  // A save that ends after the broker has moved on must not count as the newest draw.
+  const redraw = () => { if (alive()) renderPlacement(id, alive); };
   if (!res.ok || !tree.ok) { deskPage(frame, [loadFailed(redraw)]); return; }
   const p = res.placements.find((x) => x.id === id);
   if (!p) { deskPage({ ...frame, title: "Placement not found" }, [emptyState({ title: "This placement is not on file.", text: "It may have been removed, or its client is no longer with this brokerage." })]); return; }
