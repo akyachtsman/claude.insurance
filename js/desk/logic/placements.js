@@ -126,7 +126,8 @@ export function lineRow(form, line, today) {
   for (const key of asks(form.stage)) {
     if (key === "premium") {
       const { value, error } = money(form.premium);
-      if (error || value == null || value >= 1e8) return wrong("premium", error || "Enter the quoted premium.");
+      if (error || value == null) return wrong("premium", error || "Enter the quoted premium.");
+      if (value >= 1e8) return wrong("premium", "Enter a premium under 100,000,000.");
       row.premium = value;
     } else {
       const v = String(form[key] || "").trim();
@@ -147,9 +148,12 @@ export function coverError(cover) {
   const v = String(cover || "").trim();
   return !v ? "Say what cover you are placing." : v.length > LIMITS.cover ? `Keep this under ${LIMITS.cover} characters.` : "";
 }
-// What to suggest as the cover: what is missing, else what is up for renewal.
-export function suggestCover({ missing = [], asset }) {
-  return missing[0] || (asset.policies && asset.policies[0] && asset.policies[0].line) || "";
+// What to suggest as the cover: what is missing, else a policy to renew, leaving out
+// whatever this asset is already being placed for (`open`: its open placements).
+export function suggestCover({ missing = [], asset, open = [] }) {
+  const key = (t) => String(t || "").trim().toLowerCase();
+  const placing = new Set(open.map((p) => key(p.cover)));
+  return [...missing, ...(asset.policies || []).map((p) => p.line)].find((c) => c && !placing.has(key(c))) || "";
 }
 
 // Who could still be added, best first: the finder's matches, then everyone else on

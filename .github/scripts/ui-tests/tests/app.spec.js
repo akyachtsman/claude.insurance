@@ -9277,6 +9277,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   // Binding one ends the ones still waiting, and never the one that declined.
   await page.goto('./#/desk/placements');
   await page.getByRole('link', { name: 'Lake house' }).click();
+  await expect(page.locator('.d-back')).toHaveText('←Placements', { timeout: 15_000 });
   await add.selectOption('u-cy');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await line('Cy Marsh').getByRole('button', { name: 'Update' }).click();
@@ -9374,6 +9375,9 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await page.goto('./#/desk/underwriter/u-una');
   await page.route(/placement_lines/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
   await page.reload();
+  await expect(page.locator('.d-section', { hasText: 'Our record with them' })).toContainText('could not be loaded', { timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'What they write' })).toBeVisible();
+  await page.goto('./#/desk/placements');
   await expect(page.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

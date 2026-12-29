@@ -115,6 +115,8 @@ test("the cover starts from what is missing, then from the policy on file", () =
   assert.equal(suggestCover({ missing: ["Flood"], asset: { policies: [{ line: "Home" }] } }), "Flood");
   assert.equal(suggestCover({ missing: [], asset: { policies: [{ line: "Home" }] } }), "Home");
   assert.equal(suggestCover({ asset: { policies: [] } }), "");
+  assert.equal(suggestCover({ missing: ["Flood", "Umbrella"], asset: {}, open: [{ cover: " flood" }] }), "Umbrella", "not one already being placed");
+  assert.equal(suggestCover({ missing: ["Flood"], asset: { policies: [{ line: "Home" }] }, open: [{ cover: "Flood" }, { cover: "Home" }] }), "");
   assert.ok(coverError(" ") && coverError("x".repeat(121)) && !coverError("Flood"));
 });
 

@@ -101,14 +101,14 @@ export async function renderUnderwriter(id, alive) {
   const [directory, placed] = await Promise.all([readDirectory(), loadPlacements()]);
   if (!alive()) return;
   const back = { href: "#/desk/underwriters", label: "Underwriters" };
-  if (!directory || !placed.ok) return deskPage({ active: "underwriters", title: "Underwriter", back }, [loadFailed(() => renderUnderwriter(id, alive))]);
+  if (!directory) return deskPage({ active: "underwriters", title: "Underwriter", back }, [loadFailed(() => renderUnderwriter(id, alive))]);
   const found = findUnderwriter(directory, id);
   if (!found) {
     deskPage({ active: "underwriters", title: "Underwriter not found", back }, [emptyState({ title: "This underwriter is not on the list.", text: "They may have been taken off it." })]);
     return;
   }
   const { underwriter: u, company: c } = found;
-  const record = tally(placed.placements.flatMap((p) => p.lines).filter((l) => l.underwriterId === id));
+  const record = tally((placed.placements || []).flatMap((p) => p.lines).filter((l) => l.underwriterId === id));
   const bullets = (items) => el("ul", { class: "d-bullets" }, items.map((t) => el("li", { text: t })));
   const traitText = (keys, side) => keys.map((k) => TRAITS[k] && TRAITS[k][side]).filter(Boolean);
   const avoids = traitText(u.declines || [], "out"), likes = traitText(u.welcomes || [], "good");
@@ -139,7 +139,7 @@ export async function renderUnderwriter(id, alive) {
         avoids.length ? el("h3", { text: "Passes on" }) : null, avoids.length ? bullets(avoids) : null,
       ]),
       (u.needs || []).length ? section("What to send them", bullets(u.needs)) : null,
-      record.sent ? section("Our record with them", facts([["Sent", record.sent], ["Quoted", record.quoted], ["Bound", record.bound], ["Declined", record.declined]])) : null,
+      !placed.ok ? section("Our record with them", el("p", { text: "This could not be loaded. Reload the page to try again." })) : record.sent ? section("Our record with them", facts([["Sent", record.sent], ["Quoted", record.quoted], ["Bound", record.bound], ["Declined", record.declined]])) : null,
     ]),
   ]);
 }

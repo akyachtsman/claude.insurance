@@ -80,9 +80,9 @@ export const startsFrom = (row) => ({ missing: row.missing, requestId: row.work 
 
 // ── On an asset's own page ───────────────────────────────────────────────────
 // Asks what is being placed, opens the placement and goes to it.
-async function start({ asset, missing, requestId, opener }) {
+async function start({ asset, open, missing, requestId, opener }) {
   const login = authEpoch();
-  const cover = el("input", { attrs: { type: "text", maxlength: String(LIMITS.cover), value: suggestCover({ missing, asset }), autocomplete: "off" } });
+  const cover = el("input", { attrs: { type: "text", maxlength: String(LIMITS.cover), value: suggestCover({ missing, asset, open }), autocomplete: "off" } });
   let made = null;
   await formDialog({
     title: "Start a placement", submit: "Start", opener,
@@ -103,7 +103,7 @@ export function assetPlacements({ asset, placements, missing, requestId }) {
   const mine = placements.filter((p) => p.assetId === asset.id).sort((a, b) => Number(Boolean(a.closedAt)) - Number(Boolean(b.closedAt)));
   const btn = el("button", { class: "btn", attrs: { type: "button" }, text: "Start a placement" });
   btn.addEventListener("click", async () => {
-    const made = await start({ asset, missing, requestId, opener: btn });
+    const made = await start({ asset, open: mine.filter((p) => !p.closedAt), missing, requestId, opener: btn });
     if (made) go(hrefOf(made));
   });
   return section("Placements", [mine.length ? placementTable(mine, null, "Placements") : el("p", { text: "Not sent to any underwriter yet." }), el("div", { class: "d-req__acts" }, [btn])]);
@@ -123,7 +123,7 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw, mi
   const btn = el("button", { class: "btn", attrs: { type: "button" }, text: free.length === 1 ? `Add to ${free[0].cover}` : "Add to a placement" });
   btn.addEventListener("click", async () => {
     window.House.message(btn, "");
-    let p = free.length === 1 ? free[0] : await choose({ asset, free, opener: btn, missing, requestId });
+    let p = free.length === 1 ? free[0] : await choose({ asset, open, free, opener: btn, missing, requestId });
     if (!p) return;
     const started = !open.includes(p);
     if (started) { p = { id: p.id, cover: p.cover, assetId: asset.id, closedAt: null, lines: [] }; placements.push(p); }
@@ -141,8 +141,8 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw, mi
   host.append(btn);
   return host;
 }
-async function choose({ asset, free, opener, missing, requestId }) {
-  if (!free.length) return start({ asset, opener, missing, requestId });
+async function choose({ asset, open, free, opener, missing, requestId }) {
+  if (!free.length) return start({ asset, open, opener, missing, requestId });
   const pick = el("select", {}, free.map((p) => el("option", { attrs: { value: p.id }, text: p.cover })));
   const yes = await formDialog({ title: "Which placement?", submit: "Add", opener, body: [dialogField("Cover being placed", pick)], save: async () => "" });
   return yes ? free.find((p) => p.id === pick.value) : null;
@@ -242,13 +242,11 @@ function linesTable(p, redraw) {
 function addForm({ p, asset, directory, redraw }) {
   if (!directory.ok) return el("p", { text: "Your underwriter list could not be loaded. Reload the page to add someone." });
   if (!directory.underwriters.length) return el("p", {}, [el("a", { attrs: { href: "#/desk/underwriter/new" }, text: "Add your underwriters" }), el("span", { text: " to the list first." })]);
-  // With the asset gone there is nothing to match on, so nobody is called likely.
-  let matches = [];
-  if (asset) {
-    const { values, traits } = answersOf(asset), state = values.state || assetState(asset);
-    const type = RISK_TYPES.includes(asset.type) ? asset.type : "other";
-    ({ matches } = findMarkets(state ? writingIn(directory, state) : directory, { type, value: asset.value, state, traits }));
-  }
+  // Without the asset or its state there is nothing to match on, so nobody is called likely.
+  const { values, traits } = asset ? answersOf(asset) : { values: {}, traits: [] };
+  const state = asset ? values.state || assetState(asset) : "";
+  const type = asset && RISK_TYPES.includes(asset.type) ? asset.type : "other";
+  const { matches } = state ? findMarkets(writingIn(directory, state), { type, value: asset.value, state, traits }) : { matches: [] };
   const { fits, others } = candidates(matches, directoryRows(directory), p.lines);
   const options = (list) => list.map(([v, t]) => el("option", { attrs: { value: v }, text: t }));
   const pick = el("select", { class: "input", attrs: { id: "d-add" } }, [
