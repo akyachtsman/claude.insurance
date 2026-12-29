@@ -11,8 +11,8 @@ import { awaitingRenewal, entityPolicies } from "../logic/analysis.js";
 import { askAbout, coverageDetails } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { MESSAGE_MAX, SUBJECT_MAX, validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
-import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadRequestMessages, loadRequests, notifyEnhancement } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { authEpoch, documentsState, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadRequestMessages, loadRequests, notifyEnhancement, viewing } from "../../supabase.js";
+import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
 import { loadCoverageList } from "./coverage-details.js";
 import { claimAndProofButtons, keepLive, newestOnly } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
@@ -79,7 +79,8 @@ export function renderKeepPolicy(id) {
   if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));
 
   main.push(grp("doc", "Documents & history", el("div", {}, [
-    el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
+    viewing() ? null : policy.documents.length ? el("div", { class: "k-headacts k-doclist" }, policy.documents.map((d) => documentButton(d, { named: true })))
+      : el("p", { class: "k-note", text: documentsState() === "failed" ? "The documents couldn't be loaded. Reload the page to try again." : "No documents on file yet. Your broker adds them here." }),
     el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
     el("div", { class: "k-headacts" }, [
       el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),

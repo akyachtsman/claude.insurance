@@ -27,12 +27,13 @@ export const DESK_NAV = [
   { key: "finder", label: "Market finder", icon: "search", roles: BROKER },
   { key: "clients", label: "Clients", icon: "briefcase", roles: BROKER },
   { key: "outreach", label: "Outreach", icon: "mail", roles: BROKER },
+  { key: "storms", label: "Storm watch", icon: "flood", roles: BROKER },
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", client: "clients", request: "pipeline", lead: "leads", "client-list": "settings" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", policy: "", client: "clients", request: "pipeline", lead: "leads", placements: "pipeline", placement: "pipeline", "client-list": "settings" };
 // Detail pages that fewer people may open than the menu entry above them.
-const DETAIL_ROLES = { "client-list": BROKER };
+const DETAIL_ROLES = { "client-list": BROKER, placements: BROKER, placement: BROKER };
 
 export function menuKeyFor(sub) {
   const s = sub || "";
@@ -134,8 +135,10 @@ function backControl({ href, label }) {
   const [, root, sub = "", deeper] = (prev || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
   const from = root === "desk" && prev !== location.hash ? prev : null;
   const to = from || href;
-  // A list is named; another detail page, such as "#/desk/outreach/draft", is just "Back".
-  const known = from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null;
+  // A list is named, the page's own list as the page names it; another detail page,
+  // such as "#/desk/outreach/draft", is just "Back".
+  const own = from && from.split("?")[0] === href ? { label } : null;
+  const known = own || (from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null);
   const link = el("a", { class: "link-action d-back", attrs: { href: to } }, [
     el("span", { attrs: { "aria-hidden": "true" }, text: "←" }),
     el("span", { text: from ? (known ? known.label : "Back") : label }),
@@ -202,6 +205,18 @@ export function selectField(label, options, value, onChange) {
   sel.value = value;
   sel.addEventListener("change", () => onChange(sel.value));
   return labelled(label, sel);
+}
+
+export function choiceField(label, options, value, onChange = () => {}) {
+  const node = selectField(label, options, value, onChange);
+  return { node, input: node.querySelector("select") };
+}
+export function textField(label, value, { rows, hint, type = "text", mode, max } = {}) {
+  const id = `d-e${++fieldSeq}`;
+  const attrs = { id, autocomplete: "off", ...(max ? { maxlength: String(max) } : {}), ...(mode ? { inputmode: mode } : {}), ...(hint ? { "aria-describedby": `${id}-hint` } : {}) };
+  const input = rows ? el("textarea", { class: "input", attrs: { ...attrs, rows: String(rows) } }) : el("input", { class: "input", attrs: { ...attrs, type } });
+  input.value = value ?? "";
+  return { input, node: labelled(label, input, hint ? el("p", { class: "card-sub", attrs: { id: `${id}-hint` }, text: hint }) : null) };
 }
 
 // columns: { label, sort?: (row) => value, cell: (row) => Node | string }

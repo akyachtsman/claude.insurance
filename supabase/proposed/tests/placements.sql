@@ -1,4 +1,4 @@
--- Access checks for proposed/20261229_placements.sql. Run on a LOCAL copy of the schema
+-- Access checks for migrations/20261229014631_placements.sql. Run on a LOCAL copy of the schema
 -- only: it writes rows. Every line of output must start with "ok".
 insert into auth.users (id, email) select ('00000000-0000-0000-0000-00000000000' || w)::uuid, w || '@example.com' from unnest(array['a', 'b', 'c', 'd', 'e', 'f', '9']) w;
 insert into public.brokerages (id, name) values

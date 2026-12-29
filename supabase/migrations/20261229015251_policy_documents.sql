@@ -1,7 +1,12 @@
 -- Real policy documents: a broker files the declarations page, the policy or an ID
 -- card under a client's policy, and the client downloads that file.
 --
--- PROPOSED, not applied. It waits for the owner's approval.
+-- APPLIED 2026-12-28 (PT) as version 20261229015251, with the owner's approval, the
+-- statements verbatim and some comments left out. Read back afterwards: both functions'
+-- text, the five table and four file policies, the grants and the bucket's limits are
+-- this file's; both Supabase Defaults queries return no rows; the security advisor shows
+-- nothing new. Through the live API: the demo client reads and downloads what the demo
+-- broker filed and is refused every write; a visitor is refused both the row and the file.
 --
 -- Adds one table and one private bucket. No existing table, policy, function, grant or
 -- bucket changes, and no DROP anywhere (supabase/proposed/README.md).
@@ -22,6 +27,10 @@
 --      client sees nothing, so an upload that failed is never a dead link.
 --   4. Removing sets `removed_at`: the client loses it at once, the row stays as the
 --      record of who removed it and when, and only then can the file be deleted.
+--
+-- Deleting a policy, an asset, an entity or a client's account takes the rows with it and
+-- leaves their files in the bucket: nobody can open them, but they are still stored, loan
+-- numbers and all. Remove the documents on the desk first, or the files in the dashboard.
 
 -- ── 1. The documents ────────────────────────────────────────────────────────
 create table public.policy_documents (

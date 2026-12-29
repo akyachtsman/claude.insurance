@@ -255,3 +255,28 @@ test("every need the rules can raise has a guide, and every related guide exists
   for (const id of raised) assert.ok(ids.has(id), `no guide for ${id}`);
   for (const t of topics) for (const r of t.related) assert.ok(ids.has(r), `${t.id} relates to ${r}`);
 });
+
+test("one car, one employee and renting each count, and none does not", () => {
+  const home = (answers) => ids(computeNeeds({ domain: "residential", answers }, SETTINGS));
+  assert.deepEqual(home({ home_status: { value: "live_with_family" }, vehicle_count: { value: "1", amount: 1 } }), ["auto"]);
+  assert.deepEqual(home({ vehicle_count: { value: "0", amount: 0 } }), []);
+  const business = (amount) => ids(computeNeeds({ domain: "commercial", answers: { employee_count: { value: "x", amount } } }, SETTINGS));
+  assert.deepEqual(business(1), ["general-liability", "workers-comp", "employment-practices"]);
+  assert.deepEqual(business(0), ["general-liability"]);
+});
+
+test("the reason given is the one that applies", () => {
+  const why = (id, answers) => computeNeeds({ domain: "residential", answers }, SETTINGS).find((n) => n.id === id).why;
+  const rich = { value: "x", amount: 5000000 }, cars = { value: "x", amount: 9 };
+  assert.match(why("umbrella", { home_value: rich }), /assets are high enough/);
+  assert.match(why("umbrella", { vehicle_count: cars }), /Multiple vehicles/);
+  assert.match(why("earthquake", { quake_risk: { value: "yes" } }), /You live where earthquakes happen/);
+  assert.match(why("earthquake", { quake_risk: { value: "unsure" } }), /worth checking/);
+});
+
+test("needs of one priority keep the order they were raised in", () => {
+  const needs = computeNeeds({ domain: "commercial", answers: {
+    employee_count: { value: "x", amount: 5 }, has_board: { value: "yes" }, company_vehicles: { value: "yes" }, revenue: { value: "x", amount: 9e9 }, handles_data: { value: "yes" },
+  } }, SETTINGS);
+  assert.deepEqual(ids(needs), ["general-liability", "workers-comp", "cyber", "employment-practices", "directors-officers", "commercial-auto", "commercial-umbrella"]);
+});

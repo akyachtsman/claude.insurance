@@ -106,3 +106,35 @@ test("files: only the types and size the bucket takes, under a safe name", () =>
   assert.equal(storageName("../../Déclaration page (1).pdf"), "Declaration-page-1-.pdf");
   assert.equal(storageName("日本"), "file");
 });
+
+test("a claim can be about today, and one too long to send says which box", () => {
+  const claim = (over) => claimRequest({ policyLine: "Auto", date: "2026-12-25", today: "2026-12-25", what: "Hit a gate", ...over });
+  assert.deepEqual(claim(), { ok: true, request: { kind: "claim", subject: "Claim on Auto", message: "Happened on December 25, 2026.\n\nHit a gate" } });
+  assert.equal(claim({ policyLine: "" }).request.subject, "Claim");
+  for (const [over, field] of [[{ date: "2026-12-26" }, "date"], [{ date: "" }, "date"], [{ what: " " }, "what"], [{ what: "x".repeat(MESSAGE_MAX) }, "what"]]) {
+    const r = claim(over);
+    assert.deepEqual([r.ok, r.field, r.request], [false, field, undefined]);
+  }
+});
+
+test("proof of insurance trims what was typed, and a long name still fits the subject", () => {
+  const { request } = certificateRequest({ policyLine: "Auto", holder: " Marina ", address: " 1 Dock St ", note: " by Friday " });
+  assert.equal(request.message, "For: Marina\nAddress: 1 Dock St\n\nby Friday");
+  assert.equal(certificateRequest({ holder: "x".repeat(300) }).request.subject.length, SUBJECT_MAX);
+  assert.deepEqual([certificateRequest({ holder: "M", note: "x".repeat(MESSAGE_MAX) }).field, certificateRequest({}).ok], ["note", false]);
+});
+
+test("a closed claim is not called a declined request", () => {
+  assert.match(stageInfo("declined", "claim").wait, /broker closed this/);
+  assert.match(stageInfo("declined", "change").wait, /was declined/);
+  assert.deepEqual(["change", "claim", "certificate"].map((k) => statusDisplay("declined", k).label), ["Declined", "Closed", "Closed"]);
+  assert.equal(stageInfo("declined").terminal, true);
+});
+
+// The bucket and the columns refuse more; these are their numbers.
+test("the limits are the database's", () => {
+  assert.deepEqual([SUBJECT_MAX, MESSAGE_MAX, FILE_MAX], [200, 4000, 10485760]);
+  assert.equal(validateFile({ type: "image/png", size: FILE_MAX }).ok, true);
+  assert.equal(validateFile({ type: "image/png", size: FILE_MAX + 1 }).ok, false);
+  assert.equal(storageName(`${"a".repeat(100)}.pdf`).length, 80);
+});

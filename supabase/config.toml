@@ -164,6 +164,9 @@ verify_jwt = true
 [functions.policy-read]
 verify_jwt = true
 
+[functions.find-address]
+verify_jwt = true
+
 [functions.notify-lead]
 verify_jwt = true
 

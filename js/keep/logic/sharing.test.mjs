@@ -21,7 +21,7 @@ test("a client who ended access is left, not kept", () => {
 });
 
 test("a viewer opens the records and nothing that writes", () => {
-  for (const sub of [undefined, "", "insurance", "policy", "asset", "entity", "documents", "review", "shared"]) assert.ok(viewerMayOpen(sub), String(sub));
+  for (const sub of [undefined, "", "insurance", "policy", "asset", "entity", "review", "shared"]) assert.ok(viewerMayOpen(sub), String(sub));
   for (const sub of ["request", "requests", "conversation", "messages", "shop", "add-asset", "add-entity", "help", "made-up"]) assert.ok(!viewerMayOpen(sub), sub);
 });
 test("only pages about the person stay open when the records are locked", () => {
@@ -53,3 +53,13 @@ test("a refusal by the database reads as words", () => {
   assert.match(grantProblem(undefined), /connection/);
 });
 test("an unknown relation reads as someone else", () => assert.equal(relationLabel("cousin"), "Someone else"));
+
+test("each refusal by the database has its own words, and the limits are the database's", () => {
+  assert.match(grantProblem("23505"), /already view/);
+  assert.match(grantProblem("54000"), /limit on people/);
+  assert.match(grantProblem("23514"), /can't be added/);
+  assert.equal(PEOPLE_MAX, 10);
+  assert.equal(grantRow({ ...form, name: "x".repeat(120), email: `${"x".repeat(244)}@books.com` }, real).ok, true);
+  assert.equal(grantRow({ ...form, email: `${"x".repeat(245)}@books.com` }, real).field, "email");
+  assert.equal(grantRow({ ...form, email: "ana@client.com" }, { ...real, me: "Ana@Client.com" }).error, "That is your own address.");
+});

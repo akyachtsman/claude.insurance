@@ -6,6 +6,7 @@ import { el, mount } from "../../dom.js";
 import { go, redirect } from "../../main.js";
 import { icon } from "../../icons.js";
 import { assetMeta } from "../logic/asset-meta.js";
+import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { analyzeAsset, entityPolicies, insured } from "../logic/analysis.js";
 import { inForceNote, renewalCounts } from "../logic/policies.js";
 import { isPending } from "../logic/requests.js";
@@ -18,6 +19,8 @@ import { filteredTable } from "./browse.js";
 import { coverageDropdown, loadCoverageList } from "./coverage-details.js";
 import { ASKED_UNKNOWN } from "./outreach-view.js";
 import { canAskWhatIf } from "./what-if-view.js";
+import { placeLine } from "./place.js";
+import { assetStorms } from "./storm-view.js";
 import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
@@ -166,6 +169,7 @@ export async function renderKeepAsset(id) {
               ...asset.facts.map((f) => el("span", { text: f })),
               asset.value ? el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })]) : null,
             ]),
+            placeLine(asset),
           ]),
         ]),
         coverage && coverage.control,
@@ -174,6 +178,8 @@ export async function renderKeepAsset(id) {
       coverage && coverage.list,
     ]),
   ];
+
+  sections.push(assetStorms(asset, entity));
 
   // What is wrong comes before the records that show it.
   if (missing.length || fixes.length) {
@@ -242,65 +248,6 @@ function coverPreview(type, settings) {
   }
   return { node, update };
 }
-
-// Asset choices grouped by section. `type` is the underlying category that
-// drives icon + coverage analysis (home/auto/watercraft/valuables/commercial-*/
-// other); `label` is the specific kind stored on the asset and shown in lists.
-const ASSET_GROUPS = [
-  { title: "Property", items: [
-    { type: "home", label: "Home", sub: "Single-family you own & live in", icon: "home" },
-    { type: "home", label: "Condo", sub: "Condominium unit", icon: "home" },
-    { type: "home", label: "Townhouse", sub: "Attached home you own", icon: "home" },
-    { type: "home", label: "Rental property", sub: "You rent it to others", icon: "commercial-property" },
-    { type: "home", label: "Vacation / second home", sub: "A home you don't live in full-time", icon: "home" },
-    { type: "home", label: "Mobile / manufactured home", sub: "Manufactured housing", icon: "home" },
-    { type: "other", label: "Land / vacant lot", sub: "Undeveloped land you own", icon: "shield" },
-    { type: "commercial-space", label: "Commercial property", sub: "Office, retail or space you own", icon: "commercial-property" },
-  ] },
-  { title: "Vehicles", items: [
-    { type: "auto", label: "Car, truck or SUV", sub: "Personal vehicle", icon: "auto" },
-    { type: "auto", label: "Motorcycle", sub: "Motorcycle or scooter", icon: "auto" },
-    { type: "auto", label: "RV / motorhome", sub: "Recreational vehicle", icon: "auto" },
-    { type: "auto", label: "ATV / off-road", sub: "ATV, UTV or dirt bike", icon: "auto" },
-    { type: "watercraft", label: "Boat / watercraft", sub: "Boat, yacht or jet ski", icon: "boat" },
-    { type: "commercial-auto", label: "Commercial vehicle", sub: "Van or truck used for business", icon: "commercial-auto" },
-  ] },
-  { title: "Valuables & belongings", items: [
-    { type: "valuables", label: "Jewelry & watches", sub: "Rings, watches, fine jewelry", icon: "gem" },
-    { type: "valuables", label: "Fine art", sub: "Paintings, sculpture", icon: "gem" },
-    { type: "valuables", label: "Collectibles", sub: "Wine, coins, memorabilia", icon: "gem" },
-    { type: "valuables", label: "Firearms", sub: "Guns & related equipment", icon: "gem" },
-    { type: "valuables", label: "Electronics & equipment", sub: "High-value gear", icon: "gem" },
-    { type: "commercial-space", label: "Commercial equipment", sub: "Tools, machinery, inventory", icon: "briefcase" },
-  ] },
-  { title: "Business", folded: true, items: [
-    { type: "business", label: "Restaurant", sub: "Full-service or fast casual", icon: "briefcase" },
-    { type: "business", label: "Café / coffee shop", sub: "Coffee, bakery, quick-serve", icon: "briefcase" },
-    { type: "business", label: "Bar / nightclub", sub: "Tavern, brewery, lounge", icon: "briefcase" },
-    { type: "business", label: "Hotel / hospitality", sub: "Hotel, motel, B&B", icon: "briefcase" },
-    { type: "business", label: "Retail store", sub: "Shop, boutique, showroom", icon: "briefcase" },
-    { type: "business", label: "Grocery / convenience", sub: "Market, deli, convenience", icon: "briefcase" },
-    { type: "business", label: "E-commerce / online", sub: "Online store or marketplace", icon: "briefcase" },
-    { type: "business", label: "Salon / spa / barber", sub: "Beauty & personal care", icon: "briefcase" },
-    { type: "business", label: "Gym / fitness", sub: "Studio, gym, wellness", icon: "briefcase" },
-    { type: "business", label: "Auto service", sub: "Repair, body, detailing", icon: "briefcase" },
-    { type: "business", label: "Medical / dental practice", sub: "Clinic, dental, therapy", icon: "briefcase" },
-    { type: "business", label: "Professional services", sub: "Law, accounting, consulting", icon: "briefcase" },
-    { type: "business", label: "Real estate / property mgmt", sub: "Brokerage, landlord, PM", icon: "briefcase" },
-    { type: "business", label: "Construction / contractor", sub: "GC, remodeler, developer", icon: "briefcase" },
-    { type: "business", label: "Trades", sub: "Electrical, plumbing, HVAC", icon: "briefcase" },
-    { type: "business", label: "Manufacturing", sub: "Production or fabrication", icon: "briefcase" },
-    { type: "business", label: "Warehouse / distribution", sub: "Storage, wholesale, 3PL", icon: "briefcase" },
-    { type: "business", label: "Transportation / logistics", sub: "Trucking, delivery, rideshare", icon: "briefcase" },
-    { type: "business", label: "Farm / agriculture", sub: "Farm, ranch, vineyard", icon: "briefcase" },
-    { type: "business", label: "Childcare / education", sub: "Daycare, school, tutoring", icon: "briefcase" },
-    { type: "business", label: "Nonprofit / charity", sub: "Charitable or member org", icon: "briefcase" },
-    { type: "business", label: "Other business", sub: "Any other operating business", icon: "briefcase" },
-  ] },
-  { title: "Other", items: [
-    { type: "other", label: "Other asset", sub: "Anything else of value", icon: "shield" },
-  ] },
-];
 
 // Progress header with a working Back control (onBack is a callback).
 function kProgress(stepNum, totalSteps, onBack) {

@@ -54,7 +54,7 @@ export function readStates(typed) {
   return { states, unknown };
 }
 
-function money(typed) {
+export function money(typed) {
   const digits = String(typed || "").replace(/[$,\s]/g, "");
   if (!digits) return { value: null };
   return /^\d{1,12}(\.\d{1,2})?$/.test(digits) ? { value: Number(digits) } : { error: "Use numbers only, such as 850,000." };
