@@ -11789,7 +11789,9 @@ test('S160: a client lists what is in a home, with photos, against the contents 
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
   await expect(rows).toHaveCount(5);
 
-  // Several in a row: the box stays ticked, and the room is the last one used.
+  // Several in a row: the box stays ticked, the room is the last one used, and a search that
+  // would hide them is cleared.
+  await page.getByLabel('Find something').fill('sofa');
   await page.getByRole('button', { name: 'Add something' }).click();
   await dialog.getByLabel('Add another after this').check();
   for (const name of ['Rug', 'Lamp']) {
@@ -11824,6 +11826,17 @@ test('S160: a client lists what is in a home, with photos, against the contents 
   release();
   await expect(dialog).toHaveCount(0);
   expect(tables.inventory_files.filter((f) => f.item_id === 'i2')).toHaveLength(1);
+  // A save that fails after its page was left is still told.
+  let fail;
+  const stuck = new Promise((ok) => { fail = ok; });
+  await page.route(/\/rest\/v1\/inventory_items/, async (route) => { if (route.request().method() !== 'PATCH') return route.fallback(); await stuck; return route.abort(); });
+  await page.goto('./#/keep/inventory/a1');
+  await page.getByRole('button', { name: 'Edit Lamp' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await page.evaluate(() => { location.hash = '#/keep/assets'; });
+  await expect(page.locator('.k-atable')).toBeVisible();
+  fail();
+  await expect(page.getByText("wasn't all saved")).toBeVisible();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

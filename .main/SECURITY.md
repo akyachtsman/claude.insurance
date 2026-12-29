@@ -92,7 +92,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   checked when made, not when used, and would pass the caps. JPEG and PDF, 5 MB, 10 files a thing, 600 a client (40 in
   a demo brokerage, whose login is published). The app removes a home's files once the home is gone. Any it could not
   reach then, and those of a client deleted in the dashboard, stay in the bucket, open to nobody but that client:
-  empty that folder there.
+  empty that folder there. Until then they count toward that client's file cap.
 - **Leads** (`supabase/migrations/20261229015306_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
   marked `takes_leads`; a check refuses the mark on a `demo` brokerage, so the published login can never read one. It
   reads `sample` leads, which are invented (`example.com`, no phone; no visitor can make one). With no brokerage

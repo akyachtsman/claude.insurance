@@ -18,7 +18,7 @@ import {
 } from "../logic/inventory.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { readyToSend } from "./photo.js";
-import { BROKER_NAME, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, statTile } from "./shell.js";
+import { brokerName, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, statTile, tellIfLeft } from "./shell.js";
 
 // How long the addresses of files are used for. They last an hour.
 const LINKS_FOR = 45 * 60_000;
@@ -100,9 +100,10 @@ function listPage(asset, items, cover, current) {
   async function edit(item, opener) {
     const ids = items.map((i) => i.id);
     for (let opening = item, batch = false; ; opening = null, batch = true) {
-      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), ids, room: lastRoom, batch, opener });
+      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), ids, room: lastRoom, batch, opener, here: current });
       if (!current()) return;
       if (done.id) ids.push(done.id);
+      if (done.id && !opening) search.value = ""; // what was just added is never hidden by a search
       if (done.wrote) { lastRoom = done.room; await reload(); if (!current()) return; }
       if (!done.again) return;
     }
@@ -157,7 +158,7 @@ function listPage(asset, items, cover, current) {
       el("div", { class: "k-inv__top" }, [print, add]),
     ]),
     head, finder, count, body,
-    el("p", { class: "k-setnote" }, [icon("lock", { size: 14 }), el("span", { text: ` Only you can see this list. ${BROKER_NAME} and anyone you share your records with can't, until you send it to them.` })]),
+    el("p", { class: "k-setnote" }, [icon("lock", { size: 14 }), el("span", { text: ` Only you can see this list. ${brokerName(true)} and anyone you share your records with can't, until you send it to them.` })]),
     isDemoAddress(getUser().email) ? el("p", { class: "k-setnote", text: "This is the demo login, which anyone can open. Use made-up things and photos." }) : null,
   ]));
   sign();
@@ -172,7 +173,7 @@ function figures(items, cover) {
     statTile("Listed", things(t.count), t.unvalued ? `${t.unvalued} with no value yet` : "each has a value"),
     statTile("Cost to replace", wholeUsd(t.contents), "at today's prices"),
     statTile("Contents limit", limit, why),
-    statTile("Insured on its own", t.apartCount ? wholeUsd(t.apart) : "None", t.apartCount ? things(t.apartCount) : "listed by name on a policy"),
+    statTile("Insured on its own", t.apart ? wholeUsd(t.apart) : t.apartCount ? "No value yet" : "None", t.apartCount ? things(t.apartCount) : "listed by name on a policy"),
   ]);
 }
 
@@ -201,7 +202,7 @@ function notices(asset, items, cover) {
 
 // ── Adding and changing one thing ───────────────────────────────────────────
 // → { wrote, id, again, room }: whether anything was, or may have been, saved, its id, whether to open for another, and the room.
-async function itemDialog({ asset, item, rooms, ids, room, batch, opener }) {
+async function itemDialog({ asset, item, rooms, ids, room, batch, opener, here }) {
   const epoch = authEpoch(), was = item || { name: "", room: room || rooms[0] || ROOMS[0], kind: "furniture", quantity: 1, valueEach: null, year: null, notes: "", apart: false, files: [] };
   const text = (value, attrs) => el("input", { attrs: { type: "text", autocomplete: "off", value: value == null ? "" : String(value), ...attrs } });
   const name = text(was.name, { maxlength: String(LIMITS.name) });
@@ -254,7 +255,11 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener }) {
       // Nothing in the form changes while it is being sent, so what is saved is what is shown.
       const form = files.node.closest(".dialog-body");
       form.inert = true;
-      try { return await send(v.row, files.preparing()); } finally { form.inert = false; }
+      try {
+        const problem = await send(v.row, files.preparing());
+        if (problem) tellIfLeft(here, epoch, "Your last change to the home inventory wasn't all saved. Open it to check.");
+        return problem;
+      } finally { form.inert = false; }
     },
   });
   return { wrote, id, again: saved && !item && more.box.checked, room: savedRoom };
@@ -381,14 +386,16 @@ function printPage(asset, items) {
     if (!known()) return done();
     await Promise.all([...sheet.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
     done();
-    if (current()) window.print();
+    print.disabled = !chosen().length; // the rooms may have changed meanwhile
+    if (current() && chosen().length) window.print();
   });
   const csv = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Download spreadsheet" })]);
   csv.addEventListener("click", async () => {
     const done = window.House.busy(csv, "Getting it ready…");
     await load();
     done();
-    if (known() && current()) saveFile("home-inventory.csv", "text/csv", inventoryCsv(chosen()));
+    csv.disabled = !chosen().length;
+    if (known() && current() && chosen().length) saveFile("home-inventory.csv", "text/csv", inventoryCsv(chosen()));
   });
   // Which files are really there, and their addresses: asked again after a failure, and
   // before the hour an address lasts is up.
