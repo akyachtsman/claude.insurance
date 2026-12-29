@@ -33,6 +33,8 @@ if (limit) list = list.slice(0, limit);
 
 const file = join(out, "answers.jsonl");
 const done = new Set(existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); return `${r.id}#${r.rep}`; }) : []);
+const others = done.size ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).model).find((m) => m !== model) : null;
+if (others) { console.error(`${out} holds answers from ${others}; give this model a folder of its own`); process.exit(2); }
 const jobs = list.flatMap((c) => Array.from({ length: reps }, (_, rep) => ({ c, rep }))).filter(({ c, rep }) => !done.has(`${c.id}#${rep}`));
 console.log(`${jobs.length} to ask (${done.size} already saved) on ${model}${stub ? ", stubbed" : ""}`);
 

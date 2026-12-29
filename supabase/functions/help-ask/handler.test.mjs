@@ -750,6 +750,8 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   const home = (asset_id, number, more = {}) => ({ line: "Homeowners", name: "Homeowners", asset_id, number, ...more });
   assert.deepEqual(named([row("a1", "1"), row("a1", null, { policy: "a1 1", name: "Personal auto, later term from 2027-02-11" })]),
     ["Personal auto", "Personal auto, later term from 2027-02-11"], "a new insurer's term has no number yet, and is still the same policy");
+  assert.deepEqual(named([row("a1", "1"), row("a1", "1", { line: "Personal Auto", name: "Personal Auto, later term from 2027-02-11" })]),
+    ["Personal auto", "Personal auto, later term from 2027-02-11"], "a renewal typed with other capitals is the same policy");
   const swapped = (rows) => toldApart(rows, names).map((p) => [p.id, p.name.slice(12, 13)]).sort().join();
   assert.equal(swapped([home("h1", null, { id: "p1", policy: "p1" }), home("h1", null, { id: "p2", policy: "p2" })]), swapped([home("h1", null, { id: "p2", policy: "p2" }), home("h1", null, { id: "p1", policy: "p1" })]), "counted the same in any order");
   assert.deepEqual(toldApart([home("h1", null, { policy: "p1" }), home("h1", null, { policy: "p2" })], names).map((p) => p.name), ["Homeowners, 1 of 2 with this name", "Homeowners, 2 of 2 with this name"]);
@@ -815,6 +817,7 @@ test("a word in the question brings the app's own description of it, and nothing
   assert.deepEqual(wordsFor("what's my car deductible", names).map((w) => w.of), ["auto"]);
   const auto = [{ key: "fleet.symbols", name: "Which vehicles count", labels: ["any auto"], pays: "x" }, { key: "boat.pi", name: "Protection", labels: ["p and i"], pays: "y" }];
   assert.deepEqual(["When does my auto policy renew?", "Can I call at 5 p.m.?", "what is P and I"].map((q) => wordsFor(q, auto).length), [0, 0, 1]);
+  assert.deepEqual(["What is my liability limit?", "What items do I have?", "the total premium"].flatMap((q) => wordsFor(q, [{ key: "valuables.scheduled", name: "Scheduled", labels: ["limit", "items", "total"], pays: "x" }])), []);
   assert.equal(wordsFor("What are bodily injuries?", [{ key: "auto.bi", name: "Bodily injury liability", pays: "x" }]).length, 1);
   const both = ["home", "business"].map((t) => ({ key: `${t}.flood`, name: "Flood", pays: "Rising water." }));
   assert.deepEqual(wordsFor("what is flood cover for my business?", both).map((w) => w.of), ["business"]);

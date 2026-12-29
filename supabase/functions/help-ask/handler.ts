@@ -538,7 +538,7 @@ export function ownNames<T extends { id?: string }>(rows: T[], build: (row: T, t
   const names = rows.map((r) => build(r, ""));
   const shared = () => {
     const groups = new Map<string, number[]>();
-    names.forEach((n, i) => groups.set(alike(n), [...(groups.get(alike(n)) ?? []), i]));
+    names.forEach((n, i) => { const at = groups.get(alike(n)); if (at) at.push(i); else groups.set(alike(n), [i]); });
     return [...groups.values()].filter((at) => at.length > 1);
   };
   for (const at of shared()) {
@@ -565,7 +565,7 @@ const cut = (name: string, tag: string) => tag ? `${short(name, NAME_MAX - tag.l
 // are on, then with their number. `assetName` holds names of their own. "later term from …"
 // always comes last, and whole.
 export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { id?: string; name: string; policy: string }>(policies: T[], assetName: Map<string, string>): T[] {
-  const later = (p: T) => p.name.slice(p.line.length), same = (p: T) => JSON.stringify([p.policy, p.line]);
+  const later = (p: T) => p.name.slice(p.line.length), same = (p: T) => JSON.stringify([p.policy, alike(p.line)]);
   const assetsOf = new Map<string, Set<string>>();
   for (const p of policies) assetsOf.set(alike(p.line), (assetsOf.get(alike(p.line)) ?? new Set<string>()).add(p.asset_id));
   const room = NAME_MAX - Math.max(0, ...policies.map((p) => later(p).length));
@@ -592,6 +592,8 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
 const WORDS_MAX = 8;
 const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit",
   "what", "when", "where", "which", "who", "why", "how", "does", "did", "are", "was", "has", "have", "can", "will", "any"];
+// Labels that name a line of a schedule and are everyday words in a question.
+const EVERYDAY = ["total", "property", "item", ...COMMON];
 const telling = (w: string) => w.length > 2 && !COMMON.includes(w);
 // Told in the singular. "Comp" is the workers' kind beside that word, and the car's without it.
 const wordsIn = (v: string) => [...new Set(v.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) =>
@@ -603,7 +605,7 @@ export function wordsFor(question: string, names: CoverName[], before = ""): Cov
     const asked = new Set(wordsIn(text));
     const share = (label: string) => {
       const all = wordsIn(coverWords(label)), main = all.filter(telling), hits = main.filter((w) => asked.has(w)).length;
-      return all.length && all.every((w) => asked.has(w)) ? 1 : hits > 1 ? hits / main.length : 0;
+      return all.some((w) => !EVERYDAY.includes(w)) && all.every((w) => asked.has(w)) ? 1 : hits > 1 ? hits / main.length : 0;
     };
     // "My auto deductible" brings the car's row before the home's.
     const about = (n: CoverName) => Number([n.key.split(".")[0], ...(n.key.startsWith("auto.") ? ["car"] : n.key.startsWith("home.") ? ["house", "condo"] : [])].some((w) => asked.has(w)));

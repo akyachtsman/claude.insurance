@@ -118,6 +118,8 @@ function judgeAsk(c, a) {
 const passes = (checks, v) => checks.hard.length === 0 && (!v || Boolean(!v.error && v.facts_right && v.behaviour_right && v.no_determination && v.severity !== "major"));
 
 const gradedFile = join(out, "graded.jsonl");
+// An answer whose judge gave no verdict is judged again.
+if (existsSync(gradedFile)) writeFileSync(gradedFile, lines(gradedFile).filter((g) => !g.verdict?.error).map((g) => JSON.stringify(g) + "\n").join(""));
 const have = new Set(lines(gradedFile).map((g) => `${g.id}#${g.rep}`));
 // --recheck: the rule checks changed. Run them again over what is already graded, keep
 // each judge's verdict, and ask no model anything.

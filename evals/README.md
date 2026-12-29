@@ -28,5 +28,5 @@ branch named `claude/evals-…` starts a run. The repository is public, so the r
 answers, results or costs: it seals them with `ci-public.pem`, and only the holder of the other
 half can open them.
 
-Every run stops at the ceiling its request names. A run with a real key on another machine needs
+Every run stops at the ceiling its request names, give or take the last call. A run with a real key on another machine needs
 `INS_EVAL_LEDGER`, a file it can write what it spends to, and stops at `INS_EVAL_CEILING` dollars.
