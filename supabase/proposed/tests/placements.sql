@@ -95,6 +95,7 @@ do $$ begin perform 1 from public.placements; raise notice 'FAIL the server read
 reset role;
 
 -- What was sent stays.
+select pg_temp.check_as('c', 'nobody marks a placement unsent', $$update public.placements set sent_at = null$$, '42501');
 select pg_temp.check_as('c', 'the day it was sent cannot be cleared', pg_temp.una($$stage = 'ready', sent_on = null$$), '23514');
 select pg_temp.check_as('c', 'nor the line deleted', $$delete from public.placement_lines where underwriter_name = 'Una Reed'$$, '0');
 select pg_temp.check_as('c', 'nor its placement', $$delete from public.placements where cover = 'Homeowners'$$, '0');
@@ -105,8 +106,45 @@ select pg_temp.check_as('a', 'and the client can delete the asset', $$delete fro
 select pg_temp.is('and the record still names both', $$select asset_name || ' ' || underwriter_name || ' ' || reason from public.placements p join public.placement_lines l on l.placement_id = p.id$$, 'Lake house Una Reed Roof age');
 select pg_temp.check_as('c', 'which the broker still reads', 'select * from public.placement_lines', '1');
 update public.profiles set brokerage_id = '20000000-0000-0000-0000-000000000002' where full_name = 'A';
+select pg_temp.is('one cover is still being placed when the client leaves', $$select count(*)::text from public.placements where closed_at is null$$, '1');
 select pg_temp.check_as(w, 'a client who left is not read by ' || w, 'select * from public.placements', '0') from unnest(array['c', 'e']) w;
 delete from auth.users where email = 'a@example.com';
 select pg_temp.is('and an account that is removed takes its records', 'select count(*)::text from public.placement_lines', '0');
 select pg_temp.is('row security is on', $$select string_agg(relrowsecurity::text, ' ') from pg_class where relname in ('placements', 'placement_lines')$$, 'true true');
 rollback;
+
+-- The client moved while a search was open: the new brokerage can start its own.
+begin;
+select pg_temp.check_as('c', 'a search is open', pg_temp.start('1'), '1');
+update public.profiles set brokerage_id = '20000000-0000-0000-0000-000000000002' where full_name = 'A';
+select pg_temp.check_as('e', 'the new brokerage starts the same cover', pg_temp.start('1'), '1');
+select pg_temp.check_as('e', 'once', pg_temp.start('1'), '23505');
+rollback;
+
+-- Two brokers at once: one marks a line sent while the other deletes the placement.
+-- Needs two sessions, so these rows are committed; the copy is thrown away after.
+create extension if not exists dblink;
+insert into public.placements (id, brokerage_id, asset_id, cover) values ('90000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', 'Race');
+insert into public.placement_lines (brokerage_id, placement_id, underwriter_id) values ('20000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000001', '80000000-0000-0000-0000-000000000001');
+create function pg_temp.race() returns text language plpgsql as $$
+declare got text; w text; conn text := format('host=%s port=%s dbname=%s user=%s', host(inet_server_addr()), inet_server_port(), current_database(), current_user);
+begin
+  foreach w in array array['sender', 'deleter'] loop
+    perform dblink_connect(w, conn);
+    perform dblink_exec(w, 'begin');
+    perform * from dblink(w, $q$select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000c","aal":"aal1"}', true)$q$) r (x text);
+    perform dblink_exec(w, 'set local role authenticated');
+  end loop;
+  perform dblink_exec('sender', $q$update public.placement_lines set stage = 'sent', sent_on = '2026-12-01' where placement_id = '90000000-0000-0000-0000-000000000001'$q$);
+  perform dblink_send_query('deleter', $q$delete from public.placements where cover = 'Race'$q$);
+  perform pg_sleep(0.5);
+  got := case dblink_is_busy('deleter') when 1 then 'waited, ' else 'did not wait, ' end;
+  perform dblink_exec('sender', 'commit');
+  select got || r.x into got from dblink_get_result('deleter') r (x text);
+  perform * from dblink_get_result('deleter') r (x text);
+  perform dblink_exec('deleter', 'commit');
+  perform dblink_disconnect('sender'); perform dblink_disconnect('deleter');
+  return got;
+end $$;
+select pg_temp.is('a delete waits for the send, then deletes nothing', 'select pg_temp.race()', 'waited, DELETE 0');
+select pg_temp.is('so the sent line is still there', $$select count(*)::text from public.placement_lines where sent_on is not null$$, '1');

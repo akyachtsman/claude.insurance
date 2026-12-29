@@ -45,14 +45,17 @@ create table public.placements (
   note text not null default '' check (char_length(note) <= 1000),
   created_at timestamptz not null default now(),
   closed_at timestamptz,
+  -- When its first line was sent, set by a trigger on the lines: from then on it stays.
+  sent_at timestamptz,
   updated_at timestamptz not null default now(),
   unique (id, brokerage_id)
 );
 create index placements_brokerage_idx on public.placements (brokerage_id);
 create index placements_owner_idx on public.placements (owner);
 create index placements_request_idx on public.placements (request_id);
--- One open search for the same cover on the same asset.
-create unique index placements_open_idx on public.placements (asset_id, lower(btrim(cover))) where closed_at is null;
+-- One open search for the same cover on the same asset, for each brokerage: what a
+-- former one left open is out of the new one's sight, so it must not block it.
+create unique index placements_open_idx on public.placements (asset_id, brokerage_id, lower(btrim(cover))) where closed_at is null;
 
 create table public.placement_lines (
   id uuid primary key default gen_random_uuid(),
@@ -126,6 +129,21 @@ create trigger placements_stamp before insert or update on public.placements
 create trigger placement_lines_stamp before insert or update on public.placement_lines
   for each row execute function private.stamp_placement();
 
+-- Records on the placement itself that something was sent. The delete policy reads it
+-- there, so a delete that waited for this change sees it; a policy that looked the
+-- lines up would still see them as they were. SECURITY DEFINER because no grant
+-- lets a page write sent_at.
+create function private.mark_placement_sent() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  update public.placements set sent_at = clock_timestamp() where id = new.placement_id and sent_at is null;
+  return null;
+end $$;
+revoke all on function private.mark_placement_sent() from public, anon, authenticated;
+create trigger placement_lines_mark_sent after insert or update of sent_on on public.placement_lines
+  for each row when (new.sent_on is not null) execute function private.mark_placement_sent();
+
 -- ── Who may do what ──────────────────────────────────────────────────────────
 revoke all on public.placements, public.placement_lines from public, anon, authenticated, service_role;
 grant select, delete on public.placements, public.placement_lines to authenticated;
@@ -133,15 +151,6 @@ grant insert (asset_id, request_id, cover, note), update (cover, note, closed_at
 grant insert (placement_id, underwriter_id),
       update (stage, sent_on, answered_on, premium, premium_period, limits, deductible, leaves_out, valid_until, reason, note)
   on public.placement_lines to authenticated;
-
--- Whether anything was sent. SECURITY DEFINER because a policy on placements that
--- reads placement_lines, whose policies read placements, never ends. It is asked
--- only about rows the caller may already see.
-create function private.placement_sent(placement uuid) returns boolean
-language sql stable security definer set search_path = ''
-as $$ select exists (select 1 from public.placement_lines l where l.placement_id = placement and l.sent_on is not null) $$;
-revoke all on function private.placement_sent(uuid) from public, anon;
-grant execute on function private.placement_sent(uuid) to authenticated;
 
 alter table public.placements enable row level security;
 alter table public.placement_lines enable row level security;
@@ -157,7 +166,7 @@ create policy "placements update broker" on public.placements for update to auth
 -- Started by mistake: only while nothing has been sent.
 create policy "placements delete broker" on public.placements for delete to authenticated
   using (brokerage_id = (select private.desk_brokerage()) and private.broker_for(owner)
-    and not private.placement_sent(id));
+    and sent_at is null);
 
 -- A line is reached by whoever sees its placement, whose own policies decide that.
 create policy "placement lines select broker" on public.placement_lines for select to authenticated
@@ -187,5 +196,5 @@ commit;
 -- ── Inverse ──────────────────────────────────────────────────────────────────
 --   drop table public.placement_lines, public.placements;   -- loses every placement
 --   drop function private.stamp_placement();
---   drop function private.placement_sent(uuid);
+--   drop function private.mark_placement_sent();
 --   alter table public.desk_underwriters drop constraint desk_underwriters_id_brokerage_key;
