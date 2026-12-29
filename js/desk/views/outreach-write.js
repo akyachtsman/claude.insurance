@@ -1,7 +1,7 @@
 // desk/views/outreach-write.js — one message to many clients: pick the message,
 // write the shared parts, pick who gets it, send. Each client gets their own copy
 // in their account, with their name and the items about what they hold.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
@@ -31,7 +31,7 @@ export async function renderWrite(params, alive) {
   const [issue] = issuesFor(briefings, []);
   const st = { message: choices.find((m) => m.id === params.get("message")) || choices[0], type: "", picked: new Set(), busy: false };
 
-  const subject = el("input", { class: "input", attrs: { id: "w-subject", type: "text", maxlength: "200" } });
+  const subject = el("input", { class: "input", attrs: { id: "w-subject", type: "text", maxlength: String(SUBJECT_MAX) } });
   const body = el("textarea", { class: "input d-body", attrs: { id: "w-body", rows: "14", maxlength: "3500" } });
   const blanks = el("p", { class: "d-blanks" });
   const unchecked = el("div", { class: "banner d-banner", attrs: { role: "note" }, text: "No broker has checked this update yet. Read it against its sources before you send it." });
@@ -128,8 +128,8 @@ export async function renderWrite(params, alive) {
     el("div", { class: "grid d-two" }, [
       section("Message", [
         unchecked,
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "w-subject" }, text: "Subject" }), subject]),
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "w-body" }, text: "Message" }), body]),
+        labelled("Subject", subject),
+        labelled("Message", body),
         blanks,
       ], { sub: "Leave {first_name} and {items} as they are: each client gets their own." }),
       el("div", { class: "d-stack" }, [

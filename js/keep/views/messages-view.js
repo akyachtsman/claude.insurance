@@ -4,9 +4,8 @@
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUnread, loadMessages, loadOutreachPrefs, markMessagesRead, saveOutreachPref } from "../../supabase.js";
+import { longDay } from "../logic/format.js";
 import { BROKER_NAME, detailGroup, ilink, originBackRow, page, renderGuard } from "./shell.js";
-
-const dayOf = (at) => new Date(at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
 function replyHref(m) {
   const q = new URLSearchParams({ message: `About your message "${m.subject}":\n\n` });
@@ -18,7 +17,7 @@ function messageCard(m) {
   return el("article", { class: "k-upd", attrs: { "data-message": m.id } }, [
     el("p", { class: "k-upd__for" }, [
       m.readAt ? null : el("span", { class: "pill pill-info", text: "New" }),
-      el("span", { text: `${m.readAt ? "" : " "}${dayOf(m.at)}` }),
+      el("span", { text: `${m.readAt ? "" : " "}${longDay(m.at)}` }),
       m.assetId && m.assetName ? el("span", {}, [el("span", { text: " · " }), ilink(`#/keep/asset/${encodeURIComponent(m.assetId)}`, m.assetName)]) : null,
     ]),
     el("h2", { class: "k-msg__t", text: m.subject }),

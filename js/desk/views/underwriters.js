@@ -3,12 +3,12 @@
 // (logic/territory.js); a finder opened from an asset uses the asset's own state.
 // All three read one directory: the brokerage's own list, or
 // while that is empty the invented sample in content/markets.json.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { getMarkets } from "../../content.js";
 import { findAsset, loadDirectory, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import {
-  NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, companyKind, directoryRows, filterDirectory, findMarkets,
+  NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, companyKind, directoryRows, filterDirectory, findMarkets, stateName,
   findUnderwriter, marketName, networkInfo, traitsFor, valueRange,
 } from "../logic/markets.js";
 import { linkParts } from "../logic/directory.js";
@@ -164,7 +164,7 @@ export async function renderFinder(params, alive) {
   const startedFrom = JSON.stringify(start);
   const st = viewState(found ? `finder:${fromAsset}` : "finder", { ...start, startedFrom });
   if (st.startedFrom !== startedFrom) Object.assign(st, start, { startedFrom });
-  const reasons = (list, cls) => el("ul", { class: `d-why ${cls}` }, list.map((t) => el("li", { text: t })));
+  const reasons = (list) => el("ul", { class: "d-why" }, list.map((t) => el("li", { text: t })));
   // The form and its results, for one state's panel or, with no code, for an
   // asset, whose own state can still be corrected here.
   const finder = (code) => {
@@ -182,7 +182,7 @@ export async function renderFinder(params, alive) {
       const local = { ...directory, companies: directory.companies.filter((c) => (c.states || []).includes(st.state)).map((c) => approvalIn(c, st.state)) };
       const { matches, ruledOut } = findMarkets(local, st);
       const unsure = matches.length ? matches[0].unchecked : [];
-      const place = (US_STATES.find(([k]) => k === st.state) || ["", st.state])[1];
+      const place = stateName(st.state) || st.state;
       results.replaceChildren(
         el("h2", { text: matches.length ? `${matches.length} underwriter${matches.length === 1 ? "" : "s"} to try in ${place}, best first` : `Nobody on the list fits in ${place}` }),
         unsure.length ? el("p", { class: "inline-msg", text: `Not checked yet: ${unsure.join(" and ")}. Fill in the form to narrow the list.` }) : el("span", {}),
@@ -194,13 +194,13 @@ export async function renderFinder(params, alive) {
               el("a", { class: "row-open", attrs: { href: `#/desk/underwriter/${m.underwriter.id}` }, text: m.underwriter.name }), networkPill(m.company),
             ]),
             el("p", { class: "card-sub", text: `${m.company.name}.${m.underwriter.days == null ? "" : ` Usually answers in ${daysText(m.underwriter.days)}.`}` }),
-            reasons([...m.goods, ...(m.company.partner ? [`Goes through ${m.company.partner}`] : [])], "is-good"),
+            reasons([...m.goods, ...(m.company.partner ? [`Goes through ${m.company.partner}`] : [])]),
           ])))
           : el("p", { text: ruledOut.length ? "Change an answer, or look at why each one is ruled out below." : "No underwriter on the list writes this kind of asset there." }),
         ruledOut.length ? el("details", { class: "d-ruled" }, [
           el("summary", { text: `Ruled out (${ruledOut.length})` }),
           el("ul", { class: "d-list" }, ruledOut.map((m) => el("li", {}, [
-            el("div", {}, [el("b", { text: `${m.underwriter.name}, ${m.company.name}` }), reasons(m.outs, "is-out")]),
+            el("div", {}, [el("b", { text: `${m.underwriter.name}, ${m.company.name}` }), reasons(m.outs)]),
           ]))),
         ]) : el("span", {}),
       );
@@ -232,7 +232,7 @@ export async function renderFinder(params, alive) {
       el("form", { class: "card d-form", on: { submit: (e) => e.preventDefault() } }, [
         selectField("Asset", RISK_TYPES.map((t) => [t, typeName(t)]), st.type, (v) => { st.type = v; drawTraits(); draw(); }),
         code ? null : selectField("State", [["", "Choose a state"], ...US_STATES], st.state, (v) => { st.state = v; draw(); }),
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-value" }, text: "Insured value (US dollars)" }), value]),
+        labelled("Insured value (US dollars)", value),
         traitBox,
       ]),
       results,

@@ -2,7 +2,7 @@
 // that Claude has read (supabase/functions/policy-read), and the policy's dates and
 // premium, which a broker can correct with or without a PDF.
 import { isoDay } from "../../keep/logic/days.js";
-import { policyKind } from "../../keep/logic/policies.js";
+import { renews } from "../../keep/logic/policies.js";
 import { typedValue } from "./cover-entry.js";
 
 // The function enforces the same limit.
@@ -100,7 +100,7 @@ export function factsToSave(typed, policy) {
 // A policy holds one term, so saving next year's early takes this year's away: every page
 // then says the cover has not started. → the new start date when that would happen, or ""
 export function startsEarly(typed, policy, today = isoDay(new Date())) {
-  return ["ok", "warn"].includes(policyKind(policy)) && isDay(typed.effective) && typed.effective > today ? typed.effective : "";
+  return renews(policy) && isDay(typed.effective) && typed.effective > today ? typed.effective : "";
 }
 
 // ── Is it the right document? ───────────────────────────────────────────────
