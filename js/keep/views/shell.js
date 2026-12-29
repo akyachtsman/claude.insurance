@@ -646,6 +646,7 @@ const KEEP_LABELS = {
   "#/keep/review": "coverage review",
   "#/keep/updates": "updates",
   "#/keep/messages": "messages",
+  "#/keep/quotes": "quotes",
   "#/keep/shared": "shared with you",
   "#/keep/account": "account",
   "#/keep/security": "security",
@@ -687,6 +688,7 @@ const BACK_ELIGIBLE = {
   review: true,
   updates: true,
   messages: true,
+  quotes: true,
   shared: true,
 };
 

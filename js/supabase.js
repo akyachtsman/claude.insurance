@@ -17,6 +17,7 @@ import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
+import { quoteSets } from "./keep/logic/quotes.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
 import { placementsFrom } from "./desk/logic/placements.js";
@@ -713,14 +714,17 @@ export async function removeUnderwriter({ underwriter, company, last }) {
 export async function loadPlacements() {
   const none = { ok: true, shared: false, placements: [] };
   if (getUser()?.role !== "broker") return none;
-  const [p, l] = await Promise.all([
+  const [p, l, c] = await Promise.all([
     allRows(() => supabase.from("placements").select("*").order("created_at", { ascending: false }).order("id")),
     allRows(() => supabase.from("placement_lines").select("*").order("created_at").order("id")),
+    allRows(() => supabase.from("quote_choices").select("*").order("id")),
   ]);
-  const error = p.error || l.error;
+  // Until its migration is applied no client can choose, so there is nothing to show.
+  const canShow = !notShared(c.error);
+  const error = p.error || l.error || (canShow ? c.error : null);
   if (notShared(error)) return none;
   if (error) { console.warn("loadPlacements failed —", error.message); return { ok: false, shared: true, placements: [] }; }
-  return { ok: true, shared: true, placements: placementsFrom(p.data, l.data) };
+  return { ok: true, shared: true, canShow, placements: placementsFrom(p.data, l.data, c.data || []) };
 }
 // → { ok, row } ; `taken` is the same cover already open on this asset, or the same
 // underwriter already on this placement ; `stale` a change made since by someone else.
@@ -743,12 +747,30 @@ export async function endWaitingLines(lines) {
   if (error) console.warn("endWaitingLines failed —", error.message);
   return { ok: !error && (data || []).length === lines.length };
 }
+// The client reads a quote from here on. One changed by someone else meanwhile is left alone.
+export async function showQuotes(lines) {
+  const { data, error } = await supabase.from("placement_lines").update({ stage: "offered" })
+    .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
+  if (error) console.warn("showQuotes failed —", error.message);
+  return { ok: !error, shown: (data || []).length };
+}
 // Only what was never sent can go; the database refuses the rest.
 export async function removePlaced(table, id) {
   const { data, error } = await supabase.from(table).delete().eq("id", id).select("id");
   if (error) console.warn("removePlaced failed —", error.message);
   return { ok: !error && (data || []).length > 0 };
 }
+
+// ── Quotes the broker shows the client (js/keep/views/quotes-view.js) ────────
+// Not shared with a viewer. A database without the view has none to show.
+export async function loadQuotes() {
+  if (viewing() || getUser()?.role !== "client") return { ok: true, sets: [] };
+  const { data, error } = await allRows(() => supabase.from("client_quotes").select("*").order("placement_id").order("id"));
+  if (error && !notShared(error)) { console.warn("loadQuotes failed —", error.message); return { ok: false, sets: [] }; }
+  return { ok: true, sets: quoteSets(data || []) };
+}
+// `stale`: it is not as the client saw it, and nothing was chosen.
+export const chooseQuote = (quote) => saveSeen("choose_quote", { p_line: quote.id, p_seen: quote.seen });
 
 // True when the entities, assets or policies could not be read, so a view that
 // judges cover can say so instead of reporting everything as missing.

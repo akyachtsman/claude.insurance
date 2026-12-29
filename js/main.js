@@ -22,6 +22,7 @@ import { renderKeepSummary } from "./keep/views/schedule.js";
 import { renderKeepShop } from "./keep/views/shop-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { renderKeepMessages } from "./keep/views/messages-view.js";
+import { renderKeepQuotes } from "./keep/views/quotes-view.js";
 import { renderKeepShared, renderKeepLocked, renderKeepNothingShared } from "./keep/views/sharing.js";
 import { isOwnPage, viewerMayOpen } from "./keep/logic/sharing.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
@@ -225,6 +226,8 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepUpdates();
     case "messages":
       return renderKeepMessages();
+    case "quotes":
+      return renderKeepQuotes(id);
     case "shared":
       return renderKeepShared();
     default:

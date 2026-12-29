@@ -12,7 +12,7 @@ import { inForceNote, renewalCounts } from "../logic/policies.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
-import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadEnhancementRequests, viewing } from "../../supabase.js";
+import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadEnhancementRequests, loadQuotes, viewing } from "../../supabase.js";
 import { assetFilters } from "../logic/filters.js";
 import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
@@ -21,6 +21,7 @@ import { canAskWhatIf } from "./what-if-view.js";
 import { placeLine } from "./place.js";
 import { assetStorms } from "./storm-view.js";
 import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
+import { quoteLinks } from "./quotes-view.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
 function assetBrowser(columns, rows, params) {
@@ -128,7 +129,7 @@ export async function renderKeepAsset(id) {
   if (!found) return renderKeepAssets(new URLSearchParams()); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
   const current = renderGuard();
-  const [settings, requests, list] = await Promise.all([fetchRules(), loadEnhancementRequests(), loadCoverageList(asset)]);
+  const [settings, requests, list, { sets }] = await Promise.all([fetchRules(), loadEnhancementRequests(), loadCoverageList(asset), loadQuotes()]);
   if (!current()) return;
   const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
   // What is wrong is the Coverage review's answer for this asset, so the two pages
@@ -193,6 +194,7 @@ export async function renderKeepAsset(id) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
   }
 
+  sections.push(quoteLinks(sets.filter((s) => s.assetId === asset.id)));
   sections.push(el("div", { class: "k-two" }, [
     el("div", {}, [
       policiesSection(asset),

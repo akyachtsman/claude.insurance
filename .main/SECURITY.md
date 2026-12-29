@@ -51,7 +51,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   change the demo brokerage's list, so no real person goes in it.
   `placements` and `placement_lines` (`20261229014631_placements.sql`): only the brokers of
   the brokerage read or write them, with the second step where it is set up; no client or underwriter reads
-  them. The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
+  them. A client reads the quotes shown to them through `client_quotes`, which leaves out the underwriter, the note, the
+  reason and every line not shown; their one write is `choose_quote`, kept in `quote_choices`, which nobody can change.
+  The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
   A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
   `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
   `change_policy`: what a policy says about itself, never its loan number or documents. `rename_client`: the client's

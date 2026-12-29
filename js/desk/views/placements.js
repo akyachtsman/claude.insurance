@@ -6,7 +6,7 @@ import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import {
   addPlacementLine, authEpoch, closePlacement, endWaitingLines, findAsset, loadClients, loadDirectory, loadPlacements, refreshData,
-  removePlaced, savePlacementLine, startPlacement,
+  removePlaced, savePlacementLine, sendMessage, showQuotes, startPlacement,
 } from "../../supabase.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { answersOf } from "../../keep/logic/underwriting.js";
@@ -171,8 +171,8 @@ async function updateLine({ line, placement, opener }) {
     answeredOn: input({ type: "date", max: today() }, answerDay(line, line.stage, today())),
     premium: input({ type: "text", inputmode: "decimal", placeholder: "4,200" }, line.premium == null ? "" : line.premium.toLocaleString("en-US")),
     period: el("select", {}, [["yr", "A year"], ["mo", "A month"]].map(([v, t]) => el("option", { attrs: { value: v }, text: t }))),
-    limits: input({ rows: "2", maxlength: String(LIMITS.limits) }, line.limits),
-    deductible: input({ type: "text", maxlength: String(LIMITS.deductible) }, line.deductible),
+    limits: input({ rows: "2", placeholder: "Dwelling: $1,850,000\nLiability: $500,000", maxlength: String(LIMITS.limits) }, line.limits),
+    deductible: input({ type: "text", placeholder: "2% hurricane, $5,000 all other", maxlength: String(LIMITS.deductible) }, line.deductible),
     leavesOut: input({ rows: "2", maxlength: String(LIMITS.leavesOut) }, line.leavesOut),
     validUntil: input({ type: "date" }, line.validUntil),
     reason: input({ rows: "2", maxlength: String(LIMITS.reason) }, line.reason),
@@ -228,6 +228,45 @@ async function updateLine({ line, placement, opener }) {
   return saved || stale;
 }
 
+// Shows the client every quote ticked, side by side in their account. With a request
+// behind the placement they are also told there, which emails them as any reply does.
+async function showToClient({ p, quoted, opener }) {
+  const login = authEpoch();
+  const boxes = quoted.map((l) => { const b = el("input", { class: "checkbox", attrs: { type: "checkbox" } }); b.checked = true; return b; });
+  const tell = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
+  tell.checked = Boolean(p.requestId);
+  const tick = (box, text) => el("label", { class: "d-check" }, [box, el("span", { text })]);
+  let after = "";
+  const saved = await formDialog({
+    title: "Show quotes to the client", submit: "Show", opener,
+    intro: "They see the company, premium, limits, deductible, what it leaves out and the date it is good until. They never see the underwriter, your notes or who declined.",
+    body: [...quoted.map((l, i) => tick(boxes[i], `${l.company}, ${premiumText(l)}`)), p.requestId ? tick(tell, "Tell them in their request, which also emails them") : null],
+    save: async () => {
+      const picked = quoted.filter((l, i) => boxes[i].checked);
+      if (!picked.length) return "Choose at least one quote.";
+      if (authEpoch() !== login) return OFFLINE;
+      const res = await showQuotes(picked);
+      if (!res.ok) return OFFLINE;
+      if (!res.shown) { after = STALE; return ""; }
+      after = `The client can now compare ${res.shown === 1 ? "this quote" : `these ${res.shown} quotes`}.`;
+      if (res.shown < picked.length) after += " The rest have changed since you opened this, so they were not shown.";
+      if (tell.checked && !(await sendMessage(p.requestId, { body: `Your ${p.cover} ${res.shown === 1 ? "quote" : "quotes"} for ${p.assetName} can be compared in your account, on this request's page.`, epoch: login })).ok) {
+        after += " The message about it was not sent.";
+      }
+      return "";
+    },
+  });
+  if (saved) window.House.toast(after);
+  return saved;
+}
+
+// Under the line the client asked for.
+function chosenNote(p, l) {
+  if (!p.choice || p.choice.lineId !== l.id) return null;
+  const day = dateOf(p.choice.at);
+  return el("div", { class: "card-sub d-chose", text: p.choice.changed ? `Client chose it ${day} at ${premiumText(p.choice)}. The terms have changed since, so they are asked to choose again.` : `Client chose it ${day}` });
+}
+
 function linesTable(p, redraw) {
   const act = (l) => {
     const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `Update ${l.name}`, "data-line": l.id }, text: "Update" });
@@ -246,7 +285,7 @@ function linesTable(p, redraw) {
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
     { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note, "d-typed")]) },
-    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt))]) },
+    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt)), chosenNote(p, l)]) },
     { label: "", cell: act },
     { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `${isExpired(l, today()) ? "Expired" : "Until"} ${dayOf(l.validUntil)}` : "")]) },
     { label: "Limits", cell: (l) => typed(l.limits) },
@@ -334,12 +373,16 @@ export async function renderPlacement(id, alive) {
     });
   }
 
+  const quoted = res.canShow && !p.closedAt ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
+  const showBtn = quoted.length ? el("button", { class: "btn btn-primary", attrs: { type: "button", id: "d-show" }, text: "Show quotes to client" }) : null;
+  if (showBtn) showBtn.addEventListener("click", async () => { if (await showToClient({ p, quoted, opener: showBtn })) redraw("#d-show"); });
+
   deskPage({
     ...frame, title: p.cover, sub: [p.assetName, client && client.name, `opened ${dateOf(p.openedAt)}`].filter(Boolean).join(" · "),
     actions: [asset ? el("a", { class: "btn", attrs: { href: `#/desk/asset/${asset.id}` }, text: "Open the asset" }) : null,
       asset && !p.closedAt ? el("a", { class: "btn", attrs: { href: `#/desk/finder?asset=${asset.id}&placement=${p.id}` }, text: "Market finder" }) : null, removeBtn, closeBtn].filter(Boolean),
   }, [
-    el("p", { class: "d-stageline" }, [stageCell(p), el("span", { class: "card-sub", text: tallyText(p.lines) })]),
+    el("p", { class: "d-stageline" }, [stageCell(p), el("span", { class: "card-sub", text: tallyText(p.lines) }), showBtn]),
     p.lines.length ? linesTable(p, redraw) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
     p.closedAt ? null : addForm({ p, asset, directory, redraw }),
   ]);

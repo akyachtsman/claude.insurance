@@ -8,7 +8,7 @@ import { icon } from "../../icons.js";
 import { go } from "../../main.js";
 import {
   addEnhancementRequest, authEpoch, fileLink, getEntities, getUser,
-  loadEnhancementRequests, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests, viewing,
+  loadEnhancementRequests, loadQuotes, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
   CONTEXT_MAX, FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
@@ -16,6 +16,7 @@ import {
 import { policyRows } from "../logic/policies.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { backLink, formError, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
+import { quoteLinks } from "./quotes-view.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -45,7 +46,7 @@ export function newestOnly(read, draw) {
 
 export async function renderKeepConversation(id) {
   const current = renderGuard();
-  const [requests, first] = await Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]);
+  const [requests, first, { sets }] = await Promise.all([loadEnhancementRequests(), loadRequestMessages(id), loadQuotes()]);
   if (!current()) return;
   let request = requests.find((r) => r.id === id);
   if (!request) {
@@ -62,7 +63,7 @@ export async function renderKeepConversation(id) {
   });
   head.append(summary(request));
   const thread = messageThread(request, first, refresh);
-  mount(page("requests", [backLink("#/keep/requests", "my requests"), head, ...thread.nodes], { read: true }));
+  mount(page("requests", [backLink("#/keep/requests", "my requests"), head, quoteLinks(sets.filter((s) => s.requestId === id)), ...thread.nodes], { read: true }));
   keepLive(refresh);
 }
 
