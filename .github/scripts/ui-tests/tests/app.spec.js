@@ -6212,11 +6212,12 @@ test('S97: a public visitor never downloads the portal, and a login link brings 
   let down = true;
   await page.route(/js\/portal\.js/, (route) => (down ? route.abort() : route.fallback()));
   // An ID card saved on this device can still be opened from that page.
+  // Without its file, which WebKit won't store in a test's private window.
   const store = (fill) => page.evaluate(async (on) => {
     const { setOwner, putCards, clearCards } = await import(new URL('js/keep/card-store.js', location.href).href);
     if (!on) return clearCards();
     await setOwner('someone');
-    return putCards('someone', [{ id: 'd1', label: 'ID card', data: new Blob(['x']) }]);
+    return putCards('someone', [{ id: 'd1', label: 'ID card' }]);
   }, fill);
   await store(true);
   await page.evaluate(() => { location.hash = '#/keep/login'; });
