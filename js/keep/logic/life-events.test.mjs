@@ -161,6 +161,8 @@ test("what has happened cannot be on a day still to come, but renting can start 
 });
 
 test("an age that cannot be is answered with one that can", () => {
+  assert.deepEqual(tell("driver", { who: "sam", license: "Driver's license", age: "0" }), { age: "Enter 1 or more." });
+  assert.deepEqual(tell("renovation", { asset: "h1", status: "Finished", jobs: ["space"], area: "0" }), { area: "Enter 1 or more." });
   assert.deepEqual(tell("driver", { who: "sam", license: "Driver's license", age: "150" }), { age: "Enter a number, such as 16." });
 });
 

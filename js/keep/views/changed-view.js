@@ -2,7 +2,6 @@
 // event): what happened, a few questions, and one button that updates the records and
 // sends the request. What each event asks and changes is logic/life-events.js.
 import { el, labelled, mount } from "../../dom.js";
-import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, getEntities, getRelationships, getUser, invalidate, loadRequests, notifyEnhancement, ownersKnown, recordsFailed, refreshData, saveAssetAttrs, updateAsset } from "../../supabase.js";
 import { ASSET_GROUPS } from "../logic/asset-kinds.js";
@@ -182,6 +181,7 @@ function renderEvent(event, params, about, again = null) {
   // The records the last press planned its saves from, until they are read again: what came
   // on file since is what that press added.
   let tried = again ? again.tried : null;
+  // Whether a save was ever sent: one that got no answer may have landed all the same.
   let saves = Boolean(again && again.saves);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();

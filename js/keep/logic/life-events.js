@@ -5,8 +5,9 @@
 // A question: { key, label, kind, options, start, blank, required, when }. `kind` is one of
 // underwriting.js's (state, choice, number, year) or text, note, money, share, date, many.
 // `required` is what to say when it is blank; `when(values)` hides one that does not apply,
-// and a hidden answer is never read. `past` refuses a day or year still to come. `start` is the answer it opens with, and
-// `quiet(value)` leaves one that only says what is on file out of the request.
+// and a hidden answer is never read. `past` refuses a day or year still to come. `start` is the answer it opens with,
+// `least` the smallest number that can be, and `quiet(value)` leaves one that only says what
+// is on file out of the request.
 //
 // What is on file already is never added again: an update that was cut off is finished by
 // telling it once more, and `planFor` leaves out what the first time saved.
@@ -133,7 +134,7 @@ const renovation = {
     { key: "jobs", label: "What was or will be done", kind: "many", options: JOBS, required: "Tick at least one." },
     { key: "cost", label: "What the work costs (US dollars)", kind: "money" },
     { key: "value", label: "What the property is worth now (US dollars)", kind: "money", when: finished },
-    { ...asked("home", "area"), label: "Floor area now (square feet)", when: (v) => finished(v) && v.jobs.includes("space") },
+    { ...asked("home", "area"), label: "Floor area now (square feet)", least: 1, when: (v) => finished(v) && v.jobs.includes("space") },
     { ...asked("home", "roof"), label: "Year the new roof went on", past: true, start: ctx.today.slice(0, 4), when: (v) => finished(v) && v.jobs.includes("roof") },
     { key: "empty", label: "Is it empty during the work?", kind: "choice", options: ["Yes", "No"], when: (v) => v.status === "Under way" || v.status === "Planned" },
   ],
@@ -184,7 +185,7 @@ const driver = {
       { key: "name", label: "Their name", kind: "text", required: "Enter their name.", when: isNew },
       askSame("Someone with this name is on file. Is it the same person?", samePeople, ctx),
       { key: "relation", label: "They are your", kind: "choice", options: [["Child", "Son or daughter"], ["Sibling", "Brother or sister"], ["Other Family Member", "Another relative"]], start: "Child", required: "Choose how they are related to you.", when: isNew },
-      { key: "age", label: "Their age", kind: "number", max: 120, placeholder: "16" },
+      { key: "age", label: "Their age", kind: "number", least: 1, max: 120, placeholder: "16" },
       { key: "license", label: "What they have", kind: "choice", options: ["Learner's permit", "Driver's license"], required: "Choose a permit or a license." },
       { key: "date", label: "Since", kind: "date", past: true, start: ctx.today },
       cars.length ? { key: "asset", label: "The car they drive most", kind: "choice", blank: "Not sure, or none of these", options: optionsOf(cars) } : null,
@@ -361,6 +362,7 @@ export function readAnswers(event, ctx, typed) {
     if (error) errors[q.key] = error;
     else if (q.past && q.kind === "year" && value > Number(ctx.today.slice(0, 4))) errors[q.key] = "Enter this year or an earlier one.";
     else if (q.past && q.kind === "date" && value > ctx.today) errors[q.key] = "Choose today or an earlier day.";
+    else if (q.least && value !== "" && value < q.least) errors[q.key] = `Enter ${q.least} or more.`;
     else if (q.required && !value.length) errors[q.key] = q.required;
     else values[q.key] = value;
   }
