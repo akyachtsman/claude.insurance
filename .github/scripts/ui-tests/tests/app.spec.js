@@ -9365,6 +9365,14 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await match('Una Reed').getByRole('button', { name: 'Add to Umbrella' }).click();
   await expect(match('Una Reed').getByRole('link', { name: 'On the Umbrella placement' })).toBeVisible({ timeout: 15_000 });
 
+  // One removed by someone else meanwhile is not blamed on the connection.
+  await page.goto(`./#/desk/placement/${tables.placements[1].id}`);
+  await add.selectOption('u-cy', { timeout: 15_000 });
+  const [gone] = tables.placements.splice(1, 1);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.d-addline')).toContainText('This placement was removed');
+  tables.placements.push(gone);
+
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
   Object.assign(tables.placements[0], { asset_id: null });
   await page.goto(`./#/desk/placement/${tables.placements[0].id}`);

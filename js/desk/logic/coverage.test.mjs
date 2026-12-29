@@ -105,4 +105,6 @@ test("the asset stands where its underwriters do, once one was approached", () =
   assert.equal(filterBoard([row([placement(["issued"])])], { filter: "working" }).length, 0);
   assert.equal(filterBoard([row([placement(["issued"]), placement(["sent"], { id: "q" })])], { filter: "working" })[0].stage, "Sent");
   assert.equal(row([placement(["issued"])], asked).stage, "With underwriters");
+  assert.equal(row([placement(["not_taken", "declined"])], asked).stage, "With underwriters", "we ended it, so it hides no new request");
+  assert.equal(row([placement(["not_taken"])]).stage, "Not taken");
 });

@@ -22,7 +22,7 @@ import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, sea
 const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
 const OFFLINE = "That was not saved. Check your connection and try again.";
-const CLOSED = "This placement was closed. Reopen it to add someone.";
+const notAdded = (res) => (res.closed ? "This placement was closed. Reopen it to add someone." : res.gone ? "This placement was removed. Reload the page to start another." : OFFLINE);
 const STALE = "Someone else has changed this since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const dayOf = (iso) => (iso ? dateOf(Date.parse(`${iso}T00:00:00`)) : "");
@@ -131,7 +131,7 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw, mi
     const res = await addPlacementLine(p.id, underwriter.id);
     if (!res.ok && !res.taken) {
       if (started) { redraw(underwriter.id); window.House.toast(`The ${p.cover} placement was started, but ${underwriter.name} was not added. Try again.`, { error: true }); return; }
-      done(); window.House.message(btn, res.closed ? CLOSED : OFFLINE, { after: host });
+      done(); window.House.message(btn, notAdded(res), { after: host });
       return;
     }
     p.lines.push({ underwriterId: underwriter.id });
@@ -265,7 +265,7 @@ function addForm({ p, asset, directory, redraw }) {
     const res = await addPlacementLine(p.id, pick.value);
     if (res.ok || res.taken) { redraw(); return; }
     done();
-    window.House.message(pick, res.closed ? CLOSED : OFFLINE);
+    window.House.message(pick, notAdded(res));
   });
   return form;
 }

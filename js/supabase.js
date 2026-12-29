@@ -669,10 +669,11 @@ export async function loadPlacements() {
 // underwriter already on this placement ; `stale` a change made since by someone else.
 export const startPlacement = ({ assetId, requestId, cover }) => saveListed("placements", { asset_id: assetId, request_id: requestId || null, cover });
 export const closePlacement = (placement, closed) => saveListed("placements", { closed_at: closed ? new Date().toISOString() : null }, placement);
-// `closed`: another broker closed the placement while this page was open.
+// `closed`, `gone`: another broker closed or removed the placement while this page was open.
 export async function addPlacementLine(placementId, underwriterId) {
   const { data, error } = await supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle();
-  if (error || !data) return { ok: false };
+  if (error) return { ok: false };
+  if (!data) return { ok: false, gone: true };
   if (data.closed_at) return { ok: false, closed: true };
   return saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
 }

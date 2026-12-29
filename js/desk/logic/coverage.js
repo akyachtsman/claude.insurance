@@ -51,8 +51,9 @@ export function coverageRow({ asset, entity, client, requests = [], placements =
   const work = openWork(asset, entity, requests);
   const placement = furthest(placements.filter((p) => p.assetId === asset.id));
   // Once something was sent, what the underwriters said speaks for the asset, "Declined by
-  // all" included, until the policy is issued. Before and after that the client's request does.
-  const out = placement && placement.lines.some((l) => l.sentOn) && !isDone(placement);
+  // all" included, until the policy is issued or the last line ends as not taken. Before
+  // and after that the client's request does.
+  const out = placement && placement.lines.some((l) => l.sentOn) && !["issued", "not_taken"].includes(placementStage(placement).key);
   const insurers = [...new Set((asset.policies || []).filter(carries).map((p) => p.carrier).filter(Boolean))];
   const row = {
     asset, entity: entity || null, client: client || null,
