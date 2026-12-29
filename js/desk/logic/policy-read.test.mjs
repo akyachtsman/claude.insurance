@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isoDay } from "../../keep/logic/days.js";
-import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText, startsEarly } from "./policy-read.js";
+import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText, startsEarly, withoutPdf } from "./policy-read.js";
 import * as fn from "../../../supabase/functions/policy-read/handler.ts";
 
 const policy = { number: "…6789", carrier: "Example Mutual Insurance Co.", effectiveDate: "2026-01-05", renewalDate: "2027-01-05", premiumAmount: 2100, premiumPeriod: "yr" };
@@ -85,4 +85,12 @@ test("the wrong document is questioned, the right one is not", () => {
   assert.deepEqual([say({}, { renewal: day(0) }), say({}, { renewal: day(1) })], [[], []], "it runs until its last day");
   assert.match(say({ rows: [] })[0], /No row could be answered/);
   assert.deepEqual(doubts({ kind: "policy", rows: [{}], facts }, { number: null, carrier: "" }), []);
+});
+
+test("taking a PDF out keeps what the broker changed, with the field that gives it its meaning", () => {
+  const after = { effective: "2099-01-05", renewal: "2100-01-05", premium: "200", period: "mo" };
+  const left = (typed) => withoutPdf({ ...after, ...typed }, { before: file, after });
+  assert.deepEqual(left({}), file);
+  assert.deepEqual(left({ premium: "210" }), { ...file, premium: "210", period: "mo" });
+  assert.deepEqual(left({ effective: "2099-02-01" }), { ...file, effective: "2099-02-01", renewal: "2100-01-05" });
 });

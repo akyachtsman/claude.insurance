@@ -75,6 +75,17 @@ export const factsOnFile = (policy) => ({
   premium: policy.premiumAmount == null ? "" : String(policy.premiumAmount), period: policy.premiumPeriod || "yr",
 });
 
+// The fields once a PDF's answers are taken out: `put` is how they stood before and
+// after it. An amount means nothing without its period, nor a start date without its
+// renewal date, so a broker who changed one of the two keeps both.
+export function withoutPdf(now, put) {
+  const out = { ...now };
+  for (const pair of [["effective", "renewal"], ["premium", "period"]]) {
+    if (pair.every((k) => now[k] === put.after[k])) for (const k of pair) out[k] = put.before[k];
+  }
+  return out;
+}
+
 // The fields → what to save. A field left as it was is null, which the database leaves
 // alone; one that is on file cannot be blanked.
 export function factsToSave(typed, policy) {

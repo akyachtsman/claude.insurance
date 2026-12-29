@@ -4,7 +4,7 @@
 import { el } from "../../dom.js";
 import { readPolicyPdf } from "../../supabase.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
-import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
+import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly, withoutPdf } from "../logic/policy-read.js";
 import { dateOf, section } from "./shell.js";
 
 const dayText = (day) => dateOf(Date.parse(`${day}T12:00`));
@@ -77,7 +77,7 @@ export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
     out.addEventListener("click", () => {
       onTakeOut();
       doubted = "";
-      result.replaceChildren(el("p", { text: `What ${from} filled in is taken out. Anything you changed yourself is still there.` }));
+      result.replaceChildren(el("p", { text: `What ${from} filled in is taken out. Anything you changed yourself is still there, with the date or period beside it.` }));
       (choose.hidden ? read : choose).focus();
     });
     result.replaceChildren(
@@ -121,30 +121,32 @@ export function factsCard(policy) {
       field("premium", "Premium", inputs.premium), field("period", "Premium covers", inputs.period),
     ]), from,
   ]);
-  let put = {}; // what a PDF last put in each field: { before, after }
+  const onForm = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
+  let put = null; // the fields before and after the last PDF: { before, after }
   return {
     node,
     // Takes out what the last PDF put in, unless the broker has changed it since.
     unfill() {
-      for (const [key, { before, after }] of Object.entries(put)) {
-        if (inputs[key].value === after) inputs[key].value = before;
+      if (!put) return;
+      for (const [key, value] of Object.entries(withoutPdf(onForm(), put))) {
+        if (inputs[key].value === value) continue;
+        inputs[key].value = value;
         window.House.message(inputs[key], "");
       }
-      put = {};
+      put = null;
       from.hidden = true;
     },
     fill(facts) {
-      put = {};
+      const before = onForm();
       const said = readFacts(facts), was = [];
       const onScreen = { effective: "the start date was", renewal: "the renewal date was", premium: "the premium was" };
       for (const key of ["effective", "renewal", "premium", "period"]) {
         if (!said[key] || said[key] === inputs[key].value) continue;
         if (onScreen[key] && inputs[key].value) was.push(`${onScreen[key]} ${key === "premium" ? inputs[key].value : dayText(inputs[key].value)}`);
-        const before = inputs[key].value;
         inputs[key].value = said[key];
-        put[key] = { before, after: inputs[key].value };
         window.House.message(inputs[key], "");
       }
+      put = { before, after: onForm() };
       const any = said.effective || said.renewal || said.premium;
       from.textContent = [
         any ? `Read from the PDF${facts.page ? `, page ${facts.page}` : ""}.` : "", said.note,
