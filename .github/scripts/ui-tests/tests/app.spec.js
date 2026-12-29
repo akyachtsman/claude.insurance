@@ -6255,13 +6255,14 @@ test('S97: a public page shows without the portal, which comes in behind it, and
   const stamps = await lost.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\.(js|css)\?v=/.test(r.name)).map((r) => new URL(r.name).searchParams.get('v')));
   expect(new Set(stamps).size).toBe(1);
   expect(stamps[0]).toMatch(/^\w+\.\w+$/);
-  // The public pages' own files recover the same way.
-  await lost.evaluate(() => sessionStorage.clear());
+  // The public pages' own files recover the same way. (Under names not used before: WebKit
+  // would take the good copy it has.)
+  await lost.evaluate(() => sessionStorage.setItem('hl-again', 'first'));
   let gone = true;
   await lost.route(/js\/views\/landing\.js/, (route) => (gone ? route.fulfill({ status: 503, body: '' }) : route.fallback()));
   await lost.goto('about:blank');
   await lost.goto('./#/');
-  await expect.poll(() => lost.evaluate(() => sessionStorage.getItem('hl-again'))).toBeTruthy();
+  await expect.poll(() => lost.evaluate(() => sessionStorage.getItem('hl-again')), { message: 'a failed public file should give the next load new names' }).not.toBe('first');
   gone = false;
   await lost.reload();
   await expect(lostH1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
