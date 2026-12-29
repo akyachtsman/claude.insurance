@@ -5,6 +5,7 @@ import { el } from "../../dom.js";
 import { readPolicyPdf } from "../../supabase.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
 import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
+import { fileBox } from "./file-box.js";
 import { dateOf, section } from "./shell.js";
 
 const dayText = (day) => dateOf(Date.parse(`${day}T12:00`));
@@ -18,55 +19,27 @@ const asDataUrl = (file) => new Promise((resolve, reject) => {
 
 // `onRead(reading)` fills the form and returns { filled, changed }, how many rows.
 export function pdfCard({ policy, keys, alive, onRead }) {
-  let file = null, reading = false;
-  const picker = el("input", { class: "visually-hidden", attrs: { type: "file", id: "policy-pdf", accept: "application/pdf,.pdf", tabindex: "-1", "aria-hidden": "true" } });
-  const choose = el("button", { class: "btn", attrs: { type: "button" }, text: "Choose file" });
-  const prompt = el("p", { text: "Drag a file here, or" });
-  const name = el("b", { class: "d-pdf__name" });
-  const drop = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Remove the file", title: "Remove the file" } }, [window.House.icon("x")]);
-  const chosen = el("div", { class: "d-pdf__chosen", attrs: { hidden: "" } }, [name, drop]);
   const read = el("button", { class: "btn btn-primary", attrs: { type: "button", hidden: "" }, text: "Read this PDF" });
-  const box = el("div", { class: "upload" }, [
-    window.House.icon("upload"), prompt, picker, choose, chosen, read, el("span", { class: "upload-limits", text: "PDF only, up to 8 MB and about 25 pages" }),
-  ]);
+  const pick = fileBox({
+    id: "policy-pdf", accept: "application/pdf,.pdf", limits: "PDF only, up to 8 MB and about 25 pages", act: read,
+    check: async (file) => fileProblem(file, await file.slice(0, 5).text().catch(() => "")),
+    onChange: (file) => { read.hidden = !file; if (file) read.focus(); },
+  });
   const result = el("div", { attrs: { role: "status" } });
-  const say = (text) => window.House.message(box, text, { after: box });
-
-  function show(next) {
-    file = next;
-    name.textContent = file ? file.name : "";
-    chosen.hidden = read.hidden = !file;
-    prompt.hidden = choose.hidden = Boolean(file);
-    if (!file) picker.value = "";
-  }
-  async function take(next) {
-    if (!next || reading) return;
-    say("");
-    const wrong = fileProblem(next, await next.slice(0, 5).text().catch(() => ""));
-    if (wrong) { show(null); say(wrong); return; }
-    show(next);
-    read.focus();
-  }
-  choose.addEventListener("click", () => picker.click());
-  picker.addEventListener("change", () => take(picker.files[0]));
-  drop.addEventListener("click", () => { say(""); show(null); choose.focus(); });
-  box.addEventListener("dragover", (e) => { e.preventDefault(); if (!reading) box.classList.add("is-over"); });
-  box.addEventListener("dragleave", (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("is-over"); });
-  box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("is-over"); take(e.dataTransfer.files[0]); });
 
   read.addEventListener("click", async () => {
-    say("");
+    pick.say("");
     result.replaceChildren();
-    reading = drop.disabled = true;
+    pick.hold(true);
     const done = window.House.busy(read, "Reading… up to 2 minutes");
-    const from = file.name;
+    const file = pick.file(), from = file.name;
     const res = await asDataUrl(file).then((url) => readPolicyPdf({ policyId: policy.id, keys, pdf: url.slice(url.indexOf(",") + 1) }), () => ({ ok: false, reason: "unreadable" }));
     if (!alive()) return;
-    reading = drop.disabled = false;
+    pick.hold(false);
     done();
-    if (!res.ok) { say(refusalText(res.reason)); return; }
+    if (!res.ok) { pick.say(refusalText(res.reason)); return; }
     const { filled, changed } = onRead(res);
-    show(null);
+    pick.clear();
     const to = madeOutTo(res.facts), wrong = doubts(res, policy);
     result.replaceChildren(
       ...(wrong.length ? [el("div", { class: "banner d-banner d-pdf__warn" }, [el("b", { text: "Check that this is the right document." }), el("ul", { class: "d-bullets" }, wrong.map((text) => el("li", { text })))])] : []),
@@ -79,7 +52,7 @@ export function pdfCard({ policy, keys, alive, onRead }) {
     );
   });
 
-  const node = section("Read from a PDF", [box, result], {
+  const node = section("Read from a PDF", [pick.node, result], {
     sub: "Claude reads the declarations page and fills in the form for you to check. The file goes to Anthropic, which deletes it within 30 days, and is not kept here. For now, use a made-up policy, not a real client's.",
   });
   node.classList.add("d-pdf");

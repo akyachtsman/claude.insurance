@@ -193,3 +193,9 @@ body.in-desk .site-footer { display: none; }
 .d-ticks label { flex: 1; min-width: 0; min-height: var(--size-target-min); cursor: pointer; }
 .d-ticks code { margin-left: var(--space-2); color: var(--color-text-secondary); font-size: var(--font-sm); overflow-wrap: anywhere; }
 .d-ticks .card-sub { display: block; }
+
+/* ── Documents on an asset (documents.js) ─────────────────────────────────── */
+.d-docs { margin-bottom: var(--space-3); }
+.d-docs li { align-items: center; padding: var(--space-2) 0; }
+.d-docs li > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.d-docs__acts { display: flex; flex: none; gap: var(--space-2); }

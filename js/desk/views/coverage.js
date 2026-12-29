@@ -15,6 +15,7 @@ import { formatPremium, policyKind, statusText } from "../../keep/logic/policies
 import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
+import { documentsSection } from "./documents.js";
 import { requestCard } from "./pipeline.js";
 import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
@@ -147,6 +148,7 @@ export async function renderAssetFile(id, alive) {
       { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
       ...(role === "broker" && isListed(asset) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
     ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
+    role === "broker" ? documentsSection(asset, () => (alive() ? renderAssetFile(id, alive) : null)) : null,
     el("section", { class: "d-under" }, [
       el("h2", { class: "d-h2", text: "Underwriting" }),
       mine.length ? el("div", { class: "grid d-two" }, mine.map((r) => requestCard(r, { role, clientName: client && client.name, showStage: true, onMoved: () => renderAssetFile(id, alive) })))

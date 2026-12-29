@@ -81,7 +81,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   property/land/valuables do not depreciate; shown as an Assets-table column and a "Value &
   depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
   `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
-  `docfile`, `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
+  `docfile` (the kinds of policy document, which files may be added, the name one is saved under), `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
   `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
   `filters`, `renewals` (months and the calendar file), `schedule` (the summary's rows and CSV), `entity-mark` (the map's gap and renewal marks),
@@ -101,7 +101,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   Keep's `messageThread`), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
-  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `client-list.js` (the
+  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `documents.js` (the files kept under an
+  asset's policies: add, download, remove), `file-box.js` (the one upload box), `client-list.js` (the
   brokerage's checklist of the rows clients see, a panel for each state).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `markets` (network status, matching with reasons),

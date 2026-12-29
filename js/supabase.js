@@ -442,7 +442,7 @@ async function loadTree(knownUser) {
   const user = knownUser || (await supabase.auth.getUser()).data.user;
   const uid = user ? user.id : null;
 
-  let [profileRes, entRes, assetRes, polRes, relRes, unreadRes, sharedRes] = await Promise.all([
+  let [profileRes, entRes, assetRes, polRes, relRes, unreadRes, sharedRes, docRes] = await Promise.all([
     supabase.from("profiles").select("full_name, role, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
     allRows(() => supabase.from("entities").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("assets").select("*").order("created_at").order("id")),
@@ -451,10 +451,13 @@ async function loadTree(knownUser) {
     // A broker reads their clients' messages too, so this names the owner.
     supabase.from("outreach_messages").select("id, subject").eq("owner", uid).is("read_at", null).order("sent_at", { ascending: false }).order("id").limit(50),
     supabase.from("shared_owners").select("*").order("owner_name").order("owner"),
+    allRows(() => supabase.from("policy_documents").select("*").is("removed_at", null).order("added_at", { ascending: false }).order("id")),
   ]);
 
+  // Until its migration is applied there is nowhere to keep a document.
+  const documents = notShared(docRes.error) ? "off" : docRes.error ? "failed" : "ok";
   // Surface query failures (e.g. an RLS denial) instead of rendering silently empty.
-  for (const [label, res] of [["profiles", profileRes], ["entities", entRes], ["assets", assetRes], ["policies", polRes], ["entity_relationships", relRes], ["outreach_messages", unreadRes]]) {
+  for (const [label, res] of [["profiles", profileRes], ["policy_documents", documents === "failed" ? docRes : {}], ["entities", entRes], ["assets", assetRes], ["policies", polRes], ["entity_relationships", relRes], ["outreach_messages", unreadRes]]) {
     if (res.error) console.warn(`loadTree: ${label} query failed —`, res.error.message);
   }
 
@@ -501,7 +504,8 @@ async function loadTree(knownUser) {
   const typeOf = new Map(assetRows.map((a) => [a.id, a.type]));
 
   // Index policies under their asset, assets under their entity.
-  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
+  const docsByPolicy = groupBy((docRes.data || []).map(adaptDocument), (d) => d.policyId);
+  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r, docsByPolicy[r.id]), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
   const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed)));
@@ -519,6 +523,7 @@ async function loadTree(knownUser) {
     // ones again. ensureData reads such a tree again.
     linksFailed: Boolean(relRes.error),
     viewing: viewed,
+    documents,
     shared,
     user: {
       name,
@@ -577,7 +582,7 @@ function adaptAsset(row, policies) {
   };
 }
 
-function adaptPolicy(row) {
+function adaptPolicy(row, documents = []) {
   // Card icon + tile colour come from the single policy-line source (keep/
   // policies.js), the same map the Policies table + type label read from.
   const pres = policyPresentation(row.line);
@@ -609,13 +614,18 @@ function adaptPolicy(row) {
     deductibles: row.deductibles || [],
     discounts: row.discounts || [],
     interests: row.interests || [],
-    documents: row.documents || [],
+    documents, // files, from policy_documents; the policies.documents column holds names with no file
     details: row.details || [],
     claims: row.claims,
     // What the broker recorded for each coverage parameter, and when.
     terms: row.terms || {},
     termsCheckedAt: row.terms_checked_at || null,
   };
+}
+
+// `filed`: the file is there. A broker also sees one whose upload never finished.
+function adaptDocument(row) {
+  return { id: row.id, policyId: row.policy_id, kind: row.kind, name: row.name, type: row.file_type, path: row.file_path, at: Date.parse(row.added_at), filed: Boolean(row.filed_at) };
 }
 
 // ── Accessors over the loaded cache (sync; call ensureData() first) ──────────
@@ -1078,10 +1088,62 @@ export async function sendMessage(requestId, { body, file, epoch }) {
 }
 
 // A link to one file that works for a minute, and downloads it under its own name.
-export async function fileLink(path, name) {
-  const { data, error } = await supabase.storage.from(FILE_BUCKET).createSignedUrl(path, 60, { download: name });
+export async function fileLink(path, name, bucket = FILE_BUCKET) {
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60, { download: name });
   if (error) { console.warn("fileLink failed —", error.message); return null; }
   return data.signedUrl;
+}
+
+// ── Policy documents (policy_documents, the policy-files bucket) ─────────────
+export const DOC_BUCKET = "policy-files";
+// "ok", "failed" (could not be read) or "off" (the database has nowhere to keep them yet).
+export function documentsState() { return cache ? cache.documents : "failed"; }
+
+// The row comes first because the database picks where the file goes, and the client
+// sees neither until the last step says the file is there. A failure on the way takes
+// back what was started. `epoch` as in sendMessage.
+export async function addDocument({ policyId, kind, name, type, file, epoch }) {
+  const changed = async () => loginChanged((await supabase.auth.getUser()).data.user, epoch);
+  if (await changed()) return { ok: false, error: LOGIN_CHANGED };
+  const { data: row, error } = await supabase.from("policy_documents")
+    .insert({ policy_id: policyId, kind, name, file_type: type }).select().single();
+  if (error) {
+    console.warn("addDocument failed —", error.message);
+    return { ok: false, error: error.code === "54000" ? "This policy already holds 20 documents. Remove one first." : "That was not saved. Check your connection and try again." };
+  }
+  const doc = adaptDocument(row);
+  const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, file, { contentType: type });
+  const filed = up.error ? up : await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single();
+  invalidate();
+  if (!filed.error) return { ok: true };
+  console.warn("addDocument upload failed —", filed.error.message);
+  await removeDocument(doc);
+  return { ok: false, error: "That file could not be sent. Please try again." };
+}
+
+// The client loses it with the first step. The file goes with the second; one left behind
+// is unreadable to them and is deleted by the next clearRemoved().
+export async function removeDocument(doc) {
+  const { data, error } = await supabase.from("policy_documents").update({ removed_at: new Date().toISOString() }).eq("id", doc.id).select("id");
+  if (error || !(data || []).length) { console.warn("removeDocument failed —", error ? error.message : "no row"); return { ok: false }; }
+  invalidate();
+  await deleteFiles([doc.path]);
+  return { ok: true };
+}
+async function deleteFiles(paths) {
+  const { error } = await supabase.storage.from(DOC_BUCKET).remove(paths);
+  if (error) console.warn("deleting a removed document's file failed —", error.message);
+}
+// Files whose document was removed but which could not be deleted at the time.
+export async function clearRemoved(policyIds) {
+  if (!policyIds.length) return;
+  const { data } = await supabase.from("policy_documents").select("policy_id, file_path").in("policy_id", policyIds).not("removed_at", "is", null);
+  const gone = new Set((data || []).map((r) => r.file_path));
+  const left = await Promise.all([...new Set((data || []).map((r) => r.policy_id))].map(async (id) => {
+    const listed = await supabase.storage.from(DOC_BUCKET).list(id, { limit: 100 });
+    return (listed.data || []).map((f) => `${id}/${f.name}`).filter((path) => gone.has(path));
+  }));
+  if (left.flat().length) await deleteFiles(left.flat());
 }
 
 // Calls back when a request or a message the caller can see is added or changed.

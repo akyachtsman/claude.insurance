@@ -8,9 +8,8 @@ import { icon } from "../../icons.js";
 import { addGrant, authEpoch, endGrant, getShared, getUser, loadGrants, openRecords, viewing } from "../../supabase.js";
 import { OWN, RELATIONS, grantRow, relationLabel } from "../logic/sharing.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { BROKER_NAME, detailGroup, originBackRow, page } from "./shell.js";
+import { BROKER_NAME, dayOf, detailGroup, originBackRow, page } from "./shell.js";
 
-const dayOf = (at) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 // ── The client's side ───────────────────────────────────────────────────────
 // Draws itself once the list is read, so the Account page never waits for it.
@@ -37,7 +36,7 @@ export function peopleSection() {
   }
   queueMicrotask(draw);
   return detailGroup("handshake", "People who can view", [
-    el("p", { class: "k-setnote", text: `Let a spouse, accountant or adviser see your entities, assets, policies and documents. They can't change anything, and they don't see your requests or your messages with ${BROKER_NAME}.` }),
+    el("p", { class: "k-setnote", text: `Let a spouse, accountant or adviser see your entities, assets and policies. They can't change anything, and they don't see your documents, your requests or your messages with ${BROKER_NAME}.` }),
     body,
   ]);
 }

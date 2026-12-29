@@ -66,6 +66,12 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   where the client uses two-step sign-in. A column is shared only once its function names it. Never shared:
   `policies.interests`, all but the last four of `number`, `assets.attrs.uw`, requests, messages, profiles. The demo
   client may name only `example.com` addresses. Matching by address rests on public sign-up being off (below).
+- **Policy documents** (`policy_documents`, the private `policy-files` bucket): the client reads a document of their own
+  policy once it is filed and until it is removed; a broker of their brokerage adds, reads and removes; nobody else,
+  people under *Shared access* included, because the pages print the whole policy number and often a loan number. A file goes
+  only to the path the database gave that broker, once, and is deleted only after its row is removed. At most 20 files a
+  policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
+  The demo broker login is published: made-up documents only.
 - **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
   SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.
 - **Vendored client:** `js/vendor/supabase-js.js`, pinned 2.112.4, reproducible through

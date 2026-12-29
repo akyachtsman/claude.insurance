@@ -141,7 +141,7 @@
       "title": "Your documents",
       "route": "#/keep/documents",
       "nav": "Account menu \u2192 Documents",
-      "body": "Every document attached to any of your policies, in one place, ready to download.",
+      "body": "Every policy, declarations page, ID card and other file your broker has added, in one place, ready to download. Only you and your broker can open them. If one you need is not there, ask your broker to add it.",
       "ask": "Where are my policy documents?"
     },
     {
@@ -173,7 +173,7 @@
       "title": "Security and privacy",
       "route": "#/keep/security",
       "nav": "Account menu \u2192 Security & privacy",
-      "body": "How your account is protected and who can see your records: your entities, assets and policies are visible to you, your licensed broker and anyone you have named under People who can view on your Account page, where you also add or remove them. They can read but not change anything. No one else can see your records. Three things leave the Keep. When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records go to our AI provider (Anthropic) to answer it. Your broker can have the same provider read a policy document, to fill in what your policy covers: your broker checks every answer before it is saved, the document is not kept here, and the provider deletes it within 30 days. When you send a request, its details are emailed to your broker and to you, and as it moves on you get short emails that name it. What you and your broker write on it afterwards stays in the Keep. Two-step sign-in is also turned on here: it asks for a code from an authenticator app on your phone after your password.",
+      "body": "How your account is protected and who can see your records: your entities, assets and policies are visible to you, your licensed broker and anyone you have named under People who can view on your Account page, where you also add or remove them. They can read but not change anything. No one else can see your records. Three things leave the Keep. When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records go to our AI provider (Anthropic) to answer it. Your broker can have the same provider read a policy document, to fill in what your policy covers: your broker checks every answer before it is saved, the reading keeps no copy here, and the provider deletes it within 30 days. The policy files your broker adds to your Documents page are kept in private storage that only you and your broker can open; the people you named cannot. When you send a request, its details are emailed to your broker and to you, and as it moves on you get short emails that name it. What you and your broker write on it afterwards stays in the Keep. Two-step sign-in is also turned on here: it asks for a code from an authenticator app on your phone after your password.",
       "ask": "Who can see my information?"
     }
   ]

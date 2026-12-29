@@ -519,11 +519,8 @@ a.k-pcard:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); col
 .k-covt .lbl b { color: var(--color-text-secondary); font: 700 var(--font-xs) var(--font-sans); margin-right: 8px; }
 .k-covt .amt { font: 700 var(--font-base) var(--font-display); text-align: right; }
 .k-covt .amt small { display: block; font: 700 var(--font-xs) var(--font-sans); color: var(--color-warning); }
-.k-doclink { display: inline-flex; align-items: center; gap: 7px; font: 700 var(--font-sm) var(--font-sans); color: var(--color-info); border: 1.5px solid var(--color-accent-light); border-radius: var(--radius-md); padding: 8px 13px; margin: 0 8px 8px 0; }
-/* Document row: the document chip/link + its download button */
-.k-docrow { display: inline-flex; align-items: center; gap: 4px; margin: 0 8px 8px 0; }
-.k-docrow .k-doclink { margin: 0; }
-.k-doclist { display: flex; flex-wrap: wrap; }
+.k-doclist .btn { max-width: 100%; }
+.k-doclist .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Documents column: one Download control per row → a menu of the policy's docs. */
 .k-dd { position: relative; display: inline-block; }
 .k-dd .btn { white-space: nowrap; }

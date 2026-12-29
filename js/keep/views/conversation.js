@@ -7,7 +7,7 @@ import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { go } from "../../main.js";
 import {
-  addEnhancementRequest, authEpoch, fileLink, getEntities, getUser,
+  addEnhancementRequest, authEpoch, getEntities, getUser,
   loadEnhancementRequests, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
@@ -15,7 +15,7 @@ import {
 } from "../logic/requests.js";
 import { policyRows } from "../logic/policies.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { backLink, formError, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
+import { backLink, formError, openFile, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -112,16 +112,6 @@ function bubble(m) {
     body.push(open);
   }
   return el("li", { class: `k-msg${m.mine ? " is-mine" : ""}` }, body);
-}
-
-export async function openFile({ filePath, fileName }, opener) {
-  const epoch = authEpoch();
-  opener.disabled = true;
-  const url = await fileLink(filePath, fileName);
-  opener.disabled = false;
-  if (authEpoch() !== epoch) return;   // the link is the last login's, and would work for anyone
-  if (url) location.assign(url);   // a download, so the page stays where it is
-  else window.House.notice({ title: "The file couldn't be opened", body: "Check your connection and try again.", opener });
 }
 
 function composer(requestId, done) {
