@@ -54,7 +54,7 @@ function pickHome(gone) {
   }
   mount(page("assets", [
     backLink("#/keep/assets", "assets"), el("h1", { class: "k-h1", text: "Home inventory" }),
-    el("p", { class: "k-sub", text: homes.length ? `${gone ? "That home isn't on file any more. " : ""}Which home?` : "A list of what you own, kept for a claim. Add your home first, then list what is in it." }),
+    el("p", { class: "k-sub", text: homes.length ? `${gone ? "That isn't a home on file. " : ""}Which home?` : "A list of what you own, kept for a claim. Add your home first, then list what is in it." }),
     homes.length ? el("ul", { class: "k-inv__homes" }, homes.map(({ asset, entity }) => el("li", {}, [
       ilink(`#/keep/inventory/${asset.id}`, asset.name), entity ? el("span", { text: entity.name }) : null,
     ]))) : el("p", {}, [el("a", { class: "btn btn-primary", attrs: { href: "#/keep/add-asset" }, text: "Add a home" })]),
@@ -89,18 +89,20 @@ function listPage(asset, items, cover, current) {
   }
   async function sign() {
     draw();
+    signed = Date.now(); // first, so a page of pictures that ran out asks once
     const asked = items, got = await inventoryLinks(items.flatMap((i) => i.files));
     if (!current() || items !== asked) return; // the list was read again since: its own answer is on the way
     links = got || links;
-    signed = Date.now();
     items = withStored(items, got);
     draw();
   }
 
   async function edit(item, opener) {
+    const ids = items.map((i) => i.id);
     for (let opening = item, batch = false; ; opening = null, batch = true) {
-      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), ids: items.map((i) => i.id), room: lastRoom, batch, opener });
+      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), ids, room: lastRoom, batch, opener });
       if (!current()) return;
+      if (done.id) ids.push(done.id);
       if (done.wrote) { lastRoom = done.room; await reload(); if (!current()) return; }
       if (!done.again) return;
     }
@@ -198,7 +200,7 @@ function notices(asset, items, cover) {
 }
 
 // ── Adding and changing one thing ───────────────────────────────────────────
-// → { wrote, again, room }: whether anything was saved, whether to open for another, and the room.
+// → { wrote, id, again, room }: whether anything was, or may have been, saved, its id, whether to open for another, and the room.
 async function itemDialog({ asset, item, rooms, ids, room, batch, opener }) {
   const epoch = authEpoch(), was = item || { name: "", room: room || rooms[0] || ROOMS[0], kind: "furniture", quantity: 1, valueEach: null, year: null, notes: "", apart: false, files: [] };
   const text = (value, attrs) => el("input", { attrs: { type: "text", autocomplete: "off", value: value == null ? "" : String(value), ...attrs } });
@@ -223,11 +225,11 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener }) {
   sync();
   const files = filePicker(was.files);
 
-  let id = item ? item.id : null, lost = null, wrote = false, savedRoom = was.room;
+  let id = item ? item.id : null, lost = [], wrote = false, savedRoom = was.room;
   const fields = { name, room: ownRoom, quantity, value, year };
   async function send(row, unseen) {
-    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch, lost });
-    if (res.unsure && !lost) lost = { name: row.name, room: row.room, ids };
+    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch, lost, ids });
+    if (res.unsure) { lost.push(row); wrote = true; }
     if (!res.ok) return res.error;
     // Kept, so pressing Save again after a photo fails changes this one, not adds a second.
     ({ id } = res);
@@ -255,7 +257,7 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener }) {
       try { return await send(v.row, files.preparing()); } finally { form.inert = false; }
     },
   });
-  return { wrote, again: saved && !item && more.box.checked, room: savedRoom };
+  return { wrote, id, again: saved && !item && more.box.checked, room: savedRoom };
 }
 
 // The photos and receipts of one thing: what is there, and what will be added or taken
@@ -347,7 +349,7 @@ async function showFiles(item, opener, current) {
   document.body.append(box);
   const closed = window.House.dialog.open(box, { opener }).then(() => box.remove());
   const links = await inventoryLinks(item.files);
-  if (!current()) return closed;
+  if (!current()) { window.House.dialog.close(box); return closed; }
   if (!links) { body.replaceChildren(el("p", { text: "These couldn't be opened. Check your connection and try again." })); return closed; }
   const nth = { photo: 0, receipt: 0 };
   body.replaceChildren(...item.files.map((f) => {
@@ -431,6 +433,7 @@ function printPage(asset, items) {
       ])),
       groups.length ? el("p", { class: "k-sched__total k-sched__total--all", text: `${things(t.count)}, ${wholeUsd(all)} to replace${t.unvalued ? `, not counting ${t.unvalued} with no value yet` : ""}` }) : el("p", { text: "Choose at least one room." }),
       el("p", { class: "k-sched__note", text: "Listed by the owner. Costs are what a new one would cost, as the owner entered them." }),
+      files.length && !links ? el("p", { class: "k-sched__note", text: "Photos and receipts are left out: they haven't been checked yet." }) : null,
     ].filter(Boolean));
   }
   pictures.addEventListener("change", async () => {

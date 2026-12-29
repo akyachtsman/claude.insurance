@@ -9277,9 +9277,10 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   expect(store.gone).toEqual([held[0].file_path]);
   expect(tables.inventory_files.filter((f) => f.item_id === 'i2')).toHaveLength(0);
 
-  // Saved, with only the answer lost: pressing Save again changes that one.
+  // The first try never arrives, the second does with only its answer lost: pressing Save again
+  // changes that one, and leaves alone another of the same name that the list had not shown.
   let lost = 0;
-  const cut = async (route) => { if (route.request().method() !== 'POST' || lost) return route.fallback(); lost += 1; const b = route.request().postDataJSON(); tables.inventory_items.push({ ...tables.inventory_items[0], ...b, id: 'lost1' }); return route.abort(); };
+  const cut = async (route) => { if (route.request().method() !== 'POST' || lost > 1) return route.fallback(); lost += 1; if (lost === 1) return route.abort(); const b = route.request().postDataJSON(); tables.inventory_items.push({ ...tables.inventory_items[0], ...b, quantity: 3, id: 'other1' }, { ...tables.inventory_items[0], ...b, id: 'lost1' }); return route.abort(); };
   await page.route(/\/rest\/v1\/inventory_items/, cut);
   await page.getByRole('button', { name: 'Add something' }).click();
   await dialog.getByLabel('What it is').fill('Miror');
@@ -9287,10 +9288,15 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   await expect(dialog.locator('.k-error')).toContainText("wasn't saved");
   await dialog.getByLabel('What it is').fill('Mirror');
   await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => lost).toBe(2);
+  await expect(dialog.locator('.k-error')).toContainText("wasn't saved");
+  await dialog.getByLabel('What it is').fill('Wall mirror');
+  await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
   await page.unroute(/\/rest\/v1\/inventory_items/, cut);
-  expect(tables.inventory_items.filter((i) => /^Mirr?or$/.test(i.name)).map((i) => i.name)).toEqual(['Mirror']);
-  await page.getByRole('button', { name: 'Delete Mirror' }).click();
+  expect(tables.inventory_items.filter((i) => /mirr?or$/i.test(i.name)).map((i) => `${i.id} ${i.name}`)).toEqual(['other1 Mirror', 'lost1 Wall mirror']);
+  tables.inventory_items.splice(tables.inventory_items.findIndex((i) => i.id === 'other1'), 1);
+  await page.getByRole('button', { name: 'Delete Wall mirror' }).click();
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
   await expect(rows).toHaveCount(5);
 
@@ -9363,6 +9369,7 @@ test('S130b: the list prints by room for a claim, and goes with its home', async
   await expect(page.locator('.toast')).toContainText("photos and receipts couldn't be checked");
   await expect(page.getByLabel('Show photos')).not.toBeChecked();
   await expect(sheet, 'nor called kept').not.toContainText('kept');
+  await expect(sheet, 'and the page says so').toContainText("haven't been checked yet");
   let saved = false;
   page.once('download', () => { saved = true; });
   await page.getByRole('button', { name: 'Download spreadsheet' }).click();
