@@ -40,7 +40,8 @@ import { homeStorms } from "./storm-view.js";
 
 // The two ways in: `#/keep/login` for a client, `#/keep/login/broker` for the
 // brokerage's staff. They are one sign-in; `profiles.role` decides what opens
-// afterwards, never which page the person signed in on.
+// afterwards, never which page the person signed in on. The broker's card only turns
+// away a login that is not staff's, instead of opening the Keep (`notABroker`).
 const LOGIN_AS = {
   client: { tag: "The Keep", title: "Welcome back", sub: "Log in to your Keep.", demo: DEMO_CREDENTIAL,
     demoNote: "“user” — password prefilled." },
@@ -48,6 +49,23 @@ const LOGIN_AS = {
   // header, and a staff session reads every client's requests.
   broker: { tag: "Broker desk", title: "Broker login", sub: "For brokers and underwriters.", demo: { email: "", password: "" } },
 };
+
+// Whose last sign-in here was on the broker's card. The id, not a flag: a client who signs
+// in from another tab must not be signed out by this one.
+let askedAsBroker = null;
+// The address where the card turned that login away. Signing out draws the page twice, so
+// the reason stays while the person is there, until they try again.
+let refusedAt = null;
+
+// For the desk's route guard, once the role is known: that can be after a two-step code,
+// so the card cannot check it itself. True when this login was asked for as a broker's.
+// The caller then signs out, which draws the card again with the reason on it.
+export function notABroker() {
+  if (askedAsBroker !== getUser().id) return false;
+  askedAsBroker = null;
+  refusedAt = location.hash;
+  return true;
+}
 
 export function renderKeepLogin(audience) {
   const key = audience === "broker" ? "broker" : "client";
@@ -59,12 +77,17 @@ export function renderKeepLogin(audience) {
 
   async function submit() {
     error.textContent = "";
+    refusedAt = null;
     const done = setButtonBusy(btn, "Signing in…");
     // Switching cards mid sign-in would land the person in the account they
     // had just turned away from.
     ways.inert = true;
     const res = await signIn(emailInput.value.trim(), pwInput.value);
-    if (res.ok) { go("#/keep"); return; }
+    if (res.ok) {
+      askedAsBroker = key === "broker" ? res.session.user.id : null;
+      go(key === "broker" ? "#/desk" : "#/keep");
+      return;
+    }
     error.textContent = res.error || "Could not sign in. Check your email and password.";
     ways.inert = false;
     done();
@@ -100,6 +123,9 @@ export function renderKeepLogin(audience) {
   form.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
 
   mount(el("div", { class: "k-authwrap" }, [form]));
+  if (refusedAt === location.hash) { // after mounting, so it is announced
+    error.textContent = "This isn't a broker's login, so you were not signed in. If you're a client, choose Client above.";
+  }
 }
 
 // Renewal urgency band → display treatment (colour escalates as the date nears).

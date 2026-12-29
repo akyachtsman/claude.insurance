@@ -5885,6 +5885,58 @@ test('S181: signing out leaves nothing on the device, with the session run out a
   await expect(page.locator('.k-authcard')).toBeVisible();
 });
 
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S182)
+// arash, 2026-12-29: a client's login typed on the broker's card "should block it".
+test('S182: the broker card turns a client\'s login away, and lets a broker in', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedKeepSession(page, 'c');
+  const key = `sb-${SB_REF}-auth-token`;
+  await page.addInitScript((k) => localStorage.removeItem(k), key); // the fixture's answers, nobody signed in
+  await page.route(AUTH_RE, async (route) => {
+    const req = route.request(), headers = { ...CORS, 'access-control-allow-methods': '*', 'content-type': 'application/json' };
+    if (req.method() === 'OPTIONS' || /\/logout/.test(req.url())) return route.fulfill({ status: 204, headers });
+    if (!/\/token/.test(req.url())) return route.fallback();
+    const { email } = JSON.parse(req.postData());
+    return route.fulfill({ status: 200, headers, body: JSON.stringify(sessionFor(Object.values(KEEP_USERS).find((u) => u.email === email))) });
+  });
+  const card = page.locator('.k-authcard'), h1 = page.getByRole('heading', { level: 1 });
+  const stored = () => page.evaluate((k) => localStorage.getItem(k), key);
+  const logIn = async (who) => {
+    await card.getByLabel('Username').fill(KEEP_USERS[who].email);
+    await card.getByLabel('Password').fill('pw');
+    await card.getByRole('button', { name: 'Log in' }).click();
+  };
+
+  await page.goto('./#/keep/login/broker');
+  // Twice: the second try starts from the card the refusal drew.
+  for (const time of ['first', 'second']) {
+    await logIn('c');
+    await expect(card.getByRole('alert'), time).toHaveText("This isn't a broker's login, so you were not signed in. If you're a client, choose Client above.");
+    await expect(h1).toHaveText('Broker login');
+    await expect.poll(stored, 'the client is still signed in').toBeNull();
+  }
+
+  // On the client's card the same login opens the Keep, and the desk's address only sends it back there.
+  await card.getByRole('navigation', { name: 'Log in as' }).getByRole('link', { name: 'Client' }).click();
+  await expect(card.getByRole('alert')).toHaveText('');
+  await logIn('c');
+  await expect(h1).toContainText('Welcome back, Real');
+  await page.goto('./#/desk');
+  await expect(page).toHaveURL(/#\/keep$/);
+  await expect(h1).toContainText('Welcome back, Real');
+
+  // A broker gets in.
+  await page.evaluate((k) => localStorage.removeItem(k), key);
+  await page.goto('./#/keep/login/broker');
+  await page.reload();
+  await logIn('r');
+  await expect(page).toHaveURL(/#\/desk$/);
+  await expect(deskH1(page)).toHaveText('Coverage');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 // WebKit calls a request that a reload cuts off a page error. This reload waits until no
 // request of the page's is open and none has started for a moment.
 function quietReload(page) {
