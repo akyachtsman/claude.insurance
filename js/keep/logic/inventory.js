@@ -66,7 +66,7 @@ export function inventoryTotals(items) {
     count: items.reduce((n, i) => n + i.quantity, 0),
     contents: sum(items.filter((i) => !i.apart)),
     apart: sum(apart), apartCount: apart.reduce((n, i) => n + i.quantity, 0),
-    unvalued: items.filter((i) => i.valueEach == null).length,
+    unvalued: items.reduce((n, i) => n + (i.valueEach == null ? i.quantity : 0), 0),
   };
 }
 
@@ -108,12 +108,13 @@ export function contentsCover(asset, defs, around = []) {
 // contents limit, then each capped kind above the policy's special limit, or worth
 // asking about where that limit is not on file.
 export function inventoryNotices(items, cover) {
-  const { contents } = inventoryTotals(items), { amount } = cover.contents, cap = cover.special.amount;
+  // In whole dollars, as they are shown: a few cents over is not "$0 over".
+  const contents = Math.round(inventoryTotals(items).contents), { amount } = cover.contents, cap = cover.special.amount;
   const out = [];
   if (amount != null && contents > amount) out.push({ id: "over", total: contents, limit: amount, by: contents - amount });
   for (const { key, capped } of KINDS) {
     if (!capped) continue;
-    const total = sum(items.filter((i) => i.kind === key && !i.apart));
+    const total = Math.round(sum(items.filter((i) => i.kind === key && !i.apart)));
     if (cap != null ? total > cap : total >= WORTH_ASKING) out.push({ id: "capped", kind: key, total, limit: cap });
   }
   return out;
