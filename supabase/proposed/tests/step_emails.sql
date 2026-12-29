@@ -36,22 +36,22 @@ select pg_temp.claim('a stage it has not reached cannot', 'broker_review', false
 select pg_temp.claim('nor a decision nobody made', 'approved', false);
 select pg_temp.claim('nor a message nobody wrote', 'message', false);
 select pg_temp.claim('nor an unknown event', 'anything', false);
-select pg_temp.stage('broker_review');
+select pg_temp.stage('broker_review') \g /dev/null
 select pg_temp.claim('broker review can', 'broker_review', true);
 select pg_temp.claim('only once', 'broker_review', false);
-select pg_temp.stage('underwriting');
+select pg_temp.stage('underwriting') \g /dev/null
 select pg_temp.claim('a stage it has left cannot', 'broker_review', false);
 select pg_temp.claim('underwriting can', 'underwriting', true);
-select pg_temp.say('a', 1);
+select pg_temp.say('a', 1) \g /dev/null
 select pg_temp.claim('the client''s own message cannot', 'message', false);
-select pg_temp.say('b', 2);
+select pg_temp.say('b', 2) \g /dev/null
 select pg_temp.claim('the broker''s can', 'message', true);
 select pg_temp.claim('only once', 'message', false);
-select pg_temp.say('a', 3);
+select pg_temp.say('a', 3) \g /dev/null
 select pg_temp.claim('and not again after the client answers', 'message', false);
-select pg_temp.say('c', 4);
+select pg_temp.say('c', 4) \g /dev/null
 select pg_temp.claim('the next staff message can', 'message', true);
-select pg_temp.stage('declined');
+select pg_temp.stage('declined') \g /dev/null
 select pg_temp.claim('a declined request is never announced as approved', 'approved', false);
 select pg_temp.claim('its decline can be announced', 'declined', true);
 select pg_temp.claim('only once', 'declined', false);

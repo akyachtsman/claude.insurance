@@ -2,7 +2,9 @@
 // No DOM, no globals: takes data in, returns ranked results. Unit-tested
 // (js/keep/logic/search.test.mjs). Powers both the top-nav search box and the
 // "what would you like to accomplish?" command input on the landing page.
-import { docName } from "./docfile.js";
+import { entitySubtype } from "./entity-display.js";
+
+const typeOf = (entity) => { const type = entitySubtype(entity); return type === "—" ? "Entity" : type; };
 
 // Action catalogue — the "intelligent" command box maps free text to one of
 // these. `keywords` are the phrases we match against; `href` is where it goes.
@@ -11,6 +13,8 @@ export const KEEP_ACTIONS = [
     keywords: ["add entity", "new entity", "add business", "new business", "add trust", "create company", "add company", "llc", "corporation"] },
   { id: "add-asset", label: "Add an asset", hint: "Home, vehicle, valuables and more", href: "#/keep/add-asset", icon: "plus",
     keywords: ["add asset", "new asset", "add home", "add house", "add car", "add vehicle", "add property", "add boat", "add jewelry", "insure something"] },
+  { id: "something-changed", label: "Something changed", hint: "A car, a renovation, a new driver, a rental or a company", href: "#/keep/changed", icon: "swap",
+    keywords: ["something changed", "life event", "bought a car", "new car", "leased a car", "renovated", "renovation", "remodel", "new roof", "pool", "teenager", "teen driver", "new driver", "started driving", "rent out", "renting out", "airbnb", "tenant", "formed a company", "new company", "started a business", "new llc"] },
   { id: "request-enhancement", label: "Request a policy enhancement", hint: "Ask your broker to add or increase coverage", href: "#/keep/request", icon: "spark",
     keywords: ["request enhancement", "policy enhancement", "enhance", "enhance coverage", "modify policy", "modify my policy", "increase coverage", "add coverage", "upgrade policy", "change policy", "improve coverage", "request change", "raise limits"] },
   { id: "audit", label: "Audit my policies", hint: "Review coverage and find gaps", href: "#/keep/review", icon: "clipboard",
@@ -87,16 +91,13 @@ export function searchRecords(query, entities, limit = 8) {
   const push = (type, label, sub, href, icon, score) => { if (score > 0) out.push({ type, label, sub, href, icon, score }); };
 
   for (const e of entities || []) {
-    push("entity", e.name, e.label || "Entity", `#/keep/entity/${e.id}`, "briefcase", scoreText(e.name, q));
+    push("entity", e.name, typeOf(e), `#/keep/entity/${e.id}`, "briefcase", scoreText(e.name, q));
     for (const a of e.assets || []) {
       push("asset", a.name, `${e.name} · asset`, `#/keep/asset/${a.id}`, "home", scoreText(a.name, q));
       for (const p of a.policies || []) {
         const pScore = Math.max(scoreText(p.line, q), scoreText(p.carrier, q), scoreText(p.number, q));
         push("policy", p.line, `${a.name}${p.carrier ? ` · ${p.carrier}` : ""}`, `#/keep/policy/${p.id}`, "shield", pScore);
-        for (const d of p.documents || []) {
-          const dn = docName(d);
-          push("document", dn, `${p.line} · document`, `#/keep/policy/${p.id}`, "doc", scoreText(dn, q));
-        }
+        for (const d of p.documents || []) push("document", d.name, `${p.line} · document`, `#/keep/policy/${p.id}`, "doc", scoreText(d.name, q));
       }
     }
   }

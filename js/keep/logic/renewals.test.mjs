@@ -42,3 +42,19 @@ test("long lines fold at 75 bytes and unfold to the same text", () => {
   for (const line of ics.split("\r\n")) assert.ok(new TextEncoder().encode(line).length <= 75, line);
   assert.ok(ics.replace(/\r\n /g, "").includes(name));
 });
+
+test("by default the calendar warns a month and a week ahead, and the months carry their names", () => {
+  const ics = renewalsCalendar([row({ renewalInDays: 7 })], today);
+  assert.deepEqual(ics.match(/TRIGGER:-P\d+D/g), ["TRIGGER:-P30D", "TRIGGER:-P7D"]);
+  assert.match(ics, /DTSTAMP:\d{8}T\d{6}Z\r\n/);
+  assert.match(ics, /\r\nDESCRIPTION:Me\r\n/, "no blank line for an insurer or a number that is not on file");
+  assert.deepEqual(renewalMonths([], today).slice(0, 3).map((m) => [m.name, m.short, m.year]), [["December", "Dec", 2026], ["January", "Jan", 2027], ["February", "Feb", 2027]]);
+});
+
+test("the last day of a long month does not skip a short one", () => {
+  assert.deepEqual(renewalMonths([], new Date(2027, 0, 31)).slice(0, 3).map((m) => m.key), ["2027-01", "2027-02", "2027-03"]);
+});
+
+test("a date on file with a time after it is still that day", () => {
+  assert.equal(monthKey(renewalDate({ renewalDate: "2027-03-31T00:00:00Z" }, today)), "2027-03");
+});

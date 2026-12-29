@@ -12,12 +12,12 @@ import { assetMeta } from "../logic/asset-meta.js";
 import { renewalNotices } from "../logic/attention.js";
 import { policyKind, policyType, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
 import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
-import { buildPdf, docLines, docName } from "../logic/docfile.js";
+import { downloadName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityAvatarIcon } from "../logic/entity-display.js";
 import { isDemoAddress } from "../logic/auth-link.js";
 import { viewerMayOpen } from "../logic/sharing.js";
-import { authEpoch, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
+import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, recordsFailed, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -193,14 +193,17 @@ function money(v) {
   return sign + "$" + a;
 }
 
-// Generate + download a placeholder PDF for a demo document (no real file is
-// stored; see js/keep/logic/docfile.js). Named after the document.
-function downloadDocument(name, context) {
-  const bytes = buildPdf(docLines(name, context));
-  const arr = new Uint8Array(bytes.length);
-  for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i) & 0xff;
-  saveFile(`${name}.pdf`, "application/pdf", arr);
+// Download a stored file through a link that works for a minute.
+async function openFile({ filePath, fileName, bucket }, opener) {
+  const epoch = authEpoch();
+  opener.disabled = true;
+  const url = await fileLink(filePath, fileName, bucket);
+  opener.disabled = false;
+  if (authEpoch() !== epoch) return;   // the link is the last login's, and would work for anyone
+  if (url) location.assign(url);   // a download, so the page stays where it is
+  else window.House.notice({ title: "The file couldn't be opened", body: "Check your connection and try again.", opener });
 }
+const openDocument = (doc, opener) => openFile({ filePath: doc.path, fileName: downloadName(doc), bucket: DOC_BUCKET }, opener);
 
 // Hand the person a file made in the page.
 function saveFile(name, type, content) {
@@ -210,27 +213,19 @@ function saveFile(name, type, content) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function downloadButton(doc, context) {
-  const name = docName(doc); // accepts a string or a { name, kind } record
-  const b = el("button", { class: "btn btn-icon", attrs: { type: "button", title: `Download ${name}`, "aria-label": `Download ${name}` } }, [icon("download", { size: 15 })]);
-  b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); downloadDocument(name, context); });
+// One policy document, as a button that downloads it. `named` shows its name on the button.
+function documentButton(doc, { named = false } = {}) {
+  const b = el("button", { class: named ? "btn btn-secondary" : "btn btn-icon", attrs: { type: "button", title: `Download ${doc.name}`, "aria-label": `Download ${doc.name}` } },
+    [icon("download", { size: 15 }), named ? el("span", { text: doc.name }) : null]);
+  b.addEventListener("click", () => openDocument(doc, b));
   return b;
-}
-
-// A document row: the document plus a download button. `context` lines are embedded in the generated PDF.
-function docItem(doc, context) {
-  const name = docName(doc); // accepts a string or a { name, kind } record
-  const label = el("span", { class: "k-doclink" }, [icon("doc", { size: 15 }), el("span", { text: name })]);
-  return el("div", { class: "k-docrow" }, [label, downloadButton(doc, context)]);
 }
 
 // A single Download control per policy that opens a menu of its documents to
 // pick from — keeps rows compact when a policy carries several documents.
 // Uses the shared .k-pop popover (closes on outside-click / Escape / scroll);
 // the menu is fixed-positioned so the table's overflow container can't clip it.
-function docDownloadMenu(policy, asset, entity) {
-  const docs = policy.documents || [];
-  const context = [policy.line, asset.name, entity.name];
+function docDownloadMenu({ documents: docs }) {
   const caret = el("span", { class: "k-dd__caret" }, [icon("chevron-down", { size: 14 })]);
   const trigger = el("button", {
     class: "btn",
@@ -238,11 +233,10 @@ function docDownloadMenu(policy, asset, entity) {
   }, [icon("download", { size: 15 }), el("span", { text: `${docs.length} document${docs.length === 1 ? "" : "s"}` }), caret]);
 
   const menu = el("div", { class: "k-dd__menu", attrs: { role: "menu" } }, docs.map((d) => {
-    const name = docName(d);
     const item = el("button", { class: "k-dd__item", attrs: { type: "button", role: "menuitem" } }, [
-      icon("doc", { size: 15 }), el("span", { class: "k-dd__itxt", text: name }), icon("download", { size: 14 }),
+      icon("doc", { size: 15 }), el("span", { class: "k-dd__itxt", text: d.name }), icon("download", { size: 14 }),
     ]);
-    item.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); downloadDocument(name, context); closeKeepMenus(); });
+    item.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); closeKeepMenus(); openDocument(d, trigger); });
     return item;
   }));
 
@@ -250,8 +244,12 @@ function docDownloadMenu(policy, asset, entity) {
   const place = () => {
     const r = trigger.getBoundingClientRect();
     menu.style.left = `${Math.round(Math.min(r.left, window.innerWidth - menu.offsetWidth - 12))}px`;
-    const below = r.bottom + 6, mh = menu.offsetHeight;
-    menu.style.top = `${Math.round(below + mh > window.innerHeight - 8 ? r.top - 6 - mh : below)}px`;
+    // On the side with room, or the roomier one, and scrolling inside when it still won't fit.
+    menu.style.maxHeight = "";
+    const mh = menu.offsetHeight, below = window.innerHeight - r.bottom - 14, above = r.top - 14;
+    const up = mh > below && above > below, height = Math.max(0, Math.floor(Math.min(mh, up ? above : below)));
+    menu.style.maxHeight = `${height}px`;
+    menu.style.top = `${Math.round(up ? r.top - 6 - height : r.bottom + 6)}px`;
   };
   trigger.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -313,7 +311,7 @@ if (typeof document !== "undefined" && !document.__keepMenusInit) {
   // don't follow their trigger on scroll, so close them. Not for a scroll inside the panel
   // itself, which this capturing listener also sees.
   window.addEventListener("scroll", (e) => {
-    if (e.target instanceof Element && e.target.closest(".k-menu")) return;
+    if (e.target instanceof Element && e.target.closest(".k-menu, .k-dd__menu")) return;
     closeKeepMenus();
   }, true);
   // The height set on open outlives a rotation or a resize, so measure again. Not close: a
@@ -388,6 +386,7 @@ function searchBox() {
       rows.push(el("div", { class: "k-search__lbl list-head", text: "Actions" }));
       actions.forEach((a) => rows.push(resultRow(a, "Action", { option: true })));
     }
+    if (recordsFailed()) rows.unshift(el("div", { class: "k-search__lbl", text: "Your records couldn't be loaded" }));
     panel.replaceChildren(...rows);
   }
 
@@ -417,7 +416,7 @@ function searchBox() {
 // Landing "command" box: free-text intent → suggested actions (and records),
 // with default suggestion chips when empty. Drives the "what would you like to
 // accomplish today?" prompt.
-const LANDING_SUGGESTIONS = ["request-enhancement", "audit", "documents", "add-entity"];
+const LANDING_SUGGESTIONS = ["something-changed", "request-enhancement", "audit", "documents", "add-entity"];
 function landingCommand() {
   const input = el("input", { class: "k-cmd__in", attrs: { type: "text", placeholder: "Try “add an entity”, “audit my policies”, “download a document”…", "aria-label": "What would you like to do?", autocomplete: "off" } });
   const goBtn = el("button", { class: "k-cmd__go", attrs: { type: "button", "aria-label": "Go" } }, [icon("arrow-right", { size: 20 })]);
@@ -497,7 +496,8 @@ function notifMenu() {
     [icon("bell", { size: 20 }), items.length ? el("span", { class: "k-dot" }) : null]);
   const panel = el("div", { class: "k-menu k-notif" }, [
     el("div", { class: "k-notif__title", text: `Notifications${items.length ? ` · ${items.length}` : ""}` }),
-    ...(items.length
+    recordsFailed() ? el("div", { class: "k-notif__empty", text: "Your records couldn't be loaded, so renewals can't be checked." }) : null,
+    ...(items.length || recordsFailed()
       ? items.map((n) => el("a", { class: "k-notif__item", attrs: { href: n.href } }, [
           el("span", { class: `k-notif__dot k-notif__dot--${n.kind}` }, [icon(n.icon || "alert", { size: 16 })]),
           el("div", {}, [el("div", { class: "k-notif__txt", text: n.text }), el("div", { class: "k-notif__sub", text: n.sub })]),
@@ -556,7 +556,7 @@ const KEEP_NAV = [
 function navMenu(active) {
   const trigger = el("button", { class: "k-iconbtn k-navmenu", attrs: { type: "button", "aria-label": "Portal menu" } }, [icon("menu", { size: 20 })]);
   const panel = el("nav", { class: "k-menu", attrs: { "aria-label": "Portal" } },
-    KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
+    KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: navAttrs(n, active) }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
   // `.k-menu` is right-aligned, for the menus at the bar's right edge. This one hangs off
   // the left, so it needs its own modifier to stay on the screen.
   const wrap = popover(trigger, panel);
@@ -564,11 +564,14 @@ function navMenu(active) {
   return wrap;
 }
 
+// The lit tab, for a screen reader: this page itself, or the section it belongs to.
+const navAttrs = (n, active) => ({ href: n.href, ...(n.key === active ? { "aria-current": location.hash.split("?")[0] === n.href ? "page" : "true" } : {}) });
+
 function appBar(active) {
-  const link = (n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [el("span", { text: n.label })]);
+  const link = (n) => el("a", { class: n.key === active ? "on" : "", attrs: navAttrs(n, active) }, [el("span", { text: n.label })]);
   return el("header", { class: "k-bar" }, [
     el("div", { class: "k-bar__in" }, [
-      el("a", { class: "k-brand", attrs: { href: "#/keep", "aria-label": "The Keep — home" } }, [
+      el("a", { class: "k-brand", attrs: { href: "#/keep", "aria-label": "Harborline The Keep — home" } }, [
         icon("shield", { size: 26, class: "k-mark" }),
         el("span", { class: "k-brand__name", text: "Harborline" }),
         el("span", { class: "k-tag", text: "The Keep" }),
@@ -629,6 +632,28 @@ function renderGuard() {
   return () => mine === renders && location.hash === hash && authEpoch() === epoch;
 }
 
+// How a save ended, for a client who has left the form's page by then. `here` is the
+// form's renderGuard and `epoch` its login: the next person is told nothing.
+export function tellIfLeft(here, epoch, text) {
+  if (!here() && authEpoch() === epoch) window.House.toast(text);
+}
+// The save went through: on to `href`, or, for a client who has left, say so and draw the
+// list they are on again, which may have been read before it. Not while they type there or
+// have a dialog open, which a new drawing closes.
+export function saved(here, epoch, href, text) {
+  if (here()) return go(href);
+  tellIfLeft(here, epoch, text);
+  const busy = document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea, select");
+  const lists = isTab(location.hash) || ["entity", "requests"].includes(keepSubRoute(location.hash));
+  if (authEpoch() === epoch && lists && !busy) go(location.hash);
+}
+
+// In place of a list that could not be read, which is never shown as an empty one.
+export const failedBox = (what, retry) => el("div", { class: "k-empty" }, [
+  el("p", { text: `${what} couldn't be loaded. Check your connection and try again.` }),
+  el("button", { class: "btn", attrs: { type: "button" }, on: { click: retry }, text: "Try again" }),
+]);
+
 // Friendly labels for the Keep's static routes (dynamic entity/asset routes
 // fall through to a plain "Back").
 const KEEP_LABELS = {
@@ -679,6 +704,7 @@ const BACK_ELIGIBLE = {
   request: false,        // ⚠️ single-use form; returning duplicates a request
   requests: true,        // the LIST is an ordinary page — not the form
   shop: false,           // ⚠️ single-use form
+  changed: false,        // ⚠️ single-use form
   "add-asset": false,    // ⚠️ single-use form
   "add-entity": false,   // ⚠️ single-use form
   documents: true,
@@ -929,7 +955,7 @@ function sortableTable(columns, rows, opts = {}) {
   const state = { idx: opts.defaultIdx != null ? opts.defaultIdx : Math.max(0, firstSortable), dir: opts.defaultDir || 1 };
 
   const ths = columns.map((c, i) => {
-    if (!c.get) return el("th", { text: c.label });
+    if (!c.get) return el("th", {}, [el("span", { class: c.label ? "" : "visually-hidden", text: c.label || c.name || "" })]);
     const caret = el("span", { class: "k-th__caret" });
     const btn = el("button", { class: "th-sort", attrs: { type: "button", title: `Sort by ${c.label}` } }, [el("span", { text: c.label }), caret]);
     const th = el("th", {}, [btn]);
@@ -1014,7 +1040,7 @@ function requestStepper(status, kind) {
 
 export {
   BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
-  money, saveFile, downloadButton, docItem, docDownloadMenu, landingCommand, page, renderGuard,
+  money, saveFile, openFile, documentButton, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,

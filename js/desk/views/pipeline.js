@@ -2,8 +2,9 @@
 // one thing this person can do to it next. The broker gathers and sends; the
 // underwriter decides.
 import { el } from "../../dom.js";
-import { advanceRequest, authEpoch, findAsset, getUser, loadClients, loadRequests, refreshData } from "../../supabase.js";
+import { advanceRequest, authEpoch, findAsset, getUser, loadClients, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { DECIDED, ageText, kindName, pipelineColumns, stageActions, stageTitle } from "../logic/pipeline.js";
+import { pipelineViews } from "./placements.js";
 import { deskPage, emptyState, loadFailed, pill } from "./shell.js";
 
 const CONFIRM = {
@@ -72,7 +73,7 @@ let drawing = 0;
 export async function renderPipeline(alive) {
   const turn = ++drawing;
   const role = getUser().role;
-  const [{ ok, requests }, { clients }] = await Promise.all([loadRequests(), loadClients(), refreshData()]);
+  const [{ ok, requests }, { clients }, { shared }] = await Promise.all([loadRequests(), loadClients(), loadPlacements(), refreshData()]);
   if (!alive() || turn !== drawing) return;
   if (!ok) { deskPage({ active: "pipeline", title: "Pipeline" }, [loadFailed(() => renderPipeline(alive))]); return; }
   const names = new Map(clients.map((c) => [c.id, c.name]));
@@ -88,7 +89,7 @@ export async function renderPipeline(alive) {
     ])));
 
   deskPage({
-    active: "pipeline", title: "Pipeline",
+    active: "pipeline", title: "Pipeline", actions: shared ? [pipelineViews("pipeline")] : [],
     sub: role === "underwriter" ? "Requests waiting for your answer are under “With underwriters”." : "Every open request by underwriting stage, longest waiting first.",
   }, [
     requests.length ? board : emptyState({ title: "No requests yet.", text: "When a client asks for a change to their cover, it starts here." }),

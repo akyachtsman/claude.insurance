@@ -36,7 +36,7 @@ export function peopleSection() {
   }
   queueMicrotask(draw);
   return detailGroup("handshake", "People who can view", [
-    el("p", { class: "k-setnote", text: `Let a spouse, accountant or adviser see your entities, assets, policies and documents. They can't change anything, and they don't see your requests or your messages with ${BROKER_NAME}.` }),
+    el("p", { class: "k-setnote", text: `Let a spouse, accountant or adviser see your entities, assets and policies. They can't change anything, and they don't see your documents, your requests or your messages with ${BROKER_NAME}.` }),
     body,
   ]);
 }

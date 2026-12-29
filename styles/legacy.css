@@ -17,9 +17,7 @@
      wins over it; it loads before css/*, so the project's own rules still win
      over the pin, exactly as they won over nothing before.
    - `revert` rolls a property back past every author rule to the browser's own
-     value, which is right where the project set nothing. Where the project's
-     value came from a LESS specific rule (base.css's bare :focus-visible),
-     revert would skip that too, so the value is written out instead.
+     value, which is right where the project set nothing.
 
    Step 2 deletes the lines a moved screen no longer needs; step 3 deletes the
    file. Nothing here is a style of its own. */
@@ -34,9 +32,3 @@
    entity, policy and security pages, the home panels; counted in js/keep/views
    on 2026-10-29), took the house values. */
 :where(.legacy-screen) :is(h1, h2, h3) { font-size: revert; line-height: revert; }
-
-/* a:focus-visible outranks base.css's bare :focus-visible whatever the load
-   order, so the old soft ring is written out here (base.css's values). */
-:where(.legacy-screen) a:focus-visible,
-a:where(.legacy-screen):focus-visible /* the skip link carries the class itself */ { outline: 3px solid var(--color-accent-ring); outline-offset: 2px; }
-

@@ -15,11 +15,12 @@
 # BUILD_PATHS stays in the top-level `env:`: the toolkit's Pages edit reminder
 # reads it there, no workflow does.
 #
-# PROJECT-SPECIFIC: two sibling jobs carry what the old copy ran that the shared
-# workflow has no slot for, and `qa` waits on both, so a red project check
+# PROJECT-SPECIFIC: three sibling jobs carry what the old copy ran that the shared
+# workflow has no slot for, and `qa` waits on them all, so a red project check
 # stops the suite:
 #   project-guards — the asset manifest, undefined-call and Keep back-route
 #                    guards (the old copy ran them inside Static Checks);
+#   database-checks — the SQL checks on a throwaway copy of the schema;
 #   unit-tests     — the node:test unit tests and HTML validation.
 # Contrast runs this project's own check-contrast.js through `contrast-script`:
 # it carries two `.k-ilink` pairs the shared copy does not (CLAUDE.md ->
@@ -109,6 +110,31 @@ jobs:
         run: node .github/scripts/check-keep-back-routes.mjs
 
   # PROJECT-SPECIFIC — no upstream equivalent; /refresh-repo must DIFF, not drop.
+  # Who may read and change what: supabase/proposed/tests/*.sql against a throwaway
+  # copy of the schema, on the Postgres version live runs. Never the live database.
+  database-checks:
+    name: Database Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s --health-retries 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Database checks
+        env:
+          PGHOST: localhost
+        run: supabase/proposed/tests/local/run.sh
+
+  # PROJECT-SPECIFIC — no upstream equivalent; /refresh-repo must DIFF, not drop.
   # Pure-logic unit tests (node:test) plus HTML validation. Neither needs a
   # browser or a backend, so this is a deterministic blocking gate that answers
   # long before the UI job finishes (#202).
@@ -165,7 +191,7 @@ jobs:
         run: npx --yes html-validate@11.5.6 index.html
 
   qa:
-    needs: [project-guards, unit-tests]
+    needs: [project-guards, database-checks, unit-tests]
     uses: akyachtsman/claude.directives/.github/workflows/shared-qa.yml@v1
     with:
       # Path to the directory containing playwright.config.js and package.json

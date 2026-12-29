@@ -3,7 +3,7 @@
 //         #/qualify, #/summary, #/keep/… (client portal), #/desk/… (broker desk).
 //         Deep-linkable; old #/hub redirects to #/residential.
 
-import { el, mount } from "./dom.js";
+import { el, focusContent, mount } from "./dom.js";
 import { renderLanding } from "./views/landing.js";
 import { renderSection } from "./views/section.js";
 import { renderCoverage } from "./views/coverage.js";
@@ -13,22 +13,25 @@ import {
   renderKeepLogin, renderKeepLanding, renderKeepInsurance, renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity,
   renderKeepAsset, renderKeepAddAsset, renderKeepAddEntity, renderKeepPolicy, renderKeepAssets,
   renderKeepRequest, renderKeepRequests,
-  renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
+  renderKeepUnread, renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
 import { renderKeepConversation } from "./keep/views/conversation.js";
 import { renderKeepWhatIf } from "./keep/views/what-if-view.js";
 import { renderKeepSummary } from "./keep/views/schedule.js";
 import { renderKeepShop } from "./keep/views/shop-view.js";
+import { renderKeepChanged } from "./keep/views/changed-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { renderKeepMessages } from "./keep/views/messages-view.js";
 import { renderKeepShared, renderKeepLocked, renderKeepNothingShared } from "./keep/views/sharing.js";
 import { isOwnPage, viewerMayOpen } from "./keep/logic/sharing.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
+import { renderPacket } from "./desk/views/packet.js";
 import { renderPipeline } from "./desk/views/pipeline.js";
 import { renderRequest } from "./desk/views/request.js";
 import { renderLeads, renderLead } from "./desk/views/leads.js";
+import { renderPlacement, renderPlacements } from "./desk/views/placements.js";
 import { renderUnderwriters, renderUnderwriter, renderFinder } from "./desk/views/underwriters.js";
 import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
@@ -42,11 +45,19 @@ import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
 import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
+import { pageTitle } from "./titles.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
 export function go(hash) {
   if (location.hash === hash) route();
   else location.hash = hash;
+}
+
+// Send the visitor on from an address that shows no page. Neither the browser's Back nor
+// the page's own returns to it.
+export function redirect(hash) {
+  if (nav.dropTop() === hash) history.back(); // they came from there
+  else location.replace(hash);
 }
 
 // Navigation stack for "origin-aware back" (.main/CODING.md, Standards).
@@ -112,29 +123,30 @@ async function route() {
   }
   if (gen !== dispatchGen) return;
   setActiveNav(parts[0] ? `/${parts[0]}` : "/");
-  focusMain();
+  arrive(parts);
 }
 
 async function dispatch(parts, params, gen) {
   const [top, sub] = parts;
+  const alive = () => gen === dispatchGen; // the page is still the one asked for
   switch (top) {
     case undefined:
       return renderLanding();
     case "residential":
     case "commercial":
-      return renderSection(top);
+      return renderSection(top, alive);
     case "coverage":
-      return renderCoverage(sub);
+      return renderCoverage(sub, alive);
     case "qualify":
-      return renderQualify(params);
+      return renderQualify(params, alive);
     case "summary":
-      return renderSummary();
+      return renderSummary(alive);
     case "keep":
       return dispatchKeep(parts.slice(1), params, gen);
     case "desk":
       return dispatchDesk(parts.slice(1), params, gen);
     case "hub": // back-compat with the old default route
-      location.replace("#/residential");
+      redirect("#/residential");
       return;
     default:
       return renderLanding();
@@ -143,7 +155,7 @@ async function dispatch(parts, params, gen) {
 
 // The Keep sub-router. Routes: #/keep (landing), /login, /list (My
 // Entities), /entities (relationships map), /grid, /entity/:id, /assets,
-// /asset/:id, /shop/:id, /insurance (all policies), /summary (the same to print), /what-if
+// /asset/:id, /shop/:id, /changed (and /changed/:event, what changed in the client's life), /insurance (all policies), /summary (the same to print), /what-if
 // (who pays for a loss), /policy/:id, /requests (My requests),
 // /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
 // Coverage review), /conversation/:id, /add-asset, /add-entity, /documents, /account, /security,
@@ -172,8 +184,8 @@ async function dispatchKeep(rest, params, gen) {
   // The last gate before a signed-in view mounts (see `dispatchGen`).
   if (gen !== dispatchGen) return;
   // Staff have their own portal; nothing in the Keep is for them.
-  if (isStaff()) return location.replace("#/desk");
-  const instead = viewerPage(rest);
+  if (isStaff()) return redirect("#/desk");
+  const instead = viewerPage(rest, params);
   if (instead) return instead();
 
   switch (sub) {
@@ -205,6 +217,8 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepAsset(id);
     case "shop":
       return renderKeepShop(id);
+    case "changed":
+      return renderKeepChanged(id, params);
     case "policy":
       return renderKeepPolicy(id);
     case "request":
@@ -232,14 +246,21 @@ async function dispatchKeep(rest, params, gen) {
   }
 }
 
+const RECORD_PAGES = ["insurance", "summary", "what-if", "list", "grid", "entities", "entity", "assets", "asset", "policy", "shop", "add-asset", "add-entity", "documents", "updates"];
+
 // What someone who only views gets in place of the page asked for, or null for the
 // page itself. It refuses routes and adds none: every route is a `case` above.
-function viewerPage([sub]) {
+function viewerPage([sub, id], params) {
   const theirs = viewing();
   if (theirs) {
-    if (!viewerMayOpen(sub)) return () => location.replace("#/keep");
-    return theirs.locked && !isOwnPage(sub) ? renderKeepLocked : null;
+    if (!viewerMayOpen(sub)) return () => redirect("#/keep");
+    if (theirs.locked && !isOwnPage(sub)) return renderKeepLocked;
   }
+  // A list that could not be read is not an empty one, nor is a record in it gone. The
+  // other pages say so themselves.
+  const aboutOne = sub === "request" && (id || params.get("asset")); // a general request needs none
+  if (recordsFailed() && (aboutOne || RECORD_PAGES.includes(sub))) return renderKeepUnread;
+  if (theirs) return null;
   // Someone who only views, once no client shares with them, or a new client whose
   // profile is not set up yet: nothing tells them apart, so the page speaks to both.
   const nothing = !getUser().isClient && !getEntities().length && !recordsFailed();
@@ -272,19 +293,22 @@ async function dispatchDesk(rest, params, gen) {
   }
   await ensureData(session.user);
   if (gen !== dispatchGen) return;
-  if (!isStaff()) return location.replace("#/keep");
+  if (!isStaff()) return redirect("#/keep");
   const { role } = getUser();
-  if (!mayOpen(role, sub)) return location.replace(deskHome(role));
+  if (!mayOpen(role, sub)) return redirect(deskHome(role));
 
   // Desk views load their own rows, so each checks this again before mounting.
   const alive = () => gen === dispatchGen;
   switch (sub) {
     case undefined: return renderDeskCoverage(params, alive);
     case "asset": return renderAssetFile(id, alive);
+    case "packet": return renderPacket(id, params, alive);
     case "pipeline": return renderPipeline(alive);
     case "request": return renderRequest(id, alive);
     case "leads": return renderLeads(alive);
     case "lead": return renderLead(id, alive);
+    case "placements": return renderPlacements(alive);
+    case "placement": return renderPlacement(id, alive);
     case "underwriters": return renderUnderwriters(alive);
     case "underwriter": return id === "new" ? renderUnderwriterForm(null, alive) : act === "edit" ? renderUnderwriterForm(id, alive) : renderUnderwriter(id, alive);
     case "finder": return renderFinder(params, alive);
@@ -315,11 +339,24 @@ function setActiveNav(path) {
   });
 }
 
-// Move focus to the main region on navigation (a11y), without scroll jank.
-function focusMain() {
+// Name the tab, and the region focus goes to, for the page that just arrived. A first
+// load leaves focus at the top of the page, where Tab starts at "Skip to content".
+const HOME_TITLE = document.title;
+let arrived = false;
+function arrive(parts) {
   const app = document.getElementById("app");
-  if (app) app.focus({ preventScroll: true });
+  // An address that only sends on to another has drawn nothing: the next one arrives.
+  if (app.querySelector(".boot")) return;
+  document.title = pageTitle(parts, {
+    heading: app.querySelector("h1")?.textContent.trim(), signIn: Boolean(app.querySelector(".k-authcard")), home: HOME_TITLE,
+  });
+  if (arrived) focusContent(false);
+  arrived = true;
 }
+
+// The skip link is a jump, not a route: followed as a link, "#app" is an address the
+// router does not know, which is the public home page.
+document.querySelector(".skip-link").addEventListener("click", (e) => { e.preventDefault(); focusContent(true); });
 
 // The public header's phone menu is a native <details>; this closes it when a
 // link in it is followed, on a tap elsewhere, and on Escape (focus goes back).
