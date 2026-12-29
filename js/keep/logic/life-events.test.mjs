@@ -92,6 +92,13 @@ test("a person or a company whose name is on file is asked about, and can be ano
     assert.ok(!tell(id, { ...raw, same: "Yes" }).writes.some((w) => w.do === "entity"), id);
   }
   assert.equal(tell("driver", { ...sam, same: "Yes" }).request.entityId, "sam");
+
+  // A second person of one name has a request of their own, for the same car too.
+  const ctx = CTX(), ana = { who: "new", name: "Ana", relation: "Child", license: "Driver's license", asset: "c1", same: "Yes" };
+  const ask = (id) => { ctx.entities.push({ id, kind: "person", name: "Ana", assets: [] }); return tell("driver", ana, ctx).request; };
+  const first = ask("ana1"), second = ask("ana2");
+  assert.ok(alreadySent([{ ...first, createdInDays: 0 }], first));
+  assert.equal(alreadySent([{ ...first, createdInDays: 0 }], second), undefined);
 });
 
 test("a car a company owns is a commercial vehicle, and a paid one needs no lender", () => {
@@ -170,6 +177,12 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   // Somebody else owning it already does not leave the person's share out.
   const shared = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ from: "sam", to: "new" }); });
   assert.deepEqual(shared.writes[0], { do: "owner", from: "me", to: "new", stake: "60%" });
+  // Unless the two would come to more than all of it.
+  const partly = (stake) => again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ from: "sam", to: "new", stake }); });
+  assert.equal(partly("40%").writes[0].do, "owner");
+  const over = partly("50%");
+  assert.deepEqual(over.writes.map((w) => w.do), ["asset"]);
+  assert.match(over.changes[1], /^Your share is not added: other owners on file hold 50% already\./);
 });
 
 test("a bad amount and a missing name are refused", () => {
@@ -198,7 +211,7 @@ test("finished work changes the value, floor area and roof year; unfinished work
 test("a new driver becomes a person on file, and one already there is not added again", () => {
   const p = tell("driver", { who: "new", name: "Ana", relation: "Child", license: "Learner's permit", age: "15", asset: "c1", away: "Yes" });
   assert.deepEqual(p.writes, [{ do: "entity", kind: "person", name: "Ana", typeLabel: "Child" }]);
-  assert.deepEqual([p.request.policyId, p.request.assetId, p.request.entityId], ["p2", "c1", "me"]);
+  assert.deepEqual([p.request.policyId, p.request.assetId, p.request.entityId], ["p2", "c1", null], "the person it adds");
   assert.match(p.request.message, /They are your: Son or daughter|away at school/);
   const known = tell("driver", { who: "sam", name: "typed before", license: "Driver's license" });
   assert.deepEqual([known.writes, known.changes, known.request.subject, known.request.entityId], [[], [], "New driver: Sam", "sam"]);

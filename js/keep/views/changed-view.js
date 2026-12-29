@@ -88,9 +88,11 @@ export function renderKeepChanged(id, params) {
 }
 
 // `again`: the form as it was when a press did not get to the end, { typed, problem, wrong,
-// saves }. It is drawn anew because what is on file, which the questions follow, has changed.
+// saves, records, tried }. It is drawn anew because what is on file, which the questions
+// follow, has changed.
 function renderEvent(event, params, about, again = null) {
-  const ctx = { entities: getEntities(), relationships: getRelationships(), today: isoDay(new Date()), businessKinds: BUSINESS_KINDS };
+  const ctx = { entities: getEntities(), relationships: getRelationships(), businessKinds: BUSINESS_KINDS, ...(again && again.records),
+    get today() { return isoDay(new Date()); } }; // the page may stay open past midnight
   const head = [
     backLink(`#/keep/changed${about}`, "something changed"),
     el("h1", { class: "k-h1", text: event.title }),
@@ -169,32 +171,37 @@ function renderEvent(event, params, about, again = null) {
     return null;
   }
 
-  // The records this form's first try started from.
-  let tried = null;
-  const resumed = () => (tried ? resume(event, tried, ctx, typed()) : typed());
+  // The records the last press planned its saves from, until they are read again: what came
+  // on file since is what that press added.
+  let tried = again ? again.tried : null;
   let saves = Boolean(again && again.saves);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (send.disabled) return;
     window.House.message(send, "");
     if (!answers()) return;
-    const done = window.House.busy(send, "Sending…");
+    window.House.busy(send, "Sending…");
     set.disabled = true;
     const at = location.hash;
     // One tab at a time, and from the records as they are then: another tab, or an earlier
     // press whose answer got lost, may have saved some of this.
-    let wrong = false;
+    let wrong = false, raw = typed();
+    const refresh = (now) => {
+      Object.assign(ctx, now);
+      if (tried) raw = resume(event, tried, ctx, raw);
+      tried = null;
+    };
     const problem = await oneTab("keep.changed", async () => {
       const now = authEpoch() === epoch && await readRecords(event);
       if (authEpoch() !== epoch) return "";
       if (!now) return saves ? CUT_OFF : "Nothing was saved. Check your connection and press the button again.";
-      Object.assign(ctx, now);
-      const { ok, values } = missingFor(event, ctx) ? { ok: false } : readAnswers(event, ctx, resumed());
+      refresh(now);
+      const { ok, values } = missingFor(event, ctx) ? { ok: false } : readAnswers(event, ctx, raw);
       wrong = !ok;
       if (!ok) return "Your records have changed. Look at the answers again.";
       const plan = planFor(event, ctx, values);
       saves = saves || plan.writes.length > 0;
-      tried = tried || { ...ctx };
+      tried = { ...ctx };
       return carryOut(plan, epoch);
     }).catch((err) => { console.warn("Something changed stopped —", err && err.message); return CUT_OFF; });
     if (authEpoch() !== epoch) return;
@@ -205,18 +212,13 @@ function renderEvent(event, params, about, again = null) {
       if (here()) go("#/keep/requests");
       return;
     }
-    // Drawn from what is on file now, which the questions and the preview follow.
+    // Drawn from what is on file now or, when that cannot be read, from the last that was.
     const now = here() && await readRecords(event);
     if (authEpoch() !== epoch) return;
     if (!here()) { window.House.toast("Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice.", { error: true }); return; }
-    if (now) {
-      Object.assign(ctx, now);
-      renderEvent(event, params, about, { typed: resumed(), problem, wrong, saves });
-      return;
-    }
-    done();
-    set.disabled = false;
-    window.House.message(send, problem, { after: buttons });
+    if (now) refresh(now);
+    const records = { entities: ctx.entities, relationships: ctx.relationships };
+    renderEvent(event, params, about, { typed: raw, problem, wrong, saves, records, tried });
   });
 
   draw();

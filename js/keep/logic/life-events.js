@@ -19,7 +19,7 @@ import { inForce } from "./analysis.js";
 import { homeForm } from "./coverage-details.js";
 import { ENTITY_TYPE_GROUPS } from "./entity-types.js";
 import { longDay, usd } from "./format.js";
-import { parsePct } from "./ownership.js";
+import { parsePct, totalStake } from "./ownership.js";
 import { policyPresentation } from "./policies.js";
 import { NAME_MAX, parseMoney } from "./record-edit.js";
 import { CONTEXT_MAX, MESSAGE_MAX, SUBJECT_MAX } from "./requests.js";
@@ -191,7 +191,7 @@ const driver = {
         "Check that the liability limits are high enough, and whether an umbrella policy makes sense.",
         `Tell me which discounts they could get, such as for good grades or driver training${v.away === "Yes" ? ", or for being away at school" : ""}.`,
       ],
-      policy, assetId: row ? row.asset.id : null, entityId: row ? row.entity.id : known ? known.id : null, context: row ? row.asset.name : name,
+      policy, assetId: row ? row.asset.id : null, entityId: known ? known.id : null, context: row ? row.asset.name : name,
     };
   },
 };
@@ -263,13 +263,18 @@ const company = {
     const there = chosen(sameFirms, ctx, v);
     const firm = there && (there.assets || []).find((a) => a.type === "business");
     const run = works(v), share = v.share ? `${v.share}%` : null, by = share ? ` (${share})` : "";
-    const owned = !me || Boolean(there && ctx.relationships.some((r) => r.from === me.id && r.to === there.id));
+    const owners = there ? ctx.relationships.filter((r) => r.to === there.id) : [];
+    const mine = !me || owners.some((r) => r.from === me.id);
+    // Shares cannot add up to more than 100: Edit owners would refuse them.
+    const held = totalStake(owners.map((r) => ({ pct: r.stake }))), full = !mine && held + (v.share || 0) > 100;
+    const owned = mine || full;
     const attrs = { ...(typeof v.employees === "number" ? { employees: v.employees } : {}), ...(typeof v.revenue === "number" ? { revenue: v.revenue } : {}), ...(v.state ? { uw: { state: v.state } } : {}) };
     return {
       says: `I formed ${v.name}.`,
       changes: [
         there ? onFile(there.name) : `${v.name} is added to your entities${me ? `, owned by ${me.name}${by}` : ""}.`,
         there && !owned ? `${me.name} is added as its owner${by}.` : null,
+        full ? `Your share is not added: other owners on file hold ${held}% already. Change it under Edit owners on ${there.name}'s page.` : null,
         run && !firm ? "Its business is added as an asset, and checked for the cover it should carry." : null,
       ],
       writes: [

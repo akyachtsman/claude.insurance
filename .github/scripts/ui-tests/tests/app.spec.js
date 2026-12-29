@@ -9766,6 +9766,29 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   expect(count()).toEqual(before.map((n) => n + 1));
   await page.unroute(REST_RE, landing);
 
+  // Reading stops working after the car is saved, twice, so the page cannot read the records
+  // again either: the third press still finishes it, with one car and one request.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('Volvo 240');
+  let gone = false, cuts = 2;
+  const cutting = async (route) => {
+    if (cuts && route.request().url().includes('/enhancement_requests')) { cuts -= 1; gone = true; }
+    return gone && route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback();
+  };
+  await page.route(REST_RE, cutting);
+  for (let i = 0; i < 2; i += 1) {
+    await send.click();
+    await expect(page.locator('.k-shop')).toContainText('was not sent');
+    await expect(send).toBeEnabled();
+    gone = false;
+  }
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['POST assets', 'POST enhancement_requests']);
+  await page.unroute(REST_RE, cutting);
+
   // Leaving while a save is on its way does not bring the person back, and says when the
   // rest failed.
   writes.length = 0;
