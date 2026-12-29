@@ -19,6 +19,6 @@ test("too long is said; any other failure is left to the form", () => {
 });
 
 test("a refused file says so, and a lost connection does not", () => {
-  assert.match(fileRefusal({ statusCode: "403", message: "new row violates row-level security policy" }), /No more files/);
+  assert.match(fileRefusal({ statusCode: "403", message: "new row violates row-level security policy" }), /50 files on one request, or 100 in a day/);
   for (const e of [null, {}, { statusCode: "403", message: "jwt expired" }, { message: "Failed to fetch" }]) assert.equal(fileRefusal(e), undefined);
 });

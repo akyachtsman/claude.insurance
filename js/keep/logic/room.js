@@ -16,6 +16,6 @@ export function refusal(error, table) {
   if (error?.code === "22001") return "That is too long to save. Shorten it and try again.";
   return undefined;
 }
-// A file's limits, 50 on one request and 100 a day, are a row policy, so its refusal gives no reason.
+// A file's limits, 50 on one request and 100 a day, are a row policy, so its refusal does not say which.
 export const fileRefusal = (error) => (/row-level security/i.test(error?.message || "")
-  ? "No more files can be sent on this request today. Send your message without the file, or try again tomorrow." : undefined);
+  ? "That file is past a limit: 50 files on one request, or 100 in a day. Send your message without it." : undefined);

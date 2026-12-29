@@ -7234,7 +7234,7 @@ test('S152: a save past a storage limit says which limit, never that the connect
   await said(page.locator('.k-compose'), 'the limit on messages for one day');
   await page.locator('.k-compose input[type=file]').setInputFiles({ name: 'roof.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await said(page.locator('.k-compose'), 'No more files can be sent on this request today');
+  await said(page.locator('.k-compose'), '50 files on one request, or 100 in a day');
   await expect(page.getByLabel('Write a message')).toHaveValue('Hello');
 
   await page.goto('./#/keep/add-entity');
