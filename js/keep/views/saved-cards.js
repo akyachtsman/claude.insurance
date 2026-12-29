@@ -8,8 +8,7 @@ import { DOC_BUCKET, authEpoch, documentsState, downloadStored, getEntities, get
 import { readCards, setOwner, putCards, dropCards, clearCards } from "../card-store.js";
 import { cardsOf, cardChanges } from "../logic/saved-cards.js";
 import { isApple, installed } from "./install.js";
-
-const supported = () => "serviceWorker" in navigator && "indexedDB" in window && "caches" in window;
+import { supported } from "../../offline-cards.js";
 
 // One change at a time, so a check and the switch cannot interleave.
 let queue = Promise.resolve();
@@ -105,21 +104,6 @@ const turnOn = () => inTurn(async () => {
 
 // The files go at once here too, not after a check that waits on a download.
 const turnOff = () => clearCards().then(() => { inTurn(() => quietly(forget)); return { ok: true }; }, () => ({ ok: false }));
-
-// Where the Keep can't be reached: a way to the cards on this device, when there are any.
-const anySaved = async () => supported() && (await readCards().catch(() => ({ cards: [] }))).cards.length > 0;
-export function savedCardsLink() {
-  const link = el("p", { attrs: { hidden: "" } }, [el("a", { attrs: { href: "id-cards.html" }, text: "Open the ID cards on this device" })]);
-  anySaved().then((any) => { link.hidden = !any; });
-  return link;
-}
-// An app reopened from memory with no connection never loads a page, so the worker can't
-// step in: the next page of the Keep they ask for is the cards. True when it is.
-export async function cardsInstead() {
-  if (navigator.onLine || !(await anySaved())) return false;
-  location.assign("id-cards.html");
-  return true;
-}
 
 // The row on the Documents page: hidden when there is no ID card to keep and none kept.
 export function savedCardsRow() {

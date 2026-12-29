@@ -11,7 +11,6 @@ import { enhance, prefersReduced } from "../motion.js";
 import { getQuestionnaire } from "../content.js";
 import { setProfile, getProfile } from "../store.js";
 import { computeNeeds, domainsOf } from "../rules.js";
-import { fetchRules } from "../supabase.js";
 import { progress } from "../components/progress.js";
 import { withGlossary } from "../components/glossary.js";
 import { eyebrow } from "../components/ui.js";
@@ -21,7 +20,8 @@ export async function renderQualify(params, alive) {
   if (!alive()) return;
   const glossary = data.glossary || {};
 
-  const settingsReady = fetchRules();
+  // The database client is most of the download, and only the last step needs it.
+  const settingsReady = import("../supabase.js").then((m) => m.fetchRules());
   settingsReady.catch(() => {});   // handled where it is read
   // "Change my answers" on the summary comes back with the answers still chosen.
   const kept = params && params.get("edit") ? getProfile() : null;

@@ -31,7 +31,8 @@
       // The browser may keep this page itself for ten minutes, and with it the last
       // deploy's stamp. Ask once, and start again if a newer one is out. Never with an
       // emailed link's tokens in the address, nor once someone may be typing.
-      if (/^(#\/|$)/.test(location.hash)) {
+      window.HARBORLINE_EMAILED = /[#&?/](access_token|error|error_code)=/.test(location.hash);
+      if (!window.HARBORLINE_EMAILED) {
         fetch(location.pathname, { cache: "no-cache" }).then(function (r) {
           var live = Date.parse(r.headers.get("last-modified"));
           r.text().catch(function () {}); // an answer nobody reads is logged as an aborted request
@@ -65,7 +66,7 @@
        is here to say which chrome the page has. -->
   <script>
     if (/^#\/desk(\/|\?|$)/.test(location.hash)) document.body.className = "in-desk";
-    else if (/^#(\/keep(\/|\?|$)|.*(access_token|error_code)=)/.test(location.hash)) document.body.className = "in-keep";
+    else if (window.HARBORLINE_EMAILED || /^#\/keep(\/|\?|$)/.test(location.hash)) document.body.className = "in-keep";
   </script>
   <a class="skip-link legacy-screen" href="#app">Skip to content</a>
 
@@ -193,8 +194,8 @@
       try {
         var V = window.HARBORLINE_V;
         var MODULES = [
-          "js/main.js", "js/dom.js", "js/svg.js", "js/icons.js", "js/motion.js",
-          "js/store.js", "js/content.js", "js/rules.js", "js/lead.js", "js/nav.js", "js/titles.js", "js/supabase.js", "js/weather.js",
+          "js/main.js", "js/portal.js", "js/dom.js", "js/svg.js", "js/icons.js", "js/motion.js",
+          "js/store.js", "js/content.js", "js/rules.js", "js/lead.js", "js/nav.js", "js/titles.js", "js/offline-cards.js", "js/supabase.js", "js/weather.js",
           "js/components/glossary.js", "js/components/progress.js", "js/components/ui.js",
           "js/keep/logic/alerts.js", "js/keep/logic/analysis.js", "js/keep/logic/asset-kinds.js", "js/keep/logic/asset-meta.js", "js/keep/logic/attention.js", "js/keep/logic/auth-link.js", "js/keep/logic/briefings.js", "js/keep/logic/coverage-details.js", "js/keep/logic/days.js", "js/keep/logic/decisions.js",
           "js/keep/logic/depreciation.js", "js/keep/logic/docfile.js", "js/keep/logic/entity-display.js", "js/keep/logic/entity-mark.js",
@@ -235,6 +236,16 @@
           im.type = "importmap";
           im.textContent = JSON.stringify({ imports: imports });
           document.head.appendChild(im);
+          // Ask for every file this address needs at once, instead of finding each through
+          // the one that imports it. The portal's own files only for a portal address.
+          var portal = document.body.className !== "", own = /^(js\/(keep(?!\/card-store)|desk|vendor)\/|js\/(portal|supabase|weather)\.js|styles\/)/;
+          MODULES.forEach(function (m) {
+            if (!portal && own.test(m)) return;
+            var l = document.createElement("link");
+            l.rel = "modulepreload";
+            l.href = base + m + "?v=" + V;
+            document.head.appendChild(l);
+          });
         }
         var s = document.createElement("script");
         s.type = "module";

@@ -30,7 +30,8 @@ import { brokerName, buildReminderSettings, money, documentButton, docDownloadMe
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
-import { savedCardsLink, savedCardsRow } from "./saved-cards.js";
+import { savedCardsRow } from "./saved-cards.js";
+import { savedCardsLink } from "../../offline-cards.js";
 import { secondStepCard } from "./second-step.js";
 import { peopleSection } from "./sharing.js";
 import { homeStorms } from "./storm-view.js";

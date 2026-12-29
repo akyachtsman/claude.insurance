@@ -6191,6 +6191,53 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 97 — The public site does not download the signed-in app (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S97)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S97: a public visitor never downloads the portal, and a login link brings it, after a failure too', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [], scripts = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  page.on('request', (r) => { const { pathname } = new URL(r.url()); if (/\.js$/.test(pathname)) scripts.push(pathname.replace(/^.*?\/(?=(js|styles)\/)/, '')); });
+  const portal = () => scripts.filter((f) => /^js\/(keep(?!\/card-store)|desk|vendor)\/|^js\/(portal|supabase)\.js|^styles\//.test(f));
+  const h1 = page.locator('#app h1').first();
+  for (const [route, heading] of [['#/', /Understand your coverage/], ['#/residential', 'Residential coverage'], ['#/coverage/home', 'Homeowners insurance']]) {
+    await page.goto(`./${route}`);
+    await expect(h1).toHaveText(heading, { timeout: 15_000 });
+  }
+  expect(scripts.length).toBeGreaterThan(10);
+  expect(portal(), 'a public page downloads the signed-in app').toEqual([]);
+
+  // The download fails once: the page says so, and the same link works the next time.
+  let down = true;
+  await page.route(/js\/portal\.js/, (route) => (down ? route.abort() : route.fallback()));
+  // An ID card saved on this device can still be opened from that page.
+  const store = (fill) => page.evaluate(async (on) => {
+    const { setOwner, putCards, clearCards } = await import(new URL('js/keep/card-store.js', location.href).href);
+    if (!on) return clearCards();
+    await setOwner('someone');
+    return putCards('someone', [{ id: 'd1', label: 'ID card', data: new Blob(['x']) }]);
+  }, fill);
+  await store(true);
+  await page.evaluate(() => { location.hash = '#/keep/login'; });
+  await expect(h1).toHaveText('Something went wrong', { timeout: 15_000 });
+  await expect(page.locator('#app a[href="id-cards.html"]')).toBeVisible();
+  await store(false);
+  down = false;
+  await page.goto('./#/');
+  await page.reload();
+  await expect(h1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
+  expect(portal().filter((f) => f !== 'js/portal.js')).toEqual([]);
+  // Reaching the link starts the download, before it is followed.
+  await page.locator('.site-footer a[href="#/keep/login"]').focus();
+  await expect.poll(() => portal().includes('js/keep/views/keep.js'), { message: 'reaching a login link should start the download' }).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.site-header')).toBeHidden();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 58 — Policies and assets can be filtered, and Back keeps it (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S58)
 // ─────────────────────────────────────────────────────────────────────────────
