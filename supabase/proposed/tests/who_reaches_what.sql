@@ -111,9 +111,13 @@ insert into public.placement_lines (brokerage_id, placement_id, underwriter_id) 
 \endif
 \if :has_documents
 alter table public.policy_documents disable trigger user;
-insert into public.policy_documents (policy_id, owner, kind, name, file_type, file_path, filed_at) values
-  ('50000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a', 'policy', 'Policy A', 'application/pdf', 'a/1.pdf', now()),
-  ('50000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000007', 'policy', 'Draft G', 'application/pdf', 'g/1.pdf', null);
+insert into public.policy_documents (policy_id, owner, kind, name, file_type, file_path, added_by, filed_at, removed_at) values
+  ('50000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a', 'policy', 'Filed', 'application/pdf', '50000000-0000-0000-0000-00000000000a/1.pdf', '00000000-0000-0000-0000-00000000000c', now(), null),
+  ('50000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a', 'policy', 'Not uploaded yet', 'application/pdf', '50000000-0000-0000-0000-00000000000a/2.pdf', '00000000-0000-0000-0000-00000000000c', null, null),
+  ('50000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a', 'policy', 'Removed', 'application/pdf', '50000000-0000-0000-0000-00000000000a/3.pdf', '00000000-0000-0000-0000-00000000000c', now(), now()),
+  ('50000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000007', 'policy', 'Draft G', 'application/pdf', '50000000-0000-0000-0000-000000000007/1.pdf', '00000000-0000-0000-0000-00000000000e', null, null);
+insert into storage.objects (bucket_id, name) values
+  ('policy-files', '50000000-0000-0000-0000-00000000000a/1.pdf'), ('policy-files', '50000000-0000-0000-0000-00000000000a/3.pdf'), ('policy-files', '50000000-0000-0000-0000-000000000007/1.pdf');
 alter table public.policy_documents enable trigger user;
 \endif
 
@@ -195,7 +199,8 @@ insert into may_read values
 insert into may_read values ('placements', 'broker 1, broker 2 1, broker G 1'), ('placement_lines', 'broker 1, broker 2 1, broker G 1');
 \endif
 \if :has_documents
-insert into may_read values ('policy_documents', 'broker 1, broker 2 1, broker G 1, client A 1');
+insert into may_read values ('policy_documents', 'broker 3, broker 2 3, broker G 1, client A 1');
+update may_read set want = 'broker 4, broker 2 4, broker G 2, client A 3, client G 1, underwriter 1, underwriter G 1' where rel = 'storage.objects';
 \endif
 select pg_temp.verdict('who reads ' || rel, g.seen, w.want) from (
 select rel, coalesce(string_agg(label || ' ' || n || case whose when '0' then '' when 'E42501' then ', whose unread' else ', NOT THEIRS ' || whose end,
@@ -252,7 +257,9 @@ insert into may_change values
   ('placement_lines', 'DELETE: broker 1, broker 2 1, broker G 1 / answered_on deductible leaves_out limits note premium premium_period reason sent_on stage valid_until: broker 1, broker 2 1, broker G 1');
 \endif
 \if :has_documents
-insert into may_change values ('policy_documents', 'filed_at removed_at: broker 1, broker 2 1, broker G 1');
+insert into may_change values
+  ('policy_documents', 'filed_at removed_at: broker 2, broker 2 2, broker G 1'),
+  ('storage.objects', 'DELETE: broker 1, broker 2 1');
 \endif
 create temp table rights as
   select rel, label, who, aal, others, full_name,
@@ -378,5 +385,16 @@ insert into tries (who, label, q, want) values
   ('f', 'viewer sees loan number or full policy number', $$select count(*) from public.shared_policies p where to_jsonb(p)::text ~ '99887766|123456789'$$, '0'),
   ('c', 'broker sees loan number or full policy number', $$select count(*) from public.desk_policies p where to_jsonb(p)::text ~ '99887766|123456789|11223344'$$, '0'),
   ('f', 'viewer sees underwriting answers', $$select count(*) from public.shared_assets a where to_jsonb(a)::text ~ 'claims'$$, '0');
+\if :has_documents
+insert into tries (who, label, q, want) values
+  ('c', 'broker uploads the policy file they started', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/2.pdf'$$), '1'),
+  ('c', 'broker uploads a policy file with no document', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/9.pdf'$$), 'E42501'),
+  ('c', 'broker uploads over broker G''s draft', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-000000000007/1.pdf'$$), 'E42501'),
+  ('e', 'broker G uploads A''s policy file', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/2.pdf'$$), 'E42501'),
+  ('d', 'underwriter uploads A''s policy file', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/2.pdf'$$), 'E42501'),
+  ('a', 'client A uploads own policy file', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/2.pdf'$$), 'E42501'),
+  ('f', 'viewer uploads A''s policy file', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/2.pdf'$$), 'E42501'),
+  ('0', 'visitor uploads a policy file', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/2.pdf'$$), 'E42501');
+\endif
 select pg_temp.verdict(label, pg_temp.try_as(who, 'aal1', q), want) from tries order by n;
 rollback;
