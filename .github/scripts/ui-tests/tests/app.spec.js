@@ -7070,6 +7070,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         const policy = tables.policies.find((x) => x.id === body.p_policy), changes = Object.entries(body.p_changes);
         if (changes.some(([k, c]) => (policy[k] ?? null) !== c.was || (k === 'number' && c.seen !== ((tables.coverage_log || [])[0]?.id ?? null)))) return answer(false);
         for (const [k, c] of changes) policy[k] = c.now;
+        if (tables.lose) return route.abort();
         return answer(true);
       }
       if (fn === 'save_policy_cover') {
@@ -8874,6 +8875,18 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(form).toContainText('Someone changed this policy since you opened the page. Nothing was saved.');
   expect(sent.at(-1).body.p_changes).toEqual({ number: { was: '…6789', now: 'FL-777776789', seen: 7 } });
+  // Saved, but the answer was lost: the next press does not say that nothing was.
+  await page.goto('./#/desk/clients');
+  await expect(deskH1(page)).toHaveText('Clients');
+  await page.goto('./#/desk/policy/p1');
+  await expect(field('Insurer')).toHaveValue('Example Casualty', { timeout: 15_000 });
+  await field('Insurer').fill('Example Mutual');
+  tables.lose = true;
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('That was not saved. Check your connection and try again.');
+  tables.lose = false;
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('An earlier try may have been saved. Reload to see what is on file');
 
   // The shared demo login, and a database without the change, say so and cannot save.
   for (const [mayAdd, words] of [[false, 'shared demo login'], ['missing', 'not turned on yet']]) {

@@ -33,7 +33,7 @@ function policyFields(v, { type, insurers, number, status }) {
     carrier: textField("Insurer", v.carrier, { max: MAX.carrier }), number: textField(status ? "Policy number" : "Policy number (optional)", "", { max: MAX.number, hint: number }),
     ...(status ? { status: choiceField("Status", status.options, status.value) } : {}),
     effective: half(textField("Start date", v.effective, { type: "date" })), renewal: half(textField("Renewal date", v.renewal, { type: "date" })),
-    premium: half(textField("Premium (optional)", v.premium, { mode: "decimal", max: 20 })), period: half(choiceField("Premium covers", Object.entries(PERIODS), v.period)),
+    premium: half(textField("Premium (optional)", v.premium, { mode: "decimal", max: 20 })), period: half(choiceField("Premium covers", [...(v.period ? [] : [["", "Not on file"]]), ...Object.entries(PERIODS)], v.period)),
     insured: textField("Named insured (optional)", v.insured, { max: MAX.insured }), form: textField("Policy form (optional)", v.form, { max: MAX.form }),
   };
   const auto = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
@@ -44,8 +44,8 @@ function policyFields(v, { type, insurers, number, status }) {
   // The kinds on offer follow the asset. A kind typed in is kept; one picked from the
   // list goes when the next asset does not offer it.
   function setType(next) {
-    const picked = f.line.input.value === OTHER ? "" : f.line.input.value;
-    let parts = lineParts(picked || f.other.input.value || (f.line.input.options.length ? "" : v.line), next);
+    const other = f.line.input.value === OTHER, picked = other ? "" : f.line.input.value;
+    let parts = other && !f.other.input.value ? { line: OTHER, other: "" } : lineParts(picked || f.other.input.value || (f.line.input.options.length ? "" : v.line), next);
     if (picked && parts.line === OTHER) parts = { line: "", other: "" };
     f.line.input.replaceChildren(...optionsOf(lineOptions(next)));
     f.line.input.value = parts.line;
@@ -92,8 +92,8 @@ function shut(access, save) {
 }
 const leaveTo = (href) => { replaceRoute(href); go(href); }; // Back skips the finished form
 
-async function loadForm() {
-  const [access, { ok, clients }, saved, tree] = await Promise.all([mayAddClients(), loadClients(), loadDirectory(), refreshData()]);
+async function loadForm(maxAge) {
+  const [access, { ok, clients }, saved, tree] = await Promise.all([mayAddClients(), loadClients(), loadDirectory(), refreshData(maxAge)]);
   return { access, ok: ok && tree.ok, clients, insurers: saved.companies.map((c) => c.name) };
 }
 
@@ -202,23 +202,27 @@ export async function renderNewPolicy(params, alive) {
 }
 
 export async function renderEditPolicy(policyId, alive) {
-  const [d, last] = await Promise.all([loadForm(), loadNumberSeen(policyId)]);
+  // The number's last change first, then the records as they are now: the other way
+  // round, a change between the two would count as seen.
+  const last = await loadNumberSeen(policyId);
+  const d = await loadForm(0);
   if (!alive()) return;
   const found = findPolicy(policyId);
   const home = found ? `#/desk/asset/${found.asset.id}` : "#/desk";
   const page = (title, children, sub = "") => deskPage({ active: "", title, sub, back: { href: home, label: found ? found.asset.name : "Coverage" } }, children);
-  if (!found) return page("Policy not found", [emptyState({ title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
   if (!d.ok || !last.ok) return page("Edit policy", [loadFailed(() => renderEditPolicy(policyId, alive))]);
+  if (!found) return page("Policy not found", [emptyState({ title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
   const { policy, asset, entity } = found;
   const { save, acts, say } = savingParts("Save changes", home);
   const form = policyFields({
     line: policy.line, carrier: policy.carrier, effective: policy.effectiveDate, renewal: policy.renewalDate, autoRenew: policy.autoRenew,
-    premium: policy.premiumAmount == null ? "" : String(policy.premiumAmount), period: policy.premiumPeriod || "yr", insured: policy.namedInsured, form: policy.form,
+    premium: policy.premiumAmount == null ? "" : String(policy.premiumAmount), period: policy.premiumPeriod || (policy.premiumAmount == null ? "yr" : ""), insured: policy.namedInsured, form: policy.form,
   }, {
     type: asset.type, insurers: d.insurers, status: { options: statusOptions(policy.status), value: policy.status || "" },
     number: policy.number ? `On file: ${policy.number}. Leave this blank to keep it.` : "Not on file, or too short to show here.",
   });
 
+  let tried = false; // a save went without an answer, so it may have gone through
   async function submit(e) {
     e.preventDefault();
     say("");
@@ -232,7 +236,9 @@ export async function renderEditPolicy(policyId, alive) {
     if (!alive()) return;
     if (!saved.ok) {
       done();
-      say(saved.stale ? "Someone changed this policy since you opened the page. Nothing was saved. Reload to see the latest." : problem(saved));
+      say(!saved.stale ? problem(saved) : tried ? "An earlier try may have been saved. Reload to see what is on file, then make any change still missing."
+        : "Someone changed this policy since you opened the page. Nothing was saved. Reload to see the latest.");
+      tried ||= !saved.stale && !saved.refused && !saved.invalid;
       return;
     }
     await ensureData();

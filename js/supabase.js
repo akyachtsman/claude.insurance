@@ -691,10 +691,9 @@ export async function loadNumberSeen(policyId) {
 // `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
 export async function changePolicy(id, changes) {
   const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
+  invalidate(); // refused as stale, or without an answer, what is on screen is old too
   if (error) { console.warn("changePolicy failed —", error.message); return notSaved(error); }
-  if (!data) return { ok: false, stale: true };
-  invalidate();
-  return { ok: true };
+  return data ? { ok: true } : { ok: false, stale: true };
 }
 
 // Take an underwriter off the list, and their company with the last of its people.

@@ -113,7 +113,7 @@ select pg_temp.check_as('s', 'a client is added', $$select public.add_client('00
 select pg_temp.check_as('s', 'an address in use is not taken over: ' || e, format($$select public.add_client('00000000-0000-0000-0000-00000000000c', %L, 'X') is null$$, e), 'true') from unnest(array['new@test.invalid', 'b@test.invalid', 'broker@test.invalid']) e;
 select pg_temp.check_as('f', 'the new client has a Me', $$select kind || ' ' || name from public.entities$$, 'personal New Person');
 select pg_temp.check_as('c', 'the broker sees who has signed in', $$select string_agg(email || ' ' || joined, ', ' order by email) from public.desk_client_logins$$, 'a@test.invalid true, new@test.invalid false');
-select pg_temp.check_as(w, 'nobody else sees a login: ' || w, 'select count(*) from public.desk_client_logins', '0') from unnest(array['a', 'd', '9', 'f']) w;
+select pg_temp.check_as(w, 'nobody else sees a login: ' || w, 'select count(*) from public.desk_client_logins', '0') from unnest(array['a', 'd', '9', 'f', '8']) w;
 select pg_temp.check_as('0', 'nor a visitor', 'select count(*) from public.desk_client_logins', '42501');
 select pg_temp.check_as(w, 'nobody else renames a client: ' || w, $$select public.rename_client('00000000-0000-0000-0000-00000000000a', 'X')$$, '42501') from unnest(array['a', 'b', 'd', 'e', 'f', '0', '9', '8']) w;
 select pg_temp.check_as('c', 'a blank name is refused', $$select public.rename_client('00000000-0000-0000-0000-00000000000a', ' ')$$, '22023');
