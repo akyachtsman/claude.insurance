@@ -13324,5 +13324,9 @@ test('S183: facts that are not on file are left out or said, never shown as null
   }
   await page.goto('./#/keep');
   await expect(page.locator('.k-stat', { hasText: 'Total asset value' })).toContainText('no values on file');
+  // A value recorded as zero is a value.
+  assets[0].value = 0;
+  await page.reload();
+  await expect(page.locator('.k-stat', { hasText: 'Total asset value' })).toHaveText(/^\$0/, { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
