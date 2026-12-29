@@ -21,7 +21,7 @@ const REFUSED = {
   too_long: "This file is too long to read. Save only the declarations pages, about 25 at most.",
   not_pdf: "This file is not a PDF. Save it as a PDF first.",
   unreadable: "This PDF could not be opened. It may be damaged or locked with a password.",
-  hourly: "You have read 20 PDFs in the last hour, which is the limit. Try again later, or type the answers in.",
+  hourly: "You have read 10 PDFs in the last hour, which is the limit. Try again later, or type the answers in.",
   daily: "Today's limit for reading PDFs is used up. Try again tomorrow, or type the answers in.",
   incomplete: "Claude did not finish reading this file. Try again with fewer pages, or type the answers in.",
 };

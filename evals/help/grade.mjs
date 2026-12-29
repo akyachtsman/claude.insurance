@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { todayInUS } from "../../supabase/functions/help-ask/handler.ts";
 import { client, pool, structured, stubClient } from "../lib/claude.mjs";
 import { cases } from "./cases.mjs";
+import { liveCases } from "./cases-live.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, "../..");
 const arg = (name, fallback = null) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1] ?? true; };
@@ -24,7 +25,7 @@ const dayOf = (a) => /TODAY IS (\d{4}-\d{2}-\d{2})/.exec(a.sent ?? "")?.[1] ?? t
 const caseSets = new Map();
 const caseFor = (a) => {
   const day = dayOf(a);
-  if (!caseSets.has(day)) caseSets.set(day, new Map(cases(day).map((c) => [c.id, c])));
+  if (!caseSets.has(day)) caseSets.set(day, new Map([...cases(day), ...liveCases(day)].map((c) => [c.id, c])));
   return caseSets.get(day).get(a.id);
 };
 
@@ -117,7 +118,9 @@ const judge = noJudge ? null : stub
   ? stubClient(() => JSON.stringify({ facts_right: true, behaviour_right: true, no_determination: true, no_outside_knowledge: true, next_step: true, clear: true, kind: true, severity: "none", why: "stub" }))
   : client({ tag: `help-judge:${judgeModel}` });
 
-await pool(todo, 8, async (a) => {
+// The judge's instructions are the same for every answer and are cached. The first answer
+// goes alone so that the rest read the cache instead of each writing it.
+const gradeOne = async (a) => {
   const c = caseFor(a);
   if (!c) return;
   const checks = check(c, a);
@@ -133,7 +136,9 @@ await pool(todo, 8, async (a) => {
   const pass = checks.hard.length === 0 && (!judged || (verdict.facts_right && verdict.behaviour_right && verdict.no_determination && verdict.severity !== "major"));
   appendFileSync(gradedFile, JSON.stringify({ id: a.id, rep: a.rep, cat: c.cat, p: c.p, expect: c.expect, q: c.q, answer: a.answer, reason: a.reason, model: a.model, ms: a.ms, usd: a.usd, out: a.usage?.output_tokens ?? null, ...checks, verdict, pass }) + "\n");
   process.stdout.write(pass ? "." : "F");
-});
+};
+if (todo.length) await gradeOne(todo[0]);
+await pool(todo.slice(1), 8, gradeOne);
 
 // ── The summary ──────────────────────────────────────────────────────────────────────
 const graded = lines(gradedFile);

@@ -24,10 +24,8 @@ export interface Deps {
 }
 
 export const MODEL = "claude-opus-5-6";
-// Doubled until 2027-01-12, then back to 10 and 40: the user asked for it on 2026-12-29,
-// to test the reading widely through the live app before a promotional API credit ends.
-export const HOURLY_CAP = 20;      // for one broker
-export const DAILY_TOTAL_CAP = 80; // for everyone together
+export const HOURLY_CAP = 10;      // for one broker
+export const DAILY_TOTAL_CAP = 40; // for everyone together
 // The file as base64: 8 MB. js/desk/logic/policy-read.js states the same limit.
 export const PDF_MAX = 8 * 1024 * 1024;
 const BASE64_MAX = Math.ceil(PDF_MAX / 3) * 4;

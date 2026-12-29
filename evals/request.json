@@ -1,10 +1,10 @@
 {
-  "id": "01-first-small-run",
-  "ceiling": 1.5,
+  "id": "02-everything-before-any-fix",
+  "ceiling": 16,
   "steps": [
-    ["help/run.mjs", "--out", "out/help", "--limit", "8"],
+    ["help/run.mjs", "--out", "out/help"],
     ["help/grade.mjs", "--out", "out/help"],
-    ["pdf/run.mjs", "--dir", "out-pdfs", "--out", "out/pdf", "--only", "h0"],
+    ["pdf/run.mjs", "--dir", "out-pdfs", "--out", "out/pdf"],
     ["pdf/grade.mjs", "--dir", "out-pdfs", "--out", "out/pdf"]
   ]
 }

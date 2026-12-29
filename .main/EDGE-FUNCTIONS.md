@@ -62,7 +62,7 @@ and checks its caller itself.
   account first. The card says so; when that changes, have it ask to leave out pages with a loan number.
 - Order: caller, file checks, policy, coverage names, reserve a `policy_reads` row, count, `countTokens` (free), one billed
   call, no retry. The row is deleted only when nothing was billed; a timeout keeps it. Caps: 10 an hour for one broker,
-  40 a day for all (doubled to 20 and 80 until 2027-01-12, [OPEN.md](OPEN.md)), 80,000 tokens a file (about 25 pages).
+  40 a day for all, 80,000 tokens a file (about 25 pages).
 - `service_role` touches `policy_reads` only. Logs hold a cause and counts, never a file name or its words.
 - The answer is constrained by a JSON schema and checked again (`readingFrom`): only rows asked about, no run of seven
   digits in a quote, real dates only, four characters of the policy number. A PDF is untrusted: the prompt says so, and
