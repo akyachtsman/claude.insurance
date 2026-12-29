@@ -233,7 +233,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).
 - `supabase/seed/` — the demo seed in run order: `base_demo.sql` → `entity_relationships_demo.sql`
   → `assets_held_demo.sql` → `demo_florida_policies.sql` (the sample policies as Florida would allow them)
-  → `demo_policy_history.sql` (their earlier terms, and one renewal filed early).
+  → `demo_policy_history.sql` (their earlier terms, and one renewal filed early)
+  → `demo_renewal_dates.sql` (flood moved a year on).
 - `supabase/functions/find-address/` (`index.ts`, `handler.ts`); `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`),
   `supabase/functions/notify-enhancement/` and `supabase/functions/notify-renewal/`
   ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). `notify-lead` does not exist yet.
@@ -242,10 +243,12 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 
 ## Other
 - `.github/workflows/` — `qa.yml` and `qa-live.yml` (callers of claude.directives' shared workflows,
-  `@v1`) and the project's `functions-deploy.yml` and `renewal-reminders.yml` (daily). No `.github/actions/`; the shared workflows read
+  `@v1`) and the project's `functions-deploy.yml`, `renewal-reminders.yml` (daily) and `evals.yml` (paid tests of the
+  Help desk and PDF reading, started only by a change to `evals/request.json` on a `claude/evals-*` branch). No `.github/actions/`; the shared workflows read
   the `ui-suite`, `secret-scan` and `web-guards` composites from claude.directives. The watcher
   workflows are retired: a failed Pages build is not retried automatically and nothing sets a
   `codex-flagged` label.
+- `evals/` — made-up questions and policy PDFs, the runners and the graders for `evals.yml` (its README).
 - `.github/scripts/` — project guards (`check-asset-manifest.js`, `check-undefined-calls.js`,
   `check-keep-back-routes.mjs`), `check-contrast.js`, `browser-ladder.js`, `package.json`, `ui-tests/`.
 - `docs/data-model.md` — the canonical label/field reference behind "one canonical label".

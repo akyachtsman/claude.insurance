@@ -252,7 +252,7 @@ A broker adds and invites their own clients on the desk: New client, through the
 ## Demo data
 - Demo logins: [TESTING.md](TESTING.md). `auth.users` held exactly three `@example.com` rows until a
   2026-10-15 test invite added one non-demo row.
-- The seeded policies hold absolute dates and rot. The designed demo is the relative snapshot in
-  `js/keep/fixtures/sample.mjs`: 1 lapsed · 1 expiring in 12 days · 5 active. When the home page
-  stops reading that, re-base the live rows onto `current_date` with the fixture's offsets
-  (effective and renewal dates). Never change `status`: all seven are genuinely `active`.
+- The seeded policies hold absolute dates and rot. The live demo keeps exactly one lapsed policy,
+  Windstorm (`WS-7781`), to show the lapsed-cover warning (owner, 2026-12-29). When any other current
+  term's date passes, move that term a year on, as `supabase/seed/demo_renewal_dates.sql` did, with the
+  owner's yes. Never change `status`. `js/keep/fixtures/sample.mjs` is the offline fixture.
