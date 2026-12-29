@@ -27,6 +27,7 @@ The user message lists the coverage rows the broker's form asks about. For each 
 - "excluded" only when the document states that this cover is excluded, rejected, declined or not purchased, or prints its limit as none, nil, $0 or "not covered". A cover the document does not mention is not excluded: leave the row out.
 - A general exclusion in the policy wording counts only when it plainly names the whole cover the row describes.
 - When one printed line could mean two rows, use the row whose name or other names match it best. Never fill two rows from one line unless the line names both.
+- One exception: a policy that insures against a single peril (earthquake only, flood only, wind only) prints its own building, contents and loss-of-use amounts. Give the building amount to that peril's row, and also fill the building, contents and loss-of-use rows from their own printed lines.
 - When the document covers several vehicles or buildings with different amounts, and nothing shows which one the row is about, leave the row out.
 
 "value": what is printed, short. Write amounts in dollars with commas ("$500,000"), a pair of limits as "$100,000 / $300,000", and percentages, days and months as printed ("2%", "72 hours", "12 months"). For a row marked "deductible", give the deductible and not the limit. Use an empty string when the document shows the cover but no amount.

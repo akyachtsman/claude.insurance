@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   coverWords, handle, recordedOn, separateKind, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
-  resolveSupabaseKey, DEFAULT_API_KEY_NAME,
+  resolveSupabaseKey, DEFAULT_API_KEY_NAME, HOURLY_CAP, DAILY_TOTAL_CAP, ownNames, toldApart, wordsFor,
 } from "./handler.ts";
 
 // ── A PostgREST-shaped fake. It records every query it is asked to run, so a
@@ -242,13 +242,14 @@ test("a caller with no profiles row is refused — sign-up is public, invitation
 // The throttle. Every one of these boundaries survived the old suite.
 // ─────────────────────────────────────────────────────────────────────────────
 test("the hourly cap admits the 20th ask and refuses the 21st", async () => {
+  assert.deepEqual([HOURLY_CAP, DAILY_TOTAL_CAP], [20, 400], "a cap was changed: what a stranger on the demo login can spend goes with it");
   const hour = new Date().toISOString();
   const rows = (n) => Array.from({ length: n }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour }));
 
-  const under = deps({ tables: seed({ help_queries: rows(19) }) });
+  const under = deps({ tables: seed({ help_queries: rows(HOURLY_CAP - 1) }) });
   assert.equal((await (await ask(under.d)).json()).reason, "answered", "the 20th ask was refused");
 
-  const over = deps({ tables: seed({ help_queries: rows(20) }) });
+  const over = deps({ tables: seed({ help_queries: rows(HOURLY_CAP) }) });
   const body = await (await ask(over.d)).json();
   assert.equal(body.reason, "rate_limited", "the 21st ask was allowed");
   assert.equal(body.scope, "client");
@@ -272,7 +273,7 @@ test("the hourly retry time is when the oldest SETTLED ask actually ages out", a
   // settled, so they count — the cap holds until the oldest leaves the rolling
   // window, which is 10 minutes away here, NOT the 60 the old code promised.
   const minsAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
-  const rows = Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50) }));
+  const rows = Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50) }));
   const { d } = deps({ tables: seed({ help_queries: rows }) });
   const body = await (await ask(d)).json();
   assert.equal(body.reason, "rate_limited");
@@ -294,7 +295,7 @@ test("the hourly retry time counts only the CALLER's rows", async () => {
   // lands on one of THOSE and quotes 3300s instead of the caller's own 600s.
   const minsAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
   const { d } = deps({ tables: seed({ help_queries: [
-    ...Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50) })),
+    ...Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50) })),
     ...Array.from({ length: 300 }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: minsAgo(5) })),
   ] }) });
   const body = await (await ask(d)).json();
@@ -320,7 +321,7 @@ test("the daily cap DOES count every client — the stated trade-off, asserted",
   // desk down for everyone, and that is the accepted cost of bounding spend.
   // Asserted so it is a decision on the record rather than a surprise.
   const hour = new Date().toISOString();
-  const theirs = Array.from({ length: 400 }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: hour }));
+  const theirs = Array.from({ length: DAILY_TOTAL_CAP }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: hour }));
   const { d } = deps({ tables: seed({ help_queries: theirs }) });
   assert.equal((await (await ask(d)).json()).reason, "rate_limited");
 });
@@ -335,7 +336,7 @@ test("the shared-cap retry time is read from rows that will SURVIVE the rejectio
   const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
 
   // 400 SETTLED rows: one really must expire, so there is a real number.
-  const settled = Array.from({ length: 400 }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) }));
+  const settled = Array.from({ length: DAILY_TOTAL_CAP }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) }));
   const a = await (await ask(deps({ tables: seed({ help_queries: settled }) }).d)).json();
   assert.equal(a.reason, "rate_limited");
   assert.equal(a.scope, "shared");
@@ -350,7 +351,7 @@ test("the shared-cap retry time is read from rows that will SURVIVE the rejectio
   // reservation — so the table falls straight back to 399 and the next ask fits
   // immediately. Promising a ~24h wait here is the defect.
   const racing = [
-    ...Array.from({ length: 399 }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) })),
+    ...Array.from({ length: DAILY_TOTAL_CAP - 1 }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) })),
     { id: "peer", owner: OTHER, asked_at: new Date().toISOString() },
   ];
   const b = await (await ask(deps({ tables: seed({ help_queries: racing }) }).d)).json();
@@ -370,9 +371,9 @@ test("the shared-cap retry time is read from rows that will SURVIVE the rejectio
 
 test("a refused ask gives its reservation back; an answered one keeps it", async () => {
   const hour = new Date().toISOString();
-  const over = deps({ tables: seed({ help_queries: Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour })) }) });
+  const over = deps({ tables: seed({ help_queries: Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour })) }) });
   await ask(over.d);
-  assert.equal(over.rows('help_queries').length, 20, "the over-cap reservation was not released");
+  assert.equal(over.rows('help_queries').length, HOURLY_CAP, "the over-cap reservation was not released");
 
   const ok = deps();
   await ask(ok.d);
@@ -722,10 +723,121 @@ test("exactly the documented columns cross to the provider — no more, no less"
     `documented columns did NOT reach the provider: ${missing.join(", ")} — the constraint over-states what is sent`);
 
   // The numeric fields have no sentinel, so assert them by value.
-  for (const [label, v] of [["asset value", "4242"], ["premium", "2400"], ["renewal date", "2027-03-12"],
+  for (const [label, v] of [["asset value", "$4,242"], ["premium", "$2,400"], ["renewal date", "2027-03-12"],
                             ["effective date", "2026-03-12"]]) {
     assert.ok(sent.includes(v), `${label} did not reach the prompt`);
   }
+});
+
+test("two policies on the same line are told apart, so a limit belongs to one of them", async () => {
+  const names = new Map([["a1", "Tesla"], ["a2", "Honda"], ["a3", "x".repeat(300)]]);
+  const row = (asset_id, number, more = {}) => ({ line: "Personal auto", name: "Personal auto", asset_id, number, policy: `${asset_id} ${number}`, ...more });
+  const named = (rows) => toldApart(rows, names).map((p) => p.name);
+  assert.deepEqual(named([row("a1", "1")]), ["Personal auto"], "a policy alone on its line keeps its plain name");
+  assert.deepEqual(named([row("a1", "1"), row("a2", "2")]), ["Personal auto on Tesla", "Personal auto on Honda"]);
+  assert.deepEqual(named([row("a1", "1"), row("a1", "2")]), ["Personal auto (1)", "Personal auto (2)"]);
+  assert.deepEqual(named([row("a1", "1"), row("a2", "2", { line: "Personal Auto", name: "Personal Auto" })]), ["Personal auto on Tesla", "Personal Auto on Honda"]);
+  assert.deepEqual(named([row("a1", "1"), row("a1", "1", { name: "Personal auto, later term from 2027-02-11" }), row("a2", null)]),
+    ["Personal auto on Tesla", "Personal auto on Tesla, later term from 2027-02-11", "Personal auto on Honda"]);
+  assert.ok(named([row("a1", "1"), row("a3", "3", { name: "Personal auto, later term from 2027-02-11" })])[1].length <= 120, "a long asset name would cut the later term off");
+  const both = named([row("a3", "1"), row("a3", "9".repeat(60), { name: "Personal auto, later term from 2027-02-11" }), row("a1", "2")])[1];
+  assert.ok(both.length <= 120 && both.endsWith(`(${"9".repeat(30)}), later term from 2027-02-11`), both);
+
+  // A name made here is never one that another record already has.
+  for (const rows of [["Home", "Home", "Home held by Blue LLC"], ["Home", "home ", "Home, 1 of 2 with this name", "Home, 1 of 2 with this name"], ["a", "b"].map((c) => `${"x".repeat(119)}${c}zz`), ["A", "A", "B", "B", "A, 1 of 2 with this name"].map((c) => "p".repeat(100) + c)]) {
+    const got = ownNames(rows.map((name, i) => ({ name, by: ["Blue LLC", "Red LLC"][i] ?? "Blue LLC" })), (r, tag) => `${tag ? r.name.slice(0, 120 - tag.length) : r.name}${tag}`, [(r) => ` held by ${r.by}`]);
+    assert.equal(new Set(got.map((n) => n.slice(0, 119).trim().toLowerCase())).size, rows.length, got.join(" | "));
+  }
+  const home = (asset_id, number, more = {}) => ({ line: "Homeowners", name: "Homeowners", asset_id, number, ...more });
+  assert.deepEqual(named([row("a1", "1"), row("a1", null, { policy: "a1 1", name: "Personal auto, later term from 2027-02-11" })]),
+    ["Personal auto", "Personal auto, later term from 2027-02-11"], "a new insurer's term has no number yet, and is still the same policy");
+  assert.deepEqual(named([row("a1", "1"), row("a1", "1", { line: "Personal Auto", name: "Personal Auto, later term from 2027-02-11" })]),
+    ["Personal auto", "Personal auto, later term from 2027-02-11"], "a renewal typed with other capitals is the same policy");
+  const swapped = (rows) => toldApart(rows, names).map((p) => [p.id, p.name.slice(12, 13)]).sort().join();
+  assert.equal(swapped([home("h1", null, { id: "p1", policy: "p1" }), home("h1", null, { id: "p2", policy: "p2" })]), swapped([home("h1", null, { id: "p2", policy: "p2" }), home("h1", null, { id: "p1", policy: "p1" })]), "counted the same in any order");
+  assert.deepEqual(toldApart([home("h1", null, { policy: "p1" }), home("h1", null, { policy: "p2" })], names).map((p) => p.name), ["Homeowners, 1 of 2 with this name", "Homeowners, 2 of 2 with this name"]);
+  // A later term whose own policy has another beside it still says which it follows.
+  assert.deepEqual(named([row("a1", "1"), row("a1", "2"), row("a1", "2", { name: "Personal auto, later term from 2027-02-11" })]),
+    ["Personal auto (1)", "Personal auto (2)", "Personal auto (2), later term from 2027-02-11"]);
+  // As long as names get, every one is its own, fits, and keeps its later term whole.
+  const near = new Map([["n1", `${"y".repeat(90)}one`], ["n2", `${"y".repeat(90)}two`]]);
+  for (const line of ["Homeowners", "Homeowners (HO-3)", "z".repeat(200)]) {
+    const all = toldApart(["n1", "n2"].flatMap((id) => ["9".repeat(40) + "1", "9".repeat(40) + "2"].flatMap((no) => [`${line}`, `${line}, later term from 2027-02-11`]
+      .map((name) => ({ line, name, asset_id: id, number: no, policy: id + no })))), near).map((p) => p.name);
+    assert.equal(new Set(all).size, 8);
+    assert.ok(all.every((n, i) => n.length <= 120 && (i % 2 === 0 || n.endsWith(", later term from 2027-02-11"))), all.join("\n"));
+  }
+
+  // Through the desk: every limit line names its own car.
+  let sent = "";
+  const policy = (id, asset_id, status, limit) => ({ id, asset_id, line: "Personal auto", status, coverages: [{ label: "Collision deductible", limit }, { label: "Wind", limit: "5% deductible ($18,000)" }, { label: "Towing", limit: "$500" }] });
+  const { d } = deps({
+    tables: seed({ entities: [{ id: "e1", owner: OWNER, name: "Blue LLC", kind: "business" }],
+      assets: [{ id: "a1", entity_id: "e1", name: "Tesla", type: "auto", value: 41000 }, { id: "a2", entity_id: "e1", name: "Honda", type: "auto", value: null }],
+      policies: [policy("p1", "a1", "active", "$500"), policy("p2", "a2", "cancelled", "$1,000")] }),
+    anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } },
+  });
+  await ask(d);
+  for (const line of ['policy "Personal auto on Tesla" "Collision deductible": "$500"', 'policy "Personal auto on Honda" "status": "cancelled"',
+    'on Tesla" "Wind": "5% deductible ($18,000)"', 'on Tesla" "Towing limit": "$500"',
+    'asset "Tesla" "held by": "Blue LLC"', 'asset "Tesla" "value on file": "$41,000"']) assert.ok(sent.includes(line), `missing: ${line}`);
+
+  // Two homes with one name: the policy, the home and its holder all go by the same one.
+  const { d: d2 } = deps({
+    tables: seed({ entities: [{ id: "e1", owner: OWNER, name: "Blue LLC", kind: "business" }, { id: "e2", owner: OWNER, name: "Rivera Trust", kind: "trust" }],
+      assets: [{ id: "a1", entity_id: "e1", name: "Home", type: "home", value: null }, { id: "a2", entity_id: "e2", name: "Home", type: "home", value: 5 }],
+      policies: ["a1", "a2"].map((asset_id, i) => ({ id: `p${i}`, asset_id, line: "Homeowners", number: String(7 + i), status: "active", coverages: [{ label: "Dwelling", limit: `$${i + 1}00,000` }] })) }),
+    anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } },
+  });
+  await ask(d2);
+  for (const line of ['policy "Homeowners on Home held by Blue LLC" "Dwelling limit": "$100,000"', 'policy "Homeowners on Home held by Blue LLC" "on asset": "Home held by Blue LLC"',
+    'asset "Home held by Rivera Trust" "held by": "Rivera Trust"', 'asset "Home held by Rivera Trust" "value on file": "$5"']) assert.ok(sent.includes(line), `missing: ${line}`);
+});
+
+test("a word in the question brings the app's own description of it, and nothing typed", async () => {
+  const names = [
+    { key: "home.loss_of_use", name: "Loss of use", pays: "Hotel, rent and extra meals." },
+    { key: "home.deductible", name: "Deductible", pays: "What you pay first on a claim." },
+    { key: "auto.deductible", name: "Deductible", pays: "What you pay first on a claim." },
+    { key: "home.flood", name: "Flood" },
+  ];
+  const got = (q) => wordsFor(q, names).map((w) => w.name);
+  assert.deepEqual(got("what is loss of use"), ["Loss of use"]);
+  assert.deepEqual(got("What are deductibles?"), ["Deductible"], "the same description twice");
+  assert.deepEqual(got("Is flood insurance on my policy?"), [], "a row with no description has nothing to say");
+  assert.deepEqual(got("How do I add a car?"), []);
+  assert.deepEqual(wordsFor("what is workers comp", [{ key: "business.wc", name: "Workers' compensation", pays: "x" }]).length, 1);
+  const long = `${"I was wondering about my deductible and ".repeat(6)}what is loss of use`;
+  assert.ok(long.length > 200 && got(long).includes("Loss of use"), "a word past the 200th letter is still read");
+  assert.deepEqual(wordsFor("what is loss of use", names, long).map((w) => w.name)[0], "Loss of use", "this question comes before the last one");
+  assert.deepEqual(wordsFor("and what does that mean?", names, "what is a deductible").map((w) => w.name), ["Deductible"]);
+  assert.deepEqual(wordsFor("when does my home policy renew", [{ key: "home.business", name: "Home business", pays: "x" }]), [], "one word of two is not the cover's name");
+  assert.equal(wordsFor("what is UM?", [{ key: "auto.um", name: "Uninsured drivers", labels: ["um", "uninsured motorist"], pays: "x" }]).length, 1);
+  const rows = [{ key: "business.sir", name: "Umbrella: what you pay first", pays: "x" }, { key: "auto.settle", name: "How a repair is paid", pays: "y" }];
+  assert.deepEqual(["What do I pay each year?", "How is my policy paid?"].flatMap((q) => wordsFor(q, rows)), [], "the words of a question name no cover");
+  assert.deepEqual(wordsFor("what's my car deductible", names).map((w) => w.of), ["auto"]);
+  const auto = [{ key: "fleet.symbols", name: "Which vehicles count", labels: ["any auto"], pays: "x" }, { key: "boat.pi", name: "Protection", labels: ["p and i"], pays: "y" }];
+  assert.deepEqual(["When does my auto policy renew?", "Can I call at 5 p.m.?", "what is P and I"].map((q) => wordsFor(q, auto).length), [0, 0, 1]);
+  assert.deepEqual(["What is my liability limit?", "What items do I have?", "the total premium"].flatMap((q) => wordsFor(q, [{ key: "valuables.scheduled", name: "Scheduled", labels: ["limit", "items", "total"], pays: "x" }])), []);
+  assert.equal(wordsFor("What are bodily injuries?", [{ key: "auto.bi", name: "Bodily injury liability", pays: "x" }]).length, 1);
+  const served = Object.values(JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"))).filter(Array.isArray).flat().filter((n) => n?.key && n.name);
+  const leak = wordsFor("is water damage from a slow leak covered?", served);
+  assert.ok(leak.some((w) => w.name === "Water damage from plumbing") && leak.every((w) => w.pays && !/usual|left out/i.test(w.pays)), "what is usually covered is the broker's to say");
+  const both = ["home", "business"].map((t) => ({ key: `${t}.flood`, name: "Flood", pays: "Rising water." }));
+  assert.deepEqual(wordsFor("what is flood cover for my business?", both).map((w) => w.of), ["business"]);
+  const comp = [{ key: "auto.comp", name: "Comprehensive", pays: "x" }, { key: "business.wc", name: "Workers' compensation", pays: "y" }];
+  assert.deepEqual(["what is comp on my car", "what is workers comp", "what is workman's comp", "workmans comp?", "is work comp on my policy", "worker's compensation"].map((q) => wordsFor(q, comp).map((w) => w.name).join()),
+    ["Comprehensive", ...Array(5).fill("Workers' compensation")]);
+  assert.deepEqual(["who was at fault?", "what is no-fault"].map((q) => wordsFor(q, [{ key: "auto.pip", name: "No fault", pays: "x" }]).length), [0, 1]);
+  assert.ok(wordsFor("deductible ".repeat(5000), Array.from({ length: 40 }, (_, i) => ({ key: `k.${i}`, name: `Deductible ${i}`, pays: "x" }))).length <= 8);
+
+  let sent = "";
+  const { d } = deps({ anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } } });
+  await ask({ ...d, loadCoverNames: async () => names }, { question: "what is loss of use" });
+  assert.ok(sent.includes("COVER WORDS\n- Loss of use (home): Hotel, rent and extra meals."));
+  const failed = await ask({ ...d, loadCoverNames: async () => { throw new Error("down"); } }, { question: "what is loss of use" });
+  assert.equal((await failed.json()).answer, "ok", "a list that cannot be read must not cost the answer");
+  assert.ok(!sent.includes("COVER WORDS\n"));
 });
 
 test("row ids never cross the boundary", async () => {
@@ -795,9 +907,9 @@ test("rows outside the window do not count toward either cap", async () => {
 test("the daily cap boundary is exact: 399 others plus the caller is allowed, 400 is not", async () => {
   const now = new Date().toISOString();
   const others = (n) => Array.from({ length: n }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: now }));
-  assert.equal((await (await ask(deps({ tables: seed({ help_queries: others(399) }) }).d)).json()).reason, "answered",
+  assert.equal((await (await ask(deps({ tables: seed({ help_queries: others(DAILY_TOTAL_CAP - 1) }) }).d)).json()).reason, "answered",
     "the 400th ask of the day was refused");
-  assert.equal((await (await ask(deps({ tables: seed({ help_queries: others(400) }) }).d)).json()).reason, "rate_limited",
+  assert.equal((await (await ask(deps({ tables: seed({ help_queries: others(DAILY_TOTAL_CAP) }) }).d)).json()).reason, "rate_limited",
     "the 401st ask of the day was allowed");
 });
 
@@ -938,12 +1050,12 @@ test("the two caps are distinguishable on the wire, not guessed from the wait", 
   // The view cannot word a throttle notice correctly without knowing WHICH cap
   // refused, and inferring it from retryAfter blamed innocent clients (see
   // js/keep/logic/help.test.mjs). These are the only two emitters.
-  const mine = await (await ask(deps({ tables: seed({ help_queries: Array.from({ length: 21 }, (_, i) => ({ id: `q${i}`, owner: OWNER, asked_at: new Date().toISOString() })) }) }).d)).json();
+  const mine = await (await ask(deps({ tables: seed({ help_queries: Array.from({ length: HOURLY_CAP + 1 }, (_, i) => ({ id: `q${i}`, owner: OWNER, asked_at: new Date().toISOString() })) }) }).d)).json();
   assert.equal(mine.reason, "rate_limited");
   assert.equal(mine.scope, "client", "the per-client cap did not identify itself");
 
   const now = new Date().toISOString();
-  const others = Array.from({ length: 400 }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: now }));
+  const others = Array.from({ length: DAILY_TOTAL_CAP }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: now }));
   const shared = await (await ask(deps({ tables: seed({ help_queries: others }) }).d)).json();
   assert.equal(shared.reason, "rate_limited");
   assert.equal(shared.scope, "shared", "the aggregate cap did not identify itself");
@@ -1152,7 +1264,7 @@ for (const [label, failAt, stage, ageMins] of [
 ]) {
   test(`when ${label} fails, the hourly refusal falls back to the WINDOW and says so in the log`, async () => {
     const hour = new Date(Date.now() - ageMins * 60_000).toISOString();
-    const rows = Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour }));
+    const rows = Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour }));
     const { d, rows: rowsOf } = deps({ tables: seed({ help_queries: rows }), dbOpts: { failSelect: { help_queries: failAt } } });
     const [res, logged] = await capturingConsoleError(() => ask(d));
     const body = await res.json();
@@ -1169,7 +1281,7 @@ for (const [label, failAt, stage, ageMins] of [
     assert.ok(line, `nothing was logged; an operator reading the \`where\` field sees no cause. Got: ${JSON.stringify(logged)}`);
     assert.ok(line.includes(`"stage":"${stage}"`), `the log does not name the stage: ${line}`);
     // And the reservation still goes back — this is the reserved side of the line.
-    assert.equal(rowsOf("help_queries").length, 20, "the refused ask kept its reservation");
+    assert.equal(rowsOf("help_queries").length, HOURLY_CAP, "the refused ask kept its reservation");
   });
 }
 
@@ -1177,7 +1289,7 @@ test("when the SHARED-cap retry time fails, the number is omitted — 'tomorrow'
   // Selects here: #1 reserve, #2 hourly count (the caller is under it), #3 the
   // daily total, #4 survivors. So 4 fails the shared branch's own first query.
   const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
-  const theirs = Array.from({ length: 400 }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) }));
+  const theirs = Array.from({ length: DAILY_TOTAL_CAP }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) }));
   const { d, rows: rowsOf } = deps({ tables: seed({ help_queries: theirs }), dbOpts: { failSelect: { help_queries: 4 } } });
   const [res, logged] = await capturingConsoleError(() => ask(d));
   const body = await res.json();
@@ -1186,7 +1298,7 @@ test("when the SHARED-cap retry time fails, the number is omitted — 'tomorrow'
   assert.equal(body.retryAfter, undefined,
     "a shared-cap failure sent a number it could not know; omitting lands on 'tomorrow', which overstates a rolling window");
   assert.ok(logged.some((l) => l.includes("retry_after")), "the shared-cap failure was silent");
-  assert.equal(rowsOf("help_queries").length, 400, "the refused ask kept its reservation");
+  assert.equal(rowsOf("help_queries").length, DAILY_TOTAL_CAP, "the refused ask kept its reservation");
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1238,7 +1350,7 @@ test("the caller's OWN reservation is excluded by id, not left to the grace wind
   // second-oldest give different answers — seeded at one timestamp they would be
   // indistinguishable and this test would pass either way.
   const minsAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
-  const rows = Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50 - i) }));
+  const rows = Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50 - i) }));
   const { d } = deps({
     tables: seed({ help_queries: rows }),
     dbOpts: { now: new Date(Date.now() - 6_000).toISOString() },
@@ -1263,7 +1375,7 @@ test("the own-slot exclusion applies to the OLDEST-row read too", async () => {
   // count ran, which is extreme; the guard is kept because it is exact and free,
   // and this is the case that makes it load-bearing rather than decorative.
   const minsAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
-  const rows = Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50 - i) }));
+  const rows = Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50 - i) }));
   const { d } = deps({
     tables: seed({ help_queries: rows }),
     dbOpts: { now: minsAgo(56) },          // our own row, older than every retained one

@@ -20,7 +20,7 @@
 // trick prompt.node.test.mjs already proved for the prompt builder.
 //
 // `test.md`: "Stub the collaborators, never the subject."
-import { buildPrompt, cleanHistory, splitTrailer, recordIndex, clipField, type HelpTopic, type RecordFact } from "./prompt.ts";
+import { buildPrompt, cleanHistory, splitTrailer, recordIndex, clipField, FACT_LIMITS, type CoverWord, type HelpTopic, type RecordFact } from "./prompt.ts";
 
 /** The slice of PostgREST this handler uses. Structural, not the SDK's type, so
  *  a fake satisfies it without pulling in `jsr:`. */
@@ -67,8 +67,8 @@ export interface Deps {
   anthropic: { messages: { create: (args: any) => Promise<any> } };
   /** The help corpus, or null when it cannot be read. */
   loadGuide: () => Promise<HelpTopic[] | null>;
-  /** The names of the covers a broker can record, or null when unreadable. Read
-   *  only for a client who has one recorded. */
+  /** The covers a broker can record, with the app's description of each, or null when
+   *  unreadable. Read once an ask. */
   loadCoverNames?: () => Promise<CoverName[] | null>;
   appUrl: string;
   /** The raw `HELP_MODEL` secret, unvalidated. `resolveModel` is what decides
@@ -125,7 +125,7 @@ export interface Deps {
 // Per-client hourly cap. The repo is public and CLAUDE.md publishes the demo
 // credential, so the JWT gate AUTHENTICATES and does nothing about spend. An
 // Anthropic Console workspace limit is the backstop if this has a bug.
-const HOURLY_CAP = 20;
+export const HOURLY_CAP = 20;
 // AGGREGATE cap, and it is not redundant with the per-client one. HOURLY_CAP is
 // keyed on `owner`, so it bounds spend per ACCOUNT — and this project publishes
 // three demo credentials sharing one password (60 paid calls/hour from published
@@ -136,7 +136,7 @@ const HOURLY_CAP = 20;
 // the help desk down for every real client. That is the same trade the Anthropic
 // Console spend limit makes as the backstop — this one just makes it earlier,
 // cheaper, and visible as "unavailable" rather than as a bill.
-const DAILY_TOTAL_CAP = 400;
+export const DAILY_TOTAL_CAP = 400;
 // Per-policy coverage lines sent to the model. Bounded because `coverages` is
 // broker-written jsonb with no length limit and it is re-sent on every question.
 const COVERAGES_PER_POLICY = 20;
@@ -423,7 +423,7 @@ const unavailable = (reason: string, extra: Record<string, unknown> = {}) =>
 // client's records read as empty. Verified against supabase/migrations/.
 interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
-export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean; items?: boolean }
+export interface CoverName { key: string; name: string; pays?: string;value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean; items?: boolean }
 interface PolicyRow {
   id: string;
   renews: string | null;
@@ -490,7 +490,7 @@ export const todayInUS = (now = new Date()) => new Intl.DateTimeFormat("sv-SE", 
 // today's; one still to come, or called off, is named as a later term.
 const RAN_OUT = ["expired", "lapsed", "non-renewed", "nonrenewed", "non renewed"];
 const STOPPED = ["cancelled", "canceled", "void", "voided", "terminated", "rescinded"];
-export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date" | "renewal_date">>(rows: T[], today: string): (T & { name: string })[] {
+export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date" | "renewal_date">>(rows: T[], today: string): (T & { name: string; policy: string })[] {
   const byId = new Map(rows.map((r) => [r.id, r] as const)), followed = new Set(rows.map((r) => r.renews));
   const before = (r: T) => (r.renews ? byId.get(r.renews) : undefined);
   const firstOf = (r: T) => lineOf(r).at(-1)!.id;
@@ -520,9 +520,120 @@ export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "li
   return rows.flatMap((r) => {
     const now = own.get(firstOf(r));
     if (now && now !== r && from(r) <= from(now)) return [];
-    return [{ ...r, name: r === now || !before(r) ? r.line : `${r.line}, later term from ${r.effective_date ?? "a date not on file"}` }];
+    return [{ ...r, policy: firstOf(r), name: r === now || !before(r) ? r.line : `${r.line}, later term from ${r.effective_date ?? "a date not on file"}` }];
   });
 }
+
+// ── Names ────────────────────────────────────────────────────────────────────
+// A fact carries only the name of the record it is about, so a limit or a holder under a
+// name two records share belongs to neither. Every record therefore goes out under a name of
+// its own. `build` makes a name with a tag in it, cut so that the tag is never what the
+// prompt's own limit cuts off. Names that come out alike get the first of `tags` that parts
+// them, or are counted, in the order of their ids so that a follow-up counts the same way.
+const NAME_MAX = FACT_LIMITS.field;
+// As they are sent: cut and cleaned by clipField.
+const alike = (name: string) => clipField(name).replace(/\s+/g, " ").trim().toLowerCase();
+const short = (text: string, max: number) => text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
+export function ownNames<T extends { id?: string }>(rows: T[], build: (row: T, tag: string) => string, tags: ((row: T) => string)[] = []): string[] {
+  const names = rows.map((r) => build(r, ""));
+  const shared = () => {
+    const groups = new Map<string, number[]>();
+    names.forEach((n, i) => { const at = groups.get(alike(n)); if (at) at.push(i); else groups.set(alike(n), [i]); });
+    return [...groups.values()].filter((at) => at.length > 1);
+  };
+  for (const at of shared()) {
+    const best = tags.map((tag) => at.map((i) => build(rows[i], tag(rows[i])))).find((all) => new Set(all.map(alike)).size === at.length);
+    if (best) at.forEach((i, n) => { names[i] = best[n]; });
+  }
+  // Each counted name is checked against every name already settled, so none is given twice.
+  const left = shared(), counting = new Set(left.flat());
+  const taken = new Set(names.filter((_, i) => !counting.has(i)).map(alike));
+  for (const at of left) {
+    at.sort((i, j) => String(rows[i].id ?? "").localeCompare(String(rows[j].id ?? "")) || i - j);
+    at.forEach((i, n) => {
+      const count = `, ${n + 1} of ${at.length} with this name`;
+      names[i] = build(rows[i], count);
+      for (let more = 2; taken.has(alike(names[i])); more++) names[i] = build(rows[i], `${count} (${more})`);
+      taken.add(alike(names[i]));
+    });
+  }
+  return names;
+}
+const cut = (name: string, tag: string) => tag ? `${short(name, NAME_MAX - tag.length)}${tag}` : name;
+
+// Two policies on the same line ("Personal auto" on each of two cars) are named with what they
+// are on, then with their number. `assetName` holds names of their own. "later term from …"
+// always comes last, and whole.
+export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { id?: string; name: string; policy: string }>(policies: T[], assetName: Map<string, string>): T[] {
+  const later = (p: T) => p.name.slice(p.line.length), same = (p: T) => JSON.stringify([p.policy, alike(p.line)]);
+  const assetsOf = new Map<string, Set<string>>();
+  for (const p of policies) assetsOf.set(alike(p.line), (assetsOf.get(alike(p.line)) ?? new Set<string>()).add(p.asset_id));
+  const room = NAME_MAX - Math.max(0, ...policies.map((p) => later(p).length));
+  // One policy and its later term share a name up to "later term", whatever number the new
+  // term was given: today's term names both.
+  const each = [...new Map([...policies].sort((p, q) => later(q).length - later(p).length).map((p) => [same(p), p] as const)).values()];
+  const bases = ownNames(each, (p, tag) => {
+    if (assetsOf.get(alike(p.line))!.size < 2) return `${short(p.line, room - tag.length)}${tag}`;
+    const line = short(p.line, Math.max(40, room - tag.length - 16));
+    return `${line} on ${short(assetName.get(p.asset_id) ?? "an asset", room - tag.length - line.length - 4)}${tag}`;
+  }, [(p) => ` (${(p.number ?? "no number").slice(0, 30)})`]);
+  const baseOf = new Map(each.map((p, i) => [same(p), bases[i]] as const));
+  const names = ownNames(policies, (p, tag) => cut(baseOf.get(same(p))!, `${tag}${later(p)}`));
+  return policies.map((p, i) => ({ ...p, name: names[i] }));
+}
+
+// The app's own description of each cover the question names, best match first, then those
+// the question before it named ("and what does that mean?"). Picked from the served list by
+// the words typed, so nothing a client writes becomes part of one. A question names a cover
+// when it has every word of one of its names ("UM", "no fault", "deductible"), or two telling
+// words that are at least half of one ("employee theft" for "Theft by employees"). So "my home
+// policy" is not "Home business". A question can still bring one it did not mean, which costs a
+// line: the prompt has the desk use a description only to explain a word it was asked about.
+const WORDS_MAX = 8;
+const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit",
+  "what", "when", "where", "which", "who", "why", "how", "does", "did", "are", "was", "has", "have", "can", "will", "any"];
+// Labels that name a line of a schedule and are everyday words in a question.
+const EVERYDAY = ["total", "property", "item", "money", "income", "sign", ...COMMON];
+const telling = (w: string) => w.length > 2 && !COMMON.includes(w);
+// Told in the singular. "Workman's comp" and "work comp" are the workers' kind; "comp" with no
+// worker near it is the car's.
+const wordsIn = (v: string) => {
+  const workers = /\bwork(?:er|m[ae]n)|\bwork\W+comp/i.test(v);
+  return [...new Set(v.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) =>
+    w === "comp" ? (workers ? "compensation" : "comprehensive")
+      : workers && /^work(?:ers?|m[ae]ns?)?$/.test(w) ? "worker"
+      : w.length < 4 || COMMON.includes(w) ? w : w.replace(/ies$/, "y").replace(/([^s])s$/, "$1")))];
+};
+// "Slow leaks are usually left out" is a word on what is covered, which is the broker's to
+// give, so only the sentences that say what the word means are sent.
+const RULE = /\b(?:usual|usually|often|typically|normally|generally|most policies|sometimes|rarely)\b/i;
+const meaning = (pays: string) => pays.split(/(?<=[.!?])\s+/).filter((s) => !RULE.test(s)).join(" ");
+export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
+  const seen = new Set<string>();
+  const named = (text: string) => {
+    const asked = new Set(wordsIn(text));
+    const share = (label: string) => {
+      const all = wordsIn(coverWords(label)), main = all.filter(telling), hits = main.filter((w) => asked.has(w)).length;
+      return all.some((w) => !EVERYDAY.includes(w)) && all.every((w) => asked.has(w)) ? 1 : hits > 1 ? hits / main.length : 0;
+    };
+    // "My auto deductible" brings the car's row before the home's.
+    const about = (n: CoverName) => Number([n.key.split(".")[0], ...(n.key.startsWith("auto.") ? ["car"] : n.key.startsWith("home.") ? ["house", "condo"] : [])].some((w) => asked.has(w)));
+    return names.filter((n) => n.pays && meaning(n.pays))
+      .map((n) => ({ n, match: Math.max(...[n.name, ...(n.labels ?? [])].map(share)) }))
+      .filter(({ match }) => match >= 0.5)
+      .sort((a, b) => b.match - a.match || about(b.n) - about(a.n));
+  };
+  return [...named(question), ...named(before)]
+    .filter(({ n }) => {
+      const said = `${n.name}|${n.pays}`;
+      return seen.has(said) ? false : Boolean(seen.add(said));
+    })
+    .slice(0, WORDS_MAX)
+    .map(({ n }) => ({ name: n.name, of: n.key.split(".")[0], pays: meaning(n.pays!) }));
+}
+
+const dollars = (n: number) =>
+  `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names: CoverName[]) {
   const saved = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
@@ -572,7 +683,7 @@ export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names
 }
 
 async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCoverNames"]): Promise<RecordFact[]> {
-  const facts: RecordFact[] = [], covers: RecordFact[] = [];
+  const facts: RecordFact[] = [], covers: RecordFact[] = [], holders: RecordFact[] = [];
   const read = <T>(res: { data: T[] | null; error: { message: string } | null }, what: string): T[] => {
     if (res.error) throw new Error(`${what}: ${res.error.message}`);
     return res.data ?? [];
@@ -626,30 +737,37 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
 
   const entities = read<EntityRow>(
     await db.from("entities").select("id, name, kind").eq("owner", owner), "entities");
+  const entityNames = ownNames(entities, (e, tag) => cut(e.name, tag), [(e) => ` (${String(e.kind).slice(0, 40)})`]);
+  const entityName = new Map(entities.map((e, i) => [e.id, entityNames[i]] as const));
   for (const e of entities) {
-    facts.push({ kind: "entity", name: e.name, label: "type", value: String(e.kind) });
+    facts.push({ kind: "entity", name: entityName.get(e.id)!, label: "type", value: String(e.kind) });
   }
   const ids = entities.map((e) => e.id);
   if (!ids.length) return facts;
 
   const assets = await inChunks<AssetRow>(ids, (chunk) =>
     db.from("assets").select("id, name, type, value, entity_id").in("entity_id", chunk), "assets");
+  const assetNames = ownNames(assets, (a, tag) => cut(a.name, tag), [(a) => ` held by ${(entityName.get(a.entity_id) ?? "nobody on file").slice(0, 50)}`]);
+  const assetName = new Map(assets.map((a, i) => [a.id, assetNames[i]] as const));
   for (const a of assets) {
-    facts.push({ kind: "asset", name: a.name, label: "type", value: String(a.type) });
-    if (a.value != null) facts.push({ kind: "asset", name: a.name, label: "value on file", value: `$${a.value}` });
+    const name = assetName.get(a.id)!;
+    facts.push({ kind: "asset", name, label: "type", value: String(a.type) });
+    const holder = entityName.get(a.entity_id);
+    // Sent last of all: the prompt has a total bound, and who holds an asset must not push
+    // out a policy's dates or limits.
+    if (holder) holders.push({ kind: "asset", name, label: "held by", value: holder });
+    if (a.value != null) facts.push({ kind: "asset", name, label: "value on file", value: dollars(a.value) });
   }
   const assetIds = assets.map((a) => a.id);
-  if (!assetIds.length) return facts;
+  if (!assetIds.length) return [...facts, ...holders];
 
-  const policies = withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
+  const policies = toldApart(withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
     .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, terms_checked_at, asset_id")
-    .in("asset_id", chunk), "policies"), todayInUS());
-  const assetName = new Map(assets.map((a) => [a.id, a.name] as const));
+    .in("asset_id", chunk), "policies"), todayInUS()), assetName);
   // Without the names the facts are still right, named by their keys.
   let names: CoverName[] = [];
   if (loadCoverNames && policies.some((p) => Object.keys(p.terms ?? {}).length)) {
     names = await loadCoverNames() ?? [];
-    if (!names.length) console.error(JSON.stringify({ where: "cover_names", message: "the cover names could not be read" }));
   }
   for (const p of policies) {
     const on = assetName.get(p.asset_id) ?? "an asset";
@@ -703,7 +821,7 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
       // The period is carried because "$2,400" alone is ambiguous between a year
       // and a month, and a client reading a premium back needs to know which.
       const per = p.premium_period ? ` / ${p.premium_period}` : "";
-      facts.push({ kind: "policy", name: p.name, label: "premium", value: `$${p.premium_amount}${per}` });
+      facts.push({ kind: "policy", name: p.name, label: "premium", value: `${dollars(p.premium_amount)}${per}` });
     }
     // COVERAGE LIMITS. `policies.coverages` is the system of record the policy
     // view renders from, and without it the feature could not answer its own
@@ -727,11 +845,13 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     for (const f of recorded.facts) covers.push({ kind: "policy", name: p.name, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null) {
-        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: `${label} limit`, value: String(c.limit) });
+        // "$500,000, $2,500 deductible" goes as typed: its own words say which amount is which,
+        // and calling the whole of it a limit would not.
+        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: /deductible/i.test(`${label} ${c.limit}`) ? label : `${label} limit`, value: String(c.limit) });
       }
     }
   }
-  return [...facts, ...covers];
+  return [...facts, ...covers, ...holders];
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
@@ -1103,6 +1223,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     });
   }
 
+  // One read an ask, for the records and for the words, and one line when it fails. Begun
+  // beside the guide, which comes from the same place, so that it adds no wait of its own.
+  let covers: Promise<CoverName[] | null> | null = null;
+  const coverNames = () => covers ??= (async () => {
+    const list = await loadCoverNames?.().catch(() => null) ?? null;
+    if (loadCoverNames && !list?.length) console.error(JSON.stringify({ where: "cover_names", message: "the cover names could not be read" }));
+    return list;
+  })();
+  void coverNames();
   const topics = await loadGuide();
   if (!topics?.length) { console.error(JSON.stringify({ where: "guide", message: "corpus empty or unreachable" })); return await releaseAnd("unavailable"); }
 
@@ -1112,7 +1241,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // throws on a query error rather than returning [] for precisely this reason.
   let facts: RecordFact[];
   try {
-    facts = await ownRecords(caller, owner, loadCoverNames);
+    facts = await ownRecords(caller, owner, coverNames);
   } catch (e) {
     console.error(JSON.stringify({ where: "records", message: (e as Error)?.message ?? "unknown" }));
     return await releaseAnd("records_error");
@@ -1121,7 +1250,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // my policy still active?" and "what renews soon?" from its own guess at the
   // date, against renewal dates it had been given in full. Passed separately so
   // it does not take a record tag or make a record-less client look stocked.
-  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, today: todayInUS() });
+  // Without the list a word is left to the broker to explain: never a reason to fail the ask.
+  const words = wordsFor(question, await coverNames() ?? [], history.at(-1)?.question);
+  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, words, today: todayInUS() });
 
   // Resolved before the billing line because it is configuration, not spend. A
   // rejected value is logged on every ask that uses the fallback, deliberately:
@@ -1263,7 +1394,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // and an unresolvable tag credits nothing rather than crediting record 0.
   // ⚠️ INTERSECT WITH WHAT WAS ACTUALLY SENT, exactly as usedTopics does one
   // line above. Resolving against the whole `facts` array credited records the
-  // model never received: FACT_LIMITS drops lines past 400 or past the 16k char
+  // model never received: FACT_LIMITS drops lines past 400 or past the 22k char
   // budget, so a credited `r401` — hallucinated, or induced by a client who put
   // it in a name — produced a client-visible "Based on" line for a fact that was
   // never in the prompt. FR-11's promise is that the client can CHECK what the

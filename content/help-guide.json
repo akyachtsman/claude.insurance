@@ -149,7 +149,7 @@
       "title": "Request an enhancement",
       "route": "#/keep/insurance",
       "nav": "Policies \u2192 open one \u2192 Request",
-      "body": "Asks your broker to change cover on a policy \u2014 raise a limit, add an item, adjust a deductible. Your broker reviews it and sends it to underwriting.",
+      "body": "Asks your broker to change cover on a policy \u2014 raise a limit, add an item, adjust a deductible. Your broker reviews it and sends it to underwriting. To ask your broker a question instead, use Send this question to your broker, under any answer here in Help.",
       "ask": "How do I ask to change my cover?"
     },
     {

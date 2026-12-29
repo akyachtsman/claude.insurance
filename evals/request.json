@@ -1,0 +1,8 @@
+{
+  "id": "06-separate-policies-as-the-page-asks",
+  "ceiling": 0.6,
+  "steps": [
+    ["pdf/run.mjs", "--dir", "out-pdfs", "--out", "out/pdf", "--only", "h09,h14,h15", "--reps", "2"],
+    ["pdf/grade.mjs", "--dir", "out-pdfs", "--out", "out/pdf"]
+  ]
+}
