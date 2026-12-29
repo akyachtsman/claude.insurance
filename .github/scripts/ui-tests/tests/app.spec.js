@@ -8253,8 +8253,17 @@ test('S43: a broker moves a request through underwriting, and a refused move is 
   await expect(col('New').locator('.d-req')).toHaveCount(0);
   // Exactly the one column the live grant lets a broker write.
   expect(sent).toEqual([{ id: 'r-new', from: 'requested', body: { status: 'broker_review' } }]);
-  // The underwriter's step is not the broker's to take.
-  await expect(col('With underwriters').getByRole('button')).toHaveCount(0);
+  // The underwriter's answer, which the broker records: asked about first, and No sends nothing.
+  await expect(col('With underwriters').getByRole('button')).toHaveText(['Mark approved', 'Mark declined']);
+  const answered = await col('With underwriters').locator('.d-req').getAttribute('data-request');
+  await col('With underwriters').getByRole('button', { name: 'Mark approved' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Did the underwriter approve it?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  expect(sent).toHaveLength(1);
+  await col('With underwriters').getByRole('button', { name: 'Mark approved' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Mark approved' }).click();
+  await expect(col('With underwriters').locator('.d-req')).toHaveCount(0);
+  expect(sent.pop()).toEqual({ id: answered, from: 'underwriting', body: { status: 'approved', approved_at: expect.any(String) } });
 
   // Someone else has approved it since this page was drawn: the late click must
   // not pull it back, and the page catches up.

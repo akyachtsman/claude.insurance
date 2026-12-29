@@ -22,11 +22,11 @@ test("open columns run in stage order, longest waiting first; decided is newest 
   assert.deepEqual(decided.map((i) => i.id), ["e", "d"]);
 });
 
-test("the broker gathers and sends, the underwriter decides, and nobody else acts", () => {
+test("the broker gathers, sends and records the answer, an underwriter with a login gives it, and nobody else acts", () => {
   const to = (role, status) => stageActions(role, status).map((a) => a.to);
   assert.deepEqual(to("broker", "requested"), ["broker_review", "declined"]);
   assert.deepEqual(to("broker", "broker_review"), ["underwriting", "declined"]);
-  assert.deepEqual(to("broker", "underwriting"), []);
+  assert.deepEqual(to("broker", "underwriting"), ["approved", "declined"]);
   assert.deepEqual(to("underwriter", "underwriting"), ["approved", "declined"]);
   assert.deepEqual(to("underwriter", "requested"), []);
   for (const s of ["approved", "declined"]) for (const role of ["broker", "underwriter"]) assert.deepEqual(to(role, s), []);
@@ -59,7 +59,7 @@ test("ages read as days waited", () => {
 test("every button makes a move the database allows", () => {
   const sql = readFileSync(new URL("../../../supabase/proposed/tests/request_stages.sql", import.meta.url), "utf8");
   const rows = [...sql.split("-- allowed: begin")[1].split("-- allowed: end")[0].matchAll(/\('(\w+)',\s*'(\w+)',\s*'(\w+)',\s*'\{([\w,]+)\}'\)/g)];
-  assert.equal(rows.length, 9);
+  assert.equal(rows.length, 10);
   const allowed = new Map(rows.map(([, who, kind, from, to]) => [`${who} ${kind} ${from}`, to.split(",")]));
   let buttons = 0;
   for (const who of ["client", "broker", "underwriter"]) for (const kind of ["change", "claim", "certificate"]) {

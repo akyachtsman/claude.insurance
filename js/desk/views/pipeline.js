@@ -1,6 +1,6 @@
 // desk/views/pipeline.js — every open request by underwriting stage, with the
-// one thing this person can do to it next. The broker gathers and sends; the
-// underwriter decides.
+// one thing this person can do to it next. The broker gathers, sends and records the
+// answer; an underwriter with a login here gives it.
 import { el } from "../../dom.js";
 import { advanceRequest, authEpoch, findAsset, getUser, loadClients, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { DECIDED, ageText, kindName, pipelineColumns, stageActions, stageTitle } from "../logic/pipeline.js";
@@ -17,8 +17,14 @@ const CONFIRM_KIND = {
   certificate: { approved: { title: "Mark this ready?", body: "Send the file in the messages first: the client's email says it is there. The desk cannot reopen it.", confirm: "Mark ready", kind: "primary" } },
 };
 const CLOSE = { title: "Close this request?", body: "The client gets an email and will see it as closed. The desk cannot reopen it.", confirm: "Close it", kind: "danger" };
-const confirmFor = (to, kind) => {
+// The broker passes on what the underwriter said.
+const ANSWER = {
+  approved: { title: "Did the underwriter approve it?", body: "The client gets an email and will see it as approved. The desk cannot reopen it.", confirm: "Mark approved", kind: "primary" },
+  declined: { title: "Did the underwriter decline it?", body: "The client gets an email and will see it as declined. The desk cannot reopen it.", confirm: "Mark declined", kind: "danger" },
+};
+const confirmFor = (to, { kind, status }, role) => {
   const own = CONFIRM_KIND[kind];
+  if (!own && role === "broker" && status === "underwriting") return ANSWER[to];
   return own ? (to === "declined" ? CLOSE : own[to]) : CONFIRM[to];
 };
 const saidFor = (to, kind) => (CONFIRM_KIND[kind] && to !== "broker_review" ? `Now: ${stageTitle(to, kind)}.` : SAID[to]);
@@ -42,7 +48,7 @@ export function requestCard(r, { role, clientName, onMoved, showStage = false, o
     const btn = el("button", { class: to === "declined" ? "btn btn-danger" : "btn", attrs: { type: "button" }, text: label });
     btn.addEventListener("click", async () => {
       window.House.message(btn, "");
-      const ask = confirmFor(to, r.kind);
+      const ask = confirmFor(to, r, role);
       if (ask && !(await window.House.confirm({ ...ask, opener: btn }))) return;
       // Asked by one login, never done as another.
       if (authEpoch() !== login) return;

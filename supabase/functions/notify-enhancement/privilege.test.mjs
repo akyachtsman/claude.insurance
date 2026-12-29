@@ -424,14 +424,13 @@ test("the service-role CALLER path is gone", () => {
 
 test("the approval email is refused for anything but a change to cover, before the claim", () => {
   assert.ok(/\.select\("[^"]*\bkind\b[^"]*"\)/.test(code), "the request's kind is no longer read");
-  const role = code.indexOf('prof?.role !== "underwriter"');
+  const role = code.indexOf('if (prof?.role !== "underwriter" && prof?.role !== "broker") return json({ error: "forbidden" }, 403);');
   // Any other kind takes the step branch, which always returns.
   const guard = code.indexOf('if (event !== "approved" || row.kind !== "change") {');
   const end = code.indexOf("\n  }\n", guard);
   const claim = code.search(/claimNotification\(\s*requestId\s*,\s*"approved"/);
   assert.ok(role > 0 && guard > role && claim > end, "the kind check must sit after the role check, ahead of the approval claim");
   assert.match(code.slice(guard, end), /return json\(\{ ok: true, event, client: clientMail \}\);\s*$/, "the step branch can fall through to the approval email");
-  assert.match(code.slice(end, claim), /if \(prof\?\.role !== "underwriter"\) return json\(\{ error: "forbidden" \}, 403\);/, "someone other than the underwriter can announce an approval");
 });
 
 test("the claim goes to the claim table, and the old stamp columns are not written", () => {
@@ -727,7 +726,7 @@ const BRANCHES = [
     // Every other step, and a new message: one branch, one claim, the client only.
     name: "step",
     from: 'if (event !== "approved" || row.kind !== "change") {',
-    to: 'if (prof?.role !== "underwriter")',
+    to: 'if (row.status !== "underwriting" && row.status !== "approved")',
     claim: "claimNotification(requestId, event)",
     refusal: "already_notified",
     requires: [

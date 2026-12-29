@@ -20,6 +20,7 @@ insert into allowed values
   -- allowed: begin
   ('broker',      'change',      'requested',     '{broker_review,declined,underwriting}'),
   ('broker',      'change',      'broker_review', '{broker_review,declined,underwriting}'),
+  ('broker',      'change',      'underwriting',  '{approved,declined}'),
   ('underwriter', 'change',      'underwriting',  '{approved,declined}'),
   ('broker',      'claim',       'requested',     '{approved,broker_review,declined,underwriting}'),
   ('broker',      'claim',       'broker_review', '{approved,broker_review,declined,underwriting}'),

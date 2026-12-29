@@ -41,7 +41,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   service-role key. `ANTHROPIC_API_KEY` and the email provider key are Edge Function secrets only.
 - **Roles:** `client`, `broker`, `underwriter` in `profiles.role`. Request lifecycle: requested →
   broker_review → underwriting → approved (+ declined); the broker reviews and sends to
-  underwriting, the underwriter decides.
+  underwriting, the underwriter decides, and the broker may record that answer for them
+  (`er_broker_update`; `keep_request_order` allows it only from underwriting).
 - **Staff read path in the static app:** `er_broker_select/update` and
   `er_underwriter_select/update` let staff read and move the `enhancement_requests` of their own
   brokerage's clients; a broker also reads those clients' entities and assets

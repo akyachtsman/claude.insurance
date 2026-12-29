@@ -703,11 +703,8 @@ Deno.serve(async (req: Request) => {
 
   // Everything below is asked for by STAFF, about a client's request.
   //
-  // CLAUDE.md assigns the underwriting -> approved decision to the underwriter;
-  // the broker advances a request only as far as underwriting, which is what the
-  // UI already enforces (policies-view gates the broker's control on
-  // requested|broker_review) and what er_broker_update's `with check` now
-  // enforces in the database as well.
+  // The underwriter decides a change to cover. The broker sends it to them and may
+  // record their answer; er_broker_update keeps that to their own clients.
   //
   // The role is read from the caller's OWN profiles row under `profiles select
   // own`, so a caller can only ever assert their own role. The previous version
@@ -722,7 +719,7 @@ Deno.serve(async (req: Request) => {
   if (prof?.role !== "underwriter" && prof?.role !== "broker") return json({ error: "forbidden" }, 403);
 
   // ONE STEP, OR A NEW MESSAGE: an email to the client only. A change's approval is the
-  // one step that is not here, because it is the underwriter's and the broker gets it too.
+  // one step that is not here, because the broker gets that email too.
   if (event !== "approved" || row.kind !== "change") {
     const email = stepEmail(row.kind, event);
     if (!email) return json({ error: "bad_kind" }, 409);
@@ -756,8 +753,9 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true, event, client: clientMail });
   }
 
-  // event === "approved" on a change to cover — the UNDERWRITER's decision.
-  if (prof?.role !== "underwriter") return json({ error: "forbidden" }, 403);
+  // event === "approved" on a change to cover: the underwriter's decision, given with their
+  // own login or recorded by the broker (er_broker_update). `row` was read as the caller, so
+  // it is a request of their own brokerage's client.
 
   // STAGE CHECK. Without it any authorized caller could ask this function to
   // announce an approval for a request in ANY state — including a DECLINED one,
@@ -887,10 +885,9 @@ Deno.serve(async (req: Request) => {
   // statement any more. The old SECURITY DEFINER function carried the
   // underwriter check in its own WHERE clause; the claim table knows nothing
   // about roles. What replaces it is not a handler assertion: the row was READ
-  // as the caller under `er_underwriter_select`, the role came from the caller's
-  // OWN `profiles` row, and the status transition below is an UPDATE as the
-  // caller under `er_underwriter_update`. A caller who is not the underwriter
-  // cannot reach this line, and could not move the row if they did.
+  // as the caller, the role came from the caller's OWN `profiles` row, and the
+  // status transition above is an UPDATE as the caller under `er_underwriter_update`
+  // or `er_broker_update`. Only staff of the client's own brokerage reach this line.
   const { claimed, error: claimErr } = await claimNotification(requestId, "approved");
   if (claimErr) {
     console.error(JSON.stringify({ where: "claim_approved", code: claimErr.code, message: claimErr.message }));
