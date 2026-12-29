@@ -11,9 +11,11 @@
 // What the broker recorded for a parameter (policy.terms) outranks the policy's text.
 
 import { NOT_COVERED, hasEnded, inForce } from "./analysis.js";
+import { usd } from "./format.js";
 import { policyKind, policyPresentation } from "./policies.js";
+import { CONTEXT_MAX, SUBJECT_MAX } from "./requests.js";
 import { limitAmounts } from "./standards.js";
-import { US_STATES } from "./underwriting.js";
+import { US_STATES, stateName } from "./underwriting.js";
 
 // The states with their own panel. Elsewhere the list is the plain one.
 export const PANEL_STATES = ["CA", "FL"];
@@ -43,8 +45,6 @@ export const isShown = (band, key, choices = {}) => (typeof choices[key] === "bo
 export function shownPanel(panel, choices) {
   return { ...panel, ...Object.fromEntries(BANDS.map((b) => [b, rowsIn(panel, b).filter((e) => isShown(b, tickKey(panel.asset, e.key), choices))])) };
 }
-
-export const stateName = (code) => (US_STATES.find(([k]) => k === code) || [])[1] || "";
 
 // ── Where the asset is ──────────────────────────────────────────────────────
 // The client's own answer, else an address written on the asset ("Naples, FL").
@@ -303,7 +303,7 @@ function itemsOn(lines, defs) {
 // "Total for rings: $30,000" is a sum of other rows, not one more item.
 const hasPrice = (l) => limitAmounts(l.value).length === 1 && !/%/.test(l.value) && !/\b(?:total|aggregate|combined|overall)\b/.test(l.label);
 // With any item's amount missing the total is not known: "".
-const totalOf = (items) => (items.every(hasPrice) ? `$${items.reduce((sum, l) => sum + limitAmounts(l.value)[0], 0).toLocaleString("en-US")}` : "");
+const totalOf = (items) => (items.every(hasPrice) ? usd(items.reduce((sum, l) => sum + limitAmounts(l.value)[0], 0)) : "");
 
 // What one policy says about one parameter, or null when it says nothing.
 function readPolicy(def, { policy, lines, groups, items }) {
@@ -455,5 +455,5 @@ export function askAbout(row, asset) {
   const [subject, message] = row.status === "none" || row.status === "unclear"
     ? [`Do I have ${row.name}?`, `Could you check whether I have this cover: ${line}?\n\n${row.pays}\n\nMy records don't show it for certain.`]
     : [`Ask about ${row.name}`, `I'd like to know about this cover: ${line}.\n\n${row.pays}\n\nDoes it make sense for me, and what would it cost?`];
-  return { subject: subject.slice(0, 200), message, context: `${row.name} · ${asset.name}`.slice(0, 300), policyId: row.from.length === 1 ? row.from[0].policy.id : null };
+  return { subject: subject.slice(0, SUBJECT_MAX), message, context: `${row.name} · ${asset.name}`.slice(0, CONTEXT_MAX), policyId: row.from.length === 1 ? row.from[0].policy.id : null };
 }

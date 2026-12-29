@@ -1,10 +1,12 @@
 // keep/views/browse.js — finding a record in a long list: the filters above a
 // table, and the Policies page's year of renewals, whose months filter it too.
 
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
 import { matchesFilters, readFilters, filterQuery, policyFilters } from "../logic/filters.js";
-import { renewalMonths, renewalsCalendar, renewalDate, monthKey, renews } from "../logic/renewals.js";
+import { renewalMonths, renewalsCalendar, renewalDate, monthKey } from "../logic/renewals.js";
+import { usd } from "../logic/format.js";
+import { renews } from "../logic/policies.js";
 import { money, sortableTable, saveFile } from "./shell.js";
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -25,7 +27,7 @@ export function filteredTable({ route, params, rows, filters, table, noun, betwe
     const select = el("select", { class: "input", attrs: { id: `filter-${f.key}` } },
       [["", f.all], ...f.options].map(([value, text]) => el("option", { attrs: { value }, text })));
     select.addEventListener("change", () => choose(f.key, select.value));
-    return { f, select, field: el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: select.id }, text: f.label }), select]) };
+    return { f, select, field: labelled(f.label, select) };
   });
   const clear = el("button", { class: "k-filters__clear", attrs: { type: "button" }, text: "Clear filters" });
   const count = el("p", { class: "k-filters__count", attrs: { role: "status" } });
@@ -92,7 +94,7 @@ function renewalStrip({ rows, filters, chosen, choose }) {
     ];
     if (!n) return el("li", {}, [el("div", { class: "k-year__tile" }, [...inner, el("span", { class: "visually-hidden", text: `${m.name} ${m.year}: nothing renews` })])]);
     const on = chosen.month === m.key;
-    const label = `${m.name} ${m.year}: ${plural(n, "policy renews", "policies renew")}${m.premium ? `, $${m.premium.toLocaleString("en-US")} a year` : ""}`;
+    const label = `${m.name} ${m.year}: ${plural(n, "policy renews", "policies renew")}${m.premium ? `, ${usd(m.premium)} a year` : ""}`;
     const b = el("button", { class: "k-year__tile", attrs: { type: "button", "aria-pressed": String(on), "aria-label": label, title: label, "data-month": m.key } }, inner);
     b.addEventListener("click", () => {
       choose("month", on ? "" : m.key);
@@ -108,7 +110,7 @@ function renewalStrip({ rows, filters, chosen, choose }) {
     el("div", { class: "k-year__head" }, [
       el("div", {}, [
         el("h2", { attrs: { id: "year-h" }, text: "Renewals in the next 12 months" }),
-        el("p", { text: due.length ? `${plural(due.length, "policy", "policies")}, ${total ? `$${total.toLocaleString("en-US")} in annual premium` : "no premium on file"}. Choose a month to see its policies.` : "Nothing renews in this list." }),
+        el("p", { text: due.length ? `${plural(due.length, "policy", "policies")}, ${total ? `${usd(total)} in annual premium` : "no premium on file"}. Choose a month to see its policies.` : "Nothing renews in this list." }),
       ]),
       due.length ? calendar : null,
     ]),

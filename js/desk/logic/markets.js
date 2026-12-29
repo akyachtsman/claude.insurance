@@ -6,7 +6,8 @@
 // appointment with it); the relationship is with a PERSON. So the network
 // status lives on the company and everything about appetite on the underwriter.
 
-import { RISK_TYPES, US_STATES, traitsFor } from "../../keep/logic/underwriting.js";
+import { wholeUsd } from "../../keep/logic/format.js";
+import { RISK_TYPES, US_STATES, stateName, traitsFor } from "../../keep/logic/underwriting.js";
 
 const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
 
@@ -45,7 +46,7 @@ export const TRAITS = {
   safe: { out: "", good: "Favours items kept in a safe" },
 };
 
-export { RISK_TYPES, traitsFor, US_STATES };
+export { RISK_TYPES, stateName, traitsFor, US_STATES };
 
 // Pair each underwriter with their company. One whose company is missing is
 // dropped: without it nobody can say whether they are in network.
@@ -79,7 +80,7 @@ export function byApproval(rows) {
 // "$1,500" / "$2,500,000", the figure a broker reads out to an underwriter.
 export function dollars(v) {
   if (v == null || v === "" || !Number.isFinite(Number(v))) return "";
-  return `$${Math.round(Number(v)).toLocaleString("en-US")}`;
+  return wholeUsd(Number(v));
 }
 
 // The size of risk an underwriter takes; either end may not be known.
@@ -98,7 +99,7 @@ export function assess({ underwriter: u, company: c }, risk = {}) {
   if (!(u.writes || []).includes(risk.type)) outs.push("Does not write this kind of asset");
 
   if (!risk.state) unchecked.push("state");
-  else if (!(c.states || []).includes(risk.state)) outs.push(`Not available in ${stateName(risk.state)}`);
+  else if (!(c.states || []).includes(risk.state)) outs.push(`Not available in ${stateName(risk.state) || risk.state}`);
 
   const value = risk.value == null || risk.value === "" ? null : Number(risk.value);
   if (value == null || !Number.isFinite(value)) unchecked.push("insured value");
@@ -115,11 +116,6 @@ export function assess({ underwriter: u, company: c }, risk = {}) {
     else if ((u.welcomes || []).includes(key)) goods.push(t.good);
   }
   return { underwriter: u, company: c, fits: outs.length === 0, outs, goods, unchecked };
-}
-
-function stateName(code) {
-  const hit = US_STATES.find(([k]) => k === code);
-  return hit ? hit[1] : code;
 }
 
 // Everyone, split into who to call and who is ruled out. Calls are ordered by

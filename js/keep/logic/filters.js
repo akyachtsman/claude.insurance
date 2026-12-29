@@ -3,16 +3,17 @@
 // (`#/keep/insurance?status=lapsed`), so a filtered list can be linked to and
 // "Back to policies" returns to it.
 
-import { policyKind } from "./policies.js";
+import { policyKind, renews } from "./policies.js";
 
+const is = (...kinds) => (policy) => kinds.includes(policyKind(policy));
 // A policy can hold two of these: one that is expiring soon is still active,
 // which is how the tiles above the list count it.
 export const POLICY_STATUSES = [
-  ["active", "Active", (k) => k === "ok" || k === "warn"],
-  ["expiring", "Expiring soon", (k) => k === "warn"],
-  ["lapsed", "Lapsed", (k) => k === "exp" || k === "ended"],
-  ["pending", "Not started", (k) => k === "pending"],
-  ["unclear", "Status not clear", (k) => k === null || k === "nostatus" || k === "unknown"],
+  ["active", "Active", renews],
+  ["expiring", "Expiring soon", is("warn")],
+  ["lapsed", "Lapsed", is("exp", "ended")],
+  ["pending", "Not started", is("pending")],
+  ["unclear", "Status not clear", is(null, "nostatus", "unknown")],
 ];
 
 const byLabel = (a, b) => a[1].localeCompare(b[1], "en-US");
@@ -26,15 +27,14 @@ const entityFilter = (rows) => ({
 
 // Only choices that would show something are offered.
 export function policyFilters(rows) {
-  const kinds = rows.map((r) => policyKind(r.policy));
   return [
     entityFilter(rows),
     { key: "carrier", label: "Carrier", all: "All carriers",
       options: unique(rows.map((r) => [r.policy.carrier, r.policy.carrier])),
       test: (r, v) => r.policy.carrier === v },
     { key: "status", label: "Status", all: "Any status",
-      options: POLICY_STATUSES.filter(([, , is]) => kinds.some(is)).map(([v, l]) => [v, l]),
-      test: (r, v) => { const s = POLICY_STATUSES.find(([k]) => k === v); return !!s && s[2](policyKind(r.policy)); } },
+      options: POLICY_STATUSES.filter(([, , holds]) => rows.some((r) => holds(r.policy))).map(([v, l]) => [v, l]),
+      test: (r, v) => { const s = POLICY_STATUSES.find(([k]) => k === v); return !!s && s[2](r.policy); } },
   ];
 }
 
