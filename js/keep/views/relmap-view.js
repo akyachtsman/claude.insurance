@@ -10,7 +10,7 @@ import { icon } from "../../icons.js";
 import { fetchRules, getEntity, getMapData } from "../../supabase.js";
 import { gapMark, renewalMark } from "../logic/entity-mark.js";
 import { parsePct } from "../logic/ownership.js";
-import { entityRelStyleKey as relStyleKey, entityMapSub } from "../logic/entity-display.js";
+import { entityColorSuffix as relStyleKey, entityMapSub } from "../logic/entity-display.js";
 import { capTablesByEntity, orchestrate, edgeKey, alignCross, relOrtho, relHopPath,
          REL_NODE_W, REL_NODE_H, REL_HGAP, REL_VGAP } from "../logic/relmap.js";
 
@@ -381,11 +381,7 @@ function relationshipMap() {
   }
   const nodeDim = (id) => focusSet && !focusSet.has(id) ? "0.14" : null;
   const edgeDim = (e) => focusSet && e.from !== focusId && e.to !== focusId;
-  // Every node sits at its computed layout position — no dragging, no persistence,
-  // so the map is always the clean auto-layout.
-  const pos = {};
-  nodes.forEach((n) => { pos[n.id] = { x: n.x, cy: n.cy }; });
-  const center = (id) => ({ x: pos[id].x + NODE_W / 2, y: pos[id].cy });
+  const center = (id) => { const n = byId.get(id); return { x: n.x + NODE_W / 2, y: n.cy }; };
 
   // Cap-table bar geometry per owned entity, computed once so the bar and the arrows
   // that point at it agree. `seg.center` is the x of each owner's slice; an incoming
@@ -481,7 +477,7 @@ function relationshipMap() {
     // dummy waypoints, each owner on its own lane) and keep its point list.
     edgeRefs.forEach((er) => {
       const chain = [center(er.from), ...er.wp, center(er.to)];
-      er.pts = relOrtho(chain, horiz, channelOf, entryCrossFor(er)).pts || [];
+      er.pts = relOrtho(chain, horiz, channelOf, entryCrossFor(er));
     });
     // Pass 1.5: no two owners' lines may lie on top of each other. A single owner's
     // lines sharing one trunk down a column is fine (an intentional bus); but where a
@@ -533,7 +529,6 @@ function relationshipMap() {
   nodes.forEach((n) => {
     const o = REL_STYLE[n.sk];
     const top = n.cy - NODE_H / 2;
-    const interactive = Boolean(n.href);
     const cap = caps[n.id];
     // Speak the ownership split to assistive tech — otherwise only in hover
     // <title>s, which never fire on touch (iPad Safari).
@@ -541,9 +536,7 @@ function relationshipMap() {
       ? " Owned by " + cap.map((c) => { const ow = byId.get(c.ownerId); return `${ow ? ow.name : "an owner"} ${c.pct}%`; }).join(", ") + "."
       : "";
     const mark = markFor(n);
-    const g = s("g", interactive
-      ? { class: "k-relnode k-relnode--link", tabindex: "0", role: "link", "aria-label": `Open ${n.name}.${ownDesc}${mark ? ` ${mark.text}.` : ""}` }
-      : { class: "k-relnode k-relnode--static", role: "img", "aria-label": `${n.name} (sample).${ownDesc}` });
+    const g = s("g", { class: "k-relnode k-relnode--link", tabindex: "0", role: "link", "aria-label": `Open ${n.name}.${ownDesc}${mark ? ` ${mark.text}.` : ""}` });
     const dim = nodeDim(n.id);
     if (dim) g.setAttribute("opacity", dim);
     g.appendChild(s("rect", { x: n.x, y: top, width: NODE_W, height: NODE_H, rx: 18, fill: o.fill, stroke: o.stroke || "none", "stroke-width": o.stroke ? "1.5" : "0" }));
@@ -635,10 +628,8 @@ function relationshipMap() {
 
     // Opening: a tap/click is resolved by the viewport pan controller via data-href
     // (so a drag never counts as a tap); Enter/Space opens via the keyboard.
-    if (interactive) {
-      g.setAttribute("data-href", n.href);
-      g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); location.hash = n.href; } });
-    }
+    g.setAttribute("data-href", n.href);
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); location.hash = n.href; } });
 
     svg.appendChild(g);
   });
@@ -662,9 +653,8 @@ function relationshipMap() {
   // edge-routing overshoot) so the map can open centred on the actual graph.
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   nodes.forEach((n) => {
-    const p = pos[n.id]; if (!p) return;
-    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x + NODE_W);
-    minY = Math.min(minY, p.cy - NODE_H / 2); maxY = Math.max(maxY, p.cy + NODE_H / 2);
+    minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x + NODE_W);
+    minY = Math.min(minY, n.cy - NODE_H / 2); maxY = Math.max(maxY, n.cy + NODE_H / 2);
   });
   const bounds = isFinite(minX) ? { x: minX - 8, y: minY - 8, w: (maxX - minX) + 16, h: (maxY - minY) + 16 } : null;
   setupRelViewport(wrap, svg, W, H, bounds);

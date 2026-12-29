@@ -70,6 +70,3 @@ export const NONPROFIT_TYPES = ["Nonprofit Corporation"];
 export function isNonprofitType(typeLabel) {
   return NONPROFIT_TYPES.includes(typeLabel);
 }
-
-// Default selected type (first business type).
-export const DEFAULT_ENTITY_TYPE = ENTITY_TYPE_GROUPS[0].types[0];

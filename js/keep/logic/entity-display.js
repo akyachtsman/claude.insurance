@@ -28,10 +28,6 @@ export function entityColorSuffix(entity) {
   return "me";
 }
 
-// Relationship-map style key — same mapping as the colour suffix (kept as a
-// named alias so callers read clearly; unified so the two can never drift).
-export const entityRelStyleKey = entityColorSuffix;
-
 // The specific subtype ("LLC", "Revocable Trust", "Spouse", …). The canonical
 // column is `subtype`; some seeded rows only carry it in `label`, so fall back
 // to that — but never surface a generic category word as if it were a subtype.
