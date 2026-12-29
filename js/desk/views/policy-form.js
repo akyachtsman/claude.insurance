@@ -13,7 +13,7 @@ import { isNextTerm } from "../../keep/logic/terms.js";
 import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, fillFrom, shown, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { handOver, mayReplaceTerm, pdfCard } from "./policy-read.js";
-import { choiceField, clean, dayText, deskPage, emptyState, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
+import { choiceField, clean, dayText, deskPage, emptyState, insteadLink, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const NEW = "new";
 const FAILED = "That may not have been saved. Check your connection and try again.";
@@ -220,7 +220,7 @@ export async function renderNewPolicy(params, alive) {
     lockedNote(d.access, save),
     renewable.length ? el("p", { class: "banner d-banner" }, [
       el("span", { text: "Is it a renewal of a policy already here? File it as the next term instead: " }),
-      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, el("a", { attrs: { href: `#/desk/policy/${p.id}/renew` }, text: p.line || "Policy" })]),
+      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, insteadLink(`#/desk/policy/${p.id}/renew`, p.line || "Policy")]),
     ]) : null,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
       fixed ? null : section("What it insures", [grid(who.client, who.asset), details]),
@@ -246,7 +246,7 @@ export async function renderRenewPolicy(policyId, params, alive) {
   if (isNextTerm(policy)) return page([emptyState({ title: "This term has not started yet.", text: "It can be renewed once it is the term in force." })]);
   const later = policy.next || (policy.current !== policy && policy.current);
   if (later) return page([el("p", { class: "banner d-banner" }, [
-    el("span", { text: "A later term is already on file. " }), el("a", { attrs: { href: `#/desk/policy/${later.id}` }, text: "Open it" }),
+    el("span", { text: "A later term is already on file. " }), insteadLink(`#/desk/policy/${later.id}`, "Open it"),
   ])]);
 
   // Everything on the form follows the term it renews, so it is drawn once that is known.

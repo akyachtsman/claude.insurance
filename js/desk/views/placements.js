@@ -19,7 +19,7 @@ import {
   LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, policyHref, premiumText, stageChoices, stageOf, stageRank,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
-import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
+import { dataTable, dateOf, deskPage, emptyState, leaveTo, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
 
 const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
@@ -418,7 +418,7 @@ export async function renderPlacement(id, alive) {
       const done = window.House.busy(removeBtn, "Removing…");
       const out = await removePlaced("placements", p.id);
       done();
-      if (out.ok) { window.House.toast("Placement removed."); if (alive()) go(LIST); } else window.House.toast("That was not removed. Reload the page and try again.", { error: true });
+      if (out.ok) { window.House.toast("Placement removed."); if (alive()) leaveTo(LIST); } else window.House.toast("That was not removed. Reload the page and try again.", { error: true });
     });
   }
 

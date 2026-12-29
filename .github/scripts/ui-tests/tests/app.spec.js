@@ -10945,7 +10945,13 @@ test('S171: a broker files the next term beside the one in force, and lists the 
   await expect(page.locator('.d-page')).toContainText('No renewals yet.', { timeout: 15_000 });
 
   // The form starts where this term ends. Last year's premium is not passed off as the new one.
+  // Reached from Add a policy, it takes that form's place, so Cancel does not reopen it.
   await page.goto('./#/desk/asset/home1');
+  await page.getByRole('link', { name: 'Add a policy' }).click();
+  await page.locator('.d-banner').getByRole('link', { name: 'Homeowners (HO-3)' }).click({ timeout: 15_000 });
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Cancel' }).dblclick();
+  await expect(deskH1(page), 'a second click goes no further back').toHaveText('Lake house', { timeout: 15_000 });
   await page.getByRole('link', { name: 'Renew Homeowners (HO-3)' }).click();
   await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
   await expect(field('Start date')).toHaveValue(end);
