@@ -85,14 +85,16 @@ export function findItems(items, text) {
 
 // ── What the policy pays for belongings ─────────────────────────────────────
 // Read by the same rules as the asset page's coverage list, so the two never disagree.
-// `amount` is set only for one plain dollar figure in force; `text` is what to show.
+// `amount` is set only for one plain dollar figure in force; `text` is what to show. A figure
+// with a condition ("$10,000 jewelry", "$1,500 per item") is one kind's limit, or not a total.
+const PLAIN = /^\s*\$?\s*[\d,]+(?:\.\d+)?\s*(?:[km]|million)?\s*(?:limit|total)?\s*$/i;
 const CONTENTS = "home.personal_property", SPECIAL = "home.special_limits";
 export function contentsCover(asset, defs, around = []) {
   const panel = { state: "", asset: "home", top: [{ key: CONTENTS }, { key: SPECIAL }] };
   const rows = coverageDetails(asset, { defs, panel, around }).bands.flatMap((b) => b.rows);
   const read = (key) => {
     const row = rows.find((r) => r.key === key) || { status: "none", value: "", from: [] };
-    const amounts = row.status === "carried" ? limitAmounts(row.value) : [];
+    const amounts = row.status === "carried" && PLAIN.test(row.value) ? limitAmounts(row.value) : [];
     return { status: row.status, text: row.value, amount: amounts.length === 1 ? amounts[0] : null, policy: row.from[0] ? row.from[0].policy : null };
   };
   return { contents: read(CONTENTS), special: read(SPECIAL) };

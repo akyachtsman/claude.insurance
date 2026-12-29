@@ -210,6 +210,15 @@ async function itemDialog({ asset, item, rooms, room, opener }) {
 
   let id = item ? item.id : null, wrote = false, savedRoom = was.room;
   const fields = { name, room: ownRoom, quantity, value, year };
+  async function send(row) {
+    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch });
+    if (!res.ok) return res.error;
+    // Kept, so pressing Save again after a photo fails changes this one, not adds a second.
+    ({ id } = res);
+    wrote = true;
+    savedRoom = row.room;
+    return files.save(id, epoch);
+  }
   const saved = await formDialog({
     title: item ? "Edit" : "Add something", submit: "Save", opener,
     body: [
@@ -224,13 +233,10 @@ async function itemDialog({ asset, item, rooms, room, opener }) {
     save: async () => {
       const v = itemRow({ name: name.value, room: where.value === OTHER ? ownRoom.value : where.value, kind: kind.value, quantity: quantity.value, value: value.value, year: year.value, notes: notes.value, apart: apart.box.checked });
       if (!v.ok) { fields[v.field].focus(); return v.error; }
-      const res = await saveInventoryItem({ id, assetId: asset.id, row: v.row, epoch });
-      if (!res.ok) return res.error;
-      // Kept, so pressing Save again after a photo fails changes this one, not adds a second.
-      ({ id } = res);
-      wrote = true;
-      savedRoom = v.row.room;
-      return files.save(id, epoch);
+      // Nothing in the form changes while it is being sent, so what is saved is what is shown.
+      const form = files.node.closest(".dialog-body");
+      form.inert = true;
+      try { return await send(v.row); } finally { form.inert = false; }
     },
   });
   return { wrote, again: saved && !item && more.box.checked, room: savedRoom };
@@ -249,7 +255,7 @@ function filePicker(files) {
       const label = `${f.kind === "photo" ? "Photo" : "Receipt"} ${nth[f.kind] += 1}`;
       const off = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": `Remove ${label.toLowerCase()}`, title: `Remove ${label.toLowerCase()}` } }, [window.House.icon("x")]);
       off.addEventListener("click", () => {
-        if (f.path) { gone.push(f); kept = kept.filter((k) => k !== f); } else added = added.filter((a) => a !== f);
+        if (f.path) { gone.push(f); kept = kept.filter((k) => k !== f); } else { added = added.filter((a) => a !== f); if (f.left) gone.push({ id: f.left.id, path: f.left.file_path }); }
         if (chips.has(f)) { URL.revokeObjectURL(chips.get(f)); chips.delete(f); }
         draw();
         photo.focus();
@@ -296,7 +302,8 @@ function filePicker(files) {
         gone.splice(gone.indexOf(f), 1);
       }
       for (const f of [...added]) {
-        const res = await addInventoryFile({ itemId, kind: f.kind, file: f.file, epoch });
+        const res = await addInventoryFile({ itemId, kind: f.kind, file: f.file, epoch, left: f.left });
+        f.left = res.left;
         if (!res.ok) return `Saved, but not every photo and receipt went through. ${res.error}`;
         added = added.filter((a) => a !== f);
         // Stored now, so taking it off after a later one fails takes it out of storage too.

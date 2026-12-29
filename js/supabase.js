@@ -1059,10 +1059,18 @@ export async function loadInventory(assetId) {
   return { items: items.data.map((r) => adaptItem(r, of[r.id] || [])) };
 }
 
+// Why nothing may be written for the login the form was drawn under, or "".
+async function writeRefused(epoch) {
+  const { data, error } = await supabase.auth.getUser();
+  if (error && error.name === "AuthRetryableFetchError") return NOT_SAVED; // no answer is not another person
+  return loginChanged(data.user, epoch) ? LOGIN_CHANGED : "";
+}
+
 // Adds a thing, or changes the one named by `id`. `epoch` is the login the form was drawn under.
 export async function saveInventoryItem({ id, assetId, row, epoch }) {
   if (viewing()) return { ok: false, error: "These records are read only." };
-  if (loginChanged((await supabase.auth.getUser()).data.user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  const refused = await writeRefused(epoch);
+  if (refused) return { ok: false, error: refused };
   const table = supabase.from("inventory_items");
   const { data, error } = await (id ? table.update(row).eq("id", id) : table.insert({ asset_id: assetId, ...row })).select("id");
   if (error) { console.warn("saveInventoryItem failed —", error.message); return { ok: false, error: inventoryProblem(error, "This list is full. Remove something first.") }; }
@@ -1072,16 +1080,18 @@ export async function saveInventoryItem({ id, assetId, row, epoch }) {
 
 // → { ok, file } as in the list, or { ok: false, error }. The row first: the database picks
 // where the file goes. One that did not go up takes its row with it, and the file too, since
-// it may have arrived with only the answer lost. A row that stays shows as one to remove.
-export async function addInventoryFile({ itemId, kind, file, epoch }) {
-  if (loginChanged((await supabase.auth.getUser()).data.user, epoch)) return { ok: false, error: LOGIN_CHANGED };
-  const { data, error } = await supabase.from("inventory_files").insert({ item_id: itemId, kind, file_type: file.type }).select().single();
+// it may have arrived with only the answer lost. When even that fails, `left` is the row still
+// there: pass it back to fill it, rather than add a second.
+export async function addInventoryFile({ itemId, kind, file, epoch, left = null }) {
+  const refused = await writeRefused(epoch);
+  if (refused) return { ok: false, error: refused, left };
+  const { data, error } = left ? { data: left } : await supabase.from("inventory_files").insert({ item_id: itemId, kind, file_type: file.type }).select().single();
   if (error) { console.warn("addInventoryFile failed —", error.message); return { ok: false, error: inventoryProblem(error, "There is no room for more photos and receipts here. Remove some first.") }; }
   const up = await supabase.storage.from(INVENTORY_BUCKET).upload(data.file_path, file, { contentType: file.type });
-  if (!up.error) return { ok: true, file: adaptFile(data) };
+  // Already there means an earlier try arrived.
+  if (!up.error || (left && String(up.error.statusCode) === "409")) return { ok: true, file: adaptFile(data) };
   console.warn("inventory upload failed —", up.error.message);
-  await removeRow("inventory_files", data.id, [data.file_path]);
-  return { ok: false, error: NOT_SAVED };
+  return { ok: false, error: NOT_SAVED, left: await removeRow("inventory_files", data.id, [data.file_path]) ? null : data };
 }
 
 // The files go before their rows: a failure leaves something to try again on, never a
@@ -1099,7 +1109,12 @@ async function removeRow(table, id, paths) {
   return !error;
 }
 export const removeInventoryFile = (file) => removeRow("inventory_files", file.id, [file.path]);
-export const deleteInventoryItem = (item) => removeRow("inventory_items", item.id, item.files.map((f) => f.path));
+// Its files as they are now: another tab may have added one since this list was read.
+export async function deleteInventoryItem(item) {
+  const { data, error } = await supabase.from("inventory_files").select("file_path").eq("item_id", item.id);
+  if (error) { console.warn("deleteInventoryItem failed —", error.message); return false; }
+  return removeRow("inventory_items", item.id, data.map((f) => f.file_path));
+}
 // Where the files of a home, or of an entity's homes, are; null when that can't be read. The
 // rows go with the home, so the paths are read before it and the files dropped only once it
 // is gone: a delete the database refuses must not cost the photos.

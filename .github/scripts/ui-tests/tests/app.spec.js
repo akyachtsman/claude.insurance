@@ -9111,16 +9111,18 @@ function inventoryTables(uid) {
 }
 // Private storage: what goes up, what is taken off, and a picture behind every link.
 async function routeInventoryStorage(page) {
-  const store = { up: [], gone: [], failUpload: false, failLinks: false };
+  const store = { up: [], gone: [], failUpload: false, failLinks: false, failGone: false, hold: null };
   const cors = { ...CORS, 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS' };
   const json = (route, body, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   await page.route(/\/storage\/v1\//, async (route) => {
     const req = route.request(), path = decodeURIComponent(new URL(req.url()).pathname);
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (req.method() === 'GET') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'image/svg+xml' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#8aa"/></svg>' });
+    if (req.method() === 'DELETE' && store.failGone) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     if (req.method() === 'DELETE') { store.gone.push(...req.postDataJSON().prefixes); return json(route, []); }
     if (store.failLinks) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     if (path.includes('/object/sign/')) return json(route, req.postDataJSON().paths.map((p) => ({ path: p, error: null, signedURL: `/object/sign/inventory-files/${p}?token=t` })));
+    if (store.hold) await store.hold;
     if (store.failUpload && (store.failUpload === true || store.up.length >= store.failUpload)) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     store.up.push({ path: path.split('/inventory-files/')[1], type: req.headers()['content-type'], size: (req.postDataBuffer() || '').length });
     return json(route, { Key: 'k', Id: 'i' });
@@ -9224,6 +9226,22 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   await expect(dialog).toHaveCount(0);
   expect(store.gone).toEqual([held[0].file_path]);
   expect(tables.inventory_files.filter((f) => f.item_id === 'i2')).toHaveLength(0);
+
+  // Cut off so that nothing can be tidied up: the next try fills the row that stayed. While
+  // it is being sent, the form can't be changed.
+  store.failUpload = true; store.failGone = true;
+  await page.getByRole('button', { name: 'Edit Dining chair' }).click();
+  await dialog.locator('[data-files="photo"]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  await expect(dialog.locator('.k-inv__files li')).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).toContainText('not every photo and receipt went through');
+  let release;
+  store.failUpload = false; store.failGone = false; store.hold = new Promise((ok) => { release = ok; });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.dialog-body')).toHaveAttribute('inert', '');
+  release();
+  await expect(dialog).toHaveCount(0);
+  expect(tables.inventory_files.filter((f) => f.item_id === 'i2')).toHaveLength(1);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
