@@ -52,6 +52,7 @@ function loadPortal() {
 // The browser offers once to install the app, maybe before the portal is here to keep it
 // (js/keep/views/install.js).
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); window.HARBORLINE_INSTALL = e; });
+window.addEventListener("appinstalled", () => { window.HARBORLINE_INSTALL = null; });
 
 // A dispatch in flight must not mount after the login behind it has changed: `dispatchKeep`
 // awaits twice before the view mounts, and a sign-out landing in between would otherwise be

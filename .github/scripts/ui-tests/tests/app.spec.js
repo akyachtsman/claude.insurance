@@ -2729,7 +2729,7 @@ test('S10: the Help desk labels its answers, refuses a blank question, and never
 // executed test is a safety layer nobody has run.
 //
 // WHAT MAKES IT POSSIBLE WITHOUT A BACKEND, measured rather than assumed:
-//   · The Keep's route guard calls `getSession()` (js/main.js:97), which reads
+//   · The Keep's route guard calls `getSession()` (js/portal.js), which reads
 //     localStorage and makes NO network call while the session is unexpired, and
 //     then passes `session.user` into `ensureData()` — so `/auth/v1/user` is
 //     never requested. The storage key is read from the vendored client itself:
@@ -6227,7 +6227,7 @@ test('S97: a public page shows without the portal, which comes in behind it, and
   const lost = await context.newPage();
   const lostH1 = lost.locator('#app h1').first();
   let down = true;
-  await lost.route(/js\/portal\.js/, (route) => (down ? route.abort() : route.fallback()));
+  await lost.route(/js\/portal\.js/, (route) => (down ? route.fulfill({ status: 503, body: '' }) : route.fallback()));
   await lost.goto('./#/');
   await expect(lostH1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
   // Without its file, which WebKit won't store in a test's private window.
@@ -10604,6 +10604,12 @@ test('S86: someone a client named reads every record and can change nothing', as
   // The client ends access: the next read leaves nothing of theirs on screen.
   tables.shared_owners = []; tables.shared_entities = []; tables.shared_assets = []; tables.shared_policies = [];
   await page.goto('./#/keep');
+  // WebKit reports a read that a reload cuts off as an error.
+  let reads = 1;
+  const read = (r) => { if (r.url().includes(SB_REF)) reads += 1; };
+  page.on('request', read);
+  await expect.poll(() => { const quiet = !reads; reads = 0; return quiet; }, { intervals: [500] }).toBe(true);
+  page.off('request', read);
   await page.reload();
   await expect(h1).toHaveText('Nothing to show yet');
   await expect(page.locator('#app')).not.toContainText('Robin Mercer');
