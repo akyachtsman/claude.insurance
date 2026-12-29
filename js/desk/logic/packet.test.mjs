@@ -80,6 +80,9 @@ test("cover in force comes first; an ended policy says so and a replaced one is 
   assert.deepEqual(terms.map((p) => p.rows[0][1]), ["Renewal date not on file", "Cancelled"], "last year's term is not a lapse");
   const noStatus = buildPacket({ ...base, asset: asset({ policies: [policy({ renewalInDays: -90 }), policy({ status: null })] }) }, dayText).parts[2].policies;
   assert.deepEqual(noStatus.map((p) => p.rows[0][1]), ["Status not on file"]);
+  assert.ok(JSON.stringify(noStatus).includes("3,420"), "it runs, so its premium is a current one");
+  const thin = buildPacket({ ...base, asset: asset({ policies: [policy({ line: "Flood", renewalInDays: -200 }), policy({ status: null, renewalInDays: -90 }), policy()] }) }, dayText).parts[2].policies;
+  assert.deepEqual(thin.map((p) => p.title.split(",")[0]), ["Homeowners", "Flood"], "an old term with no status is history too");
   assert.ok(!JSON.stringify(terms).includes("7,777"), "a premium nobody pays now");
   assert.equal(buildPacket({ ...base, asset: asset({ policies: [] }) }, dayText).parts[2].text, "No policy on file.");
 });

@@ -2,7 +2,8 @@
 // are asking for and who it goes to, sees the page the underwriter will get, and prints
 // it, copies it or writes the email. Nothing is saved or sent from here.
 import { el, labelled } from "../../dom.js";
-import { fetchRules, findAsset, getUser, loadClients, loadDirectory, loadRequests, refreshData } from "../../supabase.js";
+import { replaceRoute } from "../../main.js";
+import { documentsState, fetchRules, findAsset, getUser, loadClients, loadDirectory, loadRequests, refreshData } from "../../supabase.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { requestsFor } from "../logic/coverage.js";
 import { directoryRows, networkInfo } from "../logic/markets.js";
@@ -59,7 +60,7 @@ export async function renderPacket(id, params, alive) {
   const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, assetState(asset)) }));
   // `asked` stays null until the broker writes their own, so a gap closed since is not
   // still asked for.
-  const st = viewState(`packet:${id}?${params}`, { to: params.get("to") || "", asked: null, start: "", note: "", named: true, premiums: true });
+  let st = viewState(`packet:${id}?${params}`, { to: params.get("to") || "", asked: null, start: "", note: "", named: true, premiums: true });
   const user = getUser(), broker = { name: user.name, firm: BROKERAGE, email: user.email };
   const who = () => people.find((r) => r.underwriter.id === st.to) || null;
   // Not a number while empty, or when the year has a digit too many.
@@ -115,7 +116,18 @@ export async function renderPacket(id, params, alive) {
   // A list that did not load says nothing about who is still on it.
   if (directory.ok && !who()) st.to = "";
   pick.value = who() ? st.to : "";
-  pick.addEventListener("change", () => { st.to = pick.value; drawAbout(); draw(); });
+  pick.addEventListener("change", () => {
+    // Opened for one underwriter: the address follows the choice, and what was typed goes
+    // with it, so the link that led here still opens on its own underwriter.
+    if (params.has("to")) {
+      const next = new URLSearchParams(params);
+      next.set("to", pick.value);
+      params = next;
+      st = Object.assign(viewState(`packet:${id}?${params}`, {}), st);
+      replaceRoute(`#/desk/packet/${id}?${params}`);
+    }
+    st.to = pick.value; drawAbout(); draw();
+  });
 
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Print or save as PDF" });
   print.addEventListener("click", () => printAs(`Submission, ${asset.name}`));
@@ -147,6 +159,7 @@ export async function renderPacket(id, params, alive) {
         files.length ? section("Documents on file", el("ul", { class: "d-list d-docs" }, files.map(({ doc, line }) => el("li", {}, [
           el("div", {}, [el("b", { text: doc.name }), el("span", { class: "card-sub", text: line })]), documentButton(doc),
         ]))), { sub: "Download the ones to attach. They show policy numbers, and may name a lender." }) : null,
+        documentsState() === "failed" ? section("Documents on file", el("p", { text: "The documents couldn't be loaded. Reload the page to try again." })) : null,
         gaps.length ? section("Not on file", el("ul", { class: "d-bullets" }, gaps.map((g) => el("li", { text: g }))), { sub: "Underwriters ask for these. Ask the client, or say so in the note." }) : null,
       ]),
       sheet,

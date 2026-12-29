@@ -90,7 +90,7 @@ export function unanswered(asset) {
 }
 
 const status = (p) => (awaitingRenewal(p) ? "Due to have renewed, not confirmed" : renews(p) ? "In force" : policyStatusLabel(p));
-const RANK = (p) => (carries(p) ? 0 : policyKind(p) === "pending" ? 1 : 2);
+const RANK = (p) => (runs(p) ? 0 : policyKind(p) === "pending" ? 1 : 2);
 
 function policyPart(p, { named, premiums, dayText }) {
   const from = dayText(p.effectiveInDays), to = dayText(p.renewalInDays);
@@ -104,7 +104,7 @@ function policyPart(p, { named, premiums, dayText }) {
       ["Limits", limitLines(p).map((l) => `${l.label}: ${l.limit}`)],
       ["Deductibles", pairs],
       ["Endorsements", (p.endorsements || []).filter((e) => typeof e === "string" && e.trim())],
-      ["Premium", premiums && carries(p) && p.premiumAmount != null ? formatPremium(p) : ""],
+      ["Premium", premiums && runs(p) && p.premiumAmount != null ? formatPremium(p) : ""],
     ].filter(([, v]) => (Array.isArray(v) ? v.length : v)),
   };
 }
@@ -116,7 +116,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
   const owner = entity && entity.kind !== "personal" ? entity.name : "";
   // An ended policy that another in force took over from is history, not a lapse.
   const own = listed(asset), running = own.filter(runs), around = entityPolicies(entity).filter(runs);
-  const policies = own.filter((p) => !hasEnded(p) || !followed(p, running, around)).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
+  const policies = own.filter((p) => !hasEnded(asRunning(p)) || !followed(p, running, around)).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
   const place = placeOf(asset);
   const items = linesOf(asked), words = String(note || "").trim();
   return {

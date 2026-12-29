@@ -12,7 +12,7 @@ import { assetState } from "../../keep/logic/coverage-details.js";
 import { answersOf } from "../../keep/logic/underwriting.js";
 import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
-import { writingIn } from "../logic/territory.js";
+import { approvalIn, writingIn } from "../logic/territory.js";
 import {
   LIMITS, STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf,
   suggestCover, tallyText, yearlyPremium,
@@ -269,7 +269,7 @@ export function underwriterOptions({ asset, directory, lines = [], blank }) {
   const state = asset ? values.state || assetState(asset) : "";
   const type = asset && RISK_TYPES.includes(asset.type) ? asset.type : "other";
   const { matches } = state ? findMarkets(writingIn(directory, state), { type, value: asset.value, state, traits }) : { matches: [] };
-  const { fits, others } = candidates(matches, directoryRows(directory), lines);
+  const { fits, others } = candidates(matches, directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, state) })), lines);
   const options = (list) => list.map(([v, t]) => el("option", { attrs: { value: v }, text: t }));
   return [
     el("option", { attrs: { value: "" }, text: blank }),
