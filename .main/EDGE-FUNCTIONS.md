@@ -200,6 +200,8 @@ and checks its caller itself.
 - `{ name, email, invite }` adds a client: a login (Auth admin API), then `add_client` (their profile and "Me" entity), then the
   invitation when asked for. `{ clientId, email? }` sends the invitation again, to a corrected address when given, only until the
   client has signed in. An address whose emailed link was opened is not changed: shared access trusts a confirmed address.
+  Moving a login cancels every link sent before (Supabase Auth since 2.196.0; live ran 2.201.0 on 2026-12-29).
+- A login it makes carries `app_metadata.added_by`, the broker's id. Its owner cannot change that field.
 - Who may: a caller to whom `may_add_clients()` says yes. The brokerage whose login is published is refused, or anyone could email
   any address through it. Whose client it is comes from `desk_client_logins`, read as the caller.
 - `service_role` reaches the Auth admin API and `add_client` only, no table. Logs hold a cause, never a name or an address.
