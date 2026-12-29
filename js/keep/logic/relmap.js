@@ -1,7 +1,6 @@
 // keep/logic/relmap.js — pure helpers for the Relationships map (no DOM).
 // Turns the flat {nodes, edges} graph into: each entity's ownership cap table,
-// a top-down layered layout (owners above what they own), and a fit-vs-pan plan
-// that keeps boxes from shrinking below a readable minimum. Unit-tested.
+// and a top-down layered layout (owners above what they own). Unit-tested.
 
 import { parsePct } from "./ownership.js";
 
@@ -17,21 +16,6 @@ export function capTablesByEntity(edges) {
     // rendered "NaN%" with a NaN width. `stake` is text with no CHECK
     // constraint, so a broker/service-role write can produce it.
     if (Number.isFinite(pct)) (out[e.to] = out[e.to] || []).push({ ownerId: e.from, pct });
-  }
-  return out;
-}
-
-// Control-only relationships per CONTROLLED entity: { entityId: [{ ownerId, role }] }
-// — one entry per link that carries a role but no numeric stake (a trustee, a
-// manager with no equity). These are the counterpart to capTablesByEntity: the role
-// is shown inside the controlled entity's box rather than as a label on the line.
-export function controlsByEntity(edges) {
-  const out = {};
-  for (const e of edges) {
-    // The exact complement of capTablesByEntity's test, so an edge lands in
-    // exactly one of the two (a NaN stake was previously in BOTH neither — it
-    // entered the cap table and was skipped here).
-    if (!Number.isFinite(parsePct(e.stake)) && e.role) (out[e.to] = out[e.to] || []).push({ ownerId: e.from, role: e.role });
   }
   return out;
 }
@@ -192,17 +176,6 @@ export function orchestrate(nodes, edges, bandOf, floorOf) {
   return { order, rows: best, layerOf: layer, dummy, edgePath, up, down };
 }
 
-// Fit-to-width vs. pan decision. If scaling the content to the container would
-// shrink a node below `minNodePx`, we stop shrinking: render at that floor (wider
-// than the container) and let the map pan. Otherwise it fits and scales to width.
-// Returns { mode: "fit" | "pan", renderW }.
-export function fitPlan({ contentW, containerW, nodeW, minNodePx }) {
-  if (!contentW || !containerW || containerW <= 0) return { mode: "fit", renderW: contentW };
-  const nodePxIfFit = nodeW * (containerW / contentW);
-  if (nodePxIfFit >= minNodePx) return { mode: "fit", renderW: Math.min(contentW, containerW) };
-  return { mode: "pan", renderW: contentW * (minNodePx / nodeW) };
-}
-
 // ── Cross-axis placement and orthogonal edge routing ────────────────────────
 //
 // Moved here from views/relmap-view.js (audit 2026-10-05). These three are
@@ -291,24 +264,22 @@ export function alignCross(order, rows, up, down, sepOf) {
 // a main/cross split (main = the band-stacking axis). `channelOf(p, q)` optionally
 // picks the along-gap coordinate for each run (used to fan each owner's bus onto its
 // own lane so runs don't overlap); it defaults to the middle of the gap. Returns the
-// path `d` plus a `mid` anchor for the role label.
+// path's points.
 export function relOrtho(chain, horiz, channelOf, entryCross) {
   const halfMain = (horiz ? REL_NODE_W : REL_NODE_H) / 2;
   const gapHalf = (horiz ? REL_HGAP : REL_VGAP) / 2;
   const mainOf = (p) => (horiz ? p.x : p.y);
   const crossOf = (p) => (horiz ? p.y : p.x);
   const pt = (main, cross) => (horiz ? { x: main, y: cross } : { x: cross, y: main });
-  const pathOf = (P) => P.reduce((s, p, i) => s + (i ? " L " : "M ") + p.x + " " + p.y, "");
   const n = chain.length;
   const a = chain[0], b = chain[n - 1];
-  if (n < 2) return { d: "", mid: a || { x: 0, y: 0 } };
+  if (n < 2) return [];
 
   // Same-band link (no rows between the two cards): dip into the gap just past the
   // band and back, so the run stays out of every card in that band.
   if (n === 2 && mainOf(a) === mainOf(b)) {
     const ch = mainOf(a) + halfMain + gapHalf, ac = crossOf(a), bc = crossOf(b);
-    const P = [pt(mainOf(a) + halfMain, ac), pt(ch, ac), pt(ch, bc), pt(mainOf(b) + halfMain, bc)];
-    return { d: pathOf(P), mid: pt(ch, (ac + bc) / 2), pts: P };
+    return [pt(mainOf(a) + halfMain, ac), pt(ch, ac), pt(ch, bc), pt(mainOf(b) + halfMain, bc)];
   }
 
   const dStart = Math.sign(mainOf(chain[1]) - mainOf(a)) || 1;
@@ -323,8 +294,7 @@ export function relOrtho(chain, horiz, channelOf, entryCross) {
     P.push(pt(ch, crossAt(i)), pt(ch, crossAt(i + 1)));
   }
   P.push(pt(mainOf(b) - dEnd * halfMain, crossAt(n - 1)));
-  const m = (n - 1) >> 1, p = chain[m], q = chain[m + 1];
-  return { d: pathOf(P), mid: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, pts: P };
+  return P;
 }
 
 // Build an edge's path string, breaking each of its gap-spanning runs with a small
