@@ -1,8 +1,7 @@
 // keep/views/policies-view.js — the Policies & requests domain of the Keep portal.
 // The policy detail page, the "request a coverage change" form, and the My
 // requests list (lifecycle: requested → broker review → underwriting →
-// approved/declined). Extracted from views/keep.js; hangs in the shared chrome
-// from shell.js. Public: renderKeepPolicy / renderKeepRequest / renderKeepRequests.
+// approved/declined). Hangs in the shared chrome from shell.js. Public: renderKeepPolicy / renderKeepRequest / renderKeepRequests.
 import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
@@ -29,10 +28,7 @@ function calendarButton(row) {
 export function renderKeepPolicy(id) {
   const found = findPolicy(id);
   // Unknown policy id (a stale or shared link, or a policy the broker removed)
-  // → the policies list. This line used to call renderKeepEntityList(), which is
-  // NOT imported here: it was copy-pasted from views/keep.js during the domain
-  // split and kept the original module's target without its import, so every
-  // miss threw a ReferenceError and degraded to the generic error page.
+  // → the policies list.
   if (!found) return go("#/keep/insurance");
   const { entity, asset, policy } = found;
   const kind = policyKind(policy);
@@ -111,8 +107,7 @@ export function renderKeepPolicy(id) {
       el("span", { class: `k-cic k-cic--${policy.cic}` }, [icon(policy.icon, { size: 30 })]),
       el("div", { class: "k-phead__t" }, [
         el("h1", { text: policy.line }),
-        // carrier/naic/number are all nullable text, and a template literal
-        // stringifies null — this read "NAIC null".
+        // carrier, naic and number are all nullable.
         el("div", { class: "sub", text: [policy.carrier, policy.naic ? `NAIC ${policy.naic}` : null].filter(Boolean).join(" · ") || "—" }),
         el("div", { class: "sub" }, [
           el("span", { text: "Covers " }), ilink(`#/keep/asset/${asset.id}`, asset.name),

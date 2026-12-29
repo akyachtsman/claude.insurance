@@ -3,8 +3,7 @@
 // search/command palette), origin-aware back navigation, the demo ribbon,
 // reminder controls, document download helpers, and the small shared
 // formatters (money, dates, asset/policy icons, coverage pills, avatars).
-// Extracted from views/keep.js so the page-view functions stay separate from
-// the chrome they hang in. Pure presentation — no page-specific logic.
+// Pure presentation: no page-specific logic.
 import { el } from "../../dom.js";
 import { go, previousRoute } from "../../main.js";
 import { icon } from "../../icons.js";
@@ -26,10 +25,6 @@ import "../../../styles/components.js";
 // Broker of record (demo). Single source for the name shown across the portal;
 // policy-level agent comes from the policy record itself.
 const BROKER_NAME = "Rosa Alvarez";
-
-// The Relationships map is fully auto-laid-out — the user never drags boxes, so
-// there are no per-browser saved positions to persist. Every render places nodes
-// purely from the orchestrated layout (see keep/relmap.js orchestrate).
 
 // Persist the drag-reordered order of the entity Cards grid (per browser), as an
 // array of entity ids. Empty/absent → fall back to the default (name) order.
@@ -196,7 +191,7 @@ function money(v) {
 }
 
 // Generate + download a placeholder PDF for a demo document (no real file is
-// stored; see js/keep/docfile.js). Named after the document.
+// stored; see js/keep/logic/docfile.js). Named after the document.
 function downloadDocument(name, context) {
   const bytes = buildPdf(docLines(name, context));
   const arr = new Uint8Array(bytes.length);
@@ -271,38 +266,12 @@ function ribbon() {
   ]);
 }
 
-// Bound an open panel from its MEASURED top so it cannot run past the bottom
-// of the viewport. `.k-menu`'s CSS carries `max-height: calc(100vh - 124px)`,
-// which subtracts a ribbon plus a single-line bar — and the real top moves
-// with the ribbon's height, the text size and the zoom. Measured at 740x300
-// with the chrome at 2x, the panel ran 39px past the viewport and stranded its
-// last link even after scrolling (Codex, #275). CSS cannot read an element's
-// own offset, so the figure is computed here.
-//
-// ⚠️ NO MINIMUM HEIGHT, AND THAT IS THE WHOLE POINT. This read
-// `Math.max(120, …)` when it shipped in #276, which DEFEATED the bound it was
-// written to be: where the room below the panel is under 120px the floor wins
-// and assigns more height than exists. Measured at 740x300 — real room 81px,
-// applied 120px, the panel 27px past the viewport and "Documents" unreachable
-// even after scrolling the panel, i.e. exactly the defect #275 closed, reopened
-// by its own fix (Codex, #276). A cramped scrollable panel is honest; one whose
-// last link cannot be reached is not. `Math.max(0, …)` only guards against a
-// trigger that is itself below the fold, which a sticky app bar never is.
-//
-// ⚠️ The clear is BELT, and labelled a survivor up front: deleting it passes
-// every scenario. `.k-menu` is `position: absolute`, so its top does not depend
-// on its own height and measuring through a stale height gives the same answer.
-// Kept because that is a property of the CSS rather than of this function — a
-// panel ever positioned in flow would make the measurement self-referential,
-// and the failure then would be a bound that creeps on every resize.
-//
-// The bottom is the VISIBLE screen's, `window.visualViewport`, not
-// `innerHeight` (design.md → iPhone and iPad, owner ruling 2026-10-25): on a
-// phone the on-screen keyboard shrinks the visual viewport and leaves the
-// layout viewport alone, so a bound taken from `innerHeight` runs the panel's
-// end under the keyboard. Menus are re-bounded when the visual viewport
-// changes. (The app-bar search's list is placed by House.typeahead's own fit,
-// which reads the visual viewport the same way.)
+// Keep an open panel inside the screen, from its MEASURED top: the ribbon's height, the
+// text size and the zoom all move it, and CSS cannot read an element's own offset.
+// No minimum height: a floor taller than the room left would put the last link out of
+// reach. The bottom is `window.visualViewport`'s, not `innerHeight`, so a phone's
+// on-screen keyboard counts. The clear comes first so an old height never affects the
+// measurement.
 function boundMenu(panel) {
   if (!panel) return;
   panel.style.maxHeight = "";
@@ -320,14 +289,7 @@ function closeKeepMenus() {
     p.classList.remove("is-open");
     const t = p.querySelector("[aria-expanded]");
     if (t) t.setAttribute("aria-expanded", "false");
-    // ⚠️ BELT, and labelled a survivor up front: deleting this passes every
-    // scenario. `popover()` sets `maxHeight` on EVERY open, so a stale value is
-    // always overwritten before it can be seen, and between close and the next
-    // open the panel is `display: none`. Kept on two narrow grounds — it leaves
-    // no inline style behind for a reader or a future layout pass to puzzle
-    // over, and a caller that ever opens a panel WITHOUT going through
-    // `popover()` then gets `.k-menu`'s CSS fallback rather than a pixel height
-    // measured at some other viewport size.
+    // Leaves no measured height behind: `popover()` sets a fresh one on every open.
     const m = p.querySelector(".k-menu");
     if (m) m.style.maxHeight = "";
   });
@@ -344,41 +306,24 @@ if (typeof document !== "undefined" && !document.__keepMenusInit) {
     if (!e.target.closest(".k-cmd")) closeKeepSearch();
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeKeepMenus(); closeKeepSearch(); } });
-  // Fixed-positioned popovers (e.g. the Documents download menu inside a scroll
-  // container) don't follow their trigger on scroll — close them instead.
-  // ⚠️ BUT NOT A SCROLL INSIDE THE PANEL ITSELF. This listener is on `window`
-  // with capture, and scroll does not bubble but IS caught capturing, so a
-  // panel that scrolls its own overflow was closing itself the moment it was
-  // used — which would have made `.k-menu`'s new `overflow-y: auto` useless
-  // and left the clipped links just as unreachable. A scroll originating in an
-  // open menu is not a page scroll.
+  // Fixed-positioned popovers (e.g. the Documents download menu inside a scroll container)
+  // don't follow their trigger on scroll, so close them. Not for a scroll inside the panel
+  // itself, which this capturing listener also sees.
   window.addEventListener("scroll", (e) => {
     if (e.target instanceof Element && e.target.closest(".k-menu")) return;
     closeKeepMenus();
   }, true);
-  // ⚠️ A BOUND MEASURED AT OPEN TIME GOES STALE. The pixel value above is
-  // computed once, on open, and then OVERRIDES `.k-menu`'s responsive CSS
-  // fallback — so a menu opened in a tall viewport and then rotated, or opened
-  // before the window was shortened, keeps a height the viewport no longer has.
-  // Measured: opened at 740x900 the bound is 788px; shrink to 740x300 and the
-  // panel stays open at 788px, 38px past the viewport, with "Documents"
-  // unreachable after scrolling (Codex, #276). Re-measuring rather than closing
-  // is deliberate — mobile browsers fire `resize` when the URL bar shows or
-  // hides, and closing a menu the client is mid-way through using would be a
-  // worse answer than keeping it correctly bounded.
-  // A panel whose own popover has been hidden by a breakpoint (the compact nav
-  // above 1129px) cannot be interacted with, so it is closed instead: leaving
-  // it `.is-open` would have it reappear already open on the way back down.
+  // The height set on open outlives a rotation or a resize, so measure again. Not close: a
+  // phone fires `resize` when its address bar shows or hides. A panel whose popover a
+  // breakpoint has hidden is closed, or it would be open again on the way back.
   const rebound = () => {
     document.querySelectorAll(".k-pop.is-open").forEach((p) => {
       if (!p.offsetParent && getComputedStyle(p).position !== "fixed") closeKeepMenus();
       else boundMenu(p.querySelector(".k-menu"));
     });
   };
-  // On the next frame, not in the event: WebKit can deliver `resize` before
-  // the new width's media queries have laid out, so the breakpoint test above
-  // still saw the hidden popover as visible and left it open (S30 failed 4 of
-  // 8 on tablet + iphone on unchanged main, 2026-10-25).
+  // On the next frame: WebKit can deliver `resize` before the new width's media queries
+  // have laid out, and the breakpoint test above would read the old layout (S30).
   const later = () => requestAnimationFrame(rebound);
   window.addEventListener("resize", later);
   // The on-screen keyboard resizes the VISUAL viewport only, so `resize` on
@@ -414,10 +359,7 @@ const RECORD_TAGS = { entity: "Entity", asset: "Asset", policy: "Policy", docume
 // combobox/listbox/option roles, opening it under the field, ↓ ↑ through the
 // rows, Enter or a tap to pick, Esc or a press outside to close, and placing it
 // inside the VISIBLE screen (above the iPhone keyboard when below has no room).
-// It replaced this file's own placeSearchPanel(), which S32 had caught hanging
-// the list off the left of a phone screen.
-// ⚠️ The house list CLOSES when it has no choices, so the old "No matches for …"
-// line is gone: a list with nothing to pick is not shown (design.md §16).
+// A list with nothing to pick is not shown, so there is no "no matches" line.
 function searchBox() {
   const input = el("input", { class: "k-search__in", attrs: { type: "search", placeholder: "Search entities, policies, documents…", "aria-label": "Search the Keep", autocomplete: "off" } });
   const panel = el("div", { class: "k-search__panel list-pop" });
@@ -600,20 +542,10 @@ function signOutButton(cls) {
   return btn;
 }
 
-// The app bar's primary destinations, in ONE place because they are rendered
-// TWICE — as the wide `.k-nav` strip and as the compact `.k-navmenu` popover
-// that replaces it below the bar's intrinsic width. Two hand-maintained copies
-// is how `.k-nav` came to hold five links while the account menu (the only
-// other way around below 760px) carried just one of them, leaving Entities,
-// Assets and Policies unreachable on a phone. Add a destination here and both
-// renderers pick it up; S29 asserts the two sets are equal, so a renderer that
-// stops consulting this list fails rather than silently dropping a link.
-// ⚠️ Every `icon` here must name a `<symbol id="icon-…">` in index.html's
-// sprite. `icon()` builds a `<use href="#icon-NAME">` and an unknown name
-// renders an EMPTY svg with no error anywhere — the silent-failure shape this
-// repo keeps paying for. The names below are the vocabulary already used for
-// these same concepts elsewhere, not new art: `ent-company` from
-// `entity-display.js`'s `entityAvatarIcon`, `briefcase` from `ASSET_META`.
+// The app bar's primary destinations, drawn twice: the wide `.k-nav` strip and the compact
+// `.k-navmenu` that replaces it. S29 asserts the two show the same set.
+// Each `icon` must name a `<symbol id="icon-…">` in index.html's sprite: an unknown name
+// draws an empty svg with no error.
 const KEEP_NAV = [
   { label: "Home", href: "#/keep", key: "home", icon: "home" },
   { label: "Entities", href: "#/keep/list", key: "list", icon: "ent-company" },
@@ -623,18 +555,12 @@ const KEEP_NAV = [
 ];
 
 // The compact form of `.k-nav`, shown exactly where that strip is hidden.
-// Deliberately built on the shared `popover()` so it inherits what this
-// project's "Collapsible reveals (always)" standard requires and what the
-// other two app-bar menus already have: outside-click, Escape and scroll all
-// close it, and `aria-expanded` tracks the state.
 function navMenu(active) {
   const trigger = el("button", { class: "k-iconbtn k-navmenu", attrs: { type: "button", "aria-label": "Portal menu" } }, [icon("menu", { size: 20 })]);
   const panel = el("nav", { class: "k-menu", attrs: { "aria-label": "Portal" } },
     KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
-  // `.k-menu` is right-aligned (`right: 0`) because the other two app-bar
-  // menus hang off the bar's right edge. This one hangs off the LEFT, beside
-  // the brand, so without the modifier the panel would extend leftwards and
-  // run off the viewport at exactly the narrow widths it exists to serve.
+  // `.k-menu` is right-aligned, for the menus at the bar's right edge. This one hangs off
+  // the left, so it needs its own modifier to stay on the screen.
   const wrap = popover(trigger, panel);
   wrap.classList.add("k-pop--nav");
   return wrap;
@@ -714,11 +640,7 @@ const KEEP_LABELS = {
   "#/keep/insurance": "policies",
   "#/keep/summary": "the summary",
   "#/keep/what-if": "what if",
-  // Absent until 2026-10-08, so a back control pointing AT the assets table read
-  // a bare "Back" instead of naming it. The two add-* forms are deliberately
-  // still absent: pointing a user back INTO a half-filled form is not a
-  // destination worth naming, and `backLink` already gives those their own
-  // parent fallback.
+  // The single-use forms have no name here: a half-filled form is not a place to go back to.
   "#/keep/assets": "assets",
   "#/keep/entities": "relationships",
   "#/keep/documents": "documents",
@@ -732,59 +654,14 @@ const KEEP_LABELS = {
   "#/keep/security": "security",
 };
 
-// ⚠️ ROUTES THAT ARE NEVER A BACK DESTINATION, however the user reached them.
-// Two kinds, and each is here because it was MEASURED doing harm, not reasoned
-// about:
-//
-//   `login` — `renderKeepLogin`'s success path is `go("#/keep")`, and
-//   `nav.track` runs on every route including login, so the nav stack records
-//   `#/keep/login` as the origin of the landing page of EVERY signed-in session.
-//   It starts with `#/keep`, so the prefix test in `originRoute` admitted it:
-//   the first screen after every sign-in offered a bare "Back" to the login
-//   card, and `dispatchKeep` renders that card for `sub === "login"` with no
-//   session check, so following it showed a signed-in client the login form.
-//
-//   `add-asset` / `add-entity` / `request` — SINGLE-USE FORMS the app navigates
-//   away from on success (`assets.js` → `#/keep/asset/:id`, `keep.js` →
-//   `#/keep/entity/:id`, `policies-view.js` → `#/keep/requests`). Offering the
-//   submitted form as the place you came from invites a second submission: on the
-//   request form that is a DUPLICATE enhancement request. `KEEP_LABELS` already
-//   declines to name these routes, so before this they were both unnamed and
-//   offered — a bare "Back" to a blank form.
-//   ⚠️ `request` IS LISTED BARE, not only as `request/<id>`, and the first
-//   version of this got that wrong. `#/keep/request` with no id is the GENERAL
-//   enhancement form — reached from the "New request" button on My requests
-//   (`policies-view.js`) and from global search (`logic/search.js`), both of
-//   which link the bare route — and it submits to `#/keep/requests`, whose
-//   `backLink("#/keep", "home")` then pointed straight back at the form it had
-//   just submitted. So the one route the exclusion was added for was the one it
-//   missed. Caught by Codex on the PR.
-//
-// Both found by independent review of this branch (rounds 7 and 8, 2026-10-09),
-// each by driving a real sign-in / a real submit rather than reading the code:
-// the deep-link and credited-destination checks that came first could not reach
-// either stack. The pattern is anchored and allows a trailing `/` or a query
-// string, because `#/keep/login/` and `#/keep/login?x=1` both route to the login
-// card and an exact-string exclusion missed both.
-//
-// ⚠️ THIS IS AN ALLOW-LIST, AND IT USED TO BE A DENY-LIST. The direction is the
-// whole point, and it changed because the deny-list failed TWICE on this one
-// branch — `#/keep/login` (Codex round 1) and the bare `#/keep/request` (Codex
-// round 2), each a real defect, each "a route nobody remembered to exclude".
-// `global.md` → *Review Rounds Have to Terminate* says that when the same
-// mechanism fails again across rounds the mechanism is in the wrong place:
-// redesign rather than patch it a third time. A deny-list is incomplete by
-// construction — every route added later is a candidate omission and NOTHING
-// fails when one is missed.
-//
-// Inverted, the failure mode of forgetting a route is a MISSING back control,
-// which is cosmetic, instead of one pointing at a login card or a submitted
-// form, which is not. And `.github/scripts/check-keep-back-routes.mjs` makes
-// forgetting one fail the build: it asserts this table's keys are exactly the
-// `case` labels in `dispatchKeep`, so a new Keep route cannot ship without a
-// decision recorded here.
-//
-// `""` is `#/keep` itself (the router's `case undefined`).
+// Which routes a back control may point at. Not `login`: the stack records it as the origin
+// of the first page of every sign-in, and the router draws the login card for it with no
+// session check. Not the single-use forms (`add-asset`, `add-entity`, `request`): going back
+// to one that was just submitted invites a second submission. `request` is listed bare, so
+// the general form is covered too.
+// An allow-list, so forgetting a route costs a missing back control, never a wrong one.
+// `.github/scripts/check-keep-back-routes.mjs` asserts these keys are exactly the routes in
+// `dispatchKeep`. `""` is `#/keep` itself (the router's `case undefined`).
 const BACK_ELIGIBLE = {
   "": true,              // home — a credited Help topic, so it needs a way back
   login: false,          // ⚠️ auth. Every sign-in lands with this as its origin.
@@ -816,21 +693,16 @@ const BACK_ELIGIBLE = {
   shared: true,
 };
 
-// The Keep sub-route of a hash: "#/keep/entity/22?x=1" -> "entity", "#/keep" ->
-// "". Mirrors how `js/main.js` routes — strip the query, split on "/", drop
-// empties — so the two cannot disagree about what route a hash names, which is
-// what the trailing-slash and query-string variants (`#/keep/login/`,
-// `#/keep/login?x=1`) both exploited.
+// The Keep sub-route of a hash: "#/keep/entity/22?x=1" -> "entity", "#/keep" -> "". Parsed
+// as `js/main.js` does (strip the query, split on "/", drop empties), so the two cannot
+// disagree about what route a hash names.
 export function keepSubRoute(hash) {
   const parts = hash.replace(/^#/, "").split("?")[0].split("/").filter(Boolean);
   return parts[0] === "keep" ? (parts[1] || "") : null;
 }
 
-// The in-app Keep route the user actually came from, or null when there is none
-// to offer. ONE predicate, shared by every back control — `originHref` below
-// (nine `backLink` call sites plus `kProgress`'s cancel) and `originBackRow`
-// further down — so the exclusions above are decided in one place rather than
-// per call site, and a new back control inherits them by construction.
+// The in-app Keep route the user actually came from, or null when there is none to offer.
+// Every back control asks this one function.
 function originRoute() {
   const prev = previousRoute();
   if (!prev || prev === location.hash) return null;
@@ -849,7 +721,7 @@ function originHref(fallbackHref) {
   return originRoute() || fallbackHref;
 }
 
-// Origin-aware back affordance (CLAUDE.md coding standard).
+// Origin-aware back control (.main/CODING.md).
 function backLink(fallbackHref, fallbackLabel) {
   const href = originHref(fallbackHref);
   let label = fallbackLabel;
@@ -928,10 +800,8 @@ function coveragePill(status, gapLabel = "Gap") {
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// Both guard null. `d.getDate() + null` coerces to +0, leaving the date
-// UNCHANGED — so an absent effective_date or renewal_date rendered as TODAY: a
-// fabricated, plausible-looking date, which is worse than a visible blank
-// because nothing signals it was never recorded. Both columns are nullable.
+// Both guard null: `d.getDate() + null` is today, so a date that was never recorded would
+// show as a plausible one. Both columns are nullable.
 // The calendar date `days` from today, or null when there is no usable number.
 function dateAt(days) {
   if (days == null || !Number.isFinite(Number(days))) return null;
@@ -964,13 +834,8 @@ function expiryBadge(policy) {
   // or a cancelled policy with no date on file reports the missing date instead
   // of the cancellation, which is the less important of the two facts.
   if (kind === "nostatus") return el("span", { class: "k-exp" }, [el("span", { text: "Status not on file" })]);
-  // The status VERBATIM in both branches. This app does not own that vocabulary,
-  // so it reports what the record says rather than rounding it to a word of its
-  // own. ⚠️ ONLY A STATUS WE RECOGNISE AS TERMINAL GETS THE ALARM. `unknown` —
-  // anything non-affirmative we cannot classify, e.g. `pending` or `quoted` —
-  // renders NEUTRAL. The first version gave both the red/expired treatment, so
-  // the app invented an ended state for a policy that was merely not yet bound,
-  // while the line above claimed it owned no vocabulary. Found by review.
+  // The status as recorded, in both branches: this app does not own that vocabulary. Only one
+  // known to end a policy gets the alarm; anything else (`pending`, `quoted`) is neutral.
   if (kind === "ended") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: statusText(policy.status) })]);
   if (kind === "unknown") return el("span", { class: "k-exp" }, [el("span", { text: statusText(policy.status) })]);
   if (kind === "pending") return el("span", { class: "k-exp" }, [el("span", { text: `Cover starts ${startDate(policy)}` })]);
