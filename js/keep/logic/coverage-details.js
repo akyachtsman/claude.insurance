@@ -448,7 +448,9 @@ export function plainPanel(panels) {
 // owner, where an umbrella may be. Every row of `panel` is shown (shownPanel). → { bands: [{ id, rows }], counts, other }.
 export function coverageDetails(asset, { defs, panel, around = [] }) {
   const policies = asset.policies || [];
-  const all = [...policies, ...around.filter((p) => !policies.includes(p) && followsOwner(p, asset.type))];
+  // One that ended says less than its next term, which is still to start.
+  const all = [...policies, ...around.filter((p) => !policies.includes(p) && followsOwner(p, asset.type))]
+    .flatMap((p) => (hasEnded(p) && p.next ? [p, p.next] : [p]));
   const read = all.map((policy) => readable(policy, asset.type, defs));
   const form = formOf(asset);
   const byKey = new Map(defs.map((d) => [d.key, d]));

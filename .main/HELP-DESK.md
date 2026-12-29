@@ -32,7 +32,7 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
   effective_date, renewal_date, premium_amount, premium_period, coverages, terms` (coverages capped at 20
   lines per policy, `terms`, the covers a broker recorded, at 60). A recorded cover replaces the typed
   limit; its name comes from the served `content/coverage-parameters.json`, or its key if that fails. An earlier
-  term of a policy is left out once a later one has begun, and one still to come is named as a later term (`withoutPastTerms`; `id` and `renews` are read for this, never sent). The invite check selects `profiles` `id` only.
+  term of a policy is left out once a later one has begun, and one still to come is named as a later term (`withoutPastTerms`; `id` and `renews` are read for this, never sent). A renewal whose cover the broker has not checked is said to be carried over (`terms_checked_at` is read, never sent). The invite check selects `profiles` `id` only.
 - Follow-ups: up to the last 3 questions and answers of the visit (`historyFor`, `cleanHistory`,
   `HISTORY_LIMITS`). They come from the browser, so `prompt.ts` quotes them as data inside the one
   user message, never as assistant turns, and the prompt says they are not a source. Nothing is

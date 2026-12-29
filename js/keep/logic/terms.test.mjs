@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, openTerms, outOfOrder, termOn, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
-import { withRecorded } from "./coverage-details.js";
-import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
+import { draftFor, outreachJobs } from "../../desk/logic/outreach.js";
+import { coverageDetails, withRecorded } from "./coverage-details.js";
+import { isCarriedOver, isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
 import { askedAbout, requestFor, reviewAsset, reviewEntities } from "./standards.js";
 import { searchRecords } from "./search.js";
@@ -349,6 +350,27 @@ test("a client's page leaves out a row the brokerage hides, unless the policy na
   const both = (a, ...rest) => { const c = compareTerms(a, now, "home", D, ...rest); return [c.covers.length, c.denied.length]; };
   assert.deepEqual([both(was()), both(was(), shown), both(was(), new Set(["home.vacant_or_building", "home.food_spoilage"]))], [[1, 1], [0, 0], [1, 1]]);
   assert.deepEqual(both(was({ coverages: [{ label: name, limit: "$5,000" }] }), shown), [1, 0]);
+});
+
+test("a policy that ended just before its next term is about that term, wherever it is raised", () => {
+  const next = { coverages: [{ label: "Dwelling", limit: "$500,000" }] };
+  const home = (...terms) => ({ id: "h", name: "House", type: "home", meta: "", held: [], policies: chain(...terms) });
+  const jobs = (...terms) => outreachJobs({ entities: [{ id: "e", owner: "c", name: "Me", assets: [home(...terms)] }], clients: [{ id: "c", name: "Ana Reyes" }] }).filter((j) => /^ended-/.test(j.id));
+  const [gap] = jobs(term("a", -370, -5, next), term("b", 3, 368, next)), [gone] = jobs(term("a", -370, -5, next));
+  assert.deepEqual([gap.messageId, gone.messageId], ["not-started", "ended"]);
+  assert.match(gap.finding.why, /^It is no longer in force\. Its next term starts in 3 days\. Until then, no policy on file carries: /);
+  assert.equal(draftFor(gap, { subject: "{date}", body: "" }, { dateOf: (d) => `day ${d}` }).subject, "day 3");
+  const panel = { asset: "home", top: [{ key: "home.dwelling" }] };
+  assert.equal(coverageDetails(home(term("a", -370, -5, next), term("b", 3, 368, next)), { defs: DEFS.home, panel }).bands[0].rows[0].status, "pending");
+  // An umbrella already bought is not advised.
+  const cars = (...terms) => [{ id: "e", owner: "c", assets: ["x", "y"].map((id, i) => ({ id, name: id, type: "auto", held: [], policies: i ? [] : chain(...terms.map((t) => ({ ...t, line: "Personal umbrella" }))) })) }];
+  const advised = (...terms) => reviewEntities(cars(...terms), { residential: { umbrellaVehicleCount: 2 } }).items.flatMap((i) => i.findings).some((f) => f.id === "umbrella" && f.group === "consider");
+  assert.deepEqual([advised(term("a", -370, -5)), advised(term("a", -370, -5), term("b", 3, 368))], [true, false]);
+});
+
+test("cover copied from the last term is not the broker's word on this one", () => {
+  const [p] = chain(term("a", -370, -5, { termsCheckedAt: "2025-01-01" }), term("b", -5, 360)), checked = chain(term("a", -370, -5), term("b", -5, 360, { termsCheckedAt: "2026-01-01" }))[0];
+  assert.deepEqual([isCarriedOver(p), isCarriedOver(p.previous), isCarriedOver(checked)], [true, false, false]);
 });
 
 test("the desk lists renewals by how much they rose, and marks those past the percentage", () => {

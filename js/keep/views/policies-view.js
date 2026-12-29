@@ -6,7 +6,7 @@ import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
-import { isPastTerm, policyKind, policyStatusLabel, formatPremium, renews } from "../logic/policies.js";
+import { isCarriedOver, isPastTerm, policyKind, policyStatusLabel, formatPremium, renews } from "../logic/policies.js";
 import { awaitingRenewal, entityPolicies } from "../logic/analysis.js";
 import { askAbout, coverageDetails } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
@@ -84,7 +84,9 @@ export async function renderKeepPolicy(id) {
   }
 
   const main = [comparisonGroup(policy, compare)].filter(Boolean);
-  const covInner = el("div", {}, [covt]);
+  const covInner = el("div", {}, [
+    isCarriedOver(policy) && !past ? el("p", { class: "k-note", text: "Carried over from the last term. Your broker has not confirmed it for this one yet." }) : null, covt,
+  ]);
   if (policy.endorsements && policy.endorsements.length) covInner.append(subhead("spark", "Endorsements / riders"), chips(policy.endorsements));
   main.push(grp("shield", "Coverages & limits", covInner));
   if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));

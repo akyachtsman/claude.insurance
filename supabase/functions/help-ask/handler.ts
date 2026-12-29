@@ -437,6 +437,7 @@ interface PolicyRow {
   premium_period: string | null;
   coverages: unknown;
   terms: Record<string, { has?: boolean; value?: string }> | null;
+  terms_checked_at: string | null;
   asset_id: string;
 }
 
@@ -636,7 +637,7 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
   if (!assetIds.length) return facts;
 
   const policies = withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
-    .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, asset_id")
+    .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, terms_checked_at, asset_id")
     .in("asset_id", chunk), "policies"), todayInUS());
   const assetName = new Map(assets.map((a) => [a.id, a.name] as const));
   // Without the names the facts are still right, named by their keys.
@@ -712,6 +713,10 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // every entry costs prompt tokens on every question the client asks.
     // They go last: the prompt has a total bound, and a long list of covers on one policy
     // must not push out another policy's dates.
+    // A renewal starts with the last term's cover, until the broker has read its papers.
+    if (p.renews && !p.terms_checked_at) {
+      facts.push({ kind: "policy", name: p.name, label: "limits and covers", value: "carried over from the last term, and not yet confirmed by the broker for this one" });
+    }
     const recorded = recordedOn(p, names);
     for (const f of recorded.facts) covers.push({ kind: "policy", name: p.name, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {

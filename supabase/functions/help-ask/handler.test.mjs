@@ -691,6 +691,16 @@ const MAY_CROSS = ["SENT-entity-name", "SENT-kind", "SENT-asset-name", "SENT-typ
                    // is why it is listed here rather than filtered out.
                    "SENT-status"];
 
+test("a renewal whose cover nobody has checked is said to be carried over", async () => {
+  for (const [renews, checked, want] of [["p0", null, true], ["p0", "2026-12-01", false], [null, null, false]]) {
+    let sent = "";
+    const tables = structuredClone(SENTINEL_TABLES);
+    Object.assign(tables.policies[0], { renews, terms_checked_at: checked });
+    await ask(deps({ tables, anthropic: { messages: { create: async (a) => { sent = JSON.stringify(a); return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } } }).d);
+    assert.equal(sent.includes("carried over from the last term"), want);
+  }
+});
+
 test("exactly the documented columns cross to the provider — no more, no less", async () => {
   let sent = "";
   const { d } = deps({

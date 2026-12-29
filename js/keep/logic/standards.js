@@ -8,7 +8,7 @@
 //   consider  worth asking about; not a shortfall
 import { LABELS, analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
 import { wholeUsd } from "./format.js";
-import { firstTerm, isRenewed, nextTermText, policyPresentation, termsOf } from "./policies.js";
+import { daysToNext, firstTerm, isRenewed, nextTermText, policyPresentation, termsOf } from "./policies.js";
 import { CONTEXT_MAX, SUBJECT_MAX } from "./requests.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
@@ -321,7 +321,7 @@ function householdFindings(entity, asset, around, findings, settings) {
   const autos = (entity.assets || []).filter((a) => a.type === "auto");
   if (!(min > 0) || autos.length < min || autos[0] !== asset) return [];
   // One that has not started counts: the client has already bought it.
-  if (around.some((p) => isUmbrella(p) && !hasEnded(p))) return [];
+  if (around.some((p) => isUmbrella(p) && (!hasEnded(p) || daysToNext(p) > 0))) return [];
   const homeAsks = (entity.assets || []).some((a) => analyzeAsset(a, settings, around).recommended.some((c) => c.id === "umbrella"));
   if (homeAsks || findings.some((f) => f.id === "umbrella")) return [];
   return [finding("consider", "umbrella", "Umbrella insurance",

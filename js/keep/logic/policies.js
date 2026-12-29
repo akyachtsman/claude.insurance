@@ -72,6 +72,9 @@ export function isPastTerm(policy) {
   return Boolean(current && (current.past || []).includes(policy));
 }
 
+// Was this term's cover copied from the one before, and not yet checked for this one?
+export const isCarriedOver = (policy) => Boolean(policy.previous) && !policy.termsCheckedAt;
+
 // Is the next term on file, active, and starting no later than this one ends?
 export function isRenewed(policy) {
   const { next, renewalInDays } = policy || {};

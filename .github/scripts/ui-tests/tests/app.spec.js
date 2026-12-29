@@ -9759,6 +9759,7 @@ test('S130: a client sees this term against the last, and a renewal filed early 
   expect(rows.slice(1).map((t) => t.replace(/\s*\n\s*/g, ' | '))).toEqual([
     expect.stringMatching(/^Water.* \| Dropped \| Was \$10K\. Now not listed\.$/), expect.stringMatching(/liability.* \| Less cover \| Was \$300,000\. Now \$100,000\.$/i), expect.stringMatching(/ \| More cover \| Was \$600,000\. Now \$650,000\.$/),
   ]);
+  await expect(page.locator('.k-grp', { hasText: 'Coverages & limits' }).last()).toContainText('Your broker has not confirmed it for this one yet.');
   const ready = page.locator('.k-notice', { hasText: 'Your renewal is on file' });
   await expect(ready).toContainText('with Other Example Co. The premium is $2,700 a year (+12.5%). 1 cover dropped.');
   await expect(page.locator('.k-phead .k-exp')).toContainText('Active · next term starts');
