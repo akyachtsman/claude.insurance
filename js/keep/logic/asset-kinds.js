@@ -2,7 +2,6 @@
 // Asset choices grouped by section. `type` is the underlying category that
 // drives icon + coverage analysis (home/auto/watercraft/valuables/commercial-*/
 // other); `label` is the specific kind stored on the asset and shown in lists.
-// `entity: true` diverts to the add-entity flow (a business is an entity).
 export const ASSET_GROUPS = [
   { title: "Property", items: [
     { type: "home", label: "Home", sub: "Single-family you own & live in", icon: "home" },

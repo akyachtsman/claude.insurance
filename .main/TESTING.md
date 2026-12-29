@@ -17,8 +17,7 @@ Read by `ui-tester` and the Playwright kit at runtime.
 - `readCredentialFromClaude()` in `app.spec.js` reads the valid-credential row above (from
   `.main/TESTING.md`, falling back to `CLAUDE.md`), taking the second token of the pair, because the
   login ships the username prefilled.
-- Dead selectors: `.legacy-card` (renamed from `.card`) and `.card` (the house card, no screen uses
-  it yet) match nothing; `.app-header` does not exist; `.k-help__tier` no longer exists.
+- Dead selectors: `.card` (the house card, no screen uses it yet) matches nothing; `.app-header` does not exist; `.k-help__tier` no longer exists.
 - `.k-nav` matches nothing on the `tablet`, `mobile-chrome` and `iphone` projects; only `desktop`
   is above the breakpoint.
 - Target a tier option by its `<b>` label: `hasText: 'Opus'` matches two buttons (Sonnet's blurb

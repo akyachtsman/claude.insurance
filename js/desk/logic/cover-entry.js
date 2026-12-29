@@ -54,7 +54,7 @@ function partOf({ line = "" }) {
 }
 
 // The rows for one policy, in bands. A separate flood policy asks about flood only.
-// → [{ band, rows: [{ def, note, shown, answer, value, recorded, from }] }]
+// → [{ band, rows: [{ def, note, shown, answer, value, from }] }]
 export function entryBands(asset, policy, { defs, panel, choices = {} }) {
   const kinds = separateKinds(policy, asset.type);
   const byKey = new Map(defs.map((d) => [d.key, d]));
@@ -70,7 +70,7 @@ export function entryBands(asset, policy, { defs, panel, choices = {} }) {
       const saved = terms[def.key];
       const hint = saved ? null : suggestion(def, policy, asset.type, defs);
       return {
-        def, note: e.note || "", shown: isShown(band, tickKey(asset.type, def.key), choices), recorded: Boolean(saved),
+        def, note: e.note || "", shown: isShown(band, tickKey(asset.type, def.key), choices),
         answer: saved ? (saved.has ? "yes" : "no") : hint ? hint.answer : "",
         value: saved ? saved.value : hint ? hint.value : "",
         from: hint ? hint.text : "",

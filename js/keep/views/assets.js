@@ -19,7 +19,7 @@ import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
 import { coverageDropdown, loadCoverageList } from "./coverage-details.js";
 import { canAskWhatIf } from "./what-if-view.js";
-import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
+import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
 function assetBrowser(columns, rows, params) {
@@ -122,7 +122,7 @@ function depreciationSection(asset) {
   ]);
 }
 
-export async function renderKeepAsset(params, id) {
+export async function renderKeepAsset(id) {
   const found = findAsset(id);
   if (!found) return renderKeepAssets(new URLSearchParams()); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
@@ -271,7 +271,6 @@ export async function renderKeepAddAsset(preselectEntityId) {
   const state = { step: 1, type: null, label: null };
 
   function chooseType(c) {
-    if (c.entity) { go("#/keep/add-entity"); return; }
     state.type = c.type; state.label = c.label; state.step = 2; render();
   }
 

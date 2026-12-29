@@ -1,7 +1,7 @@
 // Tests for keep/relmap.js — run: node --test js/keep/logic/relmap.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { capTablesByEntity, controlsByEntity, edgeKey, fitPlan, orchestrate,
+import { capTablesByEntity, edgeKey, orchestrate,
          alignCross, relOrtho, relHopPath, REL_NODE_W, REL_NODE_H, REL_HGAP, REL_VGAP } from "./relmap.js";
 
 // A small graph mirroring the demo shape: a 3-owner company plus a trustee link
@@ -104,50 +104,8 @@ test("orchestrate is deterministic", () => {
   assert.deepEqual(orchestrate(ns, es).rows, orchestrate(ns, es).rows);
 });
 
-test("fitPlan fits when boxes stay above the minimum", () => {
-  // 3 boxes of 200 across a 900px container → ~ fits, node >> 150
-  const plan = fitPlan({ contentW: 700, containerW: 900, nodeW: 200, minNodePx: 150 });
-  assert.equal(plan.mode, "fit");
-});
-
-test("fitPlan pans once boxes would drop below the minimum", () => {
-  // very wide content in a narrow container → node would be tiny → pan
-  const plan = fitPlan({ contentW: 2000, containerW: 380, nodeW: 200, minNodePx: 150 });
-  assert.equal(plan.mode, "pan");
-  // render width holds nodes at exactly the floor: 2000 * (150/200) = 1500
-  assert.equal(plan.renderW, 1500);
-});
-
-test("fitPlan is safe with no container width", () => {
-  const plan = fitPlan({ contentW: 700, containerW: 0, nodeW: 200, minNodePx: 150 });
-  assert.equal(plan.mode, "fit");
-  assert.equal(plan.renderW, 700);
-});
-
-test("fitPlan is safe with zero content width", () => {
-  const plan = fitPlan({ contentW: 0, containerW: 900, nodeW: 200, minNodePx: 150 });
-  assert.equal(plan.mode, "fit");
-});
-
 test("capTablesByEntity returns an empty object for no edges", () => {
   assert.deepEqual(capTablesByEntity([]), {});
-});
-
-test("controlsByEntity groups no-stake role links on the controlled entity", () => {
-  const ctrls = controlsByEntity(EDGES);
-  // trustA is controlled by me as Trustee, with no stake
-  assert.deepEqual(ctrls.trustA, [{ ownerId: "me", role: "Trustee" }]);
-  // cafe is owned by stakes only → no control-only entry
-  assert.equal(ctrls.cafe, undefined);
-});
-
-test("controlsByEntity ignores stake links and role-less links", () => {
-  const ctrls = controlsByEntity([
-    { from: "a", to: "b", role: "Member", stake: "50%" },   // has a stake → not control-only
-    { from: "c", to: "d", role: "", stake: "" },             // no role → skipped
-    { from: "e", to: "f", role: "Manager", stake: "" },      // control-only → kept
-  ]);
-  assert.deepEqual(ctrls, { f: [{ ownerId: "e", role: "Manager" }] });
 });
 
 // ── Regression: layout integrity (audit 2026-10-05) ────────────────────────
@@ -155,9 +113,6 @@ test("a non-numeric stake is kept out of the cap table", () => {
   // parsePct returns NaN for junk and `NaN != null` is true, so "NaN%" was
   // rendered with a NaN bar width. `stake` is text with no CHECK constraint.
   assert.deepEqual(capTablesByEntity([{ from: "a", to: "b", stake: "n/a" }]), {});
-  // and it must land in controls instead, never in neither or both
-  assert.deepEqual(controlsByEntity([{ from: "a", to: "b", stake: "n/a", role: "Trustee" }]),
-    { b: [{ ownerId: "a", role: "Trustee" }] });
 });
 
 test("two edges between the same pair keep separate routes", () => {
@@ -220,8 +175,7 @@ function routeAll(nodes, edges, bandOf) {
   return edges.map((e, i) => {
     const wp = edgePath[edgeKey(e, i)] || [];
     const chain = [ptOf(e.from), ...wp.map(ptOf), ptOf(e.to)];
-    const r = relOrtho(chain, false, null, null);
-    return { e, pts: r.pts || [] };
+    return { e, pts: relOrtho(chain, false, null, null) };
   }).filter((r) => r.pts.length >= 2);
 }
 const segsOf = (pts) => pts.slice(0, -1).map((p, i) => [p, pts[i + 1]]);
@@ -269,8 +223,8 @@ test("no edge segment runs behind a node box", () => {
   const bandIndex = {};
   order.forEach((b, bi) => rows[b].forEach((id) => { bandIndex[id] = bi; }));
   const ptOf = (id) => ({ x: cross[id], y: bandIndex[id] * (REL_NODE_H + REL_VGAP) });
-  const { pts } = relOrtho([ptOf("holdco"), ptOf("opco")], false, null, null);
-  assert.ok(pts && pts.length >= 2, "same-band edge must produce a routed polyline");
+  const pts = relOrtho([ptOf("holdco"), ptOf("opco")], false, null, null);
+  assert.ok(pts.length >= 2, "same-band edge must produce a routed polyline");
 
   const boxes = nodes.map((n) => {
     const c = ptOf(n.id);
