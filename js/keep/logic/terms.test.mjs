@@ -65,7 +65,7 @@ test("the bell is quiet about a term whose next one is on file", () => {
 test("no page asks a client to renew what is already renewed", () => {
   const home = (policies) => [{ id: "e", owner: "c", assets: [{ id: "h", name: "Home", type: "home", meta: "", held: [], policies }] }];
   const kindsOf = (policies) => attentionItems(home(policies)).filter((i) => i.policy).map((i) => i.kind);
-  const findings = (policies) => reviewAsset(home(policies)[0].assets[0]).map((f) => f.id).filter((id) => id.startsWith("renew-"));
+  const findings = (policies) => reviewAsset(home(policies)[0].assets[0]).findings.map((f) => f.id).filter((id) => id.startsWith("renew-"));
   const days = (policies) => coverageBoard({ entities: home(policies) })[0].renewsInDays;
   const alone = chain(term("a", -345, 20)), renewed = chain(term("a", -345, 20), term("b", 20, 385));
   assert.deepEqual([kindsOf(alone), findings(alone), days(alone)], [["expiring"], ["renew-a"], 20]);
