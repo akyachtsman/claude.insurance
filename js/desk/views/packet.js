@@ -58,9 +58,8 @@ export async function renderPacket(id, params, alive) {
   const client = clients.find((c) => c.id === entity.owner) || null;
   const suggested = params.get("cover") || askedFor({ asset, entity, missing: toFind({ asset, entity, settings }) }, dayText);
   const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, assetState(asset)) }));
-  // `asked` stays null until the broker writes their own, so a gap closed since is not
-  // still asked for.
-  // There is one draft for each cover, whoever it goes to: `to` says who.
+  // There is one draft for each cover, whoever it goes to: `to` says who. `asked` stays null
+  // until the broker writes their own, so a gap closed since is not still asked for.
   const st = viewState(`packet:${id}?${params.get("cover") || ""}`, { to: "", asked: null, start: "", note: "", named: true, premiums: true });
   const inAddress = params.has("to");
   let to = inAddress ? params.get("to") : st.to;
@@ -148,7 +147,7 @@ export async function renderPacket(id, params, alive) {
             : el("p", { class: "card-sub", text: directory.ok ? "Your underwriter list is empty, so this is addressed to nobody." : "Your underwriter list could not be loaded. Reload the page to address this to someone." }),
           field("Asking for", input("textarea", "asked", askedNow(), { rows: "4", maxlength: String(PACKET_LIMITS.asked) }), "One cover a line, with the limit you want."),
           field("Cover to start", input("input", "start", st.start, { type: "date", max: "9999-12-31" })),
-          field("Note to the underwriter", input("textarea", "note", st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) }), "All of this stays as you leave it for the next underwriter you choose."),
+          field("Note to the underwriter", input("textarea", "note", st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) }), "What you type stays when you choose another underwriter."),
           el("div", {}, [check("named", "Name the client"), check("premiums", "Show current premiums"),
             el("p", { class: "card-sub", text: "The asset's name, address and details go as they are on file. Leaving the client's name off does not take it out of those." })]),
         ])),
