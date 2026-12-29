@@ -180,5 +180,7 @@ test("a renewal on file is read as a policy of its own, and an earlier term is l
   assert.deepEqual([asked(last, now), asked(last, now, next)], ["Homeowners, renews day 20", ""], "bound, it is not asked for");
   const renewed = asset({ policies: terms(last, now, next) });
   assert.deepEqual(buildPacket({ ...base, asset: renewed }, dayText).parts[2].policies.map((p) => p.rows[1][1]), ["day -345 to day 20", "day 20 to day 385"]);
+  const cover = (over) => buildPacket({ ...base, asset: asset({ policies: terms(last, now, { ...next, ...over }) }) }, dayText).parts[2].policies.map((p) => p.rows.filter(([k]) => k === "Cover").length);
+  assert.deepEqual([cover({}), cover({ termsCheckedAt: "2026-12-01" })], [[1, 1], [1, 0]], "limits nobody has confirmed for the term are marked");
   assert.deepEqual(filesOn(renewed).map((f) => f.doc.name), ["File 1", "File 2"]);
 });

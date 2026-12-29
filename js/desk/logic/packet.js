@@ -8,7 +8,7 @@
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, isReplaced } from "../../keep/logic/analysis.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
-import { formatPremium, policyKind, policyStatusLabel, renews } from "../../keep/logic/policies.js";
+import { formatPremium, isCarriedOver, policyKind, policyStatusLabel, renews } from "../../keep/logic/policies.js";
 import { openTerms } from "../../keep/logic/terms.js";
 import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
 import { floodText, placeOf } from "../../keep/logic/place.js";
@@ -105,6 +105,7 @@ function policyPart(p, { named, premiums, dayText }) {
       ["Status", status(p)],
       ["Term", from && to ? `${from} to ${to}` : from ? `From ${from}` : to ? `Until ${to}` : ""],
       ["Named insured", named ? p.namedInsured : ""],
+      ["Cover", isCarriedOver(p) ? "Carried over from the last term, and not confirmed for this one yet" : ""],
       ["Limits", limitLines(p).map((l) => `${l.label}: ${l.limit}`)],
       ["Deductibles", pairs],
       ["Endorsements", (p.endorsements || []).filter((e) => typeof e === "string" && e.trim())],

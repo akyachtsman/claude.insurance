@@ -68,6 +68,13 @@ test("the contents limit is the policy in force's own", () => {
   assert.equal(contentsCover(home(flood), DEFS).contents.amount, null, "a flood policy's contents limit is for floods alone");
   const words = contentsCover(home(policy({ coverages: [{ label: "Personal property", limit: "70% of dwelling" }] })), DEFS).contents;
   assert.deepEqual([words.status, words.amount, words.text], ["carried", null, "70% of dwelling"]);
+  const renewal = (over) => contentsCover(home(policy({ previous: { id: "before" }, ...over })), DEFS).contents.unconfirmed;
+  assert.deepEqual([contentsCover(home(policy()), DEFS).contents.unconfirmed, renewal(), renewal({ termsCheckedAt: "2026-12-01" }), renewal({ status: "cancelled" })], ["", "all", "", ""], "a renewal starts with the last term's figure");
+  const old = policy({ id: "r", previous: { id: "before" }, coverages: [{ label: "Personal property", limit: "$200,000" }] });
+  for (const pair of [[policy(), old], [old, policy()]]) {
+    const both = contentsCover(home(...pair), DEFS).contents;
+    assert.deepEqual([both.unconfirmed, both.amount, both.text.includes("$200,000")], ["some", null, true], "two policies, either order");
+  }
   const special = (limit) => contentsCover(home(policy({ coverages: [{ label: "Special limits", limit }] })), DEFS).special;
   for (const [limit, amount] of [["$1,500", 1500], ["$2,500 total", 2500], ["$10K", 10000]]) assert.equal(special(limit).amount, amount, limit);
   for (const limit of ["$10,000 jewelry", "$1,500 per item", "$1,500 jewelry / $2,500 firearms", "50% of dwelling, minimum $25,000"]) assert.deepEqual([special(limit).amount, special(limit).text], [null, limit]);
