@@ -52,9 +52,10 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
   `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
   `change_policy`: what a policy says about itself, never its loan number or documents. `rename_client`: the client's
-  name, not logged. The last three refuse a brokerage marked `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step, refuse
-  a save over a version not read, and log each change to a policy or the checklist in `coverage_log`, which only that
-  brokerage's brokers read. A new asset or entity with no policy is not logged.
+  name, not logged. The last three refuse a brokerage marked `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step.
+  A change to a policy or the checklist is refused over a version not read, and logged in `coverage_log`, which only that
+  brokerage's brokers read. A new asset or entity with no policy is not logged. `save_policy_record` and `save_policy_terms`
+  can still be called directly, and check only the version of the cover.
   `desk_client_logins` shows a broker the sign-in address of their own brokerage's clients, whether each was invited and
   has signed in; it is empty for a `demo` brokerage and for everyone else.
   `terms` refuses seven digits in a row, so no account or loan number goes in it.

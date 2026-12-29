@@ -50,11 +50,11 @@ test("an edit sends only what changed, with what it replaces", () => {
   // A premium on file without its period keeps none until the broker picks one.
   const noPeriod = { ...onFile, premiumPeriod: null };
   assert.deepEqual(policyChanges({ ...again, period: "" }, noPeriod).changes, {});
-  assert.deepEqual(policyChanges({ ...again, period: "mo" }, noPeriod).changes, { premium_period: { was: null, now: "mo" } });
+  assert.deepEqual(policyChanges({ ...again, period: "mo" }, noPeriod).changes, { premium_amount: { was: 2400, now: 2400 }, premium_period: { was: null, now: "mo" } });
   assert.deepEqual(policyChanges({ ...typed, number: "HO-990000" }, onFile).changes, { number: { was: "…8812", now: "HO-990000" } });
   assert.deepEqual(policyChanges({ ...again, status: "cancelled", premium: "200", period: "mo" }, onFile).changes,
     { premium_amount: { was: 2400, now: 200 }, premium_period: { was: "yr", now: "mo" }, status: { was: "active", now: "cancelled" } });
-  assert.deepEqual(policyChanges({ ...again, premium: "" }, onFile).changes, { premium_amount: { was: 2400, now: null } });
+  assert.deepEqual(policyChanges({ ...again, premium: "" }, onFile).changes, { premium_amount: { was: 2400, now: null }, premium_period: { was: "yr", now: "yr" } });
 });
 
 test("a record with gaps can still be edited", () => {

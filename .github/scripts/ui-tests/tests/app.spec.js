@@ -8847,7 +8847,7 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   // A save that fails keeps the form, and trying again sends the same record.
   tables.refuse = true;
   await page.getByRole('button', { name: 'Add policy' }).click();
-  await expect(form).toContainText('That was not saved. Check your connection and try again.');
+  await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
   tables.refuse = false;
   await page.getByRole('button', { name: 'Add policy' }).click();
   await expect(deskH1(page)).toHaveText('Record cover: Flood (NFIP)', { timeout: 15_000 });
@@ -8868,7 +8868,7 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await expect(field('Renewal date'), 'the year offered by a link does not follow').toHaveValue('2027-03-01');
   tables.lose = true;
   await page.getByRole('button', { name: 'Add policy' }).click();
-  await expect(form).toContainText('That was not saved. Check your connection and try again.');
+  await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
   tables.lose = false;
   await field('Insurer').fill('Example Casualty');
   await page.getByRole('button', { name: 'Add policy' }).click();
@@ -8877,6 +8877,13 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   expect(sent).toHaveLength(3);
   sent.pop();
   tables.policies.pop();
+
+  // With no client chosen, only what is on screen is asked for.
+  await page.goto('./#/desk/policy/new');
+  await expect(field('Client')).toHaveValue('', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(form).toContainText('Choose the client.');
+  await expect(form).not.toContainText('Choose what kind of asset this is.');
 
   // From a client, for something not on file yet: the asset and its owner come with it.
   await page.goto(`./#/desk/client/${KEEP_USERS.b.uid}`);
@@ -8956,7 +8963,7 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await field('Insurer').fill('Example Mutual');
   tables.lose = true;
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(form).toContainText('That was not saved. Check your connection and try again.');
+  await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
   tables.lose = false;
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(form).toContainText('An earlier try may have been saved. Reload to see what is on file');

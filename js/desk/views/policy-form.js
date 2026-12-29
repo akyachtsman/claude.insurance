@@ -13,7 +13,7 @@ import { mayReplaceTerm } from "./policy-read.js";
 import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
 
 const NEW = "new";
-const FAILED = "That was not saved. Check your connection and try again.";
+const FAILED = "That may not have been saved. Check your connection and try again.";
 const REFUSED = "This was not saved: your login may not change this client's records.";
 const INVALID = "This was not saved: one of these details was refused. Check the lengths, dates and amounts.";
 const problem = (res) => (res.refused ? REFUSED : res.invalid ? INVALID : FAILED);
@@ -171,7 +171,7 @@ export async function renderNewPolicy(params, alive) {
   async function submit(e) {
     e.preventDefault();
     say("");
-    const none = { errors: {} }, fresh = isNew();
+    const none = { errors: {} }, fresh = isNew() && Boolean(who.client.input.value);
     const made = fresh ? newAsset(typedIn(asset)) : null;
     const ownerIsNew = fresh && owner.owner.input.value === NEW;
     const by = ownerIsNew ? newOwner(typedIn(owner)) : { errors: fresh && !owner.owner.input.value ? { owner: "Choose who owns it." } : {} };
@@ -194,9 +194,10 @@ export async function renderNewPolicy(params, alive) {
     if (!alive()) return;
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && tried !== JSON.stringify(record);
+    const cover = filed && isListed(now.asset);
     window.House.toast(older ? "An earlier try was saved, perhaps without your last changes. Check it here."
-      : res.again ? "This was already saved." : pol ? "Policy added. Now record what it covers." : "Asset added.");
-    leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : filed && isListed(now.asset) ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
+      : res.again ? "This was already saved." : cover ? "Policy added. Now record what it covers." : pol ? "Policy added." : "Asset added.");
+    leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : cover ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
   }
 
   page([

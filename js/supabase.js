@@ -290,6 +290,8 @@ let cachedAt = 0;
 // load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
 export function invalidate() { cache = null; cacheGen += 1; }
+// A save went without an answer: the rows stay on screen, and the next page reads them again.
+function expire() { cachedAt = 0; }
 
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
@@ -636,10 +638,13 @@ export async function savePolicyRecord(policy, terms, facts) {
   const changed = [
     ["effective_date", policy.effectiveDate, facts.effective], ["renewal_date", policy.renewalDate, facts.renewal],
     ["premium_amount", policy.premiumAmount, facts.premium], ["premium_period", policy.premiumPeriod, facts.period],
-  ].filter(([, , now]) => now !== null);
+  ];
+  // An amount means nothing without its period, so either one brings the other along.
+  const pay = facts.premium !== null || facts.period !== null;
+  const sent = changed.filter(([column, , now]) => now !== null || (pay && column.startsWith("premium")));
   const res = await saveSeen("save_policy_cover", {
     p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
-    p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(changed.map(([column, was, now]) => [column, { was: was ?? null, now }])) },
+    p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(sent.map(([column, was, now]) => [column, { was: was ?? null, now: now ?? was ?? null }])) },
   });
   if (res.ok) invalidate();
   return res;
@@ -678,7 +683,11 @@ const notSaved = ({ code }) => ({ ok: false, refused: code === "42501", invalid:
 // same form twice adds it once. → { ok, asset, policy } | { ok: true, again } | { ok: false, refused, invalid }
 export async function addClientRecord({ id, clientId, entity = null, asset, policy = null }) {
   const { data, error } = await supabase.rpc("add_client_record", { p_client: clientId, p_id: id, p_entity: entity, p_asset: asset, p_policy: policy });
-  if (error && error.code !== "23505") { console.warn("addClientRecord failed —", error.message); return notSaved(error); }
+  if (error && error.code !== "23505") {
+    console.warn("addClientRecord failed —", error.message);
+    expire();
+    return notSaved(error);
+  }
   invalidate();
   return error ? { ok: true, again: true } : { ok: true, ...data };
 }

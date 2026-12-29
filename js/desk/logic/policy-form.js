@@ -95,6 +95,12 @@ export function policyChanges(typed, policy) {
     const same = column === "auto_renew" ? Boolean(was) === value : typeof was === "string" ? was.trim() === (value ?? "").trim() : was === value;
     if (!same) changes[column] = { was, now: value };
   }
+  // An amount means nothing without its period: a change to either is made over both.
+  const pay = ["premium_amount", "premium_period"];
+  if (pay.some((column) => changes[column])) for (const column of pay) {
+    const was = policy[ON_FILE[column]] ?? null;
+    changes[column] ||= { was, now: was };
+  }
   return { ok: !Object.keys(errors).length, errors, changes };
 }
 
