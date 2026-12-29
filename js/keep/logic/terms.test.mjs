@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, outOfOrder, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
+import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, openTerms, outOfOrder, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
 import { withRecorded } from "./coverage-details.js";
 import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
@@ -92,6 +92,20 @@ test("a past term ends where the next one began, if that came first", () => {
   const cut = (to, from, over) => cutShortBy(chain(term("a", -300, to), term("b", from, from + 365, over))[0].past[0])?.id;
   assert.deepEqual([cut(65, -10), cut(null, 0), cut(-10, -10), cut(-20, -10)], ["b", "b", undefined, undefined]);
   assert.equal(cutShortBy(chain(term("a", -300, 65), term("b", 10, 375))[0]), null, "one still running");
+});
+
+test("so does one whose renewal ran and was then stopped", () => {
+  const [p] = chain(term("a", -300, 65, { effectiveDate: "2026-03-01" }), term("b", -60, 305, { status: "cancelled", effectiveDate: "2026-10-30" }), term("c", -10, 355));
+  const a = p.past.find((t) => t.id === "a");
+  assert.deepEqual([p.id, cutShortBy(a).id, Boolean(outOfOrder(a, "2026-11-05")), outOfOrder(a, "2026-04-01")], ["c", "b", true, ""]);
+  assert.equal(cutShortBy(chain(term("a", -300, 65), term("b", -60, -5, { status: "expired" }))[0].past[0]).id, "b");
+});
+
+test("every term still to come stays off the earlier terms", () => {
+  const [p] = chain(term("a", -300, 65), term("b", 5, 370), term("c", 363, 728));
+  assert.deepEqual([p.id, p.next.id, ids(p.past), ids(openTerms(p)), openTerms(p).map(isNextTerm)], ["a", "b", [], ["a", "b", "c"], [false, true, true]]);
+  assert.equal(policyStatusLabel(p.later[0]), policyStatusLabel(p.next));
+  assert.equal(termById([p], "c").id, "c");
 });
 
 test("terms keep their order when a date is corrected", () => {

@@ -9521,6 +9521,11 @@ test('S131b: the dates of a later term typed on Record cover are filed as the ne
   await open(after);
   await expect(ask).toContainText('The premium is unchanged at $2,000 / yr.');
   await ask.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByLabel('Premium covers').selectOption('mo');
+  await page.getByRole('button', { name: 'Save cover' }).click();
+  await expect(ask).toContainText('Its premium is $2,000 / mo.');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByLabel('Premium covers').selectOption('yr');
   await expect(ask).toHaveCount(0);
   expect(sent).toHaveLength(0);
   await page.getByRole('button', { name: 'Save cover' }).click();

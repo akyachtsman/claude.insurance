@@ -5,6 +5,7 @@ import { el, labelled } from "../../dom.js";
 import { mayAddClients, readPolicyPdf } from "../../supabase.js";
 import { formatPremium, statusIsStopped } from "../../keep/logic/policies.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
+import { termOnFile } from "../logic/policy-form.js";
 import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, isLaterTerm, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
 import { dateOf, section } from "./shell.js";
 
@@ -116,17 +117,18 @@ export async function mayReplaceTerm(effective, policy, opener) {
 // → "save" over the term on file, "renew" beside it, "taken" when the next one is already
 // on file, "stopped" when this one was cancelled, so that only Renew can file what follows
 // it, "unsure" when who may file one couldn't be checked, or null when the broker said no
-export async function termChoice({ effective, premium }, policy, opener) {
+export async function termChoice(effective, facts, policy, opener) {
   if (!isLaterTerm({ effective }, policy)) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
   if (policy.current !== policy || policy.next) return "taken";
   const access = await mayAddClients();
   if (!access.ok) return "unsure";
   if (!access.may) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
   if (statusIsStopped(policy.status)) return "stopped";
-  const same = premium === null && policy.premiumAmount != null ? ` The premium is unchanged at ${formatPremium(policy)}.` : "";
+  const { premium_amount: premiumAmount, premium_period: premiumPeriod } = termOnFile(policy, facts), premium = formatPremium({ premiumAmount, premiumPeriod });
+  const said = premiumAmount == null ? "" : premium === formatPremium(policy) ? ` The premium is unchanged at ${premium}.` : ` Its premium is ${premium}.`;
   return (await window.House.confirm({
     title: "File this as the next term?", confirm: "File the next term", opener,
-    body: `This term starts on ${dayText(effective)}, and ${onFileUntil(policy)}. That term stays on file, and the client can compare the two.${same} To correct the dates of the term on file instead, use Edit policy.`,
+    body: `This term starts on ${dayText(effective)}, and ${onFileUntil(policy)}. That term stays on file, and the client can compare the two.${said} To correct the dates of the term on file instead, use Edit policy.`,
   })) ? "renew" : null;
 }
 
@@ -169,7 +171,7 @@ export function factsCard(policy) {
       ].filter(Boolean).join(" ");
       from.hidden = !from.textContent;
     },
-    choice: (facts, opener) => termChoice({ effective: inputs.effective.value, premium: facts.premium }, policy, opener),
+    choice: (facts, opener) => termChoice(inputs.effective.value, facts, policy, opener),
     save() {
       const res = factsToSave(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])), policy);
       for (const key of Object.keys(inputs)) window.House.message(inputs[key], res.errors[key] || "", { after: inputs[key] });

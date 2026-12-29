@@ -29,9 +29,9 @@ insert into public.assets (id, entity_id, type, name) values
 -- The first term, in its last weeks.
 create function pg_temp.today() returns date language sql as $$ select (now() at time zone 'America/Los_Angeles')::date $$;
 insert into public.policies (id, asset_id, status, line, form, carrier, naic, number, named_insured, effective_date, renewal_date, premium_amount,
-  premium_period, billing_status, payment_plan, coverages, interests, documents, terms, terms_checked_at)
+  premium_period, billing_status, payment_plan, discounts, coverages, interests, documents, terms, terms_checked_at)
 select x.id::uuid, x.asset::uuid, 'active', 'Homeowners (HO-3)', 'HO-3', 'Gulf Mutual', '12345', 'HO-123456789', 'A', pg_temp.today() - 353, pg_temp.today() + 12, 2400,
-  'yr', 'Paid in full', 'Annual', '[{"label": "Dwelling", "limit": "$500,000"}]', '[["Loan", "99887766"]]', '["Declarations page"]', '{"home.flood": {"has": false, "value": ""}}', now()
+  'yr', 'Paid in full', 'Annual', '["Loyalty"]', '[{"label": "Dwelling", "limit": "$500,000"}]', '[["Loan", "99887766"]]', '["Declarations page"]', '{"home.flood": {"has": false, "value": ""}}', now()
 from (values ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001'), ('50000000-0000-0000-0000-000000000009', '40000000-0000-0000-0000-000000000003')) x (id, asset);
 
 create function pg_temp.check_as(who text, label text, q text, want text) returns text language plpgsql as $$
@@ -76,8 +76,8 @@ select pg_temp.check_as('c', 'the broker files the next term', pg_temp.renew(1, 
 select pg_temp.check_as('c', 'the same form sent twice files it once', pg_temp.renew(1, 2, pg_temp.new()), '23505');
 select pg_temp.check_as('c', 'a second next term is not filed', pg_temp.renew(1, 3, pg_temp.new()), 'false');
 select pg_temp.check_as('a', 'the term in force is untouched', $$select concat_ws(' ', premium_amount, billing_status, renews is null, terms_checked_at is not null, status) from public.policies where id::text like '%1'$$, '2400 Paid in full t t active');
-select pg_temp.check_as('a', 'the new one carries over what was not said, unchecked', $$select concat_ws(' ', carrier, naic, number, premium_amount, payment_plan, billing_status is null, coverages #>> '{0,limit}', interests #>> '{0,1}', documents, terms ? 'home.flood', terms_checked_at is null, renews) from public.policies where id::text like '%2'$$,
-  'Gulf Mutual 12345 HO-123456789 2700 Annual t $500,000 99887766 [] t t 50000000-0000-0000-0000-000000000001');
+select pg_temp.check_as('a', 'the new one carries over what was not said, unchecked', $$select concat_ws(' ', carrier, naic, number, premium_amount, payment_plan, discounts, billing_status is null, coverages #>> '{0,limit}', interests #>> '{0,1}', documents, terms ? 'home.flood', terms_checked_at is null, renews) from public.policies where id::text like '%2'$$,
+  'Gulf Mutual 12345 HO-123456789 2700 Annual ["Loyalty"] t $500,000 99887766 [] t t 50000000-0000-0000-0000-000000000001');
 select pg_temp.check_as('c', 'the desk sees the link, never the lender', $$select (to_jsonb(p) ->> 'renews') || ' ' || (to_jsonb(p) ? 'interests') || ' ' || number from public.desk_policies p where renews is not null$$, '50000000-0000-0000-0000-000000000001 false …6789');
 select pg_temp.check_as('c', 'it is in the log, with four characters of the number', $$select key || ' ' || (became ->> 'number') || ' ' || staff_name from public.coverage_log$$, 'policy.renewed 6789 C');
 select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'no reminder about a term already renewed [' || pg_temp.due() || ']';
@@ -93,10 +93,17 @@ select pg_temp.check_as('c', 'both stay on file', $$select string_agg(status, ' 
 select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'and the reminder stops again [' || pg_temp.due() || ']';
 rollback to savepoint called_off;
 
+-- ── A renewal that ran and was stopped, and the one filed after it ──
+update public.policies set effective_date = pg_temp.today() - 60, status = 'cancelled' where id::text like '%2';
+select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'stopped, with nothing after it, a reminder is due [' || pg_temp.due() || ']';
+select pg_temp.check_as('c', 'another follows the stopped one', pg_temp.renew(2, 6, pg_temp.new(jsonb_build_object('effective_date', pg_temp.today() - 10))), 'true');
+select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'no reminder about a term replaced two terms ago [' || pg_temp.due() || ']';
+rollback to savepoint called_off;
+
 -- ── The term after, with its cover and another insurer ──
 select pg_temp.check_as('c', 'with the cover read from its PDF', pg_temp.renew(2, 4, pg_temp.new(jsonb_build_object('carrier', 'Palm Mutual', 'effective_date', pg_temp.today() + 377, 'renewal_date', pg_temp.today() + 742)),
   '{"home.flood": {"has": true, "value": "$250,000"}}'), 'true');
-select pg_temp.check_as('a', 'checked, and without the old insurer''s number', $$select concat_ws(' ', terms #>> '{home.flood,value}', terms_checked_at is not null, number is null, naic is null) from public.policies where id::text like '%4'$$, '$250,000 t t t');
+select pg_temp.check_as('a', 'checked, and without the old insurer''s number, discounts or way to pay', $$select concat_ws(' ', terms #>> '{home.flood,value}', terms_checked_at is not null, number is null, naic is null, discounts, payment_plan is null) from public.policies where id::text like '%4'$$, '$250,000 t t t [] t');
 
 -- ── Reading ──
 select pg_temp.check_as(w, 'policies on the desk: ' || w, 'select count(*) from public.desk_policies', n) from (values ('c', '3'), ('a', '0'), ('d', '0'), ('e', '0'), ('f', '0'), ('9', '0'), ('8', '1'), ('0', '42501')) v (w, n);

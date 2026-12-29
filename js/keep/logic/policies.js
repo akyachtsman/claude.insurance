@@ -60,7 +60,7 @@ export function policyStatusLabel(policy) {
 
 // `current`, `past` and `next` come from terms.js, and are not on a policy read alone.
 // Every term of a policy: the one that counts today, the next, and the ones that no longer do.
-export const termsOf = (policy) => [policy, ...(policy.next ? [policy.next] : []), ...(policy.past || [])];
+export const termsOf = (policy) => [policy, ...(policy.next ? [policy.next] : []), ...(policy.later || []), ...(policy.past || [])];
 export function firstTerm(policy) {
   let p = policy;
   while (p.previous) p = p.previous;

@@ -62,7 +62,7 @@ export function termNotices(policy, compare) {
   const here = (p, text) => el("div", { class: "k-notice__act" }, [el("a", { class: "btn", attrs: { href: `#/keep/policy/${p.id}` }, text })]);
   if (wasCalledOff(policy)) return [noticePanel("gap", "This renewal did not go ahead", `It was to run from ${datesOf(policy)}, and is on file as ${policyStatusLabel(policy)}.`, [here(policy.current, "Open the current term")])];
   if (isPastTerm(policy)) return [noticePanel("ok", "This is an earlier term", statusIsEnded(policy.status) ? `Its dates on file are ${datesOf(policy)}. Its status is ${policyStatusLabel(policy)}.` : `It ran from ${datesOf(policy)}.`, [here(policy.current, "Open the current term")])];
-  if (isNextTerm(policy)) return [noticePanel("ok", "This is the next term", `It starts on ${startDate(policy)}.`, [here(policy.current, "Open the current term")])];
+  if (isNextTerm(policy)) return [noticePanel("ok", policy.current.next === policy ? "This is the next term" : "This is a later term", `It starts on ${startDate(policy)}.`, [here(policy.current, "Open the current term")])];
   const { next } = policy;
   if (!next) return [];
   const c = compare && compare(policy, next), premium = annualPremium(next);

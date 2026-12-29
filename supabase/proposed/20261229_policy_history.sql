@@ -94,8 +94,10 @@ begin
   p.line := btrim(p_new ->> 'line');
   p.form := nullif(btrim(p_new ->> 'form'), '');
   p.carrier := btrim(p_new ->> 'carrier');
-  -- A new insurer brings its own number and its own company code.
-  if p.carrier is distinct from old.carrier then p.number := null; p.naic := null; end if;
+  -- A new insurer brings its own number, company code, discounts and way to pay.
+  if p.carrier is distinct from old.carrier then
+    p.number := null; p.naic := null; p.discounts := '[]'; p.payment_plan := null;
+  end if;
   p.number := coalesce(nullif(btrim(p_new ->> 'number'), ''), p.number);
   p.named_insured := nullif(btrim(p_new ->> 'named_insured'), '');
   p.effective_date := (p_new ->> 'effective_date')::date;
@@ -127,7 +129,8 @@ grant execute on function private.renew_policy(uuid, uuid, jsonb, jsonb, jsonb) 
 grant execute on function public.renew_policy(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
 
 -- ── 4. Reminders ─────────────────────────────────────────────────────────────
--- As in 20261227195119, plus the last line: the next term is on file and leaves no gap.
+-- As in 20261227195119, plus the last condition: no later term, however many are between, took
+-- this one's place or is on file to do so without a gap.
 create or replace function private.renewals_due()
 returns table (client uuid, policy_id uuid, line text, carrier text, renewal_date date,
                days_left integer, days_ahead integer, auto_renew boolean)
@@ -148,8 +151,13 @@ as $$
      and chosen.days - left_.days <= 3
      and not exists (select 1 from public.renewal_reminders r
                       where r.policy_id = p.id and r.renewal_date = p.renewal_date and r.days_ahead = chosen.days)
-     and not exists (select 1 from public.policies n
-                      where n.renews = p.id and lower(trim(n.status)) = 'active' and n.effective_date <= p.renewal_date)
+     and not exists (
+       with recursive later as (
+         select n.id, n.status, n.effective_date from public.policies n where n.renews = p.id
+         union
+         select n.id, n.status, n.effective_date from public.policies n join later l on n.renews = l.id)
+       select 1 from later l where l.effective_date <= p.renewal_date
+          and lower(trim(l.status)) in ('active', 'expired', 'lapsed', 'non-renewed', 'nonrenewed', 'non renewed'))
 $$;
 
 commit;

@@ -16,7 +16,7 @@ function currentOf(chain) {
 const runs = (p) => ["ok", "warn", null].includes(policyKind(p));
 
 // Rows of policies → the ones to show. Each term gets `previous` and `current`, and the one
-// that counts today also `next`, and `past`: every other term, newest first. A renewal that
+// that counts today also `next`, `later` (any after that one) and `past`: every other term, newest first. A renewal that
 // was called off is among those, and a term may have several, beside the one that stood.
 export function foldTerms(policies) {
   const byId = new Map(policies.map((p) => [p.id, p])), after = new Map();
@@ -31,20 +31,27 @@ export function foldTerms(policies) {
     }
     const current = currentOf(chain);
     for (const p of all) { p.previous = byId.get(p.renews) || null; p.current = current; }
-    current.next = chain.slice(chain.indexOf(current) + 1).find((p) => !statusIsEnded(p.status)) || null;
-    current.past = all.filter((p) => p !== current && p !== current.next).sort((a, b) => started(b) - started(a));
+    const ahead = chain.slice(chain.indexOf(current) + 1).filter((p) => !statusIsEnded(p.status));
+    current.next = ahead[0] || null;
+    current.later = ahead.slice(1);
+    current.past = all.filter((p) => p !== current && !ahead.includes(p)).sort((a, b) => started(b) - started(a));
     return current;
   });
 }
 
-// The one that counts today and the next: the terms a broker still works on.
-export const openTerms = (policy) => (policy.next ? [policy, policy.next] : [policy]);
+// The one that counts today and those still to come: the terms a broker still works on.
+export const openTerms = (policy) => termsOf(policy).filter((p) => !isPastTerm(p));
 export const termById = (policies, id) => policies.flatMap(termsOf).find((p) => p.id === id) || null;
-export const isNextTerm = (policy) => Boolean(policy.current && policy.current.next === policy);
+export const isNextTerm = (policy) => Boolean(policy.current && policy.current !== policy && !isPastTerm(policy));
 // A renewal called off before its start. Of one whose start has passed the records can't tell
 // whether it ran first, so its status and dates are shown as they are.
 export const wasCalledOff = (policy) => isPastTerm(policy) && statusIsEnded(policy.status) && policy.effectiveInDays > 0;
-const followerOf = (policy) => (policy.current ? termsOf(policy.current) : []).find((p) => p.renews === policy.id && !statusIsEnded(p.status)) || null;
+// The term that took a policy's place: one that stands or ran its course, or was stopped
+// after it had begun, which is known where another was filed to follow it.
+function followerOf(policy) {
+  const terms = policy.current ? termsOf(policy.current) : [], after = terms.filter((p) => p.renews === policy.id);
+  return after.find((p) => !statusIsEnded(p.status)) || after.find((p) => !statusIsStopped(p.status) || terms.some((t) => t.renews === p.id)) || null;
+}
 // The term that took over from a past one before its own end date, or null.
 export function cutShortBy(policy) {
   const next = isPastTerm(policy) ? followerOf(policy) : null;
