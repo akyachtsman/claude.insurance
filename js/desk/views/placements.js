@@ -8,6 +8,7 @@ import {
   addPlacementLine, authEpoch, closePlacement, endWaitingLines, findAsset, loadClients, loadDirectory, loadPlacements, refreshData,
   removePlaced, savePlacementLine, startPlacement,
 } from "../../supabase.js";
+import { assetState } from "../../keep/logic/coverage-details.js";
 import { answersOf } from "../../keep/logic/underwriting.js";
 import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
@@ -75,7 +76,7 @@ export async function renderPlacements(alive) {
 
 // What a new placement starts from: the cover this asset is missing, and the client's
 // own request if one is open. `row` is the asset's coverageRow.
-export const startsFrom = (row) => ({ missing: row.missing, requestId: row.work && ["", "change", undefined].includes(row.work.kind) ? row.work.id : null });
+export const startsFrom = (row) => ({ missing: row.missing, requestId: row.work ? row.work.id : null });
 
 // ── On an asset's own page ───────────────────────────────────────────────────
 // Asks what is being placed, opens the placement and goes to it.
@@ -243,9 +244,10 @@ function addForm({ p, asset, directory, redraw }) {
   if (!directory.ok) return el("p", { text: "Your underwriter list could not be loaded. Reload the page to add someone." });
   if (!directory.underwriters.length) return el("p", {}, [el("a", { attrs: { href: "#/desk/underwriter/new" }, text: "Add your underwriters" }), el("span", { text: " to the list first." })]);
   const { values, traits } = asset ? answersOf(asset) : { values: {}, traits: [] };
-  const local = values.state ? writingIn(directory, values.state) : directory;
+  const state = values.state || (asset ? assetState(asset) : "");
+  const local = state ? writingIn(directory, state) : directory;
   const type = asset && RISK_TYPES.includes(asset.type) ? asset.type : "other";
-  const { matches } = findMarkets(local, { type, value: asset ? asset.value : null, state: values.state, traits });
+  const { matches } = findMarkets(local, { type, value: asset ? asset.value : null, state, traits });
   const { fits, others } = candidates(matches, directoryRows(directory), p.lines);
   const options = (list) => list.map(([v, t]) => el("option", { attrs: { value: v }, text: t }));
   const pick = el("select", { class: "input", attrs: { id: "d-add" } }, [

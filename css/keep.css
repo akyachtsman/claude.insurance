@@ -236,7 +236,7 @@ body.in-keep { background: var(--color-bg); }
 .k-tier { background: var(--color-surface); border: 2px solid var(--color-accent-light); border-radius: var(--radius-xl); padding: var(--space-4) var(--space-5); margin-bottom: var(--space-3); }
 .k-tier__hd { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
 .k-tier__hd .k-cic { background: var(--color-accent-light); color: var(--color-info); }
-.k-tier__hd h3 { font: 700 var(--font-xl) var(--font-display); }
+.k-tier__hd h2 { font: 700 var(--font-xl) var(--font-display); }
 .k-tier__hd p { font: 400 var(--font-sm) var(--font-sans); color: var(--color-text-secondary); margin-top: 4px; line-height: 1.5; }
 .k-tier__opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: var(--space-4); }
 .k-tier__opt { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: var(--size-target-min); text-align: left; background: var(--color-bg); border: 2px solid var(--color-border); border-radius: var(--radius-lg); padding: 12px 14px; cursor: pointer; transition: border-color .15s ease, background .15s ease; }

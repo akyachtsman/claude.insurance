@@ -4,7 +4,7 @@
 import { analyzeAsset, assetStatus, entityPolicies, hasEnded, inForce } from "../../keep/logic/analysis.js";
 import { policyKind } from "../../keep/logic/policies.js";
 import { REQUEST_STAGES, isPending } from "../../keep/logic/requests.js";
-import { stageTitle } from "./pipeline.js";
+import { isChange, stageTitle } from "./pipeline.js";
 import { furthest, isDone, placementStage } from "./placements.js";
 
 export const RENEWAL_WINDOW = 60;
@@ -17,9 +17,10 @@ export function requestsFor(asset, entity, requests) {
   return requests.filter((r) => r.assetId === asset.id && Boolean(entity) && r.owner === entity.owner);
 }
 
-// The asset's stage is the furthest any of its open requests has reached.
+// The asset's stage is the furthest any of its open requests has reached. A claim or
+// a proof of insurance is not underwriting: the pipeline and the asset's page show it.
 function openWork(asset, entity, requests) {
-  return requestsFor(asset, entity, requests).filter((r) => isPending(r.status))
+  return requestsFor(asset, entity, requests).filter((r) => isPending(r.status) && isChange(r.kind))
     .sort((a, b) => stageIndex(b.status) - stageIndex(a.status))[0] || null;
 }
 
