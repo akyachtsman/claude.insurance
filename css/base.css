@@ -25,8 +25,8 @@ main { flex: 1 0 auto; outline: none; }
 
 /* Until the first page is drawn (index.html). The word waits: most loads never show it. */
 .boot { min-height: 100vh; padding: 20vh var(--space-4) 0; text-align: center; color: var(--color-text-secondary); }
-.boot span { animation: boot-in 0s 600ms both; }
-@keyframes boot-in { from { visibility: hidden; } to { visibility: visible; } }
+.boot span { animation: boot-in 200ms 600ms both; }
+@keyframes boot-in { from { opacity: 0; } to { opacity: 1; } }
 
 img, svg { display: block; max-width: 100%; }
 
