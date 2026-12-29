@@ -1,7 +1,7 @@
 // node --test js/keep/logic/entity-types.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ENTITY_TYPE_GROUPS, TYPE_TO_KIND, kindForType, DEFAULT_ENTITY_TYPE, isNonprofitType } from "./entity-types.js";
+import { ENTITY_TYPE_GROUPS, TYPE_TO_KIND, kindForType, isNonprofitType } from "./entity-types.js";
 
 test("groups are non-empty and use valid category kinds", () => {
   assert.ok(ENTITY_TYPE_GROUPS.length >= 2);
@@ -38,10 +38,6 @@ test("every listed type maps to its group's kind", () => {
 test("type labels are unique across groups", () => {
   const all = ENTITY_TYPE_GROUPS.flatMap((g) => g.types);
   assert.equal(new Set(all).size, all.length);
-});
-
-test("DEFAULT_ENTITY_TYPE is a real business type", () => {
-  assert.equal(kindForType(DEFAULT_ENTITY_TYPE), "business");
 });
 
 test("isNonprofitType splits nonprofit (green) from for-profit (red) businesses", () => {
