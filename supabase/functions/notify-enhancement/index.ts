@@ -80,7 +80,7 @@
 //   BROKER_EMAIL  — where the DEMO brokerage's broker notifications go; a private one's go to
 //                   its own brokers (request_broker_emails)
 //   SMTP_HOST     — optional, default smtp.gmail.com
-//   FROM_EMAIL    — optional, default "The Keep <SMTP_USER>"
+//   FROM_EMAIL    — optional, default "Harborline <SMTP_USER>"
 // SUPABASE_URL and both generations of the API keys (SUPABASE_SECRET_KEYS /
 // SUPABASE_PUBLISHABLE_KEYS, then the legacy SUPABASE_SERVICE_ROLE_KEY /
 // SUPABASE_ANON_KEY) are injected by the platform. If SMTP_USER or SMTP_PASS is unset
