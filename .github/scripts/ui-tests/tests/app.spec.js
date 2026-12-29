@@ -6415,10 +6415,10 @@ test('S55: a policy starts a question, a follow-up carries the earlier turn, and
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 110 — Adding an entity and saying who owns it (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S110)
+// SCENARIO 140 — Adding an entity and saying who owns it (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S140)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S110: an entity is added with its owners, and a mistake or a refusal adds nothing', async ({ page, renderWitness }) => {
+test('S140: an entity is added with its owners, and a mistake or a refusal adds nothing', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6488,10 +6488,10 @@ test('S110: an entity is added with its owners, and a mistake or a refusal adds 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 111 — Entity cards keep the order they are dragged into (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S111)
+// SCENARIO 141 — Entity cards keep the order they are dragged into (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S141)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S111: entity cards keep the order they are dragged into, and a new one joins at the end', async ({ page, renderWitness }) => {
+test('S141: entity cards keep the order they are dragged into, and a new one joins at the end', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6538,10 +6538,10 @@ test('S111: entity cards keep the order they are dragged into, and a new one joi
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 112 — Documents are found, sorted and downloaded (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S112)
+// SCENARIO 142 — Documents are found, sorted and downloaded (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S142)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S112: a document is found by search and downloads as a PDF from each place that lists it', async ({ page, renderWitness }) => {
+test('S142: a document is found by search and downloads as a PDF from each place that lists it', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6598,10 +6598,10 @@ test('S112: a document is found by search and downloads as a PDF from each place
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 113 — Moving around the Relationships map (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S113)
+// SCENARIO 143 — Moving around the Relationships map (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S143)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S113: the Relationships map zooms, drags and focuses, and a drag does not open an entity', async ({ page, renderWitness, browserName }) => {
+test('S143: the Relationships map zooms, drags and focuses, and a drag does not open an entity', async ({ page, renderWitness, browserName }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6701,10 +6701,10 @@ test('S113: the Relationships map zooms, drags and focuses, and a drag does not 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 114 — Browsing the public coverage pages (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S114)
+// SCENARIO 144 — Browsing the public coverage pages (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S144)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S114: Residential and Commercial list every coverage, and each way on leads somewhere', async ({ page, renderWitness }) => {
+test('S144: Residential and Commercial list every coverage, and each way on leads somewhere', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6747,10 +6747,10 @@ test('S114: Residential and Commercial list every coverage, and each way on lead
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 115 — A request that fails to send keeps what was written (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S115)
+// SCENARIO 145 — A request that fails to send keeps what was written (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S145)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S115: a request that fails to send keeps the words, and sends once when tried again', async ({ page, renderWitness }) => {
+test('S145: a request that fails to send keeps the words, and sends once when tried again', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6787,10 +6787,10 @@ test('S115: a request that fails to send keeps the words, and sends once when tr
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 116 — The home page's list and its "what would you like to do" box (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S116)
+// SCENARIO 146 — The home page's list and its "what would you like to do" box (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S146)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S116: the attention list opens in full, a question goes to its page, and tables sort by column', async ({ page, renderWitness, isMobile }) => {
+test('S146: the attention list opens in full, a question goes to its page, and tables sort by column', async ({ page, renderWitness, isMobile }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
