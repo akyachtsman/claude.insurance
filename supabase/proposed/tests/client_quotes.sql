@@ -57,7 +57,8 @@ create function pg_temp.line(n int, what text) returns text language sql as $$ s
 create function pg_temp.pick(n int, seen text default null) returns text language sql as $$
   select format('select 1 where public.choose_quote(%L, %s) is not null', 'a0000000-0000-0000-0000-00000000000' || n, coalesce(seen, format('(select seen from public.client_quotes where id = %L)', 'a0000000-0000-0000-0000-00000000000' || n))) $$;
 -- The stamp as the owner of the database reads it, for someone who cannot read it themselves.
-create function pg_temp.stamp(n int) returns text language sql as $$ select quote_literal(updated_at::text) from public.placement_lines where id = ('a0000000-0000-0000-0000-00000000000' || n)::uuid $$;
+create function pg_temp.stamp(n int) returns text language sql as $$ select quote_literal(md5(jsonb_build_array(p.asset_name, p.cover, l.company_name, l.market, l.premium, l.premium_period, l.limits, l.deductible, l.leaves_out, l.valid_until)::text))
+  from public.placement_lines l join public.placements p on p.id = l.placement_id where l.id = ('a0000000-0000-0000-0000-00000000000' || n)::uuid $$;
 
 \t on
 begin;
@@ -92,7 +93,7 @@ select pg_temp.check_as('a', 'the client chooses one', pg_temp.pick(1), '1');
 select pg_temp.check_as('a', 'and sees it is chosen', 'select * from public.client_quotes where chosen_at is not null and not chosen_changed', '1');
 select pg_temp.check_as('a', 'choosing it again', pg_temp.pick(1), '1');
 select pg_temp.is('adds no second record', 'select count(*)::text from public.quote_choices', '1');
-select pg_temp.is('with the terms as they stood', $$select concat_ws('|', brokerage_id, company_name, premium, premium_period, limits, deductible, leaves_out) from public.quote_choices$$, '20000000-0000-0000-0000-000000000001|Alder Mutual|4200|yr|Dwelling: $1,850,000|2% hurricane|Flood');
+select pg_temp.is('with the terms as they stood', $$select concat_ws('|', brokerage_id, asset_name, cover, company_name, market, premium, premium_period, limits, deductible, leaves_out) from public.quote_choices$$, '20000000-0000-0000-0000-000000000001|Lake house|Homeowners|Alder Mutual|surplus|4200|yr|Dwelling: $1,850,000|2% hurricane|Flood');
 select pg_temp.check_as(w, 'who reads the choice: ' || w, 'select * from public.quote_choices', e) from (values ('a', '0'), ('b', '0'), ('c', '1'), ('d', '0'), ('e', '0'), ('f', '0'), ('9', '0'), ('0', '42501')) r (w, e);
 select pg_temp.check_as(w, 'nobody writes one directly: ' || w, $$insert into public.quote_choices (placement_id) values (null)$$, '42501') from unnest(array['a', 'c', '0']) w;
 select pg_temp.check_as(w, 'nor changes one: ' || w, $$update public.quote_choices set premium = 1$$, '42501') from unnest(array['a', 'c', '0']) w;
@@ -109,6 +110,36 @@ select pg_temp.check_as('a', 'is flagged', 'select * from public.client_quotes w
 select pg_temp.check_as('a', 'and can be chosen anew', pg_temp.pick(2), '1');
 select pg_temp.check_as('a', 'which settles it', 'select * from public.client_quotes where chosen_changed', '0');
 select pg_temp.is('three records in all', 'select count(*)::text from public.quote_choices', '3');
+-- Each term the client is shown: changing it flags the choice, refuses the page they had, and is chosen anew.
+create function pg_temp.moved(what text, q text) returns setof text language plpgsql as $$
+declare old text := pg_temp.stamp(2);
+begin
+  return next pg_temp.check_as('c', 'the broker changes ' || what, q, '1');
+  return next pg_temp.check_as('a', '  flagged', 'select * from public.client_quotes where chosen_changed', '1');
+  return next pg_temp.check_as('a', '  not by the page they had', pg_temp.pick(2, old), '0');
+  return next pg_temp.check_as('a', '  chosen anew', pg_temp.pick(2), '1');
+  return next pg_temp.check_as('a', '  and settled', 'select * from public.client_quotes where chosen_changed', '0');
+end $$;
+select pg_temp.moved(split_part(x, ' ', 1), pg_temp.line(2, x)) from unnest(array['premium = 6100', $$premium_period = 'mo'$$, $$limits = 'Less'$$, $$deductible = '5%'$$, $$leaves_out = 'Wind'$$, $$valid_until = '2099-01-05'$$]) x;
+select pg_temp.moved('cover', $$update public.placements set cover = 'Flood only' where cover = 'Homeowners'$$);
+select pg_temp.is('and the record says so', 'select cover || valid_until from public.quote_choices order by id desc limit 1', 'Flood only2099-01-05');
+create function pg_temp.noted() returns setof text language plpgsql as $$
+declare old text;
+begin
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","aal":"aal1"}', true);
+  select quote_literal(seen) into old from public.client_quotes where id::text like '%1';
+  return next pg_temp.check_as('c', 'a note while they read', pg_temp.line(1, $q$note = 'y', reason = 'z'$q$), '1');
+  return next pg_temp.check_as('a', 'does not refuse them', pg_temp.pick(1, old), '1');
+end $$;
+select pg_temp.noted();
+
+-- Taken back or closed is "no longer offered", not someone else's.
+select pg_temp.check_as('c', 'a quote is taken back', pg_temp.line(1, $$stage = 'quoted'$$), '1');
+select pg_temp.check_as('a', 'choosing it is refused quietly', pg_temp.pick(1, pg_temp.stamp(1)), '0');
+select pg_temp.check_as('c', 'offered again', pg_temp.line(1, $$stage = 'offered'$$), '1');
+select pg_temp.check_as('c', 'then the placement closes', $$update public.placements set closed_at = now()$$, '1');
+select pg_temp.check_as('a', 'choosing is refused quietly', pg_temp.pick(1, pg_temp.stamp(1)), '0');
+select pg_temp.check_as('c', 'and it opens again', $$update public.placements set closed_at = null$$, '1');
 
 -- What cannot be chosen any more.
 select pg_temp.check_as('c', 'past its date', pg_temp.line(1, $$valid_until = (now() at time zone 'America/Los_Angeles')::date - 1$$), '1');
@@ -120,11 +151,13 @@ select pg_temp.check_as('a', 'the bound one is not chosen again', pg_temp.pick(1
 select pg_temp.check_as('a', 'nor the other', pg_temp.pick(2), '0');
 select pg_temp.check_as('c', 'the placement closes', $$update public.placements set closed_at = now()$$, '1');
 select pg_temp.check_as('a', 'the bound one stays, the other goes', 'select * from public.client_quotes', '1');
-insert into public.quote_choices (placement_id, brokerage_id, line_id, company_name, premium, premium_period, limits, deductible, leaves_out)
-  select placement_id, brokerage_id, id, 'X', 1, 'yr', '', '', '' from public.placement_lines, generate_series(1, 100) where id::text like '%2';
+insert into public.quote_choices (placement_id, brokerage_id, line_id, seen, asset_name, cover, company_name, market, premium, premium_period, limits, deductible, leaves_out)
+  select placement_id, brokerage_id, id, 'x', 'X', 'X', 'X', 'standard', 1, 'yr', '', '', '' from public.placement_lines, generate_series(1, 100) where id::text like '%2';
 update public.placements set closed_at = null;
 update public.placement_lines set stage = 'offered' where id::text like '%1';
 select pg_temp.check_as('a', 'choosing back and forth ends', pg_temp.pick(1), '54000');
+update public.quote_choices set chosen_at = chosen_at - interval '1 day';
+select pg_temp.check_as('a', 'until the next day', pg_temp.pick(1), '1');
 
 -- A client who leaves the brokerage, or is no longer a client.
 update public.profiles set brokerage_id = '20000000-0000-0000-0000-000000000002' where full_name = 'A';
