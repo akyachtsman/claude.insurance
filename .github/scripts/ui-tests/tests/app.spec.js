@@ -7118,7 +7118,8 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         list.push(row);
         return answer([row]);
       }
-      const hit = q.get('placement_id') ? list.filter((r) => r.placement_id === by('placement_id') && r.id !== by('id') && q.get('stage').includes(r.stage))
+      const some = (k) => q.get(k).slice(4, -1).split(',');
+      const hit = q.get('id').startsWith('in.') ? list.filter((r) => some('id').includes(r.id) && some('updated_at').includes(r.updated_at))
         : list.filter((r) => r.id === by('id') && (method === 'DELETE' ? !r.sent_on : r.updated_at === by('updated_at')));
       if (method === 'DELETE') { tables[table] = list.filter((r) => !hit.includes(r)); return answer(hit); }
       for (const r of hit) Object.assign(r, body, { updated_at: stamp }, body.stage && body.stage !== r.stage ? { stage_at: stamp } : {});
@@ -9736,6 +9737,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await add.selectOption('u-una');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(line('Una Reed')).toContainText('To send');
+  await expect(add, 'ready for the next one').toBeFocused();
   await expect(add.locator('option', { hasText: 'Una Reed' })).toHaveCount(0);
 
   // The finder opened from here adds to the same placement.
@@ -9761,6 +9763,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await save.click();
   await expect(line('Una Reed')).toContainText(/Quoted.*\$4,200 \/ yr.*\$1,850,000 dwelling.*2% hurricane/, { timeout: 15_000 });
   expect(sent.at(-1).body.reason, 'a quote carries no old refusal').toBe('');
+  await expect(line('Una Reed').getByRole('button', { name: 'Update' }), 'the page stays where it was').toBeFocused();
   expect(await line('Una Reed').locator('.d-typed', { hasText: 'Earthquake' }).evaluate((n) => n.innerText)).toBe('Flood\nEarthquake');
   await expect(line('Una Reed').getByRole('button', { name: 'Remove' }), 'one that was sent stays').toHaveCount(0);
 
@@ -9816,6 +9819,15 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Bo Lark')).toContainText('Declined');
   await expect(page.locator('.d-stageline')).toContainText('Bound');
 
+  // Our reason for ending it is never offered as theirs.
+  tables.placement_lines.find((l) => l.underwriter_id === 'u-cy').reason = 'Client chose another';
+  await page.reload();
+  await line('Cy Marsh').getByRole('button', { name: 'Update' }).click({ timeout: 15_000 });
+  await expect(field('Reason')).toHaveValue('Client chose another');
+  await field('Stage').selectOption('declined');
+  await expect(field('Reason')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
   // One left open stays open when the bound line is edited later.
   await line('Cy Marsh').getByRole('button', { name: 'Update' }).click();
   await field('Stage').selectOption('sent');
@@ -9827,6 +9839,14 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await save.click();
   await expect(line('Una Reed')).toContainText('Policy issued', { timeout: 15_000 });
   await expect(line('Cy Marsh')).toContainText('Sent');
+
+  // Ending the others touches only what this page showed.
+  await line('Una Reed').getByRole('button', { name: 'Update' }).click();
+  await field(/still waiting as not taken/).check();
+  Object.assign(tables.placement_lines.find((l) => l.underwriter_id === 'u-cy'), { stage: 'details', updated_at: 'later' });
+  await save.click();
+  await expect(page.locator('.toast.err')).toContainText('Not every other line', { timeout: 15_000 });
+  await expect(line('Cy Marsh')).toContainText('Wants details');
 
   // Changed by someone else meanwhile: nothing of theirs is overwritten.
   await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
@@ -9933,6 +9953,14 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(deskH1(page)).toHaveText('Flood', { timeout: 15_000 });
   await page.unroute(/\/placements\?/);
 
+  // Nor is a failed add silent once the broker has moved on.
+  await add.selectOption('u-cy', { timeout: 15_000 });
+  tables.placements[0].closed_at = tables.placements[0].created_at;
+  await page.route(/placements\?select=closed_at/, async (route) => { await page.evaluate(() => { location.hash = '#/desk/settings'; }); await expect(deskH1(page)).toHaveText('Settings'); await route.fallback(); }, { times: 1 });
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.toast.err')).toContainText('was not added. This placement was closed', { timeout: 15_000 });
+  tables.placements[0].closed_at = null;
+
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
   Object.assign(tables.placements[0], { asset_id: null });
   await page.goto(`./#/desk/placement/${tables.placements[0].id}`);
@@ -9948,7 +9976,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(page.getByRole('heading', { name: 'What they write' })).toBeVisible();
   await page.goto('./#/desk/finder?asset=home1');
   await expect(match('Una Reed')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.d-results')).toContainText('placements could not be loaded');
+  await expect(page.locator('.d-results')).toContainText('placements or requests could not be loaded');
   for (const path of ['', '/clients', `/client/${KEEP_USERS.a.uid}`]) {
     await page.goto(`./#/desk${path}`);
     await expect(page.locator('.d-page .inline-msg.err'), path).toContainText('Placements could not be loaded', { timeout: 15_000 });
