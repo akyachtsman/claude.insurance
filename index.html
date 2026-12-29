@@ -239,6 +239,12 @@
         s.type = "module";
         s.src = "js/main.js" + (supportsImportMap ? "?v=" + V : "");
         document.head.appendChild(s);
+        // Someone who keeps their ID cards on this device (sw.js) gets a way to them when
+        // the signal is too weak for the app's files.
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) setTimeout(function () {
+          var boot = document.querySelector("#app .boot");
+          if (boot) boot.insertAdjacentHTML("beforeend", '<br><a href="id-cards.html">Open the ID cards on this device</a>');
+        }, 8000);
       } catch (e) {
         var f = document.createElement("script");
         f.type = "module"; f.src = "js/main.js";

@@ -9052,10 +9052,11 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   await routeDocuments(page, rows);
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const fetched = [];
-  let down = false;
-  await page.route(/\/storage\/v1\/object\/policy-files\//, (route) => {
+  let down = false, slow = null;
+  await page.route(/\/storage\/v1\/object\/policy-files\//, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     fetched.push(route.request().url().split('/').pop());
+    await slow;
     return down ? route.fulfill({ status: 500, headers: CORS, body: '{}' }) : route.fulfill({ headers: { ...CORS, 'content-type': 'image/png' }, body: PNG });
   });
   await page.route(/\/auth\/v1\/logout/, (route) => route.fulfill({ status: 204, headers: CORS }));
@@ -9094,13 +9095,24 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   await page.evaluate(() => { location.hash = '#/keep/documents'; });
   await expect(page.locator('#cards li')).toHaveCount(2);
 
-  // Back online the Keep loads again, and a card the broker replaced replaces the copy.
+  // Back online the Keep loads again, and a card the broker replaced replaces the copy. The
+  // old one goes first, however slow the new one is.
   await context.setOffline(false);
+  let arrive;
+  slow = new Promise((done) => { arrive = done; });
   Object.assign(rows[1], { removed_at: '2026-12-28T00:00:00Z' });
   rows.push(card('d4', { file_type: 'image/png', file_path: 'p1/d4.png' }));
   await page.getByRole('link', { name: 'Open the Keep' }).click();
+  await expect(page.locator('#app')).toBeAttached();
+  const stored = () => page.evaluate(async () => (await (await import('./js/keep/card-store.js')).readCards()).cards.map((c) => c.id));
+  await expect.poll(stored, { timeout: 15_000 }).toEqual(['d1']);
+  arrive();
   await page.goto('./#/keep/documents');
   await expect(row).toContainText('2 saved.', { timeout: 15_000 });
+  // A signal too weak for the app's own files still leaves a way to the cards.
+  const weak = await context.newPage();
+  await weak.route(/\/js\/main\.js/, (route) => route.abort());
+  await weak.goto(new URL('./', page.url()).href);
   await expect.poll(() => fetched).toEqual(['d1.png', 'd2.pdf', 'd4.png']);
   // One withdrawn while the Keep is open goes with the next look at the page.
   const laterOn = async () => {   // past the age at which the records are read again
@@ -9127,10 +9139,29 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   // One that can't be fetched is said, not counted as saved.
   down = true;
   await flip.click();
-  await expect(row).toContainText('None could be saved yet');
+  await expect(row).toContainText('None saved yet');
   down = false;
   await page.reload();
   await expect(row).toContainText('2 saved.', { timeout: 15_000 });
+
+  await expect(weak.getByRole('link', { name: 'Open the ID cards on this device' })).toBeVisible({ timeout: 12_000 });
+  await weak.close();
+
+  // Turning it off deletes them at once, even while a check waits on a download.
+  slow = new Promise((done) => { arrive = done; });
+  rows.push(card('d5', { file_type: 'image/png', file_path: 'p1/d5.png' }));
+  await page.reload();
+  await expect.poll(() => fetched.at(-1), { timeout: 15_000 }).toBe('d5.png');
+  await flip.click();
+  await expect(flip).toHaveAttribute('aria-checked', 'false');
+  expect(await stored()).toEqual([]);
+  arrive();
+  await expect.poll(workers).toBe(0);
+  expect(await stored(), 'a late download came back after it was turned off').toEqual([]);
+  rows.pop();
+  await page.reload();
+  await flip.click({ timeout: 15_000 });
+  await expect(row).toContainText('2 saved.');
 
   // Signing out deletes them and the worker, and takes them off a tab that has them open.
   const other = await context.newPage();

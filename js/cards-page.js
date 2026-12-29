@@ -33,7 +33,11 @@ function card(c, today) {
 // store: a card must not stay on screen after that. The same cards are left alone.
 let drawn = null;
 async function draw() {
-  const { cards } = await readCards().catch(() => ({ cards: [] }));
+  // Unread is not empty: what is on screen stays.
+  const read = await readCards().catch(() => null);
+  document.getElementById("failed").hidden = Boolean(read || drawn);
+  if (!read) return;
+  const { cards } = read;
   const today = new Date(new Date().toDateString());
   const now = JSON.stringify([today, cards.map(({ data, ...c }) => c)]);
   if (now === drawn) return;

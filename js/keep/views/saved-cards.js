@@ -33,18 +33,25 @@ onAuthChange((login) => {
   inTurn(() => quietly(forget));
 });
 
-const changesTo = (cards) => (recordsFailed() || documentsState() !== "ok" ? { fetch: [], drop: [] } : cardChanges(cardsOf(getEntities()), cards));
+// An unread list is not an empty one, and someone else's records hold none of these.
+const known = () => !viewing() && !recordsFailed() && documentsState() === "ok";
+const changesTo = (cards) => (!known() ? { fetch: [], drop: [] } : cardChanges(cardsOf(getEntities()), cards));
 
-// Brings the copies in line with the records on screen. A card the broker took away goes even
-// when the new one can't be fetched; the row says how many are missing.
+// Brings the copies in line with the records on screen. A card the broker took away goes first,
+// whether or not the new one can be fetched; the row says how many are missing. Resolves to
+// true once it has looked.
 async function bringUpToDate(owner) {
-  if (recordsFailed() || documentsState() !== "ok") return;   // an unread list is not an empty one
+  if (!known()) return false;
   const epoch = authEpoch();
   const { fetch: missing, relabel, drop } = cardChanges(cardsOf(getEntities()), (await readCards()).cards);
-  const files = await Promise.all(missing.map(async (card) => ({ ...card, data: await within(60, downloadStored(card.path, DOC_BUCKET)).catch(() => null) })));
-  if (authEpoch() !== epoch) return;
-  await dropCards(drop);   // first: a full disk stops only the saving
-  await putCards(owner, [...relabel, ...files.filter((c) => c.data)]);
+  if (authEpoch() !== epoch) return false;
+  await dropCards(drop);
+  await putCards(owner, relabel);
+  await Promise.all(missing.map((card) => quietly(async () => {
+    const data = await within(60, downloadStored(card.path, DOC_BUCKET));
+    if (data && authEpoch() === epoch) await putCards(owner, [{ ...card, data }]);
+  })));
+  return true;
 }
 
 // Called by the router once the records are in. Deletes the last person's cards; for this
@@ -59,8 +66,7 @@ export function checkSavedCards() {
     const { owner } = await readCards();
     if (!owner) return;
     if (owner !== me) return forget();
-    if (getUser()?.id !== me || viewing()) return;
-    await bringUpToDate(me);
+    if (getUser()?.id !== me || !(await bringUpToDate(me))) { checkedFor = null; return; }   // the next page looks again
     await startWorker();
   }));
 }
@@ -97,6 +103,9 @@ const turnOn = () => inTurn(async () => {
   }
 });
 
+// The files go at once here too, not after a check that waits on a download.
+const turnOff = () => clearCards().then(() => { inTurn(() => quietly(forget)); return { ok: true }; }, () => ({ ok: false }));
+
 // Where the Keep can't be reached: a way to the cards on this device, when there are any.
 const anySaved = async () => supported() && (await readCards().catch(() => ({ cards: [] }))).cards.length > 0;
 export function savedCardsLink() {
@@ -128,9 +137,9 @@ export function savedCardsRow() {
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-checked", String(on));
     label.textContent = on ? "On" : "Off";
-    const text = note || (on && missing && !cards.length ? "None could be saved yet. Check your connection, then reload this page. "
+    const text = note || (on && missing && !cards.length ? "None saved yet. Check your connection, then reload this page. "
       : on && !cards.length ? "On. An ID card your broker adds is saved here. "
-      : on ? `${cards.length} saved. ${cards.length === 1 ? "It opens" : "They open"} with no connection, for anyone who can unlock this device, until you sign out. ${missing ? `${missing} more could not be saved yet: check your connection, then reload this page. ` : ""}`
+      : on ? `${cards.length} saved. ${cards.length === 1 ? "It opens" : "They open"} with no connection, for anyone who can unlock this device, until you sign out. ${missing ? `${missing} more not saved yet: check your connection, then reload this page. ` : ""}`
       : `Open them with no connection. Anyone who can unlock this device can too, until you sign out.${isApple() && !installed() ? " Add the Keep to your Home Screen first and turn this on there: Safari can delete saved files after a week without a visit." : ""}`);
     says.replaceChildren(document.createTextNode(text), ...(on && cards.length ? [el("a", { attrs: { href: "id-cards.html" }, text: "Open them" })] : []));
     return on && fetch.length + drop.length > 0;
@@ -139,12 +148,14 @@ export function savedCardsRow() {
     btn.disabled = true;
     const was = btn.getAttribute("aria-checked") === "true";
     says.textContent = was ? "Removing…" : "Saving…";
-    const { ok } = was ? await inTurn(() => forget().then(() => ({ ok: true }), () => ({ ok: false }))) : await turnOn();
+    const { ok } = was ? await turnOff() : await turnOn();
     btn.disabled = false;
     await show(ok ? "" : was ? "They could not be removed. Please try again." : "This browser could not save them. Check your connection and try again.");
     btn.focus();
   });
-  // After a check that may be running, so the count is what is really here.
+  // Now, so it can be turned off at any time; and after a check that may be running, for the
+  // count that is really here.
+  quietly(() => show());
   inTurn(() => quietly(async () => { if (await show()) { await bringUpToDate(getUser().id); await show(); } }));
   return row;
 }

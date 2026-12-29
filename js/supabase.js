@@ -19,6 +19,7 @@ import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
+import { clearCards } from "./keep/card-store.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -170,6 +171,8 @@ export async function signIn(email, password) {
 export async function signOut() {
   // 'local': this browser only. The default, 'global', ends the person's session on every
   // device, and on the shared demo account everybody else's.
+  // The ID cards kept on this device go first: the request below can hang on a weak signal.
+  clearCards().catch(() => {});
   await supabase.auth.signOut({ scope: "local" });
   setupFlag.clear();
   announceLogin(null);

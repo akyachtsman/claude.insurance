@@ -141,7 +141,7 @@
       "title": "Your documents",
       "route": "#/keep/documents",
       "nav": "Account menu \u2192 Documents",
-      "body": "Every policy, declarations page, ID card and other file your broker has added, in one place, ready to download. Only you and your broker can open them. Turn on \"ID cards on this device\" there to open your ID cards with no connection: anyone who can unlock the device can open them too, until you sign out. If one you need is not there, ask your broker to add it.",
+      "body": "Every policy, declarations page, ID card and other file your broker has added, in one place, ready to download. Only you and your broker can open them. Turn on \"ID cards on this device\" there to open your ID cards with no connection: anyone who can unlock the device can open them too, until you sign out. A PDF you open from there may also stay in the device's downloads. If one you need is not there, ask your broker to add it.",
       "ask": "Where are my policy documents?"
     },
     {
