@@ -8825,7 +8825,7 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
     }
     if (path.startsWith('list/')) { const { prefix } = req.postDataJSON(); return answer(route, [...files].filter((f) => f.startsWith(`${prefix}/`)).map((f) => ({ name: f.slice(prefix.length + 1), id: f }))); }
     if (req.method() === 'DELETE') { const { prefixes } = req.postDataJSON(); log.push({ deleted: prefixes }); prefixes.forEach((f) => files.delete(f)); return answer(route, []); }
-    log.push({ uploaded: path });
+    log.push({ uploaded: path, type: (req.postDataBuffer().toString('latin1').match(/^Content-Type: *(.*?)\r?$/im) || [])[1] });
     if (refuse.upload) return answer(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     files.add(path.replace('policy-files/', ''));
     return answer(route, { Key: path, Id: 'i' });
@@ -8894,6 +8894,17 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   expect(log.map((l) => Object.keys(l)[0])).toEqual(['POST', 'uploaded', 'PATCH', 'deleted']);
   expect(rows[0].removed_at).toBeTruthy();
   refuse.upload = false;
+  // Closed after that, it opens again.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  // Leaving the file chooser empty-handed leaves the dialog open.
+  await page.locator('#document-file').dispatchEvent('cancel', { bubbles: true });
+  await expect(add).toBeVisible();
+  // A real PDF the computer has no type for is sent as what it is.
+  await page.locator('#document-file').setInputFiles({ name: 'scan', mimeType: '', buffer: PDF_FILE.buffer });
+  await name.fill('ID card, Pat');
+  await dialog.getByLabel('Policy').selectOption({ label: 'Umbrella' });
   refuse.full = true;
   await add.click();
   await expect(dialog.locator('.k-error')).toContainText('already holds 20 documents');
@@ -8907,7 +8918,7 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(line('ID card, Pat')).toContainText('Umbrella');
   expect(log).toEqual([
     { POST: 'file_type kind name policy_id', name: 'ID card, Pat', kind: 'id_cards', type: 'application/pdf', policy: 'p3' },
-    { uploaded: `policy-files/${rows[0].file_path}` }, { PATCH: 'filed_at' },
+    { uploaded: `policy-files/${rows[0].file_path}`, type: 'application/pdf' }, { PATCH: 'filed_at' },
   ]);
 
   // Removing asks first, then the row and the file both go.
@@ -8920,6 +8931,14 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
   await expect(line('Declarations page')).toHaveCount(0);
   expect(log).toEqual([{ PATCH: 'removed_at' }, { deleted: ['p1/d1.pdf'] }]);
+
+  // Saved, but the records can't be read again: said, not left looking undone.
+  const noProfile = (route) => route.fulfill({ status: 500, headers: CORS, body: '{}' });
+  await page.route(/\/rest\/v1\/profiles/, noProfile);
+  await line('ID card, Pat').getByRole('button', { name: 'Remove ID card, Pat' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog).toContainText("Saved, but this page couldn't refresh");
+  await page.unroute(/\/rest\/v1\/profiles/, noProfile);
 
   // A database with nowhere to keep them yet: the page has no such part.
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };

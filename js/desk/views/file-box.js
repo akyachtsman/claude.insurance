@@ -32,6 +32,8 @@ export function fileBox({ id, accept, limits, act, check, onChange }) {
     if (wrong) say(wrong);
   }
   choose.addEventListener("click", () => picker.click());
+  // Leaving the chooser fires a cancel that a dialog around this box would take for its own.
+  picker.addEventListener("cancel", (e) => e.stopPropagation());
   picker.addEventListener("change", () => take(picker.files[0]));
   drop.addEventListener("click", () => { say(""); show(null); choose.focus(); });
   box.addEventListener("dragover", (e) => { e.preventDefault(); if (!held) box.classList.add("is-over"); });

@@ -17,8 +17,9 @@ export function documentsSection(asset, redraw) {
   if (state === "off" || !asset.policies.length) return null;
   if (state === "failed") return section("Documents", el("p", { text: "The documents couldn't be loaded. Reload the page to try again." }));
   clearRemoved(asset.policies.map((p) => p.id)); // nobody waits for it
+  const demo = isDemoAddress(getUser().email); // read now: a save that fails empties the cache
   const add = el("button", { class: "btn", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add a document" })]);
-  add.addEventListener("click", async () => { if (await addDialog(asset, add)) { await after(redraw); window.House.toast("Added. The client can download it now."); } });
+  add.addEventListener("click", async () => { if (await addDialog(asset, add, demo) && await after(redraw)) window.House.toast("Added. The client can download it now."); });
   const rows = asset.policies.flatMap((policy) => policy.documents.map((doc) => ({ doc, policy })));
   return section("Documents", [
     rows.length ? el("ul", { class: "d-list d-docs" }, rows.map((r) => el("li", {}, [
@@ -31,7 +32,14 @@ export function documentsSection(asset, redraw) {
 }
 
 const about = ({ doc, policy }) => [policy.line, doc.name === kindLabel(doc.kind) ? "" : kindLabel(doc.kind), `Added ${dateOf(doc.at)}`].filter(Boolean).join(" · ");
-const after = async (redraw) => { await ensureData(); return redraw(); };
+// Draws the saved change. True when it did.
+async function after(redraw) {
+  try { await ensureData(); await redraw(); return true; } catch (e) {
+    console.warn("documents: reload failed —", e && e.message);
+    window.House.notice({ title: "Saved, but this page couldn't refresh", body: "Reload it to see the change. There is no need to do it again." });
+    return false;
+  }
+}
 
 function removeButton({ doc, policy }, redraw) {
   const b = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": `Remove ${doc.name}`, title: `Remove ${doc.name}` } }, [window.House.icon("trash")]);
@@ -44,7 +52,7 @@ function removeButton({ doc, policy }, redraw) {
   return b;
 }
 
-function addDialog(asset, opener) {
+function addDialog(asset, opener, demo) {
   const epoch = authEpoch();
   const policy = el("select", {}, asset.policies.map((p) => el("option", { attrs: { value: p.id }, text: p.line })));
   const kind = el("select", {}, Object.entries(DOC_KINDS).map(([k, text]) => el("option", { attrs: { value: k }, text })));
@@ -59,7 +67,7 @@ function addDialog(asset, opener) {
   });
   return formDialog({
     title: "Add a document", submit: "Add", busy: "Uploading…", opener,
-    intro: isDemoAddress(getUser().email) ? "This is the demo login, which anyone can open. Use a made-up document, never a real client's." : "",
+    intro: demo ? "This is the demo login, which anyone can open. Use a made-up document, never a real client's." : "",
     body: [pick.node, asset.policies.length > 1 ? dialogField("Policy", policy) : null, dialogField("What it is", kind), dialogField("Name the client sees", name, { required: true })].filter(Boolean),
     save: async () => {
       const file = pick.file();
