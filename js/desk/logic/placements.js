@@ -57,11 +57,12 @@ export function placementStage({ lines }) {
   return lines.every((l) => l.stage === "declined") ? { key: "declined", label: "Declined by all", pill: "pill-danger", since }
     : { key: "not_taken", ...STAGES.not_taken, since };
 }
-export const isDone = (placement) => placementStage(placement).key === "issued";
-// The open placement that speaks for an asset. What is under way comes first, then what
-// the underwriters said, then what we ended or have not begun. One whose policy was issued
-// comes last: it must not hide other cover still being placed.
-const STANDING = ["issued", "none", "not_taken", "ready", "declined", "sent", "details", "quoted", "offered", "bound"];
+// Nothing more is coming, whether or not someone has closed it yet.
+export const isDone = (placement) => ["issued", "not_taken"].includes(placementStage(placement).key);
+// The open placement that speaks for an asset: what is under way, then what the
+// underwriters said, then what has not begun. One that is over comes last, so it hides
+// nothing that is still being placed.
+const STANDING = ["issued", "not_taken", "none", "ready", "declined", "sent", "details", "quoted", "offered", "bound"];
 export function furthest(placements) {
   const at = (p) => STANDING.indexOf(placementStage(p).key);
   return placements.filter((p) => !p.closedAt).sort((a, b) => at(b) - at(a))[0] || null;
@@ -101,7 +102,9 @@ export function stageChoices(line) {
 }
 // The day to offer for the underwriter's answer: the one on file, or none, while the
 // answer is the same, else today. A quote carries on to the policy; a question and a refusal are
-// answers of their own; Not taken is ours, so the answer under it is what they last gave.
+// answers of their own; Not taken is ours, so the answer under it is what they last gave:
+// the quote if there is one. Only one day is kept, so a question asked after that quote
+// leaves its own day here. It is a starting value, on screen to change.
 const answerAt = (stage) => (PRICED.includes(stage) ? "quoted" : stage);
 export function answerDay(line, stage, today) {
   const last = line.stage !== "not_taken" ? line.stage : line.premium != null ? "quoted" : line.answeredOn ? "details" : "sent";

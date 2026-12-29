@@ -54,8 +54,8 @@ owner-scoping cannot fence them apart.
   under the same login it reads again, after a login change it returns the tree, and every caller
   discards it. `invalidate()` (a write) moves the stamp and leaves the old records readable until
   the new ones arrive; `forget()` (a login change) also clears them.
-- After a write call `rereadData()`, not `ensureData()`: it does not throw. Where the page itself
-  says that the read failed, `ensureData()` (`js/desk/views/documents.js`). Code that must see what
+- After a write call `rereadData()`, not `ensureData()`: it does not throw. A page that
+  says itself when the read failed calls `refreshData()` and looks at `ok`. Code that must see what
   is stored after a write that failed checks its answer (`loadOwners`).
 - The generation check after `getSession()` is kept for an expired session, which goes to the network.
 - Every client write path clears or refreshes the cache: `addEntity`, `addRelationship`, `addAsset`

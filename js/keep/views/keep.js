@@ -269,7 +269,7 @@ export function renderKeepInsurance(params) {
     { label: "Carrier", phone: false, get: (r) => r.policy.carrier || "", cell: (r) => el("span", { text: r.policy.carrier || "—" }) },
     { label: "Renewal", get: (r) => r.policy.renewalInDays, cell: (r) => expiryBadge(r.policy) },
     { label: "Premium", tdClass: "k-td--fig", get: (r) => annualPremium(r.policy) || 0, cell: (r) => el("span", { text: formatPremium(r.policy) }) },
-    ...(viewing() ? [] : [{ label: "Documents", cell: (r) => (r.policy.documents.length ? docDownloadMenu(r.policy) : el("span", { class: "k-imuted", text: "—" })) }]),
+    ...(viewing() ? [] : [{ label: "Documents", cell: (r) => (r.policy.documents.length ? docDownloadMenu(r.policy) : el("span", { class: "k-imuted", text: documentsState() === "failed" ? "Not loaded" : "—" })) }]),
   ];
 
   // Summary stats across the whole table.
