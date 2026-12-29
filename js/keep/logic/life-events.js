@@ -11,9 +11,7 @@
 // What is on file already is never added again: an update that was cut off is finished by
 // telling it once more, and `planFor` leaves out what the first time saved.
 //
-// `resume(before, now, typed)` answers for the person what an earlier press settled: a car
-// that is on file since the form was drawn is the one it was adding. `links`: the plan
-// needs to know who owns what.
+// `links`: the plan needs to know who owns what.
 //
 // ctx: { entities, relationships, today: "2026-12-29", businessKinds } — the kinds of business Add asset offers.
 
@@ -44,12 +42,15 @@ const HOME_POLICY = ["home", "dwelling", "condo"];
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
 const onFile = (name) => `${name} is on file already and is not added again.`;
-// The owner's cars that already have this name, oldest first, without the one being replaced.
+// A name can be on file and still mean someone or something new, so the form asks.
+// `likes(ctx, v)`: what an event finds under the name typed, oldest first.
+const THIS = "Yes", ANOTHER = "No, add another";
+const askSame = (label, likes, ctx) => ({ key: "same", label, kind: "choice", options: [THIS, ANOTHER],
+  required: "Say whether it is the same.", when: (v) => likes(ctx, v).length > 0, quiet: () => true });
+const chosen = (likes, ctx, v) => (v.same === THIS ? likes(ctx, v).at(-1) || null : null);
+const isCar = (asset) => asset.type === "auto" || asset.type === "commercial-auto";
 const sameCars = (ctx, v) => ((ctx.entities.find((e) => e.id === v.owner) || {}).assets || [])
   .filter((a) => isCar(a) && a.id !== v.replaces && same(a.name, v.name));
-const THIS = "Yes";
-const ANOTHER = "No, it is another car";
-const isCar = (asset) => asset.type === "auto" || asset.type === "commercial-auto";
 
 // ── Bought a car ────────────────────────────────────────────────────────────
 const car = {
@@ -62,20 +63,20 @@ const car = {
     const me = account(ctx);
     return [
       { key: "name", label: "Year, make and model", kind: "text", placeholder: "2026 Honda CR-V", required: "Say which car it is." },
-      { key: "owner", label: "Who owns it", kind: "choice", options: ctx.entities.map((e) => [e.id, e.name]), start: me ? me.id : ctx.entities[0].id, required: "Choose who owns it." },
+      { key: "owner", label: "Who owns it", kind: "choice", options: ctx.entities.map((e) => [e.id, e.name]), start: (me || ctx.entities[0] || {}).id, required: "Choose who owns it." },
       { key: "date", label: "Day you got it", kind: "date", past: true, start: ctx.today, required: "Choose the day you got it." },
       { key: "paid", label: "How it is paid for", kind: "choice", options: ["Paid in full", "Financed", "Leased"] },
       { key: "value", label: "What it is worth (US dollars)", kind: "money" },
       { ...asked("auto", "state"), label: "State it is kept in" },
       cars.length ? { key: "replaces", label: "Does it replace a car on file?", kind: "choice", blank: "No, it is an extra car", options: optionsOf(cars) } : null,
-      { key: "same", label: "A car with this name is on file. Is it this one?", kind: "choice", options: [THIS, ANOTHER], required: "Say whether it is this one.", when: (v) => sameCars(ctx, v).length > 0, quiet: () => true },
+      askSame("A car with this name is on file. Is it the same car?", sameCars, ctx),
     ];
   },
-  resume: (before, now, typed) => (sameCars(now, typed).length > sameCars(before, typed).length ? { ...typed, same: THIS } : typed),
+  likes: sameCars,
   plan: (ctx, v) => {
     const owner = ctx.entities.find((e) => e.id === v.owner);
     const work = owner.kind === "business";
-    const there = v.same === THIS ? sameCars(ctx, v).at(-1) : null;
+    const there = chosen(sameCars, ctx, v);
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
     const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
     // Only in front: the 2002 of "BMW 2002" is a model.
@@ -155,6 +156,7 @@ const renovation = {
 const NEW = "new";
 const people = (ctx) => ctx.entities.filter((e) => e.kind === "person");
 const isNew = (v) => v.who === undefined || v.who === NEW;
+const samePeople = (ctx, v) => (isNew(v) ? people(ctx).filter((e) => same(e.name, v.name)) : []);
 const driver = {
   id: "driver", icon: "user", label: "A teenager started driving", hint: "With a permit or a license",
   title: "A teenager started driving",
@@ -164,6 +166,7 @@ const driver = {
     return [
       known.length ? { key: "who", label: "Who is driving", kind: "choice", options: [...known.map((e) => [e.id, e.name]), [NEW, "Someone not on file yet"]], start: NEW, required: "Choose who is driving.", quiet: (who) => who === NEW } : null,
       { key: "name", label: "Their name", kind: "text", required: "Enter their name.", when: isNew },
+      askSame("Someone with this name is on file. Is it the same person?", samePeople, ctx),
       { key: "relation", label: "They are your", kind: "choice", options: [["Child", "Son or daughter"], ["Sibling", "Brother or sister"], ["Other Family Member", "Another relative"]], start: "Child", required: "Choose how they are related to you.", when: isNew },
       { key: "age", label: "Their age", kind: "number", max: 120, placeholder: "16" },
       { key: "license", label: "What they have", kind: "choice", options: ["Learner's permit", "Driver's license"], required: "Choose a permit or a license." },
@@ -172,8 +175,9 @@ const driver = {
       { key: "away", label: "Away at school without a car?", kind: "choice", options: ["Yes", "No"] },
     ];
   },
+  likes: samePeople,
   plan: (ctx, v) => {
-    const known = people(ctx).find((e) => (isNew(v) ? same(e.name, v.name) : e.id === v.who));
+    const known = isNew(v) ? chosen(samePeople, ctx, v) : people(ctx).find((e) => e.id === v.who);
     const name = known ? known.name : v.name;
     const row = v.asset ? findRow(ctx, v.asset) : null;
     const policy = row && livePolicy(row.asset, ["auto"]);
@@ -235,12 +239,14 @@ const HOLDS = "holds";
 const COMPANY_TYPES = ENTITY_TYPE_GROUPS.find((g) => g.kind === "business").types;
 const works = (v) => Boolean(v.does) && v.does !== HOLDS;
 const SPACES = { "From home": [], "Space it leases": ["Leased space"], "Space it owns": ["Owned space"], "No fixed place": [] };
+const sameFirms = (ctx, v) => ctx.entities.filter((e) => e.kind === "business" && same(e.name, v.name));
 const company = {
   id: "company", icon: "briefcase", label: "I formed a company", hint: "An LLC, a corporation or a partnership",
   title: "You formed a company", links: true,
   why: "Your personal policies usually do not cover a company's claims, and what it owns has to be insured in its own name.",
   questions: (ctx) => [
     { key: "name", label: "Company name", kind: "text", required: "Enter the company's name." },
+    askSame("A company with this name is on file. Is it the same company?", sameFirms, ctx),
     { key: "type", label: "Type", kind: "choice", options: COMPANY_TYPES, required: "Choose its type." },
     { key: "does", label: "What it does", kind: "choice", options: [[HOLDS, "Only holds property or investments"], ...ctx.businessKinds.map((k) => [k, k])], required: "Choose what it does." },
     account(ctx) ? { key: "share", label: "Your share (%)", kind: "share", start: "100" } : null,
@@ -251,9 +257,10 @@ const company = {
     { key: "space", label: "Where it works", kind: "choice", options: Object.keys(SPACES), when: works },
     { key: "vehicles", label: "Does it use vehicles for work?", kind: "choice", options: ["Yes", "No"], when: works },
   ],
+  likes: sameFirms,
   plan: (ctx, v) => {
     const me = account(ctx);
-    const there = ctx.entities.find((e) => e.kind === "business" && same(e.name, v.name));
+    const there = chosen(sameFirms, ctx, v);
     const firm = there && (there.assets || []).find((a) => a.type === "business");
     const run = works(v), share = v.share ? `${v.share}%` : null, by = share ? ` (${share})` : "";
     const owned = !me || Boolean(there && ctx.relationships.some((r) => r.to === there.id));
@@ -313,6 +320,11 @@ function readOne(q, raw) {
   const read = readField(q, text);
   return read.error && q.placeholder ? { error: `Enter a number, such as ${q.placeholder}.` } : read;
 }
+
+// The answers for a second try, once `before` has become `now`: a name that came on file since
+// the first is what that one added.
+export const resume = (event, before, now, typed) => (event.likes && event.likes(now, typed).length > event.likes(before, typed).length
+  ? { ...typed, same: THIS } : typed);
 
 // The form as typed → { ok, values, errors }. Only what applies is read, and a question the
 // form did not have, because of what is on file since, has the answer it opens with.

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { homeForm } from "./coverage-details.js";
 import { validateRequest } from "./requests.js";
-import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers } from "./life-events.js";
+import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers, resume } from "./life-events.js";
 
 const live = (id, line, carrier) => ({ id, line, carrier, status: "active", effectiveInDays: -100, renewalInDays: 200, coverages: [], endorsements: [], interests: [] });
 const asset = (id, type, name, over = {}) => ({ id, type, name, meta: "", value: null, facts: [], attrs: {}, held: [], policies: [], ...over });
@@ -72,16 +72,26 @@ test("another car with the same name is added, when it replaces the first or is 
 
   // Its save landed and the request did not: the next press means the new one, whatever was
   // answered before, and not until then.
-  const { resume } = lifeEvent("car");
-  for (const raw of [{ ...base, replaces: "c1", same: "" }, { ...base, same: "No, it is another car" }]) {
+  for (const raw of [{ ...base, replaces: "c1", same: "" }, { ...base, same: "No, add another" }]) {
     const ctx = CTX(), first = tell("car", raw, ctx);
     assert.deepEqual([first.writes.length, first.request.assetId], [1, null]);
-    assert.deepEqual(resume(ctx, CTX(), raw), raw);
+    assert.deepEqual(resume(lifeEvent("car"), ctx, CTX(), raw), raw);
     const now = CTX();
     now.entities[0].assets.push(asset("c2", "auto", "Tesla"));
-    const again = tell("car", resume(ctx, now, raw), now);
+    const again = tell("car", resume(lifeEvent("car"), ctx, now, raw), now);
     assert.deepEqual([again.writes, again.request.assetId, again.request.message], [[], "c2", first.request.message]);
   }
+});
+
+test("a person or a company whose name is on file is asked about, and can be another one", () => {
+  const sam = { who: "new", name: "sam", relation: "Child", license: "Driver's license" };
+  const cafe = { name: "cafe llc", type: "LLC", does: "holds" };
+  for (const [id, raw] of [["driver", sam], ["company", cafe]]) {
+    assert.deepEqual(Object.keys(tell(id, raw)), ["same"], id);
+    assert.equal(tell(id, { ...raw, same: "No, add another" }).writes[0].do, "entity", id);
+    assert.ok(!tell(id, { ...raw, same: "Yes" }).writes.some((w) => w.do === "entity"), id);
+  }
+  assert.equal(tell("driver", { ...sam, same: "Yes" }).request.entityId, "sam");
 });
 
 test("a car a company owns is a commercial vehicle, and a paid one needs no lender", () => {
@@ -127,7 +137,7 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   const again = (id, raw, land) => {
     const ctx = CTX(), first = tell(id, raw, ctx);
     land(ctx);
-    const second = tell(id, id === "car" ? { ...raw, same: "Yes" } : raw, ctx);
+    const second = tell(id, resume(lifeEvent(id), CTX(), ctx, raw), ctx);
     assert.deepEqual([second.request.subject, second.request.message, second.request.policyId], [first.request.subject, first.request.message, first.request.policyId]);
     return second;
   };
@@ -143,7 +153,7 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   alone.entities = alone.entities.filter((e) => e.kind !== "person");
   const before = tell("driver", raw1, alone);
   alone.entities.push({ id: "ana", kind: "person", name: "Ana", assets: [] });
-  const after = tell("driver", raw1, alone);
+  const after = tell("driver", { ...raw1, same: "Yes" }, alone);
   assert.deepEqual([after.writes, after.request.entityId, after.request.message], [[], "ana", before.request.message]);
 
   // A company is saved in three steps, and each may be the last that landed.

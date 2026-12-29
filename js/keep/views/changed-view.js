@@ -6,7 +6,7 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, getRelationships, getUser, invalidate, loadRequests, notifyEnhancement, ownersKnown, recordsFailed, saveAssetAttrs, updateAsset } from "../../supabase.js";
 import { isoDay } from "../logic/days.js";
-import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers } from "../logic/life-events.js";
+import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "../logic/life-events.js";
 import { ASSET_GROUPS } from "./assets.js";
 import { backLink, noticePanel, page } from "./shell.js";
 import { control, oneTab } from "./shop-view.js";
@@ -37,6 +37,7 @@ async function readRecords(event) {
   return getUser() && !recordsFailed() && (ownersKnown() || !event.links) ? { entities: getEntities(), relationships: getRelationships() } : null;
 }
 
+const CUT_OFF = "Not everything was saved. Check your connection and press the button again: what is saved already is not added twice.";
 const NOT_SENT = "Your request was not sent. Check your connection and press the button again.";
 
 // Carries out the plan and sends its request. Returns what went wrong, or "". Nothing is
@@ -48,7 +49,7 @@ async function carryOut(plan, epoch) {
   for (const step of plan.writes) {
     const res = await STEPS[step.do](step, made, epoch);
     if (!sameLogin()) return "";
-    if (!res.ok) return "Not everything was saved. Check your connection and press the button again: what is saved already is not added twice.";
+    if (!res.ok) return CUT_OFF;
   }
   const request = { ...plan.request, assetId: plan.request.assetId || made.asset || null, entityId: plan.request.entityId || made.entity || null };
   const { ok, requests } = await loadRequests();
@@ -167,8 +168,9 @@ function renderEvent(event, params, about, again = null) {
     return null;
   }
 
-  const drawn = { ...ctx };
-  const resumed = () => (event.resume ? event.resume(drawn, ctx, typed()) : typed());
+  // The records this form's last try started from.
+  let tried = null;
+  const resumed = () => (tried ? resume(event, tried, ctx, typed()) : typed());
   let saves = Boolean(again && again.saves);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -177,6 +179,7 @@ function renderEvent(event, params, about, again = null) {
     if (!answers()) return;
     const done = window.House.busy(send, "Sending…");
     set.disabled = true;
+    const at = location.hash;
     // One tab at a time, and from the records as they are then: another tab, or an earlier
     // press whose answer got lost, may have saved some of this.
     let wrong = false;
@@ -185,25 +188,26 @@ function renderEvent(event, params, about, again = null) {
       if (authEpoch() !== epoch) return "";
       if (!now) return "Nothing was saved. Check your connection and press the button again.";
       Object.assign(ctx, now);
-      const { ok, values } = readAnswers(event, ctx, resumed());
+      const { ok, values } = missingFor(event, ctx) ? { ok: false } : readAnswers(event, ctx, resumed());
       wrong = !ok;
       if (!ok) return "Your records have changed. Look at the answers again.";
       const plan = planFor(event, ctx, values);
       saves = saves || plan.writes.length > 0;
+      tried = { ...ctx };
       return carryOut(plan, epoch);
-    });
-    if (authEpoch() !== epoch) return;
-    // Each save dropped the records from memory, and the preview says what is on file.
-    const now = await readRecords(event);
+    }).catch((err) => { console.warn("Something changed stopped —", err && err.message); return CUT_OFF; });
     if (authEpoch() !== epoch) return;
     // The person may have gone to another page meanwhile, and stays there.
-    const here = send.isConnected;
+    const here = () => send.isConnected && location.hash === at;
     if (!problem) {
       window.House.toast(saves ? "Your records are updated and your broker has your request." : "Sent to your broker.");
-      if (here) go("#/keep/requests");
+      if (here()) go("#/keep/requests");
       return;
     }
-    if (!here) { window.House.toast("Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice.", { error: true }); return; }
+    // Drawn from what is on file now, which the questions and the preview follow.
+    const now = here() && await readRecords(event);
+    if (authEpoch() !== epoch) return;
+    if (!here()) { window.House.toast("Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice.", { error: true }); return; }
     if (now) {
       Object.assign(ctx, now);
       renderEvent(event, params, about, { typed: resumed(), problem, wrong, saves });

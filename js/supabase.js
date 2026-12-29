@@ -297,11 +297,12 @@ export async function ensureData(user) {
   // Dates are kept as days from the day they were read, so a tab left open
   // overnight reads them again.
   if (cache && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
-  const gen = cacheGen;
+  const gen = cacheGen, epoch = loginEpoch;
   const tree = await loadTree(user);
   // Not cached if the login changed or something was saved while this was read: the cache
-  // would hold another person's records, or old ones.
-  if (cacheGen !== gen) return tree;
+  // would hold another person's records, or old ones. After a save it is read again, since
+  // a page drawn with nothing in the cache fails.
+  if (cacheGen !== gen) return loginEpoch === epoch ? ensureData(user) : tree;
   cache = tree;
   cachedAt = Date.now();
   return cache;

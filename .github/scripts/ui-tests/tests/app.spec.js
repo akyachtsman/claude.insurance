@@ -9415,9 +9415,9 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.goto('./#/keep/changed/car');
   await field('Year, make and model').fill('2026 Honda CR-V');
   await send.click();
-  const which = field('A car with this name is on file. Is it this one?');
-  await expect(page.locator('.field').filter({ has: which })).toContainText('Say whether it is this one.');
-  await which.selectOption('No, it is another car');
+  const which = field('A car with this name is on file. Is it the same car?');
+  await expect(page.locator('.field').filter({ has: which })).toContainText('Say whether it is the same.');
+  await which.selectOption('No, add another');
   down = 'enhancement_requests';
   await send.click();
   await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
@@ -9478,6 +9478,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.reload();
   await expect(page.locator('.k-cmd__chips')).toBeVisible({ timeout: 15_000 });
   await found('Bright Wiring LLC');
+  await field('A company with this name is on file. Is it the same company?').selectOption('Yes');
   await expect(sent).toContainText('Bright Wiring LLC is on file already and is not added again.');
   await expect(sent).toContainText('Me is added as its owner (100%).');
   await fits();
@@ -9558,6 +9559,24 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   expect(writes.map((w) => [w.table, w.body.attrs])).toEqual([['assets', {}]]);
   down = '';
 
+  // Leaving between two saves, on a slow connection: the page asked for opens although a
+  // save lands while it reads the records, and it stays when the request is in.
+  await page.goto('./#/keep');
+  await page.reload(); // the red toast would cover the button on a phone
+  await found('Slow Signal LLC');
+  let slowly = true;
+  await page.route(REST_RE, async (route) => { if (slowly) await new Promise((r) => { setTimeout(r, 300); }); return route.fallback(); });
+  const asked = page.waitForRequest((q) => q.method() === 'POST' && q.url().includes('/entity_relationships'));
+  await send.click();
+  await asked;
+  await page.goto('./#/keep/insurance');
+  await expect(page.locator('h1')).toHaveText('Policies', { timeout: 15_000 });
+  await expect(page.locator('.toast')).toContainText('Your records are updated and your broker has your request.', { timeout: 15_000 });
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/#\/keep\/insurance$/);
+  await expect(page.locator('h1')).toHaveText('Policies');
+  slowly = false;
+
   // A home deleted since the form was opened is not written to: the question is asked again.
   writes.length = 0;
   tables.assets.push({ ...tables.assets.find((a) => a.id === 'a1'), id: 'a9', name: 'Lake House' });
@@ -9581,11 +9600,12 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   let landed;
   const slow = new Promise((r) => { landed = r; });
   await page.route(/\/rest\/v1\/entities/, async (route) => { if (route.request().method() === 'POST') await slow; await route.fallback(); });
-  const ben = async () => {
+  const ben = async (told = false) => {
     await page.goto('./#/keep');
     await page.goto('./#/keep/changed/driver');
     await field('Who is driving').selectOption('new');
     await field('Their name').fill('Ben');
+    if (told) await field('Someone with this name is on file. Is it the same person?').selectOption('Yes');
     await field('What they have').selectOption("Driver's license");
     await send.click();
   };
@@ -9601,8 +9621,10 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(other.locator('.k-authcard')).toHaveCount(0);
   await expect(field('Their name')).toBeEnabled({ timeout: 15_000 });
   await other.close();
-  await ben();
   landed();
+  await expect.poll(() => tables.entities.filter((e) => e.name === 'Ben').length).toBe(1);
+  await page.reload();
+  await ben(true);
   await expect(page.locator('h1')).toHaveText('My requests');
   expect(told()).toEqual(['POST entities', 'POST enhancement_requests']);
 
