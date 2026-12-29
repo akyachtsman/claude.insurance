@@ -9,7 +9,7 @@ import { addGrant, authEpoch, endGrant, getShared, getUser, loadGrants, openReco
 import { shortDay } from "../logic/format.js";
 import { OWN, RELATIONS, grantRow, relationLabel } from "../logic/sharing.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { BROKER_NAME, detailGroup, originBackRow, page } from "./shell.js";
+import { brokerName, detailGroup, originBackRow, page } from "./shell.js";
 
 // ── The client's side ───────────────────────────────────────────────────────
 // Draws itself once the list is read, so the Account page never waits for it.
@@ -36,7 +36,7 @@ export function peopleSection() {
   }
   queueMicrotask(draw);
   return detailGroup("handshake", "People who can view", [
-    el("p", { class: "k-setnote", text: `Let a spouse, accountant or adviser see your entities, assets and policies. They can't change anything, and they don't see your documents, your requests or your messages with ${BROKER_NAME}.` }),
+    el("p", { class: "k-setnote", text: `Let a spouse, accountant or adviser see your entities, assets and policies. They can't change anything, and they don't see your documents, your requests or your messages with ${brokerName()}.` }),
     body,
   ]);
 }
@@ -69,7 +69,7 @@ function addPerson({ me, open, epoch, opener }) {
   });
   return formDialog({
     title: "Add a person", submit: "Let them view", opener,
-    intro: `They sign in with this address. If they have no Harborline login yet, ask ${BROKER_NAME} to set one up for it.`,
+    intro: `They sign in with this address. If they have no Harborline login yet, ask ${brokerName()} to set one up for it.`,
     body: [dialogField("Name", name, { required: true }), dialogField("Email address they sign in with", email, { required: true }), check, dialogField("Who they are to you", relation, { required: true })],
     save: async () => {
       const v = grantRow({ name: name.value, email: email.value, relation: relation.value }, { me, open });

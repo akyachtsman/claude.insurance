@@ -15,6 +15,7 @@ import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { downloadName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityAvatarIcon } from "../logic/entity-display.js";
+import { isDemoAddress } from "../logic/auth-link.js";
 import { viewerMayOpen } from "../logic/sharing.js";
 import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, recordsFailed, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
@@ -24,9 +25,10 @@ import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPr
 // rest of MODULES in index.html.
 import "../../../styles/components.js";
 
-// Broker of record (demo). Single source for the name shown across the portal;
-// policy-level agent comes from the policy record itself.
-const BROKER_NAME = "Rosa Alvarez";
+// How the portal names the client's broker, `start` at the head of a sentence. Only the
+// demo's has a name here: a client cannot read their broker's record. A policy names its own agent.
+const isDemo = () => isDemoAddress(getUser()?.email);
+const brokerName = (start = false) => (isDemo() ? "Rosa Alvarez" : start ? "Your broker" : "your broker");
 
 // Persist the drag-reordered order of the entity Cards grid (per browser), as an
 // array of entity ids. Empty/absent → fall back to the default (name) order.
@@ -415,7 +417,7 @@ function searchBox() {
 // Landing "command" box: free-text intent → suggested actions (and records),
 // with default suggestion chips when empty. Drives the "what would you like to
 // accomplish today?" prompt.
-const LANDING_SUGGESTIONS = ["request-enhancement", "audit", "documents", "add-entity"];
+const LANDING_SUGGESTIONS = ["something-changed", "request-enhancement", "audit", "documents", "add-entity"];
 function landingCommand() {
   const input = el("input", { class: "k-cmd__in", attrs: { type: "text", placeholder: "Try “add an entity”, “audit my policies”, “download a document”…", "aria-label": "What would you like to do?", autocomplete: "off" } });
   const goBtn = el("button", { class: "k-cmd__go", attrs: { type: "button", "aria-label": "Go" } }, [icon("arrow-right", { size: 20 })]);
@@ -485,7 +487,7 @@ function popover(trigger, panel) {
 // Notifications come from policies that are expiring or lapsed (the renewal signal).
 // A message from the broker comes first.
 function buildNotifications() {
-  const out = getUnread().map((m) => ({ kind: "msg", icon: "mail", text: m.subject, sub: `New message from ${BROKER_NAME}`, href: "#/keep/messages" }));
+  const out = getUnread().map((m) => ({ kind: "msg", icon: "mail", text: m.subject, sub: `New message from ${brokerName()}`, href: "#/keep/messages" }));
   return [...out, ...renewalNotices(getEntities()).map((n) => ({ ...n, href: `#/keep/policy/${n.policy.id}` }))];
 }
 
@@ -555,7 +557,7 @@ const KEEP_NAV = [
 function navMenu(active) {
   const trigger = el("button", { class: "k-iconbtn k-navmenu", attrs: { type: "button", "aria-label": "Portal menu" } }, [icon("menu", { size: 20 })]);
   const panel = el("nav", { class: "k-menu", attrs: { "aria-label": "Portal" } },
-    KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
+    KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: navAttrs(n, active) }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
   // `.k-menu` is right-aligned, for the menus at the bar's right edge. This one hangs off
   // the left, so it needs its own modifier to stay on the screen.
   const wrap = popover(trigger, panel);
@@ -563,11 +565,14 @@ function navMenu(active) {
   return wrap;
 }
 
+// The lit tab, for a screen reader: this page itself, or the section it belongs to.
+const navAttrs = (n, active) => ({ href: n.href, ...(n.key === active ? { "aria-current": location.hash.split("?")[0] === n.href ? "page" : "true" } : {}) });
+
 function appBar(active) {
-  const link = (n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [el("span", { text: n.label })]);
+  const link = (n) => el("a", { class: n.key === active ? "on" : "", attrs: navAttrs(n, active) }, [el("span", { text: n.label })]);
   return el("header", { class: "k-bar" }, [
     el("div", { class: "k-bar__in" }, [
-      el("a", { class: "k-brand", attrs: { href: "#/keep", "aria-label": "The Keep — home" } }, [
+      el("a", { class: "k-brand", attrs: { href: "#/keep", "aria-label": "Harborline The Keep — home" } }, [
         icon("shield", { size: 26, class: "k-mark" }),
         el("span", { class: "k-brand__name", text: "Harborline" }),
         el("span", { class: "k-tag", text: "The Keep" }),
@@ -616,7 +621,7 @@ function page(active, contentChildren, opts = {}) {
   // list would land offset by the bar's own position. So it hangs from the
   // page instead, beside the bar, and goes with the page on the next route.
   const list = bar.querySelector(".k-search__panel");
-  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [ribbon(), bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
+  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [isDemo() ? ribbon() : null, bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
 }
 
 // For a view that awaits before it mounts: call at the start, then mount only if
@@ -639,6 +644,9 @@ export function tellIfLeft(here, epoch, text) {
 export function saved(here, epoch, href, text) {
   if (here()) return go(href);
   tellIfLeft(here, epoch, text);
+  redrawList(epoch);
+}
+export function redrawList(epoch) {
   const busy = document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea, select");
   const lists = isTab(location.hash) || ["entity", "requests"].includes(keepSubRoute(location.hash));
   if (authEpoch() === epoch && lists && !busy) go(location.hash);
@@ -669,13 +677,14 @@ const KEEP_LABELS = {
   "#/keep/updates": "updates",
   "#/keep/messages": "messages",
   "#/keep/shared": "shared with you",
+  "#/keep/changed": "something changed",
   "#/keep/account": "account",
   "#/keep/security": "security",
 };
 
 // Which routes a back control may point at. Not `login`: the stack records it as the origin
 // of the first page of every sign-in, and the router draws the login card for it with no
-// session check. Not the single-use forms (`add-asset`, `add-entity`, `request`): going back
+// session check. Not the single-use forms (`add-asset`, `add-entity`, `request`, `changed/:event`): going back
 // to one that was just submitted invites a second submission. `request` is listed bare, so
 // the general form is covered too.
 // An allow-list, so forgetting a route costs a missing back control, never a wrong one.
@@ -696,10 +705,12 @@ const BACK_ELIGIBLE = {
   entity: true,
   assets: true,
   asset: true,
+  inventory: true,
   policy: true,
   request: false,        // ⚠️ single-use form; returning duplicates a request
   requests: true,        // the LIST is an ordinary page — not the form
   shop: false,           // ⚠️ single-use form
+  changed: true,         // the list of events; `originRoute` leaves out each one's form
   "add-asset": false,    // ⚠️ single-use form
   "add-entity": false,   // ⚠️ single-use form
   documents: true,
@@ -729,7 +740,7 @@ function originRoute() {
   // `null` is a non-Keep route (the public site); an unlisted one is a Keep route
   // nobody has classified. Neither is offered — the guard script turns the second
   // into a build failure rather than leaving it to be noticed in review.
-  if (sub === null || BACK_ELIGIBLE[sub] !== true || !mayFollow(prev)) return null;
+  if (sub === null || BACK_ELIGIBLE[sub] !== true || prev.startsWith("#/keep/changed/") || !mayFollow(prev)) return null;
   return prev;
 }
 
@@ -891,7 +902,7 @@ function policySummaryCard(policy) {
 
 function policiesSection(asset) {
   const policies = asset.policies || [];
-  return detailSection("Policies on file", `Maintained by your broker, ${BROKER_NAME}`, policies.length
+  return detailSection("Policies on file", `Maintained by your broker${isDemo() ? `, ${brokerName()}` : ""}`, policies.length
     ? [...policies.map(policySummaryCard), viewing() ? null : reminderNote()]
     : el("div", { class: "k-empty", text: "No policies on file — ask your broker to add one." }));
 }
@@ -950,7 +961,7 @@ function sortableTable(columns, rows, opts = {}) {
   const state = { idx: opts.defaultIdx != null ? opts.defaultIdx : Math.max(0, firstSortable), dir: opts.defaultDir || 1 };
 
   const ths = columns.map((c, i) => {
-    if (!c.get) return el("th", { text: c.label });
+    if (!c.get) return el("th", {}, [el("span", { class: c.label ? "" : "visually-hidden", text: c.label || c.name || "" })]);
     const caret = el("span", { class: "k-th__caret" });
     const btn = el("button", { class: "th-sort", attrs: { type: "button", title: `Sort by ${c.label}` } }, [el("span", { text: c.label }), caret]);
     const th = el("th", {}, [btn]);
@@ -1034,8 +1045,8 @@ function requestStepper(status, kind) {
 
 
 export {
-  BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
-  money, saveFile, openFile, documentButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
+  brokerName, loadCardOrder, saveCardOrder, buildReminderSettings,
+  money, saveFile, openFile, documentButton, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,

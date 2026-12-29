@@ -12,7 +12,7 @@ import { decisionOn, decisionRow } from "../logic/decisions.js";
 import { longDay } from "../logic/format.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities, standardRows } from "../logic/standards.js";
-import { BROKER_NAME, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, statTile } from "./shell.js";
+import { brokerName, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, statTile } from "./shell.js";
 
 const GROUPS = {
   missing: { pill: "pill-danger", label: "Missing cover" },
@@ -56,7 +56,7 @@ function findingRow(item, f, { open, decisions, decide }) {
       el("div", { class: "k-find__main" }, [
         pill("", settled.decision === "declined" ? "Keeping as it is" : "Not needed"),
         el("h3", { class: "k-find__t", text: f.title }),
-        el("p", { class: "k-find__why", text: settled.decision === "declined" ? `You chose this on ${on}.` : `${BROKER_NAME}, ${on}: ${settled.reason}` }),
+        el("p", { class: "k-find__why", text: settled.decision === "declined" ? `You chose this on ${on}.` : `${brokerName(true)}, ${on}: ${settled.reason}` }),
         status,
       ]),
       choice("Look at this again", "reopened", about),
@@ -161,11 +161,11 @@ export async function renderKeepReview() {
     ]) : el("div", { class: "k-empty", text: "Nothing to check yet. Add an asset and it will be reviewed here." }),
     section("Needs attention", "The most urgent first.", checked.filter((i) => !i.met).map(card)),
     section("Meets the standard", "Nothing missing. Anything listed is optional.", checked.filter((i) => i.met).map(card)),
-    section("Not checked", `There is no standard for these. Ask ${BROKER_NAME} what they need.`, unchecked.map(card)),
+    section("Not checked", `There is no standard for these. Ask ${brokerName()} what they need.`, unchecked.map(card)),
     el("section", { class: "k-sec" }, disclosure("How we check", standard)),
     el("div", { class: "k-disc" }, [
       el("span", { text: "This is educational guidance, " }), el("b", { text: "not a quote, price or bound policy" }),
-      el("span", { text: `. ${BROKER_NAME} confirms what's available and what it costs.` }),
+      el("span", { text: `. ${brokerName(true)} confirms what's available and what it costs.` }),
     ]),
   ].filter(Boolean)));
 }

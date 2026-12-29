@@ -12,6 +12,7 @@ caused the "You · personal" (map) vs "UBO" (table) divergence.
 | `entity_relationships` | `from_entity`, `to_entity`, `role`, `stake` | Directed ownership/trustee edges. |
 | `assets` | `type`, `name`, `value`, `meta` | `type` is the one key driving icon/label/depreciation. |
 | `policies` | `line`, `carrier`, `number`, `renewal_date`, `premium`, `coverages`, `documents` | `line` is the one key driving type label + icons + colour. |
+| `inventory_items` | `room`, `name`, `kind`, `value_each`, `insured_apart` | What is in a home. `kind` is a key from `js/keep/logic/inventory.js` `KINDS`, which owns the labels. Its photos and receipts are in `inventory_files`. |
 | `profiles` | `full_name`, `role` ∈ {client, broker, underwriter} | |
 
 ## Where every label comes from (one source each)

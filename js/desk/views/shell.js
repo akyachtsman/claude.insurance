@@ -231,6 +231,38 @@ export function textField(label, value, { rows, hint, type = "text", mode, max }
   return { input, node: labelled(label, input, hint ? el("p", { class: "card-sub", attrs: { id: `${id}-hint` }, text: hint }) : null) };
 }
 
+// ── Forms ────────────────────────────────────────────────────────────────────
+export const typedIn = (fields) => Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, x.input.value]));
+// Shows each mistake beside its field and goes to the first; true when there is none.
+export function clean(pairs) {
+  const all = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, x]) => [x.input, res.errors[k] || ""]));
+  for (const [input, words] of all) window.House.message(input, words, { after: input });
+  const first = all.find(([, words]) => words);
+  if (first) first[0].focus();
+  return !first;
+}
+
+export function savingParts(label, home) {
+  const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: label });
+  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
+    e.preventDefault();
+    finishAt(home);
+  } } })]);
+  return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
+}
+// Back skips the finished form.
+export const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
+// Why this login cannot add or change a client's records, said before anything is typed;
+// null when it can. `access`: mayAddClients().
+export function lockedNote(access, save) {
+  if (access.may) return null;
+  save.disabled = true;
+  return el("p", { class: "banner d-banner", text: !access.ready ? "Saving here is not turned on yet."
+    : access.ok ? "This is the shared demo login, so it cannot add or change clients' records. Sign in with your own broker login to save."
+      : "We could not check whether you may save here. Reload the page to try again." });
+}
+
 // columns: { label, sort?: (row) => value, cell: (row) => Node | string }
 export function dataTable(columns, rows, label) {
   const cell = (c, row) => {

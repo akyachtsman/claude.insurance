@@ -64,7 +64,7 @@ export function secondStepCard() {
   draw();
   return el("div", { class: "twofa" }, [
     el("span", { class: "k-cic" }, [icon("lock", { size: 26 })]),
-    el("div", {}, [el("h3", { text: "Two-step sign-in" }), state]),
+    el("div", {}, [el("h2", { text: "Two-step sign-in" }), state]),
     action,
   ]);
 }
