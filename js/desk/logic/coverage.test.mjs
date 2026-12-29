@@ -90,4 +90,5 @@ test("the asset stands where its underwriters do, once one was approached", () =
   assert.equal(row([placement([])]).stage, "Nobody approached");
   assert.equal(row([placement(["issued"], { closedAt: 1 })]).stage, "");
   assert.equal(filterBoard([row([placement(["sent"])])], { filter: "working" }).length, 1);
+  assert.equal(filterBoard([row([placement(["issued"])])], { filter: "working" }).length, 0);
 });

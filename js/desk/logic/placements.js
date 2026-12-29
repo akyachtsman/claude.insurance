@@ -24,7 +24,10 @@ const PRICED = ["quoted", "offered", "bound", "issued"];
 // Sent and still waiting on somebody: what a bound line leaves behind.
 export const WAITING = ["sent", "details", "quoted", "offered"];
 export const stageOf = (key) => (Object.hasOwn(STAGES, key) ? STAGES[key] : { label: "", pill: "" });
-const isLive = (line) => !ENDED.includes(line.stage);
+export const isLive = (line) => !ENDED.includes(line.stage);
+export const isBound = (line) => ["bound", "issued"].includes(line.stage);
+// Put back to an earlier stage, a line keeps its old quote on file but has none to show.
+export const hasQuote = (line) => line.premium != null && !["ready", "sent", "details"].includes(line.stage);
 
 export function lineFrom(row) {
   return {
@@ -64,7 +67,7 @@ export function furthest(placements) {
 
 export function tally(lines) {
   const n = (test) => lines.filter(test).length;
-  return { sent: n((l) => l.sentOn), quoted: n((l) => l.premium != null), bound: n((l) => ["bound", "issued"].includes(l.stage)), declined: n((l) => l.stage === "declined") };
+  return { sent: n((l) => l.sentOn), quoted: n(hasQuote), bound: n(isBound), declined: n((l) => l.stage === "declined") };
 }
 export function tallyText(lines) {
   const t = tally(lines);
@@ -73,11 +76,13 @@ export function tallyText(lines) {
 }
 
 const yearly = (line) => (line.period === "mo" ? line.premium * 12 : line.premium);
-export const premiumText = (line) => (line.premium == null ? "" : `${dollars(line.premium)} / ${line.period}`);
-export const yearlyPremium = (line) => (line.premium == null ? null : yearly(line));
-// The lowest quote still open to the client.
-export function lowestQuote(lines) {
-  return lines.filter((l) => PRICED.includes(l.stage)).sort((a, b) => yearly(a) - yearly(b))[0] || null;
+export const premiumText = (line) => (!hasQuote(line) ? "" : `${dollars(line.premium)} / ${line.period}`);
+export const yearlyPremium = (line) => (hasQuote(line) ? yearly(line) : null);
+export const isExpired = (line, today) => ["quoted", "offered"].includes(line.stage) && Boolean(line.validUntil) && line.validUntil < today;
+// The price to show for a placement: what was bound, else the lowest quote still good.
+export function leadingQuote(lines, today) {
+  const open = lines.filter((l) => PRICED.includes(l.stage) && !isExpired(l, today)), bound = open.filter(isBound);
+  return (bound.length ? bound : open).sort((a, b) => yearly(a) - yearly(b))[0] || null;
 }
 
 export function agoText(at, now = Date.now()) {

@@ -177,6 +177,7 @@ export async function renderFinder(params, alive) {
     const results = el("div", { class: "d-results", attrs: { "aria-live": "polite" } });
     const traitBox = el("fieldset", { class: "d-traits" });
 
+    const placeAgain = (id) => { draw(); results.querySelector(`[data-place="${id}"] :is(a, button)`)?.focus(); };
     const draw = () => {
       // Without a state the list would mix those who write in different ones.
       if (!st.state) {
@@ -199,7 +200,7 @@ export async function renderFinder(params, alive) {
             ]),
             el("p", { class: "card-sub", text: `${m.company.name}.${m.underwriter.days == null ? "" : ` Usually answers in ${daysText(m.underwriter.days)}.`}` }),
             reasons([...m.goods, ...(m.company.partner ? [`Goes through ${m.company.partner}`] : [])], "is-good"),
-            canPlace ? placeButton({ asset: found.asset, underwriter: m.underwriter, placements: placed.placements, chosen: params.get("placement") }) : null,
+            canPlace ? placeButton({ asset: found.asset, underwriter: m.underwriter, placements: placed.placements, chosen: params.get("placement"), redraw: placeAgain }) : null,
           ])))
           : el("p", { text: ruledOut.length ? "Change an answer, or look at why each one is ruled out below." : "No underwriter on the list writes this kind of asset there." }),
         ruledOut.length ? el("details", { class: "d-ruled" }, [

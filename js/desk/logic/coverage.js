@@ -72,7 +72,8 @@ export function coverageBoard({ entities = [], clients = [], requests = [], plac
     || a.asset.name.localeCompare(b.asset.name));
 }
 
-const inUnderwriting = (r) => Boolean(r.work || r.placement);
+// A placement whose policy was issued is done, even before a broker closes it.
+const inUnderwriting = (r) => Boolean(r.work || (r.placement && placementStage(r.placement).key !== "issued"));
 
 // The four counts over the board, which are also its filters.
 export const BOARD_FILTERS = [

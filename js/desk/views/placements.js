@@ -13,7 +13,7 @@ import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { writingIn } from "../logic/territory.js";
 import {
-  LIMITS, STAGES, WAITING, agoText, asks, candidates, coverError, lineRow, lowestQuote, placementStage, premiumText, stageChoices, stageOf,
+  LIMITS, STAGES, WAITING, agoText, asks, candidates, coverError, hasQuote, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -44,7 +44,7 @@ function placementTable(list, names, label) {
     { label: "Cover", sort: (p) => p.cover, cell: (p) => (names ? p.cover : rowLink(hrefOf(p), p.cover)) },
     { label: "Stage", sort: (p) => Object.keys(STAGES).indexOf(placementStage(p).key), cell: stageCell },
     { label: "Underwriters", cell: (p) => tallyText(p.lines) || "None yet" },
-    { label: "Lowest quote", sort: (p) => { const q = lowestQuote(p.lines); return q && yearlyPremium(q); }, cell: (p) => { const q = lowestQuote(p.lines); return q ? el("div", {}, [el("div", { text: premiumText(q) }), sub(q.company)]) : ""; } },
+    { label: "Best price", sort: (p) => { const q = leadingQuote(p.lines, today()); return q && yearlyPremium(q); }, cell: (p) => { const q = leadingQuote(p.lines, today()); return q ? el("div", {}, [el("div", { text: premiumText(q) }), sub(q.company)]) : ""; } },
   ], list, label);
 }
 
@@ -104,25 +104,32 @@ export function assetPlacements({ asset, placements, missing, requestId }) {
 }
 
 // ── The finder's button on a match, when it was opened from an asset ─────────
-export function placeButton({ asset, underwriter, placements, chosen }) {
+// `placements` is the page's own list, kept up to date here; `redraw(id)` shows every
+// match again, since a placement started on one is where the next should go.
+export function placeButton({ asset, underwriter, placements, chosen, redraw }) {
   const open = placements.filter((p) => p.assetId === asset.id && !p.closedAt);
   const target = open.find((p) => p.id === chosen) || (open.length === 1 ? open[0] : null);
-  const host = el("div", { class: "d-req__acts" });
+  const host = el("div", { class: "d-req__acts", attrs: { "data-place": underwriter.id } });
   const placed = (p) => el("a", { class: "link-action", attrs: { href: hrefOf(p) }, text: `On the ${p.cover} placement` });
   const already = target ? target.lines.some((l) => l.underwriterId === underwriter.id) && target : open.find((p) => p.lines.some((l) => l.underwriterId === underwriter.id));
   if (already) { host.append(placed(already)); return host; }
   const btn = el("button", { class: "btn", attrs: { type: "button" }, text: target ? `Add to ${target.cover}` : "Add to a placement" });
   btn.addEventListener("click", async () => {
     window.House.message(btn, "");
-    const p = target || await choose({ asset, open, opener: btn });
+    let p = target || await choose({ asset, open, opener: btn });
     if (!p) return;
+    const started = !open.includes(p);
+    if (started) { p = { id: p.id, cover: p.cover, assetId: asset.id, closedAt: null, lines: [] }; placements.push(p); }
     const done = window.House.busy(btn, "Adding…");
     const res = await addPlacementLine(p.id, underwriter.id);
-    if (!res.ok && !res.taken) { done(); window.House.message(btn, OFFLINE, { after: host }); return; }
+    if (!res.ok && !res.taken) {
+      if (started) { redraw(underwriter.id); window.House.toast(`The ${p.cover} placement was started, but ${underwriter.name} was not added. Try again.`, { error: true }); return; }
+      done(); window.House.message(btn, OFFLINE, { after: host });
+      return;
+    }
+    p.lines.push({ underwriterId: underwriter.id });
     window.House.toast(`${underwriter.name} is on the ${p.cover} placement.`);
-    host.replaceChildren(placed(p));
-    // The next match asked for goes to the same one.
-    if (!open.some((x) => x.id === p.id)) placements.push({ ...p, assetId: asset.id, closedAt: null, lines: [] });
+    redraw(underwriter.id);
   });
   host.append(btn);
   return host;
@@ -164,7 +171,8 @@ async function updateLine({ line, placement, opener }) {
   const show = () => {
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
-    othersRow.hidden = !(waiting && ["bound", "issued"].includes(f.stage.value));
+    // Asked once, on the way in: a bound line edited later must not end what was left open.
+    othersRow.hidden = !(waiting && !isBound(line) && isBound({ stage: f.stage.value }));
   };
   f.stage.addEventListener("change", show);
   show();
@@ -205,12 +213,12 @@ function linesTable(p, redraw) {
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
     { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note)]) },
-    { label: "Stage", sort: (l) => Object.keys(STAGES).indexOf(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), sub(l.reason && !WAITING.includes(l.stage) ? l.reason : agoText(l.stageAt))]) },
+    { label: "Stage", sort: (l) => Object.keys(STAGES).indexOf(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), sub(!isLive(l) && l.reason ? l.reason : agoText(l.stageAt))]) },
     { label: "", cell: act },
-    { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `Until ${dayOf(l.validUntil)}` : "")]) },
-    { label: "Limits", cell: (l) => l.limits },
-    { label: "Deductible", cell: (l) => l.deductible },
-    { label: "Leaves out", cell: (l) => l.leavesOut },
+    { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `${isExpired(l, today()) ? "Expired" : "Until"} ${dayOf(l.validUntil)}` : "")]) },
+    { label: "Limits", cell: (l) => (hasQuote(l) ? l.limits : "") },
+    { label: "Deductible", cell: (l) => (hasQuote(l) ? l.deductible : "") },
+    { label: "Leaves out", cell: (l) => (hasQuote(l) ? l.leavesOut : "") },
     { label: "Sent", sort: (l) => l.sentOn, cell: (l) => el("span", { class: "d-nowrap", text: dayOf(l.sentOn) }) },
   ], p.lines, "Underwriters approached");
 }

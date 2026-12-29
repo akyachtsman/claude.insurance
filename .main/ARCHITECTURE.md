@@ -107,7 +107,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   brokerage's checklist of the rows clients see, a panel for each state).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `leads` (a stranger's row in the questionnaire's own words), `placements` (a line's stages,
-  what each one asks for, the furthest stage, the lowest quote), `markets` (network status, matching with reasons),
+  what each one asks for, the furthest stage, the best price), `markets` (network status, matching with reasons),
   `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
   message, lists the blanks left, and picks who a message to many goes to), `cover-entry` (the form's rows, what a typed amount becomes, what is

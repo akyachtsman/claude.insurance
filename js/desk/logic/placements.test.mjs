@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  STAGES, WAITING, agoText, asks, candidates, coverError, furthest, lineRow, lowestQuote, placementStage, placementsFrom, premiumText,
+  STAGES, WAITING, agoText, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText,
   stageChoices, stageOf, suggestCover, tally, tallyText,
 } from "./placements.js";
 
@@ -53,11 +53,21 @@ test("counts say who was approached and how they answered", () => {
   assert.equal(tallyText([]), "");
 });
 
-test("quotes compare by the year, and one that is gone is not the lowest", () => {
-  const { lines } = one(row("a", "quoted", { premium: "4200" }), row("b", "quoted", { premium: "300", premium_period: "mo" }), row("c", "declined", { premium: "10" }));
-  assert.equal(lowestQuote(lines).id, "b");
-  assert.equal(premiumText(lowestQuote(lines)), "$300 / mo");
-  assert.equal(lowestQuote(one(row("a", "sent")).lines), null);
+test("the price shown is the bound one, else the lowest still good, compared by the year", () => {
+  const { lines } = one(row("a", "quoted", { premium: "4200" }), row("b", "quoted", { premium: "300", premium_period: "mo" }), row("c", "declined", { premium: "10" }),
+    row("d", "quoted", { premium: "900", valid_until: "2026-12-28" }));
+  assert.equal(leadingQuote(lines, TODAY).id, "b");
+  assert.equal(premiumText(leadingQuote(lines, TODAY)), "$300 / mo");
+  assert.equal(leadingQuote(one(row("a", "sent")).lines, TODAY), null);
+  assert.equal(leadingQuote([...lines, line("e", "bound", { premium: 9000, valid_until: "2026-12-01" })], TODAY).id, "e", "a bound price does not lapse with its quote");
+  assert.equal(isExpired(line("a", "quoted", { premium: 1, valid_until: TODAY }), TODAY), false, "good through its last day");
+});
+
+test("a line put back to an earlier stage has no quote to show", () => {
+  const back = line("a", "sent", { premium: 900 });
+  assert.equal(tally([back]).quoted, 0);
+  assert.equal(premiumText(back), "");
+  assert.equal(tally([line("a", "declined", { premium: 900 })]).quoted, 1);
 });
 
 test("a line that was sent cannot go back, and one never sent cannot be 'not taken'", () => {

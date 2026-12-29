@@ -9228,6 +9228,18 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Bo Lark')).toContainText('Declined');
   await expect(page.locator('.d-stageline')).toContainText('Bound');
 
+  // One left open stays open when the bound line is edited later.
+  await line('Cy Marsh').getByRole('button', { name: 'Update' }).click();
+  await field('Stage').selectOption('sent');
+  await save.click();
+  await expect(line('Cy Marsh')).toContainText('Sent', { timeout: 15_000 });
+  await line('Una Reed').getByRole('button', { name: 'Update' }).click();
+  await field('Stage').selectOption('issued');
+  await expect(field(/still waiting as not taken/)).toBeHidden();
+  await save.click();
+  await expect(line('Una Reed')).toContainText('Policy issued', { timeout: 15_000 });
+  await expect(line('Cy Marsh')).toContainText('Sent');
+
   // Changed by someone else meanwhile: nothing of theirs is overwritten.
   await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
   Object.assign(tables.placement_lines.find((l) => l.underwriter_id === 'u-bo'), { reason: 'Changed elsewhere', updated_at: 'later' });
@@ -9251,7 +9263,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(page.locator('.d-addline')).toHaveCount(0);
   await page.goto('./#/desk/placements');
   await page.getByText('Closed (1)').click();
-  await expect(page.locator('.d-ruled')).toContainText('Closed, bound');
+  await expect(page.locator('.d-ruled')).toContainText('Closed, policy issued');
 
   // One with nothing sent can be removed, after a question.
   await page.goto('./#/desk/asset/boat1');
@@ -9263,7 +9275,23 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(deskH1(page)).toHaveText('Placements', { timeout: 15_000 });
   expect(tables.placements).toHaveLength(1);
 
+  // One started from the finder is where the next match goes, and both stay on it.
+  tables.placements.length = 0;
+  tables.placement_lines.length = 0;
+  await page.goto('./#/desk/finder?asset=home1');
+  const match = (name) => page.locator('.d-match', { hasText: name });
+  await match('Una Reed').getByRole('button', { name: 'Add to a placement' }).click({ timeout: 15_000 });
+  await field('Cover to place').fill('Flood');
+  await dialog.getByRole('button', { name: 'Start' }).click();
+  await expect(match('Una Reed').getByRole('link', { name: 'On the Flood placement' })).toBeVisible({ timeout: 15_000 });
+  await match('Bo Lark').getByRole('button', { name: 'Add to Flood' }).click();
+  await expect(match('Bo Lark').getByRole('link', { name: 'On the Flood placement' })).toBeFocused({ timeout: 15_000 });
+  await page.getByLabel('Near the coast').check();
+  await expect(match('Una Reed').getByRole('link', { name: 'On the Flood placement' })).toBeVisible();
+  expect(tables.placements).toHaveLength(1);
+
   // Unread is never shown as empty.
+  await page.goto('./#/desk/placements');
   await page.route(/placement_lines/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
   await page.reload();
   await expect(page.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });
