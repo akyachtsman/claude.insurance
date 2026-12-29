@@ -11448,6 +11448,15 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   await page.goto('./#/desk/placement/pl1');
   await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
   await expect(page.locator('.d-stageline')).toContainText('With client');
+  // Taking back the one they chose: the form says that nobody tells them.
+  await page.getByRole('button', { name: 'Update Bo' }).click();
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByLabel('Stage').selectOption('declined');
+  await expect(dialog.getByText('The client chose this quote')).toBeVisible();
+  await dialog.getByLabel('Stage').selectOption('bound');
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
   // Setting the stage by hand shows it too, and the form says so while the client can see it.
   await page.getByRole('button', { name: 'Update Una' }).click();
   await expect(dialog.getByText('The client sees this quote')).toBeVisible();

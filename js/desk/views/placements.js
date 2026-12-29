@@ -205,9 +205,13 @@ async function updateLine({ line, placement, opener }) {
   others.checked = !isBound(line);
   const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting.length === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting.length} still waiting as not taken` })]);
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
-  const seen = el("p", { class: "card-sub", text: "The client sees this quote in their account, as you save it." });
+  const seen = el("p", { class: "card-sub" });
+  const theirPick = line.stage === "offered" && placement.choice?.lineId === line.id;
   const show = () => {
-    seen.hidden = !(f.stage.value === "offered" && canSee(placement));
+    const stage = f.stage.value, takenBack = theirPick && stage !== "offered" && !isBound({ stage });
+    seen.hidden = !canSee(placement) || !(takenBack || stage === "offered");
+    seen.textContent = takenBack ? "The client chose this quote. Saving takes it out of their account without telling them why, so let them know."
+      : "The client sees this quote in their account, as you save it.";
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
