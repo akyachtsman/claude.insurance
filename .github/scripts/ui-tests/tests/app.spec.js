@@ -12086,6 +12086,9 @@ test('S160: a client lists what is in a home, with photos, against the contents 
   await page.route(/\/rest\/v1\/inventory_items/, async (route) => { if (route.request().method() !== 'PATCH') return route.fallback(); await stuck; return route.abort(); });
   await page.goto('./#/keep/inventory/a1');
   await page.getByRole('button', { name: 'Edit Lamp' }).click();
+  await dialog.getByRole('button', { name: 'Remove photo 1' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog, 'Esc never drops a photo taken off').toBeVisible();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await page.evaluate(() => { location.hash = '#/keep/assets'; });
   await expect(page.locator('.k-atable')).toBeVisible();
