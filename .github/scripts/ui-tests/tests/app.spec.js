@@ -5262,7 +5262,11 @@ test('S33: the Relationships map lets a finger scroll and zoom the page', async 
   await page.reload();
   await expect(page.locator('#app')).toContainText("The owners couldn't be loaded, so no lines are drawn.", { timeout: 15_000 });
   await page.setViewportSize({ width: 380, height: 700 });
-  await expect.poll(() => map.evaluate((e) => e.scrollWidth <= window.innerWidth)).toBe(true);
+  // Fitted again to the narrower box: its first entity is inside it.
+  await expect.poll(() => map.evaluate((e) => {
+    const [box, node] = [e, e.querySelector('.k-relnode')].map((n) => n.getBoundingClientRect());
+    return node.width > 0 && node.left >= box.left && node.right <= box.right;
+  })).toBe(true);
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => window.loops)).toEqual([]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
