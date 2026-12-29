@@ -37,11 +37,17 @@ export function spentSoFar() {
     .reduce((sum, line) => { try { return sum + (JSON.parse(line).usd || 0); } catch { return sum; } }, 0);
 }
 
-let spent = null;
-export function record(entry) {
-  if (spent == null) spent = spentSoFar();
-  spent += entry.usd;
+let spent = null, flying = 0;
+/** Read what is spent, and prove the ledger can be written: one that can't would hide the rest. */
+export function openLedger() {
+  if (spent != null) return spent;
   mkdirSync(dirname(LEDGER), { recursive: true });
+  appendFileSync(LEDGER, "");
+  return spent = spentSoFar();
+}
+export function record(entry) {
+  openLedger();
+  spent += entry.usd;
   appendFileSync(LEDGER, JSON.stringify(entry) + "\n");
 }
 
@@ -54,22 +60,19 @@ export function client({ tag, maxRetries = 2 } = {}) {
   const apiKey = process.env.INS_EVAL_ANTHROPIC_KEY;
   if (!apiKey) throw new Error("INS_EVAL_ANTHROPIC_KEY is not set");
   const sdk = new Anthropic({ apiKey, baseURL: "https://api.anthropic.com", maxRetries });
-  if (spent == null) {
-    // Before the first billed call: a ledger that can't be written would hide what is spent.
-    mkdirSync(dirname(LEDGER), { recursive: true });
-    appendFileSync(LEDGER, "");
-    spent = spentSoFar();
-  }
+  openLedger();
   const calls = [], self = {};
   // A call that never got its answer (no connection, a rate limit, a fault on the other side)
   // says nothing about the case, so the runner must not save it. A refused document (400) does.
   const noted = (e) => { if (![400, 413, 422].includes(e?.status)) self.failed = e; return e; };
   const billed = async (kind, fn, args) => {
     // Kept as well as thrown: a function's own handle() turns what is thrown here into "no answer".
-    if (spent >= CEILING) throw self.over = new OverBudget(spent);
+    // The calls still out are counted at fifteen cents each, more than any here has cost.
+    if (spent + flying * 0.15 >= CEILING) throw self.over = new OverBudget(spent);
+    flying++;
     const started = Date.now();
     let res;
-    try { res = await fn(); self.failed = null; } catch (e) { throw noted(e); }
+    try { res = await fn(); self.failed = null; } catch (e) { throw noted(e); } finally { flying--; }
     const usd = costOf(res.model ?? args.model, res.usage);
     const call = { at: new Date().toISOString(), tag, kind, model: res.model ?? args.model, usage: res.usage, usd, ms: Date.now() - started, stop: res.stop_reason ?? null };
     record(call);

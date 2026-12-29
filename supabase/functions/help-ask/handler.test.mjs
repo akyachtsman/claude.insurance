@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   coverWords, handle, recordedOn, separateKind, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
-  resolveSupabaseKey, DEFAULT_API_KEY_NAME, HOURLY_CAP, DAILY_TOTAL_CAP, toldApart, wordsFor,
+  resolveSupabaseKey, DEFAULT_API_KEY_NAME, HOURLY_CAP, DAILY_TOTAL_CAP, ownNames, toldApart, wordsFor,
 } from "./handler.ts";
 
 // ── A PostgREST-shaped fake. It records every query it is asked to run, so a
@@ -741,6 +741,11 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   const both = named([row("a3", "1"), row("a3", "9".repeat(60), { name: "Personal auto, later term from 2027-02-11" }), row("a1", "2")])[1];
   assert.ok(both.length <= 120 && both.endsWith(`(${"9".repeat(30)}), later term from 2027-02-11`), both);
 
+  // A name made here is never one that another record already has.
+  for (const rows of [["Home", "Home", "Home held by Blue LLC"], ["Home", "home ", "Home, 1 of 2 with this name", "Home, 1 of 2 with this name"], ["a", "b"].map((c) => `${"x".repeat(119)}${c}zz`)]) {
+    const got = ownNames(rows.map((name, i) => ({ name, by: ["Blue LLC", "Red LLC"][i] ?? "Blue LLC" })), (r, tag) => `${tag ? r.name.slice(0, 120 - tag.length) : r.name}${tag}`, [(r) => ` held by ${r.by}`]);
+    assert.equal(new Set(got.map((n) => n.slice(0, 119).trim().toLowerCase())).size, rows.length, got.join(" | "));
+  }
   const home = (asset_id, number, more = {}) => ({ line: "Homeowners", name: "Homeowners", asset_id, number, ...more });
   assert.deepEqual(toldApart([home("h1", null), home("h1", null)], names).map((p) => p.name), ["Homeowners, 1 of 2 with this name", "Homeowners, 2 of 2 with this name"]);
   // A later term whose own policy has another beside it still says which it follows.
@@ -757,7 +762,7 @@ test("two policies on the same line are told apart, so a limit belongs to one of
 
   // Through the desk: every limit line names its own car.
   let sent = "";
-  const policy = (id, asset_id, status, limit) => ({ id, asset_id, line: "Personal auto", status, coverages: [{ label: "Collision deductible", limit }, { label: "Wind", limit: "5% deductible" }, { label: "Towing", limit: "$500 ($50 deductible)" }] });
+  const policy = (id, asset_id, status, limit) => ({ id, asset_id, line: "Personal auto", status, coverages: [{ label: "Collision deductible", limit }, { label: "Wind", limit: "5% deductible ($18,000)" }, { label: "Towing", limit: "$500 ($50 deductible)" }] });
   const { d } = deps({
     tables: seed({ entities: [{ id: "e1", owner: OWNER, name: "Blue LLC", kind: "business" }],
       assets: [{ id: "a1", entity_id: "e1", name: "Tesla", type: "auto", value: 41000 }, { id: "a2", entity_id: "e1", name: "Honda", type: "auto", value: null }],
@@ -766,7 +771,7 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   });
   await ask(d);
   for (const line of ['policy "Personal auto on Tesla" "Collision deductible": "$500"', 'policy "Personal auto on Honda" "status": "cancelled"',
-    'on Tesla" "Wind": "5% deductible"', 'on Tesla" "Towing limit": "$500 ($50 deductible)"',
+    'on Tesla" "Wind": "5% deductible ($18,000)"', 'on Tesla" "Towing limit": "$500 ($50 deductible)"',
     'asset "Tesla" "held by": "Blue LLC"', 'asset "Tesla" "value on file": "$41,000"']) assert.ok(sent.includes(line), `missing: ${line}`);
 
   // Two homes with one name: the policy, the home and its holder all go by the same one.
@@ -799,6 +804,7 @@ test("a word in the question brings the app's own description of it, and nothing
   assert.deepEqual(wordsFor("what is loss of use", names, long).map((w) => w.name)[0], "Loss of use", "this question comes before the last one");
   assert.deepEqual(wordsFor("and what does that mean?", names, "what is a deductible").map((w) => w.name), ["Deductible"]);
   assert.deepEqual(wordsFor("when does my home policy renew", [{ key: "home.business", name: "Home business", pays: "x" }]), [], "one word of two is not the cover's name");
+  assert.equal(wordsFor("what is UM?", [{ key: "auto.um", name: "Uninsured drivers", labels: ["um", "uninsured motorist"], pays: "x" }]).length, 1);
   assert.deepEqual(["who was at fault?", "what is no-fault"].map((q) => wordsFor(q, [{ key: "auto.pip", name: "No fault", pays: "x" }]).length), [0, 1]);
   assert.ok(wordsFor("deductible ".repeat(5000), Array.from({ length: 40 }, (_, i) => ({ key: `k.${i}`, name: `Deductible ${i}`, pays: "x" }))).length <= 8);
 

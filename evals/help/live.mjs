@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handle, todayInUS } from "../../supabase/functions/help-ask/handler.ts";
-import { CEILING, record, spentSoFar } from "../lib/claude.mjs";
+import { CEILING, openLedger, record } from "../lib/claude.mjs";
 import { fakeDb } from "../lib/fakedb.mjs";
 import { callFunction, restDb } from "../lib/live.mjs";
 import { liveCases, MERCER_FACTS } from "./cases-live.mjs";
@@ -55,7 +55,7 @@ if (as === "user" && todo.length) {
   if (gone.length) console.log("WARNING: the demo client's records no longer hold:", gone.join(" | "));
 }
 
-let spent = spentSoFar(), saved = 0;
+let spent = openLedger(), saved = 0;
 const asked = Object.fromEntries(logins.map((l) => [l, 0])), stopped = new Set();
 for (const c of todo) {
   const login = logins.filter((l) => !stopped.has(l) && asked[l] < max).sort((a, b) => asked[a] - asked[b])[0];

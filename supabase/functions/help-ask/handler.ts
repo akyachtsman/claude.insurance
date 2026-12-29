@@ -531,17 +531,23 @@ export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "li
 // prompt's own limit cuts off. Names that come out alike get the first of `tags` that parts
 // them, or are counted.
 const NAME_MAX = FACT_LIMITS.field;
-const alike = (name: string) => name.slice(0, NAME_MAX).replace(/\s+/g, " ").trim().toLowerCase();
+// As they are sent: cut and cleaned by clipField.
+const alike = (name: string) => clipField(name).replace(/\s+/g, " ").trim().toLowerCase();
 const short = (text: string, max: number) => text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
 export function ownNames<T>(rows: T[], build: (row: T, tag: string) => string, tags: ((row: T) => string)[] = []): string[] {
-  const names = rows.map((r) => build(r, "")), groups = new Map<string, number[]>();
-  names.forEach((n, i) => groups.set(alike(n), [...(groups.get(alike(n)) ?? []), i]));
-  for (const at of groups.values()) {
-    if (at.length < 2) continue;
-    const counted = at.map((i, n) => build(rows[i], `, ${n + 1} of ${at.length} with this name`));
-    const best = tags.map((tag) => at.map((i) => build(rows[i], tag(rows[i]))))
-      .find((all) => new Set(all.map(alike)).size === at.length) ?? counted;
-    at.forEach((i, n) => { names[i] = best[n]; });
+  const names = rows.map((r) => build(r, ""));
+  // Again until none are alike: a new name can be the very one another record was given.
+  for (let turn = 1; turn < 10; turn++) {
+    const groups = new Map<string, number[]>();
+    names.forEach((n, i) => groups.set(alike(n), [...(groups.get(alike(n)) ?? []), i]));
+    const shared = [...groups.values()].filter((at) => at.length > 1);
+    if (!shared.length) break;
+    for (const at of shared) {
+      const counted = at.map((i, n) => build(rows[i], `, ${n + 1} of ${at.length} with this name${turn > 2 ? ` (${turn})` : ""}`));
+      const best = (turn > 1 ? [] : tags).map((tag) => at.map((i) => build(rows[i], tag(rows[i]))))
+        .find((all) => new Set(all.map(alike)).size === at.length) ?? counted;
+      at.forEach((i, n) => { names[i] = best[n]; });
+    }
   }
   return names;
 }
@@ -579,7 +585,7 @@ export function wordsFor(question: string, names: CoverName[], before = ""): Cov
   const named = (text: string) => {
     const asked = new Set(wordsIn(text));
     const share = (label: string) => {
-      const all = [...new Set(wordsIn(coverWords(label)))], own = all.filter((w) => w.length > 2), hits = own.filter((w) => asked.has(w)).length;
+      const all = [...new Set(wordsIn(coverWords(label)))], long = all.filter((w) => w.length > 2), own = long.length ? long : all, hits = own.filter((w) => asked.has(w)).length;
       // "no fault" is named by both its words, not by "fault".
       return hits > 1 || all.every((w) => asked.has(w)) ? hits / (own.length || Infinity) : 0;
     };
@@ -597,10 +603,14 @@ export function wordsFor(question: string, names: CoverName[], before = ""): Cov
     .map(({ n }) => ({ name: n.name, of: n.key.split(".")[0], pays: n.pays! }));
 }
 
-// "Hurricane: 5% deductible" is not a limit; "Dwelling: $500,000 ($2,500 deductible)" is.
-const saysDeductible = (label: string, limit: string) =>
-  /deductible/i.test(label) || (/deductible/i.test(limit) && (limit.match(/\d[\d,.]*/g) ?? []).length < 2);
-const dollars = (n: number) => `$${Number(n).toLocaleString("en-US")}`;
+// "Hurricane: 5% deductible ($9,000)" is not a limit; "Dwelling: $500,000 ($2,500 deductible)"
+// is: with two amounts, what is said of the first one decides.
+const saysDeductible = (label: string, limit: string) => {
+  const plain = limit.replace(/(\d),(?=\d)/g, "$1"), amounts = plain.match(/\d[\d.]*/g) ?? [];
+  return /deductible/i.test(label) || /deductible/i.test(amounts.length > 1 ? plain.split(/[(;,/+]/)[0] : plain);
+};
+const dollars = (n: number) =>
+  `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names: CoverName[]) {
   const saved = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
@@ -1188,6 +1198,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     });
   }
 
+  // One read an ask, for the records and for the words, and one line when it fails. Begun
+  // beside the guide, which comes from the same place, so that it adds no wait of its own.
+  let covers: Promise<CoverName[] | null> | null = null;
+  const coverNames = () => covers ??= (async () => {
+    const list = await loadCoverNames?.().catch(() => null) ?? null;
+    if (loadCoverNames && !list?.length) console.error(JSON.stringify({ where: "cover_names", message: "the cover names could not be read" }));
+    return list;
+  })();
+  void coverNames();
   const topics = await loadGuide();
   if (!topics?.length) { console.error(JSON.stringify({ where: "guide", message: "corpus empty or unreachable" })); return await releaseAnd("unavailable"); }
 
@@ -1195,13 +1214,6 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // they hold no policies because a SELECT failed is the invented answer FR-12
   // forbids, and the consumer has a separate notice for exactly this. ownRecords
   // throws on a query error rather than returning [] for precisely this reason.
-  // One read an ask, for the records and for the words, and one line when it fails.
-  let covers: Promise<CoverName[] | null> | null = null;
-  const coverNames = () => covers ??= (async () => {
-    const list = await loadCoverNames?.().catch(() => null) ?? null;
-    if (loadCoverNames && !list?.length) console.error(JSON.stringify({ where: "cover_names", message: "the cover names could not be read" }));
-    return list;
-  })();
   let facts: RecordFact[];
   try {
     facts = await ownRecords(caller, owner, coverNames);
