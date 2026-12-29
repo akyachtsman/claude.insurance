@@ -1033,6 +1033,9 @@ test("the facts of a term still to come can't pass for the policy's own", async 
   const running = term("a", null, "2025-07-01", "active", "2026-07-01"), declined = term("b", "a", "2026-05-01", "non-renewed", "2027-05-01");
   assert.deepEqual(names(running, declined), [["a", "Home"], ["b", "Home, later term from 2026-05-01"]]);
   for (const over of ["non-renewed", "cancelled"]) assert.deepEqual(names(running, declined, term("c", "b", "2026-05-20", over, "2027-05-20")), [["c", "Home"]]);
+  // One called off with a later start than the term filed in its place, which stands.
+  assert.deepEqual(names(term("a", null, "2024-06-10", "active", "2025-06-10"), term("b", "a", "2026-06-11", "cancelled", "2027-06-11"), term("c", "a", "2025-06-10", "active", "2026-06-10"), term("d", "c", "2026-06-10", "cancelled", "2027-06-10")),
+    [["b", "Home, later term from 2026-06-11"], ["c", "Home"], ["d", "Home, later term from 2026-06-10"]]);
   // Called off while the term before it still runs.
   assert.deepEqual(names(term("b", "a", "2026-05-01", "cancelled", "2027-05-01"), term("a", null, "2025-07-01", "active", "2026-07-01")), [["b", "Home, later term from 2026-05-01"], ["a", "Home"]]);
   assert.deepEqual(names(term("a", null, "2025-07-01"), { ...term("z", null, "2025-07-01"), line: "Auto" }), [["a", "Home"], ["z", "Auto"]]);

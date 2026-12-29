@@ -164,7 +164,7 @@ export function reviewAsset(asset, settings, around = []) {
       out.push(finding("fix", `renew-${p.id}`, `Confirm that ${p.line} renewed`,
         "It is set to renew automatically and its renewal date has passed, but the new dates are not on file.", p));
     } else if (p.renewalInDays <= s.renewalNoticeDays && !isRenewed(p) && nextTermText(p)) {
-      out.push(finding("fix", `renew-${p.id}`, `${p.line} ends before its next term starts`,
+      out.push(finding("fix", `gap-${p.next.id}`, `${p.line} ends before its next term starts`,
         `It ends in ${p.renewalInDays} day${p.renewalInDays === 1 ? "" : "s"}.${after(p)} There is no cover between the two.`, p));
     } else if (!p.autoRenew && p.renewalInDays <= s.renewalNoticeDays && !isRenewed(p)) {
       out.push(finding("fix", `renew-${p.id}`, `${p.line} ends soon`,

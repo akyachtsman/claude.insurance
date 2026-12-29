@@ -52,6 +52,17 @@ test("a cancelled renewal leaves the term before it in force; with neither in fo
   assert.equal(chain(term("a", 10, 375), term("b", 375, 740))[0].id, "a");
 });
 
+test("a renewal called off does not hide the term filed in its place, however late it was to start", () => {
+  const off = { status: "cancelled" }, tree = (...rows) => foldTerms(rows.map(([id, renews, from, to, over]) => ({ ...term(id, from, to, over), renews })));
+  // b was filed with the wrong year; c took its place, and c's own renewal d was called off.
+  const rows = [["a", null, -718, -353], ["b", "a", 13, 378, off], ["c", "a", -353, 12], ["d", "c", 12, 377, off]];
+  for (const list of [rows, [...rows].reverse()]) {
+    const [p, ...rest] = tree(...list);
+    assert.deepEqual([p.id, rest.length, ids(p.past).sort()], ["c", 0, ["a", "b", "d"]]);
+  }
+  assert.equal(tree(["a", null, -718, -353], ["b", "a", -340, 25, off], ["c", "a", -353, -3, { status: "expired" }])[0].id, "c", "one that ran its course stands above one called off");
+});
+
 test("a renewal that was not taken up leaves the term before it in force until its last day", () => {
   const off = { status: "Non-renewed" };
   const [p] = chain(term("a", -355, 10), term("b", -3, 362, off));
@@ -296,9 +307,12 @@ test("a gap between two terms is still an alarm, and says when cover starts agai
   // Before the end too, whether or not the policy renews by itself.
   for (const autoRenew of [false, true]) {
     const early = (starts) => homes(term("a", -345, 20, { autoRenew }), term("b", starts, 386));
-    const findings = (starts) => reviewEntities(early(starts)).items[0].findings.filter((f) => f.id === "renew-a").map((f) => f.why);
+    const findings = (starts) => reviewEntities(early(starts)).items[0].findings.filter((f) => /^(renew|gap)-/.test(f.id)).map((f) => f.why);
     assert.deepEqual([findings(20), findings(21)], [[], ["It ends in 20 days. Its next term starts in 21 days. There is no cover between the two."]]);
     assert.deepEqual(renewalNotices(early(21)).map((n) => n.sub), ["Home · next term starts in 21 days"]);
+    // What was decided about "ends soon", before the next term was filed, was not about this.
+    const [gap] = reviewEntities(early(21)).items[0].findings.filter((f) => /^(renew|gap)-/.test(f.id));
+    assert.deepEqual([gap.id, attentionItems(early(21)).filter((i) => i.policy).map((i) => i.kind)], ["gap-b", ["expiring"]]);
   }
 });
 

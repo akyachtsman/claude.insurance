@@ -28,12 +28,15 @@ export function foldTerms(policies) {
   return policies.filter((p) => !byId.has(p.renews)).map((first) => {
     const all = [first];
     for (const p of all) all.push(...(after.get(p.id) || []));
-    // The chain ends at the term that stands and nothing follows, or else at the newest.
-    const rank = (p) => [!statusIsEnded(p.status), started(p), !statusIsStopped(p.status)];
+    // The line of terms ends at one that stands and nothing follows. With none, it is the line
+    // with the newest term that stands, then that ran its course, and then the newest of all.
+    const lineOf = (p) => { const line = [p]; while (line[0] !== first) line.unshift(byId.get(line[0].renews)); return line; };
+    const newest = (line, is) => Math.max(-Infinity, ...line.filter(is).map(started));
+    const ranOut = (p) => statusIsEnded(p.status) && !statusIsStopped(p.status) && started(p) <= 0;
+    const rank = (p) => [!statusIsEnded(p.status), newest(lineOf(p), (t) => !statusIsEnded(t.status)), newest(lineOf(p), ranOut), started(p), !statusIsStopped(p.status), p.id];
     const above = (a, b) => { const i = a.findIndex((x, n) => x !== b[n]); return i >= 0 && a[i] > b[i]; };
     const last = all.filter((p) => !after.has(p.id)).reduce((a, b) => (above(rank(b), rank(a)) ? b : a));
-    const chain = [last];
-    while (chain[0] !== first) chain.unshift(byId.get(chain[0].renews));
+    const chain = lineOf(last);
     const current = currentOf(chain);
     for (const p of all) { p.previous = byId.get(p.renews) || null; p.current = current; }
     const ahead = chain.slice(chain.indexOf(current) + 1).filter((p) => !statusIsEnded(p.status));

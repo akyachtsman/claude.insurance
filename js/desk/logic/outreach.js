@@ -18,7 +18,7 @@ const BY_ID = {
 // These state a fact on file (a flood zone, staff), so an optional tip about the
 // same cover, raised because the fact is not on file, must not use them.
 const WHEN_MISSING = { flood: "flood", "workers-comp": "workers-comp" };
-const BY_START = [["ended-", "ended"], ["pending-", "not-started"], ["unclear-", "confirm-status"], ["renew-", "lapse"]];
+const BY_START = [["ended-", "ended"], ["pending-", "not-started"], ["unclear-", "confirm-status"], ["renew-", "lapse"], ["gap-", "lapse"]];
 const BY_GROUP = { missing: "missing-cover", fix: "low-limit", consider: "worth-adding" };
 
 export function messageIdFor(finding) {

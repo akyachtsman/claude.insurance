@@ -493,21 +493,24 @@ const STOPPED = ["cancelled", "canceled", "void", "voided", "terminated", "resci
 export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date" | "renewal_date">>(rows: T[], today: string): (T & { name: string })[] {
   const byId = new Map(rows.map((r) => [r.id, r] as const)), followed = new Set(rows.map((r) => r.renews));
   const before = (r: T) => (r.renews ? byId.get(r.renews) : undefined);
-  const firstOf = (r: T) => { let p = r; for (let b = before(p); b; b = before(p)) p = b; return p.id; };
+  const firstOf = (r: T) => lineOf(r).at(-1)!.id;
   const from = (r: T) => r.effective_date ?? "";
   const status = (r: T) => (r.status ?? "").trim().toLowerCase();
   const stopped = (r: T) => STOPPED.includes(status(r)), ended = (r: T) => stopped(r) || RAN_OUT.includes(status(r));
   const runs = (r: T) => status(r) === "active" && (r.renewal_date == null || r.renewal_date > today);
-  // The last term of each policy: one that stands, or else the newest.
-  const above = (a: T, b: T) => (ended(a) !== ended(b) ? ended(b) : from(a) !== from(b) ? from(a) > from(b) : stopped(b) && !stopped(a));
+  // The last term of each policy, picked as foldTerms in js/keep/logic/terms.js does.
+  const lineOf = (r: T) => { const line = [r]; for (let b = before(r); b; b = before(b)) line.push(b); return line; };
+  const newest = (line: T[], is: (r: T) => boolean) => line.filter(is).map(from).sort().at(-1) ?? "";
+  const ranOut = (r: T) => ended(r) && !stopped(r) && from(r) <= today;
+  const rank = (r: T) => [ended(r) ? "0" : "1", newest(lineOf(r), (t) => !ended(t)), newest(lineOf(r), ranOut), from(r), stopped(r) ? "0" : "1", r.id];
+  const above = (a: T, b: T) => { const x = rank(a), y = rank(b), i = x.findIndex((v, n) => v !== y[n]); return i >= 0 && x[i] > y[i]; };
   const last = new Map<string, T>(), own = new Map<string, T>();
   for (const r of rows.filter((r) => !followed.has(r.id))) {
     const had = last.get(firstOf(r));
     if (!had || above(r, had)) last.set(firstOf(r), r);
   }
   for (const [id, end] of last) {
-    const begun: T[] = [];
-    for (let r: T | undefined = end; r; r = before(r)) if (from(r) <= today) begun.push(r);
+    const begun = lineOf(end).filter((r) => from(r) <= today);
     // Not renewed, with nothing after it and days left on the term before: never taken up.
     const declined = (r: T, b?: T) => /^non[- ]?renewed$/.test(status(r)) && r === end && !!b?.renewal_date && runs(b);
     const standing = begun.find((r, i) => status(r) === "active" || (RAN_OUT.includes(status(r)) && !declined(r, begun[i + 1])));

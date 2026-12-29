@@ -33,7 +33,7 @@ export function attentionItems(entities, settings) {
       // Cover lost with a policy that ended is that policy's row, not a second one.
       if (policy && hasEnded(policy)) addPolicy("lapsed", policy);
       else if (f.group === "missing") gaps.push(f.title);
-      else if (policy && f.id === `renew-${policy.id}`) addPolicy(awaitingRenewal(policy) ? "confirm" : "expiring", policy);
+      else if (policy && (f.id === `renew-${policy.id}` || f.id === `gap-${policy.next?.id}`)) addPolicy(awaitingRenewal(policy) ? "confirm" : "expiring", policy);
       else out.push({ kind: "limit", asset, title: f.title });
     }
     if (gaps.length) {
