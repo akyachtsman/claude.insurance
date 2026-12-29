@@ -9945,7 +9945,7 @@ const quoteRow = (id, over) => ({ id, placement_id: 'pl1', asset_id: 'a1', asset
   limits: '', deductible: '', leaves_out: '', valid_until: dayOffset(20), seen: `seen-${id}`, chosen_at: null, chosen_changed: false, ...over });
 const clientQuotes = () => [
   quoteRow('Alder Mutual', { premium: 5400, limits: 'Dwelling: $1,850,000\nLiability: $500,000', deductible: '2% hurricane, $5,000 all other', leaves_out: 'Flood' }),
-  quoteRow('Birch Specialty', { market: 'surplus', premium: 390, premium_period: 'mo', limits: '$1,700,000 dwelling', deductible: '$10,000' }),
+  quoteRow('Birch Specialty', { market: 'surplus', premium: 390, premium_period: 'mo', limits: 'Dwelling: $1,700,000', deductible: '$10,000' }),
   quoteRow('Cedar Home', { premium: 4100, valid_until: dayOffset(-2) }),
 ];
 test('S120: a client compares the quotes shown to them and chooses one', async ({ page, renderWitness }) => {
@@ -9986,7 +9986,7 @@ test('S120: a client compares the quotes shown to them and chooses one', async (
   await expect(cells('Premium')).toHaveText([/\$390 \/ mo\s*\$4,680 for a year\s*Lowest premium/, '$5,400 / yr', '$4,100 / yr']);
   await expect(cells('Dwelling')).toHaveText(['$1,700,000', '$1,850,000', 'Not stated']);
   await expect(cells('Other limits')).toHaveText(['Nothing else listed', 'Liability: $500,000', 'Not stated']);
-  await expect(cells('Deductible')).toHaveText(['$10,000', /2% hurricane\s*\$5,000 all other/, 'Not stated']);
+  await expect(cells('Deductible')).toHaveText(['$10,000', '2% hurricane, $5,000 all other', 'Not stated']);
   await expect(cells('What it leaves out')).toHaveText(['Not stated', 'Flood', 'Not stated']);
   await expect(cells('Good until').last()).toContainText('Ended');
   await expect(choose('Cedar Home'), 'one past its date cannot be chosen').toHaveCount(0);
@@ -10170,7 +10170,7 @@ test('S121: a broker shows quotes to the client and sees which one they chose', 
   await page.goto('./#/desk/placement/pl1');
   await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
   await expect(page.locator('.d-stageline')).toContainText('With client');
-  // Setting the stage by hand shows it too, and the form says so.
+  // Setting the stage by hand shows it too, and the form says so while the client can see it.
   await page.getByRole('button', { name: 'Update Una' }).click();
   await expect(dialog.getByText('The client sees this quote')).toBeHidden();
   await dialog.getByLabel('Stage').selectOption('quoted');
@@ -10192,6 +10192,10 @@ test('S121: a broker shows quotes to the client and sees which one they chose', 
   tables.placement_lines.find((l) => l.id === 'una').stage = 'quoted';
   await page.reload();
   await expect(line('Bo')).toContainText('The terms have changed since.', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await dialog.getByLabel('Stage').selectOption('offered');
+  await expect(dialog.getByText('The client sees this quote')).toBeHidden();
+  await page.keyboard.press('Escape');
   await expect(show).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

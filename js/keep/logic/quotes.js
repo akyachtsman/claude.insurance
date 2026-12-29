@@ -42,27 +42,13 @@ export function lowestOf(quotes) {
   return b && yearly(a) < yearly(b) ? a : null;
 }
 
-// What a broker typed as limits or a deductible → [{ label, amount, text }]. A line, or part
-// after ";", holds "Dwelling: $1,850,000" or "$1,850,000 dwelling", and more of them after a
-// comma or a slash. One that does not come apart into such pairs is only its own `text`.
-const AMOUNT = "(?:\\$\\d[\\d,]*(?:\\.\\d+)?\\s?(?:[KkMm]\\b)?|\\d+(?:\\.\\d+)?%)";
-const STARTS = `(?=${AMOUNT}|[^:$%,;/]{1,60}:)`;
-const APART = [/$^/, new RegExp(`,\\s+${STARTS}`), new RegExp(`,\\s+${STARTS}|\\s+/\\s+${STARTS}`)];
-const LEADING = new RegExp(`^(${AMOUNT})\\s+(?!of\\b)([A-Za-z].*)$`);
-const TWO = new RegExp(`:|,\\s+${AMOUNT}`), MORE = new RegExp(`[:,]|${AMOUNT}`);
-function pair(text) {
-  const named = text.match(/^([^:$%]{1,60}):\s*(\S.*)$/);
-  if (named) return TWO.test(named[2]) ? null : { label: named[1].trim(), amount: named[2], text };
-  const first = text.match(LEADING);
-  return first && !MORE.test(first[2]) ? { label: first[2], amount: first[1].trim(), text } : null;
-}
+// What a broker typed as limits or a deductible → [{ label, amount, text }], one for each line
+// or part after ";". Only "Dwelling: $1,850,000" is taken apart, at its colon. Anything else is
+// its own `text`: reading names out of free wording got amounts wrong.
 export function parts(text) {
-  return text.split(/\n|;/).map((t) => t.trim()).filter(Boolean).flatMap((line) => {
-    for (const apart of APART) {
-      const pairs = line.split(apart).map((t) => pair(t.trim()));
-      if (pairs.every(Boolean)) return pairs;
-    }
-    return [{ label: "", amount: "", text: line }];
+  return text.split(/\n|;/).map((t) => t.trim()).filter(Boolean).map((line) => {
+    const [, label = "", amount = ""] = line.match(/^([^:\d$%]{1,60}):\s*([^:]+)$/) || [];
+    return { label: label.trim(), amount, text: line };
   });
 }
 

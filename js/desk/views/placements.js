@@ -161,6 +161,9 @@ async function choose({ asset, open, free, opener, missing, requestId }) {
 // ── One placement: its underwriters side by side ─────────────────────────────
 const input = (attrs, value) => { const i = el(attrs.rows ? "textarea" : "input", { attrs: { autocomplete: "off", ...attrs } }); i.value = value ?? ""; return i; };
 
+// Whether the client can still choose among its quotes.
+const canSee = (p) => Boolean(p.assetId) && !p.closedAt && !p.lines.some(isBound);
+
 // Moves a line to a stage and asks only what that stage needs.
 async function updateLine({ line, placement, opener }) {
   const login = authEpoch();
@@ -172,7 +175,7 @@ async function updateLine({ line, placement, opener }) {
     premium: input({ type: "text", inputmode: "decimal", placeholder: "4,200" }, line.premium == null ? "" : line.premium.toLocaleString("en-US")),
     period: el("select", {}, [["yr", "A year"], ["mo", "A month"]].map(([v, t]) => el("option", { attrs: { value: v }, text: t }))),
     limits: input({ rows: "2", placeholder: "Dwelling: $1,850,000\nLiability: $500,000", maxlength: String(LIMITS.limits) }, line.limits),
-    deductible: input({ type: "text", placeholder: "2% hurricane, $5,000 all other", maxlength: String(LIMITS.deductible) }, line.deductible),
+    deductible: input({ type: "text", placeholder: "Hurricane: 2%; all other: $5,000", maxlength: String(LIMITS.deductible) }, line.deductible),
     leavesOut: input({ rows: "2", maxlength: String(LIMITS.leavesOut) }, line.leavesOut),
     validUntil: input({ type: "date" }, line.validUntil),
     reason: input({ rows: "2", maxlength: String(LIMITS.reason) }, line.reason),
@@ -189,7 +192,7 @@ async function updateLine({ line, placement, opener }) {
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
   const seen = el("p", { class: "card-sub", text: "The client sees this quote in their account once you save." });
   const show = () => {
-    seen.hidden = !(f.stage.value === "offered" && line.stage !== "offered");
+    seen.hidden = !(f.stage.value === "offered" && line.stage !== "offered" && canSee(placement));
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
@@ -375,7 +378,7 @@ export async function renderPlacement(id, alive) {
     });
   }
 
-  const quoted = res.canShow && p.assetId && !p.closedAt && !p.lines.some(isBound) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
+  const quoted = res.canShow && canSee(p) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
   const showBtn = quoted.length ? el("button", { class: "btn btn-primary", attrs: { type: "button", id: "d-show" }, text: "Show quotes to client" }) : null;
   if (showBtn) showBtn.addEventListener("click", async () => { if (await showToClient({ p, quoted, opener: showBtn })) redraw("#d-show"); });
 
