@@ -188,7 +188,7 @@ test("a deductible only one term lists is a difference, and one where there was 
   assert.deepEqual(rows(of(), of(["Hurricane", "5%"])), [["changed", "Hurricane deductible", "Not listed", "5% deductible"]]);
   assert.deepEqual(rows(of(["Glass", "$100"]), of()), [["changed", "Glass deductible", "$100", "Not listed"]]);
   assert.deepEqual([rows(of(["All other perils", "$0"]), of(["All other perils", "$2,500"])), rows(of(["All other perils", "$2,500"]), of(["All other perils", "None"]))].map((r) => r[0][0]), ["less", "more"]);
-  assert.deepEqual(rows(of(["All other perils", "$0"]), of(["All other perils", "None"])), []);
+  assert.deepEqual(rows(of(["Glass", "$0"]), of(["Glass", "None"])), []);
   // A fact that states no amount, such as a named lender, is not one of these.
   const lender = home({ coverages: [cover("Mortgagee", "")] });
   assert.deepEqual(rows(lender, of()), []);
