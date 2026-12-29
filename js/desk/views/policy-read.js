@@ -28,29 +28,45 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   const result = el("div", { attrs: { role: "status" } });
 
   read.addEventListener("click", async () => {
-    pick.say("");
-    result.replaceChildren();
-    pick.hold(true);
+    pick.say(""); // what the last file left to decide stays, unanswerable, until another one is read
+    pick.hold(result.inert = true);
     const done = window.House.busy(read, "Reading… up to 2 minutes");
     const file = pick.file(), from = file.name;
     const res = await asDataUrl(file).then((url) => readPolicyPdf({ policyId: policy.id, keys, pdf: url.slice(url.indexOf(",") + 1) }), () => ({ ok: false, reason: "unreadable" }));
     if (!alive()) return;
-    pick.hold(false);
+    pick.hold(result.inert = false);
     done();
     if (!res.ok) { pick.say(refusalText(res.reason)); return; }
-    const { filled, changed } = onRead(res);
     pick.clear();
-    const to = madeOutTo(res.facts), wrong = doubts(res, policy);
-    result.replaceChildren(
-      ...(wrong.length ? [el("div", { class: "banner d-banner d-pdf__warn" }, [el("b", { text: "Check that this is the right document." }), el("ul", { class: "d-bullets" }, wrong.map((text) => el("li", { text })))])] : []),
-      el("p", { class: "banner d-banner", text: [
-        `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from ${from}${to ? `, made out to ${to}` : ""}.`,
-        changed ? `${changed} ${changed === 1 ? "differs" : "differ"} from the answer that was here.` : "",
-        "Check each one against the page: saving records them as your answer. A row the PDF says nothing about was left alone.",
-      ].filter(Boolean).join(" ") }),
-      el("p", { class: "card-sub", text: `Read by AI: Anthropic (${helpModelLabel(res.model) || res.model}). It can misread a page.` }),
-    );
+    const wrong = doubts(res, policy);
+    if (wrong.length) ask(res, from, wrong); else use(res, from);
   });
+
+  const whose = (res, from) => { const to = madeOutTo(res.facts); return `${from}${to ? `, made out to ${to}` : ""}`; };
+  const warning = (wrong) => el("div", { class: "banner d-banner d-pdf__warn" }, [el("b", { text: "Check that this is the right document." }), el("ul", { class: "d-bullets" }, wrong.map((text) => el("li", { text })))]);
+  const readBy = (res) => el("p", { class: "card-sub", text: `Read by AI: Anthropic (${helpModelLabel(res.model) || res.model}). It can misread a page.` });
+  // A file that may be the wrong one fills in nothing until the broker says to use it, so
+  // there is never another policy's answer to find and take out again.
+  function ask(res, from, wrong) {
+    const yes = el("button", { class: "btn", attrs: { type: "button" }, text: "Use its answers" });
+    const no = el("button", { class: "btn", attrs: { type: "button" }, text: "Leave it out" });
+    yes.addEventListener("click", () => { use(res, from, wrong).focus(); });
+    no.addEventListener("click", () => {
+      result.replaceChildren(el("p", { text: `${from} was left out. The form is as it was.` }));
+      pick.focus();
+    });
+    result.replaceChildren(warning(wrong), el("p", { class: "banner d-banner", text: `Nothing is filled in yet from ${whose(res, from)}.` }), readBy(res), el("div", { class: "d-formacts" }, [yes, no]));
+  }
+  function use(res, from, wrong = []) {
+    const { filled, changed } = onRead(res);
+    const said = el("p", { class: "banner d-banner", attrs: { tabindex: "-1" }, text: [
+      `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from ${whose(res, from)}.`,
+      changed ? `${changed} ${changed === 1 ? "differs" : "differ"} from the answer that was here.` : "",
+      "Check each one against the page: saving records them as your answer. A row the PDF says nothing about was left alone.",
+    ].filter(Boolean).join(" ") });
+    result.replaceChildren(...(wrong.length ? [warning(wrong)] : []), said, readBy(res));
+    return said;
+  }
 
   const node = section("Read from a PDF", [pick.node, result], {
     sub: "Claude reads the declarations page and fills in the form for you to check. The file goes to Anthropic, which deletes it within 30 days, and is not kept here. For now, use a made-up policy, not a real client's.",

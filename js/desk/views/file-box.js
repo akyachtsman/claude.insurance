@@ -3,7 +3,7 @@
 import { el } from "../../dom.js";
 
 // `check(file)` → why it can't be used, or "". `act` is a button that goes in the box.
-// → { node, file(), say(text), hold(on), clear() }
+// → { node, file(), say(text), hold(on), clear(), focus() }
 export function fileBox({ id, accept, limits, act, check, onChange }) {
   let file = null, held = false;
   const picker = el("input", { class: "visually-hidden", attrs: { type: "file", id, accept, tabindex: "-1", "aria-hidden": "true" } });
@@ -37,5 +37,5 @@ export function fileBox({ id, accept, limits, act, check, onChange }) {
   box.addEventListener("dragover", (e) => { e.preventDefault(); if (!held) box.classList.add("is-over"); });
   box.addEventListener("dragleave", (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("is-over"); });
   box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("is-over"); take(e.dataTransfer.files[0]); });
-  return { node, say, file: () => file, hold: (on) => { held = drop.disabled = on; }, clear: () => show(null) };
+  return { node, say, file: () => file, hold: (on) => { held = drop.disabled = on; }, clear: () => show(null), focus: () => (file && act ? act : choose).focus() };
 }
