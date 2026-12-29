@@ -128,13 +128,19 @@ function statePanels(build) {
   return { tabs, panels };
 }
 
-// Cancel: the desk page the person came from, whichever it was, else `href`.
-export const cancelLink = (href) => el("a", { class: "btn", attrs: { href }, text: "Cancel", on: { click: (e) => {
-  if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
+// A link's own click, unless it opens in another tab.
+const onPlainClick = (run) => ({ click: (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return;
   e.preventDefault();
+  run();
+} });
+// Cancel: the desk page the person came from, whichever it was, else `href`.
+export const cancelLink = (href) => el("a", { class: "btn", attrs: { href }, text: "Cancel", on: onPlainClick(() => {
   const prev = previousRoute();
   if (prev && prev !== location.hash && prev.split("?")[0].split("/")[1] === "desk") history.back(); else go(href);
-} } });
+}) });
+// From one form to another that takes its place: neither Back nor Cancel returns to the first.
+export const insteadLink = (href, text) => el("a", { attrs: { href }, text, on: onPlainClick(() => leaveTo(href)) });
 
 // ← back to the desk page the person came from, else to the page's own list.
 function backControl({ href, label }) {
