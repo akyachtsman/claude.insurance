@@ -182,7 +182,7 @@ async function dispatchKeep(rest, params, gen) {
   if (gen !== dispatchGen) return;
   // Staff have their own portal; nothing in the Keep is for them.
   if (isStaff()) return redirect("#/desk");
-  const instead = viewerPage(rest);
+  const instead = viewerPage(rest, params);
   if (instead) return instead();
 
   switch (sub) {
@@ -241,11 +241,11 @@ async function dispatchKeep(rest, params, gen) {
   }
 }
 
-const RECORD_PAGES = ["insurance", "summary", "what-if", "list", "grid", "entities", "entity", "assets", "asset", "policy", "request", "shop", "add-asset", "add-entity", "documents", "updates"];
+const RECORD_PAGES = ["insurance", "summary", "what-if", "list", "grid", "entities", "entity", "assets", "asset", "policy", "shop", "add-asset", "add-entity", "documents", "updates"];
 
 // What someone who only views gets in place of the page asked for, or null for the
 // page itself. It refuses routes and adds none: every route is a `case` above.
-function viewerPage([sub]) {
+function viewerPage([sub, id], params) {
   const theirs = viewing();
   if (theirs) {
     if (!viewerMayOpen(sub)) return () => redirect("#/keep");
@@ -253,7 +253,8 @@ function viewerPage([sub]) {
   }
   // A list that could not be read is not an empty one, nor is a record in it gone. The
   // other pages say so themselves.
-  if (recordsFailed() && RECORD_PAGES.includes(sub)) return renderKeepUnread;
+  const aboutOne = sub === "request" && (id || params.get("asset")); // a general request needs none
+  if (recordsFailed() && (aboutOne || RECORD_PAGES.includes(sub))) return renderKeepUnread;
   if (theirs) return null;
   // Someone who only views, once no client shares with them, or a new client whose
   // profile is not set up yet: nothing tells them apart, so the page speaks to both.

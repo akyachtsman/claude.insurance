@@ -63,7 +63,7 @@ const OFFLINE = "That wasn't saved. Check your connection and try again.";
 // Redraw the page the person is on with what is now stored, or go to `hash`, unless they
 // have left `from`, the page they saved on, by the time it is read.
 export async function refresh(hash = location.hash, from = location.hash) {
-  await rereadData();
+  if (location.hash === from) await rereadData();
   if (location.hash === from) go(hash);
 }
 

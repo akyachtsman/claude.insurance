@@ -12,7 +12,7 @@ import { askAbout, coverageDetails } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { MESSAGE_MAX, SUBJECT_MAX, validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
 import { authEpoch, documentsState, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadRequestMessages, loadRequests, notifyEnhancement, viewing } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel, tellIfLeft } from "./shell.js";
 import { loadCoverageList } from "./coverage-details.js";
 import { claimAndProofButtons, keepLive, newestOnly } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
@@ -177,12 +177,14 @@ export async function renderKeepRequest(policyId, params) {
     if (authEpoch() !== epoch) return;
     if (!res.ok) {
       error.textContent = res.error || "Could not send your request. Please try again.";
+      tellIfLeft(here, epoch, "Your request was not sent. Please try again.");
       done();
       return;
     }
     // Best-effort email to broker + client; the request is already saved.
     await notifyEnhancement(res.id, "requested");
-    if (here()) go("#/keep/requests"); // or the client has gone to another page
+    tellIfLeft(here, epoch, "Sent to your broker.");
+    if (here()) go("#/keep/requests");
   }
 
   const form = el("form", {}, [
