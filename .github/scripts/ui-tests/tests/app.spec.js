@@ -11160,6 +11160,19 @@ test('S171: a broker files the next term beside the one in force, and lists the 
   await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
   await page.getByRole('link', { name: 'Cancel' }).dblclick();
   await expect(deskH1(page), 'a second click goes no further back').toHaveText('Lake house', { timeout: 15_000 });
+  // Come back to after a reload further on, it does not know what is behind it: Cancel goes to the asset.
+  await page.goto('./#/desk/renewals');
+  await expect(deskH1(page)).toHaveText('Renewals', { timeout: 15_000 });
+  await page.goto('./#/desk/policy/p1/renew');
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.goto('./#/desk/settings');
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
+  await page.reload();
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
+  await page.goBack();
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Cancel' }).click();
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   await page.getByRole('link', { name: 'Renew Homeowners (HO-3)' }).click();
   await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
   await expect(field('Start date')).toHaveValue(end);
