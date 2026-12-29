@@ -56,7 +56,9 @@ function policyFields(v, { type, insurers, number, status }) {
     showOther();
   }
   setType(type);
-  let offered = ""; // the renewal date filled in here, which follows the start date until it is changed
+  // A new policy is offered a year, which follows the start date until the broker types
+  // another day. One on file keeps the dates it has.
+  let offered = status ? null : yearAfter(v.effective);
   f.effective.input.addEventListener("change", () => {
     if (f.renewal.input.value === offered) f.renewal.input.value = offered = yearAfter(f.effective.input.value);
   });
