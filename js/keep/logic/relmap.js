@@ -83,13 +83,8 @@ export function orchestrate(nodes, edges, bandOf, floorOf) {
   // Split long edges into unit-length segments through fresh dummy nodes.
   const dummy = {}; let dc = 0;
   const seg = []; const edgePath = {};
-  // Keyed "from>to>index", not "from>to". entity_relationships has no uniqueness
-  // constraint (only from<>to), and a dual link is realistic — 50% Member AND
-  // Manager. Two such edges each built their own dummy chain, then both wrote the
-  // same key: the second won, the first's dummies stayed in `rows` reserving a
-  // phantom column, and both relationships rendered along one indistinguishable
-  // line — the "two different owners sharing a line" case CLAUDE.md's
-  // non-overlapping-connectors rule forbids.
+  // Keyed "from>to>index": two entities can have two relationships (50% Member AND Manager),
+  // and each needs its own route.
   for (const { e, i: ei } of kept) {
     let a = e.from, b = e.to, la = layer[a], lb = layer[b];
     if (la === lb) { seg.push([a, b]); continue; }           // same layer (unusual)
@@ -178,14 +173,8 @@ export function orchestrate(nodes, edges, bandOf, floorOf) {
 
 // ── Cross-axis placement and orthogonal edge routing ────────────────────────
 //
-// Moved here from views/relmap-view.js (audit 2026-10-05). These three are
-// completely pure — plain objects and numbers in, numbers and SVG path STRINGS
-// out, no DOM — and CLAUDE.md assigns "layout math" to this module. More to the
-// point, the project's own connector standard requires that edge geometry be
-// "verif[ied] geometrically before shipping ... programmatically", and that
-// verification is a unit test over exactly these functions. While they were
-// sealed inside an 839-line DOM-bound view with no test file, the standard
-// mandated a check the file layout made impossible to write.
+// Pure, so the project's connector rule (no two owners' lines on top of each other, no line
+// behind a box) is checked by unit tests over exactly these functions.
 //
 // Node geometry travels with them, since the routing math is expressed in it.
 export const REL_NODE_W = 210, REL_NODE_H = 118, REL_HGAP = 30, REL_VGAP = 78;

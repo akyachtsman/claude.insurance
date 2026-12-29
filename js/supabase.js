@@ -5,12 +5,8 @@
 // entities, assets, policies, relationships and reminder prefs — all guarded by
 // RLS (owner = auth.uid()). The service-role key is NEVER used in the browser.
 
-// VENDORED, not fetched. This was `https://esm.sh/@supabase/supabase-js@2` — a
-// third party on the critical path of every render, at a floating major, with no
-// integrity pinning available to an ES module import. An outage there took the
-// app down; a compromised build there would have run in users' browsers holding
-// their Keep session. js/vendor/README.md carries the version, the regenerate
-// command, the sha256 and the revisit trigger a pinned copy obliges us to keep.
+// Vendored, not fetched: no third party on the path of every render. Version, regenerate
+// command, sha256 and when to revisit: js/vendor/README.md.
 import { createClient } from "./vendor/supabase-js.js";
 import { markReplaced } from "./keep/logic/analysis.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
@@ -90,29 +86,11 @@ export async function getSession() {
 }
 
 // ── Login generation ────────────────────────────────────────────────────────
-// Bumped on every signIn and signOut, and on NOTHING else. A view that caches
-// something private across navigations binds it to this, so signing out ends it.
-//
-// ⚠️ NOT FOLDED INTO `invalidate()`, which three data writes also call
-// (addEntity, addRelationship, addAsset) — the Help desk's cached answer would
-// then vanish whenever the client added an asset.
-//
-// ⚠️ AND NOT DERIVABLE FROM THE USER ID, which is the whole reason it exists.
-// The login screen prefills ONE shared demo credential, so two different people
-// signing into the SAME account on a shared machine is the ordinary case here,
-// not a contrived one — CLAUDE.md already records exactly this for
-// `help_queries`' RLS ("every visitor using that demo authenticates as the SAME
-// owner, so `using (owner = auth.uid())` is not a per-person fence there"). An
-// owner-scoped guard cannot tell A's session from B's when both are that
-// account; only a generation can. Found by Codex on PR #254, against a fix that
-// had already been through three rounds on owner-scoping alone.
-// ⚠️ The bump in `signOut` is SUBSUMED today, and is kept deliberately. No
-// scenario can distinguish it, because the Keep's route guard means nobody can
-// reach a cached-answer view while signed out, and the next `signIn` bumps the
-// epoch before they could — mutation testing confirms removing it changes
-// nothing. It stays because the CONTRACT ("bumped on every signIn and signOut")
-// is what makes this primitive safe for the next consumer: one that can render
-// while signed out would be relying on it.
+// Bumped on every change of login. A view that keeps something private across navigations
+// binds it to this, so signing out ends it. Apart from `invalidate()`, which a data write
+// also calls and which must not drop a cached answer. Not derivable from the user id: the
+// login screen prefills one shared demo account, so two people signing in to the same
+// account is the ordinary case.
 let loginEpoch = 0;
 export function authEpoch() { return loginEpoch; }
 
@@ -121,49 +99,19 @@ export function authEpoch() { return loginEpoch; }
 const authListeners = new Set();
 export function onAuthChange(fn) { authListeners.add(fn); return () => authListeners.delete(fn); }
 
-// The identity of a LOGIN, not of an account: the user plus WHEN they signed in.
-//
-// ⚠️ `SIGNED_IN` IS NOT A NEW LOGIN. The vendored client re-establishes the
-// session on tab refocus (`_onVisibilityChanged` → `_recoverAndRefresh`) and
-// emits `SIGNED_IN` for the SAME session. Bumping on every such event — which is
-// what the first version of this listener did — meant that switching tabs while
-// an ask was running failed the epoch check and DISCARDED a paid answer, and a
-// completed answer stopped restoring after navigation. Found by Codex, round 19,
-// against the round-18 fix.
-//
-// `last_sign_in_at` is what distinguishes two logins to the same account:
-// measured against the live project, two sign-ins 1.5s apart on the shared demo
-// credential returned `2026-10-09T23:04:48.840374353Z` and
-// `...:50.40940621Z`. It does not move on a refresh.
-//
-// ⚠️ THE FALLBACK IS A VALUE THAT NEVER COMPARES EQUAL, not the user id. If the
-// field is ever absent, "cannot tell these logins apart" must resolve as
-// CHANGED: the cost is a discarded answer, where the other direction is showing
-// one person's records to the next. Deliberately the conservative side.
+// The identity of a LOGIN, not of an account: the user plus when they signed in.
+// `SIGNED_IN` alone is not a new login: the client emits it for the SAME session each time
+// a tab regains focus, and reading that as a change would throw away a paid answer.
+// `last_sign_in_at` tells two logins to one account apart and does not move on a refresh.
+// Where it is missing the key never compares equal: "cannot tell" costs a discarded
+// answer, where the other direction shows one person's records to the next.
 function loginKeyOf(session) {
   const id = session?.user?.id;
   if (!id) return null;
   const at = session.user.last_sign_in_at;
-  //
-  // ⚠️ THE `last_sign_in_at` COMPONENT IS BELT TODAY — measured. Reducing the key
-  // to the bare user id passes every scenario, because a same-account re-login
-  // can only be reached through a sign-out, and the sign-out already clears
-  // everything. It is kept because the case it covers is a re-authentication with
-  // NO intervening sign-out — a **programmatic re-sign-in**, which is a fresh
-  // token grant and does move this column — where the id alone compares equal
-  // and the stale state would be retained silently. That is precisely the class
-  // of miss that got through three rounds running here — owner, then session,
-  // then session-across-tabs — so the stricter key stays even though no test can
-  // currently tell the difference.
-  //
-  // ⚠️ THIS LIST USED TO SAY "a password change, a `USER_UPDATED`" AND THOSE ARE
-  // NOT COVERED. Neither moves `last_sign_in_at` (GoTrue writes it on a sign-in;
-  // `updateUser` touches `updated_at`), so the key compares EQUAL and the
-  // subscriber below is a no-op for them. `setPassword` is the one `updateUser`
-  // call, and it changes nothing the cache holds; one that changed the email or
-  // the profile would have to call `invalidate()` itself. Found by an independent
-  // review of the round-20 commit, which also noted that the listener deleted in
-  // that commit was the only thing invalidating on `USER_UPDATED`.
+  // Neither a password change nor any other `updateUser` moves this key. `setPassword`
+  // changes nothing the cache holds; a call that changed the email or the profile would
+  // have to call `invalidate()` itself.
   return at ? `${id}:${at}` : `${id}:unknown:${Date.now()}:${Math.random()}`;
 }
 let loginKey = null;
@@ -186,48 +134,21 @@ function announceLogin(key) {
   }
 }
 
-// ⚠️ THERE IS EXACTLY ONE `onAuthStateChange` SUBSCRIBER, AND THAT IS THE POINT.
-// Round 19 added this keyed one to stop a refocus being read as a login change,
-// and LEFT THE ROUND-18 UNCONDITIONAL ONE IN PLACE below it — so every
-// `SIGNED_IN`, refocus included, still bumped `loginEpoch` and called
-// `invalidate()`, and the fix reported as made was inert. It survived this
-// session's own mutation test because the duplicate bumped the epoch WITHOUT
-// notifying `authListeners`: no `route()` re-dispatch, so no scenario saw a
-// second render, while a held Help answer was still discarded on tab refocus.
-// Found by Codex, round 20; duplicate deleted. If a second subscriber is ever
-// added here, this invariant is what breaks first.
-//
-// ⚠️ CROSS-TAB. The explicit calls in `signIn`/`signOut` only run in the tab that
-// called them; the client broadcasts auth changes to the others over a
-// BroadcastChannel. Without this, signing out and back into the shared account in
-// a second tab left the first tab holding a stale epoch AND still displaying the
-// previous person's answer. A `TOKEN_REFRESHED` for the same person is skipped;
-// for a different one it is compared like the rest, because an emailed link with
-// an aged access token signs in through a refresh. A refocus announcing the same
-// login is a no-op.
+// The ONLY `onAuthStateChange` subscriber: a second one that bumped the epoch on every
+// event would undo the comparison below. It is what carries another tab's sign-out or log
+// in to this one, since `signIn` and `signOut` run only in the tab that called them. A
+// `TOKEN_REFRESHED` for the same person is skipped; for a different one it is compared
+// like the rest, because an emailed link with an aged access token signs in through a
+// refresh.
 supabase.auth.onAuthStateChange((event, session) => {
   if (event === "TOKEN_REFRESHED" && (!loginKey || (session && loginKey.startsWith(`${session.user.id}:`)))) return;
   const next = loginKeyOf(session);
   if (next === loginKey) return;
 
-  // ⚠️ GAINING A LOGIN FROM NONE IS NOT A CHANGE TO ANNOUNCE, and the invariant
-  // is what makes that safe rather than convenient: the clear fires on LOSING or
-  // SWITCHING a login, so by the time this tab has no key, anything cached under
-  // the previous one has already been dropped. Gaining one therefore cannot
-  // expose a previous person's data — there is no previous person in this tab.
-  //
-  // It is also the only way to be correct on load. `INITIAL_SESSION` arrives with
-  // a NULL session, before the client has recovered storage — measured, after a
-  // first attempt that tried to baseline from it and did not work — and the
-  // `SIGNED_IN` that follows carries the real one. Treating that pair as a change
-  // bumped the epoch on every load and re-dispatched the route, which S18 caught
-  // as a SECOND corpus fetch on a first Help visit: the very stale-render race
-  // that scenario exists for, caused by the fix for a different one.
-  // The distinction is "has this tab EVER had a login", not "does it have one
-  // now". A first gain is the load baseline and stays silent; a gain AFTER a loss
-  // is a real switch, and announcing it lets this tab follow the new session
-  // rather than sitting on a stale card — safe, because the loss already cleared
-  // everything held under the old one.
+  // The first login this tab ever has is the baseline, not a change: on load
+  // `INITIAL_SESSION` arrives with no session and the `SIGNED_IN` after it has the real one,
+  // and announcing that would run every first route twice (S18). A login gained after a loss
+  // is announced, so the tab follows it.
   if (loginKey === null && !seenLogin) { loginKey = next; seenLogin = true; return; }
 
   announceLogin(next);
@@ -243,12 +164,8 @@ export async function signIn(email, password) {
 }
 
 export async function signOut() {
-  // scope: 'local' — sign out THIS browser only. supabase-js v2 defaults to
-  // 'global', which revokes every refresh token for the identity, so signing
-  // out on one device silently ended the session on all the others. It also
-  // made the demo account untestable: an automated sign-out would have logged
-  // out real visitors and any concurrently running test worker.
-  // A dedicated test identity is the proper end state; this removes the hazard.
+  // 'local': this browser only. The default, 'global', ends the person's session on every
+  // device, and on the shared demo account everybody else's.
   await supabase.auth.signOut({ scope: "local" });
   setupFlag.clear();
   announceLogin(null);
@@ -365,14 +282,8 @@ export function openRecords(owner) { viewChoice.set(owner); invalidate(); }
 // ── Keep data: load once, assemble the nested shape the views expect ─────────
 let cache = null;
 let cachedAt = 0;
-// Moves on EVERY invalidation, which is what the fill guard in `ensureData`
-// compares — not `loginEpoch`. It covers the login case for free, because
-// `announceLogin` invalidates; and it covers the case the login epoch alone
-// missed: a data WRITE (addEntity / addRelationship / addAsset below) that
-// invalidates while an earlier fill is still in flight, where the pre-write
-// snapshot would otherwise be cached straight over the top. One counter rather
-// than two, because two invites the "which of these is load-bearing" question
-// this PR has now answered wrongly twice.
+// Moves on every invalidation, a login change included; `ensureData` compares it so that a
+// load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
 export function invalidate() { cache = null; cacheGen += 1; }
 
@@ -413,8 +324,9 @@ export async function ensureData(user) {
 }
 
 // Load the tree again once it is older than `maxAge`: the desk watches its clients'
-// records, and a client's policies change by their broker's hand. A failed reload keeps the rows on screen and says so, and a tree that
-// failed to load is never fresh: "Try again" must read it again.
+// records, and a client's policies change by their broker's hand. A failed reload keeps
+// the rows on screen and says so, and a tree that failed to load is never fresh: "Try
+// again" must read it again.
 export async function refreshData(maxAge = 60_000) {
   if (!cache || (!cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
   const gen = cacheGen;
@@ -465,9 +377,8 @@ async function loadTree(knownUser) {
   // could-not-load page, and the next visit reads again.
   if (profileRes.error) throw new Error(`profile could not be read: ${profileRes.error.message}`);
   const profile = profileRes.data || {};
-  // Staff read their clients' policies through desk_policies, which leaves out
-  // the lender's loan number. Until the migration that creates it is applied
-  // (supabase/proposed/), it is simply not there: nothing shared, not a failure.
+  // Staff read their clients' policies through desk_policies, which leaves out the lender's
+  // loan number. On a database without that view: nothing shared, not a failure.
   if (STAFF.includes(profile.role)) {
     polRes = await allRows(() => supabase.from("desk_policies").select("*").order("renewal_date").order("id"));
     if (notShared(polRes.error)) polRes = { data: [], error: null };
@@ -544,7 +455,7 @@ async function loadTree(knownUser) {
   };
 }
 
-// ── Row adapters (DB row → the stub's nested shape) ─────────────────────────
+// ── Row adapters (DB row → the nested shape the views read) ─────────────────────────
 function adaptEntity(row, assets, viewed) {
   return {
     id: row.id,
@@ -814,39 +725,26 @@ export async function savePrefs(prefs, epoch) {
 // returns zero rows and their write matches none. The role check in the view is
 // for what to RENDER; this is where the boundary actually is.
 //
-// ⚠️ NOT PART OF `cache`. Every Keep read goes through `loadTree`, which caches
-// for the length of the login — and a tier a broker just changed must not be
-// read back from a snapshot taken before they changed it. CLAUDE.md records what
-// that class of staleness has already cost here; a settings row is read when the
-// control renders and written when it moves, and that is all.
+// Not part of `cache`, which lives as long as the login: a tier a broker just changed must
+// not be read back from an earlier snapshot.
 
 export async function getHelpModel() {
   const { data, error } = await supabase.from("help_settings").select("model").maybeSingle();
-  // ⚠️ THREE OUTCOMES, NOT TWO, and collapsing them is the defect to avoid: a
-  // broker whose read FAILED must not be shown the default as though it were
-  // the stored value — they would conclude the switch says Opus when nobody
-  // knows what it says. `ok: false` is for "could not read"; a null `model` with
-  // `ok: true` is a genuinely empty table.
+  // Three outcomes: `ok: false` could not be read, which must never be shown as the default
+  // tier; a null `model` with `ok: true` is an empty table.
   if (error) return { ok: false, error: error.message, model: null };
   return { ok: true, model: data ? data.model : null };
 }
 
 export async function setHelpModel(model) {
-  // The singleton row has no id a caller should have to know, and `authenticated`
-  // holds UPDATE on `model` ALONE — `updated_at`/`updated_by` are stamped by a
-  // trigger, and sending them here would be refused with 42501 rather than
-  // ignored. `eq("id", true)` names the one row without asserting anything the
-  // policy does not already enforce.
+  // One row. `authenticated` may update `model` alone; a trigger stamps the rest.
   const { data, error } = await supabase.from("help_settings")
     .update({ model })
     .eq("id", true)
     .select("model")
     .maybeSingle();
   if (error) return { ok: false, error: error.message };
-  // ⚠️ A ROW COUNT OF ZERO IS NOT SUCCESS. An UPDATE whose policy `using` clause
-  // matches nothing is a silent no-op in PostgREST — 204, no error — so a client
-  // who somehow reached this would be told their change saved. Measured as part
-  // of this migration's probe 8: a client UPDATE returns 0 rows, not 42501.
+  // No row back is a refusal: an UPDATE the row policy matches nothing for answers 204.
   if (!data) return { ok: false, error: "No settings row was updated." };
   return { ok: true, model: data.model };
 }
@@ -1208,10 +1106,7 @@ export async function askHelp(question, { signal, history = [] } = {}) {
     // failure to report, and not an answer either.
     if (signal?.aborted) return { answer: null, reason: "aborted" };
     if (error) {
-    // A network failure, a 5xx and a 404 are the same thing to a client: all are
-    // "not available", and the caller does not need to know which (FR-17). (This
-    // said "410 is the retired stub still being deployed" — that was about
-    // `desk-ask`, which nothing calls; this endpoint is `help-ask`.)
+    // A network failure, a 5xx and a 404 are one thing to a client: not available (FR-17).
       console.warn("askHelp failed —", error.message);
       return { answer: null, reason: "unavailable" };
     }

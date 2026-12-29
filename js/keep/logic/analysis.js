@@ -1,8 +1,7 @@
 // keep/logic/analysis.js — asset coverage analysis for the Keep.
 // Reuses the shared rules engine (computeNeeds) for the broker-configurable,
 // risk-based RECOMMENDED coverages; core "must have" coverages per asset type
-// come from the catalog below. Pure + deterministic so it's unit-testable and
-// will carry over unchanged when real assets come from Supabase.
+// come from the catalog below. Pure + deterministic, so it's unit-testable.
 
 import { computeNeeds } from "../../rules.js";
 import { policyKind, policyPresentation } from "./policies.js";

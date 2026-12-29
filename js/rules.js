@@ -15,9 +15,7 @@ const PRIORITY_ORDER = { high: 0, medium: 1 };
 
 export function computeNeeds(profile, settings) {
   if (!profile || !profile.answers) return [];
-  const s = settings || {};  // documented as pure for (profile, settings); an
-  // omitted second argument used to throw on `settings.residential` even though
-  // the sub-objects already defaulted one level down.
+  const s = settings || {};
   const covers = domainsOf(profile.domain);
   return dedupeAndSort([
     ...(covers.includes("residential") ? residentialNeeds(profile.answers, s.residential || {}) : []),
