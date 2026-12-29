@@ -35,4 +35,8 @@ export const putCards = (owner, list) => using("readwrite", async (cards, about)
   list.forEach((card) => cards.put(card));
 });
 export const dropCards = (ids) => using("readwrite", async (cards) => { ids.forEach((id) => cards.delete(id)); });
-export const clearCards = () => using("readwrite", async (cards, about) => { cards.clear(); about.clear(); });
+export async function clearCards() {
+  await using("readwrite", async (cards, about) => { cards.clear(); about.clear(); });
+  // An id-cards.html open in another tab takes them off the screen.
+  if ("BroadcastChannel" in window) { const tell = new window.BroadcastChannel("keep-cards"); tell.postMessage("cleared"); tell.close(); }
+}

@@ -9041,6 +9041,8 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   test.setTimeout(60_000);
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
+  // Firefox asks the person before it answers this, and they may never reply.
+  await page.addInitScript(() => { if (navigator.storage) navigator.storage.persist = () => new Promise(() => {}); });
   const u = await seedKeepSession(page, 'a');
   await routeTables(page, browseTables(u.uid));
   const card = (id, over) => documentRow(id, 'p1', `ID card ${id}`, { kind: 'id_cards', ...over });
@@ -9101,17 +9103,20 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   // One that can't be fetched is said, not counted as saved.
   down = true;
   await flip.click();
-  await expect(row).toContainText('2 could not be saved');
-  await flip.click();
-  await expect(flip).toHaveAttribute('aria-checked', 'false');
+  await expect(row).toContainText('None could be saved yet');
   down = false;
-  await flip.click();
-  await expect(row).toContainText('2 saved.');
+  await page.reload();
+  await expect(row).toContainText('2 saved.', { timeout: 15_000 });
 
-  // Signing out deletes them and the worker.
+  // Signing out deletes them and the worker, and takes them off a tab that has them open.
+  const other = await context.newPage();
+  await other.goto(new URL('./id-cards.html', page.url()).href);
+  await expect(other.locator('#cards li')).toHaveCount(2);
   await page.goto('./#/keep/account');
   await page.locator('#app').getByRole('button', { name: 'Sign out' }).click();
   await expect(page.locator('.k-authcard')).toBeVisible();
+  await expect(other.locator('#cards li')).toHaveCount(0);
+  await expect(other.locator('#none')).toBeVisible();
   await expect.poll(workers).toBe(0);
   await page.goto('./id-cards.html');
   await expect(page.locator('#none')).toBeVisible();

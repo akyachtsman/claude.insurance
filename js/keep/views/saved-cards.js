@@ -14,6 +14,8 @@ const supported = () => "serviceWorker" in navigator && "indexedDB" in window &&
 // One change at a time, so a check and the switch cannot interleave.
 let queue = Promise.resolve();
 const inTurn = (work) => (queue = queue.then(work, work));
+// Nothing holds the queue for ever: a download or a worker can hang on a weak connection.
+const within = (seconds, work) => Promise.race([work, new Promise((_, no) => { setTimeout(() => no(new Error("took too long")), seconds * 1000); })]);
 
 async function forget() {
   await clearCards();
@@ -23,17 +25,26 @@ async function forget() {
   await caches.delete("keep-cards");
 }
 const quietly = (work) => work().catch((e) => console.warn("saved ID cards —", e && e.message));
-onAuthChange((login) => { checkedFor = null; if (!login && supported()) inTurn(() => quietly(async () => { if ((await readCards()).owner) await forget(); })); });
+// The files go at once, ahead of the queue: the tab may be closed next. The rest takes its turn.
+onAuthChange((login) => {
+  checkedFor = null;
+  if (login || !supported()) return;
+  quietly(clearCards);
+  inTurn(() => quietly(forget));
+});
 
-// Brings the copies in line with the records on screen. Resolves to how many could not be fetched.
+const missingFrom = (cards) => cardChanges(cardsOf(getEntities()), cards).fetch.length;
+
+// Brings the copies in line with the records on screen. A card the broker took away goes even
+// when the new one can't be fetched; the row says how many are missing.
 async function bringUpToDate(owner) {
+  if (recordsFailed() || documentsState() !== "ok") return;   // an unread list is not an empty one
   const epoch = authEpoch();
   const { fetch: missing, relabel, drop } = cardChanges(cardsOf(getEntities()), (await readCards()).cards);
-  const files = await Promise.all(missing.map(async (card) => ({ ...card, data: await downloadStored(card.path, DOC_BUCKET) })));
-  if (authEpoch() !== epoch) return 0;
+  const files = await Promise.all(missing.map(async (card) => ({ ...card, data: await within(60, downloadStored(card.path, DOC_BUCKET)).catch(() => null) })));
+  if (authEpoch() !== epoch) return;
   await putCards(owner, [...relabel, ...files.filter((c) => c.data)]);
   await dropCards(drop);
-  return files.filter((c) => !c.data).length;
 }
 
 // Called by the router once the records are in. Deletes the last person's cards; for this
@@ -48,26 +59,37 @@ export function checkSavedCards() {
     const { owner } = await readCards();
     if (!owner) return;
     if (owner !== me) return forget();
-    if (getUser()?.id !== me || viewing() || recordsFailed() || documentsState() !== "ok") return;
+    if (getUser()?.id !== me || viewing()) return;
     await bringUpToDate(me);
     await startWorker();
   }));
 }
 
 async function startWorker() {
-  await navigator.serviceWorker.register("sw.js");
-  (await navigator.serviceWorker.ready).active.postMessage("refresh");
+  const reg = await navigator.serviceWorker.register("sw.js");
+  // Not `serviceWorker.ready`: that never settles when a file fails and the install is dropped.
+  const worker = reg.installing || reg.waiting || reg.active;
+  await within(30, new Promise((resolve, reject) => {
+    const look = () => {
+      if (worker.state === "activated") resolve();
+      else if (worker.state === "redundant") reg.active ? resolve() : reject(new Error("the worker did not install"));
+    };
+    worker.addEventListener("statechange", look);
+    look();
+  }));
+  reg.active?.postMessage("refresh");
 }
 
 const turnOn = () => inTurn(async () => {
   const me = getUser()?.id, epoch = authEpoch();
   try {
     await startWorker();
+    if (authEpoch() !== epoch) return { ok: false };   // signed out meanwhile: keep nothing
     await setOwner(me);
-    const failed = await bringUpToDate(me);
-    if (authEpoch() !== epoch) return { ok: false };
-    if (navigator.storage?.persist) await navigator.storage.persist();   // asks the browser not to clear them for space
-    return { ok: true, failed };
+    await bringUpToDate(me);
+    // Asks the browser not to clear them for space. Not awaited: Firefox asks the person.
+    navigator.storage?.persist?.().catch(() => {});
+    return { ok: authEpoch() === epoch };
   } catch (e) {
     console.warn("saving ID cards failed —", e && e.message);
     await quietly(forget);
@@ -84,27 +106,27 @@ export function savedCardsRow() {
   const row = el("div", { class: "k-setrow k-savedcards", attrs: { hidden: "" } }, [el("div", {}, [el("div", { class: "k-setrow__t", text: "ID cards on this device" }), says]), btn]);
   const show = async (note) => {
     const { owner, cards } = await readCards();
-    const on = owner === getUser()?.id;
+    const on = owner === getUser()?.id, missing = on ? missingFrom(cards) : 0;
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-checked", String(on));
     label.textContent = on ? "On" : "Off";
-    const text = note || (on ? `${cards.length} saved. ${cards.length === 1 ? "It opens" : "They open"} with no connection, for anyone who can unlock this device, until you sign out. `
-      : isApple() && !installed() ? "Open them with no connection. Add the Keep to your Home Screen first and turn this on there: Safari can delete saved files after a week without a visit."
-        : "Open them with no connection, at the roadside or abroad.");
+    const text = note || (on && missing && !cards.length ? "None could be saved yet. Check your connection, then reload this page. "
+      : on ? `${cards.length} saved. ${cards.length === 1 ? "It opens" : "They open"} with no connection, for anyone who can unlock this device, until you sign out. ${missing ? `${missing} more could not be saved yet: check your connection, then reload this page. ` : ""}`
+      : `Open them with no connection. Anyone who can unlock this device can too, until you sign out.${isApple() && !installed() ? " Add the Keep to your Home Screen first and turn this on there: Safari can delete saved files after a week without a visit." : ""}`);
     says.replaceChildren(document.createTextNode(text), ...(on ? [el("a", { attrs: { href: "id-cards.html" }, text: "Open them" })] : []));
     row.hidden = false;
+    return missing;
   };
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     const was = btn.getAttribute("aria-checked") === "true";
     says.textContent = was ? "Removing…" : "Saving…";
-    const { ok, failed } = was ? await inTurn(() => forget().then(() => ({ ok: true }), () => ({ ok: false }))) : await turnOn();
+    const { ok } = was ? await inTurn(() => forget().then(() => ({ ok: true }), () => ({ ok: false }))) : await turnOn();
     btn.disabled = false;
-    await show(!ok ? (was ? "They could not be removed. Please try again." : "This browser could not save them. Check your connection and try again.")
-      : failed ? `${failed} could not be saved. Turn this off and on to try again. ` : "");
+    await show(ok ? "" : was ? "They could not be removed. Please try again." : "This browser could not save them. Check your connection and try again.");
     btn.focus();
   });
   // After a check that may be running, so the count is what is really here.
-  inTurn(() => quietly(() => show()));
+  inTurn(() => quietly(async () => { if (await show()) { await bringUpToDate(getUser().id); await show(); } }));
   return row;
 }

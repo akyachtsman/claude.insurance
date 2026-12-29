@@ -12,24 +12,41 @@ const el = (tag, props = {}, ...children) => {
 // A date with no time is that day here, not midnight in London.
 const day = (iso) => new Date(`${iso}T00:00`);
 const said = (iso) => day(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-const today = new Date(new Date().toDateString());
 const ENDING = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
-function card(c) {
+let urls = [];
+function card(c, today) {
   const url = URL.createObjectURL(new Blob([c.data], { type: c.type }));
-  const over = c.ends && day(c.ends) < today;
+  urls.push(url);
+  const over = c.ends && day(c.ends) < today, early = c.starts && day(c.starts) > today;
   return el("li", {},
     el("h2", { textContent: c.asset }),
     el("p", { textContent: [c.name, c.line, c.carrier].filter(Boolean).join(" · ") }),
     c.ends ? el("p", { className: over ? "over" : "", textContent: over ? `This policy period ended ${said(c.ends)}. Ask your broker for the new card.` : `Policy period to ${said(c.ends)}` }) : "",
+    early ? el("p", { className: "over", textContent: `Cover starts ${said(c.starts)}` }) : "",
     c.type.startsWith("image/") ? el("img", { src: url, alt: `${c.name} for ${c.asset}` })
       : el("a", { className: "open", href: url, download: `${c.name.replace(/[\\/:*?"<>|]+/g, " ")}.${ENDING[c.type]}`, textContent: "Open the card" }));
 }
 
-const { cards } = await readCards().catch(() => ({ cards: [] }));
-cards.sort((a, b) => a.asset.localeCompare(b.asset) || a.name.localeCompare(b.name));
-document.getElementById("cards").append(...cards.map(card));
-document.getElementById("none").hidden = cards.length > 0;
+// Drawn again when the page is come back to, and when a sign-out in another tab empties the
+// store: a card must not stay on screen after that. The same cards are left alone.
+let drawn = null;
+async function draw() {
+  const { cards } = await readCards().catch(() => ({ cards: [] }));
+  const today = new Date(new Date().toDateString());
+  const now = JSON.stringify([today, cards.map(({ data, ...c }) => c)]);
+  if (now === drawn) return;
+  drawn = now;
+  urls.forEach((url) => URL.revokeObjectURL(url));
+  urls = [];
+  cards.sort((a, b) => a.asset.localeCompare(b.asset) || a.name.localeCompare(b.name));
+  document.getElementById("cards").replaceChildren(...cards.map((c) => card(c, today)));
+  document.getElementById("none").hidden = cards.length > 0;
+}
+draw();
+window.addEventListener("pageshow", draw);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
+if ("BroadcastChannel" in window) new window.BroadcastChannel("keep-cards").onmessage = draw;
 const offline = () => { document.getElementById("offline").hidden = navigator.onLine; };
 offline();
 window.addEventListener("online", offline);

@@ -20,6 +20,8 @@ self.addEventListener("fetch", (e) => {
   // The app asks for its own files with ?v=, so these exact addresses are the page's alone.
   if (FILES.includes(url)) e.respondWith(saved(url).then((hit) => hit || fetch(e.request)));
   else if (e.request.mode === "navigate") {
-    e.respondWith(fetch(e.request).catch(async () => (await saved(FILES[0])) || Response.error()));
+    // Past the browser's own copy of the app's page: with no connection that one opens to
+    // an error, and the cards are never offered.
+    e.respondWith(fetch(e.request, { cache: "no-cache" }).catch(async () => (await saved(FILES[0])) || Response.error()));
   }
 });

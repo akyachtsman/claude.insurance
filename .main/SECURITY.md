@@ -75,7 +75,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
   The demo broker login is published: made-up documents only.
 - **ID cards on a device** (`saved-cards.js`): off until the client turns it on; the copies then open without signing in, for
-  anyone who can unlock the device. Sign-out, or another login's records loading, deletes them; a session that only runs out does not.
+  anyone who can unlock the device. Sign-out, or another login's records loading, deletes them, and so does a session the server
+  ends while the Keep is open. One that runs out while it is closed does not. A cancelled policy's card is never kept.
 - **Leads** (`supabase/migrations/20261229015306_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
   marked `takes_leads`; a check refuses the mark on a `demo` brokerage, so the published login can never read one. It
   reads `sample` leads, which are invented (`example.com`, no phone; no visitor can make one). With no brokerage

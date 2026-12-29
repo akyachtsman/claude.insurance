@@ -5,14 +5,14 @@ import { cardsOf, cardChanges } from "./saved-cards.js";
 
 const doc = (id, kind = "id_cards") => ({ id, kind, name: `Card ${id}`, type: "image/png", path: `p/${id}.png` });
 const entities = [{ assets: [
-  { name: "Model Y", policies: [{ line: "Auto", carrier: "Acme", renewalDate: "2027-03-01", documents: [doc("a"), doc("b", "policy")] }] },
-  { name: "Boat", policies: [{ line: "Watercraft", documents: [doc("c")] }, { line: "Umbrella", documents: [] }] },
+  { name: "Model Y", policies: [{ line: "Auto", carrier: "Acme", status: "active", effectiveDate: "2026-03-01", renewalDate: "2027-03-01", documents: [doc("a"), doc("b", "policy")] }] },
+  { name: "Boat", policies: [{ line: "Watercraft", documents: [doc("c")] }, { line: "Umbrella", documents: [] }, { line: "Auto", status: "cancelled", renewalDate: "2027-03-01", documents: [doc("d")] }] },
 ] }];
 
-test("cardsOf: only ID cards, each with its policy and asset", () => {
+test("cardsOf: only ID cards of policies not ended, each with its policy and asset", () => {
   assert.deepEqual(cardsOf(entities), [
-    { id: "a", path: "p/a.png", name: "Card a", type: "image/png", line: "Auto", carrier: "Acme", asset: "Model Y", ends: "2027-03-01" },
-    { id: "c", path: "p/c.png", name: "Card c", type: "image/png", line: "Watercraft", carrier: "", asset: "Boat", ends: null },
+    { id: "a", path: "p/a.png", name: "Card a", type: "image/png", line: "Auto", carrier: "Acme", asset: "Model Y", starts: "2026-03-01", ends: "2027-03-01" },
+    { id: "c", path: "p/c.png", name: "Card c", type: "image/png", line: "Watercraft", carrier: "", asset: "Boat", starts: null, ends: null },
   ]);
 });
 
