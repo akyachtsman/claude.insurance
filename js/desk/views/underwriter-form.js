@@ -2,7 +2,7 @@
 // list, or change or remove one (#/desk/underwriter/new, /underwriter/:id/edit).
 // The company is part of the form: it holds the network status and the states,
 // and several underwriters can share it.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { go } from "../../main.js";
 import { loadDirectory, removeUnderwriter, saveCompany, saveUnderwriter } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
@@ -22,10 +22,7 @@ function textField(label, value, { rows, hint, type = "text", mode, max } = {}) 
   const attrs = { id, autocomplete: "off", ...(max ? { maxlength: String(max) } : {}), ...(mode ? { inputmode: mode } : {}), ...(hint ? { "aria-describedby": `${id}-hint` } : {}) };
   const input = rows ? el("textarea", { class: "input", attrs: { ...attrs, rows: String(rows) } }) : el("input", { class: "input", attrs: { ...attrs, type } });
   input.value = value ?? "";
-  return { input, node: el("div", { class: "field" }, [
-    el("label", { class: "label", attrs: { for: id }, text: label }), input,
-    hint ? el("p", { class: "card-sub", attrs: { id: `${id}-hint` }, text: hint }) : null,
-  ]) };
+  return { input, node: labelled(label, input, hint ? el("p", { class: "card-sub", attrs: { id: `${id}-hint` }, text: hint }) : null) };
 }
 function choiceField(label, options, value, onChange = () => {}) {
   const node = selectField(label, options, value, onChange);

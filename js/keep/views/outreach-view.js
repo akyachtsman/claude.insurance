@@ -9,6 +9,7 @@ import { authEpoch, fetchRules, getEntities, loadDecisions, loadEnhancementReque
 import { assetMeta } from "../logic/asset-meta.js";
 import { issueDate, issuesFor } from "../logic/briefings.js";
 import { decisionOn, decisionRow } from "../logic/decisions.js";
+import { longDay } from "../logic/format.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities, standardRows } from "../logic/standards.js";
 import { BROKER_NAME, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, statTile } from "./shell.js";
@@ -50,7 +51,7 @@ function findingRow(item, f, { open, decisions, decide }) {
   };
   const about = `${f.title}, ${item.asset.name}`;
   if (settled) {
-    const on = new Date(settled.at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+    const on = longDay(settled.at);
     return el("li", { class: "k-find" }, [
       el("div", { class: "k-find__main" }, [
         pill("", settled.decision === "declined" ? "Keeping as it is" : "Not needed"),

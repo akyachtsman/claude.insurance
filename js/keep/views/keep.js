@@ -11,6 +11,7 @@ import {
   documentsState, recordsFailed, viewing,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
+import { shortDay } from "../logic/format.js";
 import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
 import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
@@ -23,7 +24,7 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
-import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, dayOf, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
+import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -391,7 +392,7 @@ export async function renderKeepDocuments() {
     ENTITY_COLUMN,
     ASSET_COLUMN,
     POLICY_COLUMN,
-    { label: "Added", get: (r) => r.doc.at, cell: (r) => el("span", { text: dayOf(r.doc.at) }) },
+    { label: "Added", get: (r) => r.doc.at, cell: (r) => el("span", { text: shortDay(r.doc.at) }) },
     { label: "Download", cell: (r) => documentButton(r.doc) },
   ];
 
