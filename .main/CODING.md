@@ -9,7 +9,7 @@
   is no prior in-app page (deep link, fresh load). Never assume a fixed parent.
 - **One canonical label, one shared module.** Every label derives from one canonical record field
   through one shared module (`js/keep/logic/entity-display.js` for entities; `ASSET_META`, `money`,
-  `dateShort`, `formatPremium` for the rest; reference: `docs/data-model.md`). Never re-synthesize
+  `formatPremium` and `js/keep/logic/format.js` for the rest; reference: `docs/data-model.md`). Never re-synthesize
   a label per view.
 - **Non-overlapping connectors.** claude.directives `.main/design/LOOK_AND_COLOURS.md` is the rule, including
   edge labels on their own lane ([DESIGN.md](DESIGN.md)).
@@ -65,6 +65,8 @@ owner-scoping cannot fence them apart.
   `status`, then cover start (`effective_date`), then `renewal_date`. Kinds include `nostatus`,
   `ended` (a documented terminal list, loud), `pending`, and `unknown` (neutral, shown verbatim).
   The terminal list may only move a status from neutral to loud, never make a policy read as in force.
+- In force is `renews(policy)`: by the dates on file, a renewal still to come. `inForce` (`js/keep/logic/analysis.js`)
+  also counts an automatic renewal nobody has recorded yet, for 30 days. Don't write the kinds out again.
 - `renewalCounts` buckets: `undated` means no renewal date only; `unclear` and `pending` are their
   own. `lapsed` (passed or ended cover) overlaps `attention` and feeds the landing page's tile.
   `inForceNote()` builds the subtitle.

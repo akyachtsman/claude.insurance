@@ -1,7 +1,7 @@
 // keep/views/changed-view.js — "Something changed" (#/keep/changed, and one page for each
 // event): what happened, a few questions, and one button that updates the records and
 // sends the request. What each event asks and changes is logic/life-events.js.
-import { el, mount } from "../../dom.js";
+import { el, labelled, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, getUser, notifyEnhancement, onAuthChange, recordsFailed, saveAssetAttrs, updateAsset } from "../../supabase.js";
@@ -185,7 +185,9 @@ function renderEvent(event, params, about) {
     }
     if (q.kind === "note") {
       const input = el("textarea", { class: "input", attrs: { id: "chg-note", rows: "3", maxlength: "1500" } });
-      return { q, node: el("div", { class: "field k-chg__wide" }, [el("label", { class: "label", attrs: { for: "chg-note" }, text: q.label }), input]), input, read: () => input.value };
+      const node = labelled(q.label, input);
+      node.classList.add("k-chg__wide");
+      return { q, node, input, read: () => input.value };
     }
     const c = control(q, start(q), "chg");
     return { q, node: c.node, input: c.input, read: () => c.input.value };

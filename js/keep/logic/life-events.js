@@ -10,20 +10,20 @@
 // ctx: { entities, today: "2026-12-29", businessKinds } — the kinds of business Add asset offers.
 
 import { inForce } from "./analysis.js";
-import { homeForm, stateName } from "./coverage-details.js";
+import { homeForm } from "./coverage-details.js";
 import { ENTITY_TYPE_GROUPS } from "./entity-types.js";
+import { longDay, usd } from "./format.js";
 import { parsePct } from "./ownership.js";
 import { policyPresentation } from "./policies.js";
 import { NAME_MAX, parseMoney } from "./record-edit.js";
-import { MESSAGE_MAX, SUBJECT_MAX } from "./requests.js";
-import { fieldsFor, readField } from "./underwriting.js";
+import { CONTEXT_MAX, MESSAGE_MAX, SUBJECT_MAX } from "./requests.js";
+import { fieldsFor, readField, stateName } from "./underwriting.js";
 
 const asked = (type, key) => fieldsFor(type).find((f) => f.key === key);
-const usd = (n) => `$${Number(n).toLocaleString("en-US")}`;
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const day = (iso) => {
   const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  return longDay(new Date(y, m - 1, d));
 };
 
 const allAssets = (ctx) => ctx.entities.flatMap((entity) => (entity.assets || []).map((asset) => ({ asset, entity })));
@@ -337,7 +337,7 @@ export function planFor(event, ctx, values) {
     request: {
       subject: p.subject.slice(0, SUBJECT_MAX), message: message.slice(0, MESSAGE_MAX),
       policyId: p.policy ? p.policy.id : null, assetId: p.assetId || null, entityId: p.entityId || null,
-      context: (p.policy ? `${p.policy.line} · ${p.context}` : p.context).slice(0, 300),
+      context: (p.policy ? `${p.policy.line} · ${p.context}` : p.context).slice(0, CONTEXT_MAX),
     },
   };
 }
