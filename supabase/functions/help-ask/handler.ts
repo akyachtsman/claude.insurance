@@ -1316,7 +1316,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // and an unresolvable tag credits nothing rather than crediting record 0.
   // ⚠️ INTERSECT WITH WHAT WAS ACTUALLY SENT, exactly as usedTopics does one
   // line above. Resolving against the whole `facts` array credited records the
-  // model never received: FACT_LIMITS drops lines past 400 or past the 16k char
+  // model never received: FACT_LIMITS drops lines past 400 or past the 22k char
   // budget, so a credited `r401` — hallucinated, or induced by a client who put
   // it in a name — produced a client-visible "Based on" line for a fact that was
   // never in the prompt. FR-11's promise is that the client can CHECK what the
