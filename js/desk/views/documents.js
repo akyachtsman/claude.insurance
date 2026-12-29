@@ -1,6 +1,7 @@
 // desk/views/documents.js — the files kept under an asset's policies, on the asset's desk
 // page: add one, download it, remove it. The client sees each on their Documents page.
 import { el } from "../../dom.js";
+import { go } from "../../main.js";
 import { addDocument, authEpoch, clearRemoved, documentsState, getUser, removeDocument } from "../../supabase.js";
 import { DOC_KINDS, DOC_NAME_MAX, DOC_TYPES, documentProblem, kindLabel, typeOfFile } from "../../keep/logic/docfile.js";
 import { isDemoAddress } from "../../keep/logic/auth-link.js";
@@ -89,7 +90,9 @@ function addDialog(asset, opener, demo) {
       pick.hold(false);
       unsure ||= Boolean(res.unsure);
       // Back closes the form, but not an upload on its way: its result is still said.
-      if (!pick.node.isConnected) {
+      if (!pick.node.isConnected && authEpoch() === epoch) {
+        // The same asset open again may show the upload as unfinished.
+        if (location.hash === `#/desk/asset/${asset.id}` && !document.querySelector("dialog[open]")) go(location.hash);
         if (res.ok) window.House.toast(`${name.value.trim()} was added. The client can download it now.`);
         else window.House.notice({ title: `${name.value.trim()} was not added`, body: res.error });
       }

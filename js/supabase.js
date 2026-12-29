@@ -293,7 +293,8 @@ let cacheGen = 0;
 export function invalidate() { cache = null; cacheGen += 1; }
 // A save went without an answer, or was refused as stale: the rows stay on screen, and the
 // next page reads them again.
-function expire() { cachedAt = 0; }
+let expiries = 0;
+function expire() { cachedAt = 0; expiries += 1; }
 
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
@@ -301,26 +302,27 @@ export async function ensureData(user) {
   // Dates are kept as days from the day they were read, so a tab left open
   // overnight reads them again.
   if (cache && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
-  const gen = cacheGen;
+  const gen = cacheGen, seen = expiries;
   const tree = await loadTree(user);
   // Not cached if the login changed or something was saved while this was read: the cache
   // would hold another person's records, or old ones.
   if (cacheGen !== gen) return tree;
-  store(tree);
+  store(tree, seen);
   return cache;
 }
-// Where the documents alone could not be read, the ones already here stay, and the next
-// page asks again.
-function store(tree) {
-  const kept = tree.documents === "failed" && cache?.documents === "ok";
+// Where the documents alone could not be read, the ones already here stay, if they are known
+// for every policy, and the next page asks again. So it does when something was saved while
+// this was read (`seen`: the expiries when the reading began).
+function store(tree, seen) {
+  const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies));
+  const had = new Map(cache && !cache.failed && cache.documents === "ok" ? policies(cache).map((p) => [p.id, p.documents]) : []);
+  const kept = tree.documents === "failed" && had.size > 0 && policies(tree).every((p) => had.has(p.id));
   if (kept) {
-    const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies));
-    const had = new Map(policies(cache).map((p) => [p.id, p.documents]));
-    for (const p of policies(tree)) p.documents = had.get(p.id) || [];
+    for (const p of policies(tree)) p.documents = had.get(p.id);
     tree.documents = "ok";
   }
   cache = tree;
-  cachedAt = kept ? 0 : Date.now();
+  cachedAt = kept || seen !== expiries ? 0 : Date.now();
 }
 
 // Load the tree again once it is older than `maxAge`: the desk watches its clients'
@@ -329,11 +331,11 @@ function store(tree) {
 // again" must read it again.
 export async function refreshData(maxAge = 60_000) {
   if (!cache || (!cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
-  const gen = cacheGen;
+  const gen = cacheGen, seen = expiries;
   let tree;
   try { tree = await loadTree(); } catch { return { ok: false }; }
   if (tree.failed || cacheGen !== gen) return { ok: !tree.failed };
-  store(tree);
+  store(tree, seen);
   return { ok: true };
 }
 
@@ -1155,8 +1157,9 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
   const filed = up.error ? up : await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single();
   if (!filed.error) { expire(); return { ok: true }; }
   console.warn("addDocument upload failed —", filed.error.message);
-  if ((await takeBack(doc)).ok) return { ok: false, error: "That file could not be sent. Please try again." };
+  const back = await takeBack(doc);
   expire();
+  if (back.ok) return { ok: false, error: "That file could not be sent. Please try again." };
   return { ok: false, unsure: true, error: "The connection dropped, so this file may have been saved. Close this and check the list before you try again." };
 }
 

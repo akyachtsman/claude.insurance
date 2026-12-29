@@ -9228,8 +9228,13 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect.poll(() => Object.keys(log.at(-1))[0]).toBe('uploaded');
   await page.goto('./#/desk');
   await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await page.goto('./#/desk/asset/home1');
+  await expect(line('Sent late')).toContainText('Upload not finished');
   sent();
   await expect(page.getByText('Sent late was added.')).toBeVisible();
+  await expect(line('Sent late').getByRole('button', { name: 'Download Sent late' })).toBeVisible();
+  await page.goto('./#/desk');
   expect(await page.evaluate(async () => (await import(new URL('js/supabase.js', document.baseURI).href)).getEntities().length)).toBeGreaterThan(0);
 
   // One failed reading of the documents alone does not take the desk down, or the list away.
