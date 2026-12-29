@@ -113,6 +113,7 @@ same change that applies it.
 
 | file | why it is waiting |
 |---|---|
+| `20261229_desk_records.sql` | Lets a broker add clients, assets and policies of their own brokerage and correct a policy; the demo brokerage is refused. Waits for the owner's yes. Until then "Add a policy" and "Edit policy" open, say so, and cannot save. Checks: `tests/desk_records.sql` |
 | `20261006_profiles_no_client_insert.sql` | **Its security effect is already LIVE** — the `revoke insert` was applied 2026-10-09 as step 2 of `migrations/20261005120100_profiles_role_not_self_assignable.sql`, and verified as a client session (42501). What is left is its `drop policy` line alone: redundant (the policy is now narrower *and* dormant) and unrunnable through the Supabase MCP, which hangs on any DROP. A one-statement tidy-up for the Dashboard SQL editor, not a gate. |
 
 ## ~~20261005_enhancement_request_stage_guard.sql~~ — APPLIED 2026-10-09

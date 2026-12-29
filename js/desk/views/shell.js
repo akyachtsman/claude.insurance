@@ -27,7 +27,7 @@ export const DESK_NAV = [
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", client: "clients", request: "pipeline", "client-list": "settings" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", policy: "", client: "clients", request: "pipeline", "client-list": "settings" };
 // Detail pages that fewer people may open than the menu entry above them.
 const DETAIL_ROLES = { "client-list": BROKER };
 
@@ -199,6 +199,21 @@ export function selectField(label, options, value, onChange) {
   sel.value = value;
   sel.addEventListener("change", () => onChange(sel.value));
   return el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: id }, text: label }), sel]);
+}
+
+export function choiceField(label, options, value, onChange = () => {}) {
+  const node = selectField(label, options, value, onChange);
+  return { node, input: node.querySelector("select") };
+}
+export function textField(label, value, { rows, hint, type = "text", mode, max } = {}) {
+  const id = `d-e${++fieldSeq}`;
+  const attrs = { id, autocomplete: "off", ...(max ? { maxlength: String(max) } : {}), ...(mode ? { inputmode: mode } : {}), ...(hint ? { "aria-describedby": `${id}-hint` } : {}) };
+  const input = rows ? el("textarea", { class: "input", attrs: { ...attrs, rows: String(rows) } }) : el("input", { class: "input", attrs: { ...attrs, type } });
+  input.value = value ?? "";
+  return { input, node: el("div", { class: "field" }, [
+    el("label", { class: "label", attrs: { for: id }, text: label }), input,
+    hint ? el("p", { class: "card-sub", attrs: { id: `${id}-hint` }, text: hint }) : null,
+  ]) };
 }
 
 // columns: { label, sort?: (row) => value, cell: (row) => Node | string }

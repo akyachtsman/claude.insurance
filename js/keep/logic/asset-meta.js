@@ -17,7 +17,7 @@ export const ASSET_META = {
   "commercial-auto": { cic: "auto", icon: "commercial-auto", label: "Commercial auto" },
   business: { cic: "cp", icon: "briefcase", label: "Business" },
   // "other" covers land/vacant lots and any miscellaneous asset (see ASSET_GROUPS
-  // in keep.js). Kept in sync so these render an icon/colour instead of crashing.
+  // in asset-kinds.js). Kept in sync so these render an icon/colour instead of crashing.
   other: { cic: "home", icon: "shield", label: "Other" },
 };
 

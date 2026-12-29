@@ -705,6 +705,32 @@ export async function loadChecklists() {
   return { ok: !error || notShared(error), of: (state) => rows.get(state) || { choices: {}, seen: null } };
 }
 
+// ── Adding clients' records (js/desk/views/policy-form.js) ──
+// → { ok, may, ready }: `ready` is false until the database change is in, and `may` is
+// false for the demo broker, whose sign-in is public.
+export async function mayAddClients() {
+  const { data, error } = await supabase.rpc("may_add_clients");
+  if (error && error.code === "PGRST202") return { ok: true, ready: false, may: false };
+  if (error) console.warn("mayAddClients failed —", error.message);
+  return { ok: !error, ready: true, may: data === true };
+}
+// An asset, a policy or both, in one step. `id` is the new record's own, so sending the
+// same form twice adds it once. → { ok, asset, policy } | { ok: true, again } | { ok: false, refused }
+export async function addClientRecord({ id, clientId, entity = null, asset, policy = null }) {
+  const { data, error } = await supabase.rpc("add_client_record", { p_client: clientId, p_id: id, p_entity: entity, p_asset: asset, p_policy: policy });
+  if (error && error.code !== "23505") { console.warn("addClientRecord failed —", error.message); return { ok: false, refused: error.code === "42501" }; }
+  invalidate();
+  return error ? { ok: true, again: true } : { ok: true, ...data };
+}
+// `changes`: { column: { was, now } }. `stale`: one of them has changed since.
+export async function changePolicy(id, changes) {
+  const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
+  if (error) { console.warn("changePolicy failed —", error.message); return { ok: false, refused: error.code === "42501" }; }
+  if (!data) return { ok: false, stale: true };
+  invalidate();
+  return { ok: true };
+}
+
 // Take an underwriter off the list, and their company with the last of its people.
 export async function removeUnderwriter({ underwriter, company, last }) {
   const { data, error } = await supabase.from("desk_underwriters").delete().eq("id", underwriter.id).select("id");

@@ -119,11 +119,15 @@ body.in-desk .site-footer { display: none; }
 .d-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
 .d-editform { display: flex; flex-direction: column; gap: var(--space-4); max-width: 800px; }
 .d-formgrid { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.d-formgrid--tight { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.d-formgrid__after { margin-top: var(--space-3); }
 .d-checks { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: var(--space-2); }
 .d-formacts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .d-formacts .btn-danger { margin-left: auto; }
 @media (max-width: 620px) {
   .d-formgrid, .d-checks { grid-template-columns: minmax(0, 1fr); }
+  .d-formgrid--tight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .d-formgrid--tight > :not(.d-half) { grid-column: 1 / -1; }
   .d-formacts .btn { flex: 1 1 100%; margin-left: 0; }
 }
 .d-matches { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-3); }

@@ -41,7 +41,7 @@ export function readRow(row, now, def) {
 // ── Dates and premium ───────────────────────────────────────────────────────
 export const PERIODS = { yr: "a year", mo: "a month" };
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+export const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 function months(from, to) {
   if (!isDay(from) || !isDay(to)) return 0;
   const [y1, m1, d1] = from.split("-").map(Number), [y2, m2, d2] = to.split("-").map(Number);

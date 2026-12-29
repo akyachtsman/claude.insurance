@@ -10,27 +10,11 @@ import { TRAIT_ASKS } from "../../keep/logic/underwriting.js";
 import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES } from "../logic/markets.js";
 import { approvalScopes, companyFrom, companyRow, sameCompany, scoped, traitChoices, traitsForTypes, underwriterRow } from "../logic/directory.js";
 import { TERRITORY, approvalIn, panelName } from "../logic/territory.js";
-import { deskPage, emptyState, finishAt, loadFailed, section, selectField } from "./shell.js";
+import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, selectField, textField } from "./shell.js";
 
 const LIST = "#/desk/underwriters";
 const labels = (map) => Object.entries(map).map(([k, v]) => [k, v.label || v]);
 const thousands = (n) => (n == null ? "" : Number(n).toLocaleString("en-US"));
-
-let seq = 0;
-function textField(label, value, { rows, hint, type = "text", mode, max } = {}) {
-  const id = `d-e${++seq}`;
-  const attrs = { id, autocomplete: "off", ...(max ? { maxlength: String(max) } : {}), ...(mode ? { inputmode: mode } : {}), ...(hint ? { "aria-describedby": `${id}-hint` } : {}) };
-  const input = rows ? el("textarea", { class: "input", attrs: { ...attrs, rows: String(rows) } }) : el("input", { class: "input", attrs: { ...attrs, type } });
-  input.value = value ?? "";
-  return { input, node: el("div", { class: "field" }, [
-    el("label", { class: "label", attrs: { for: id }, text: label }), input,
-    hint ? el("p", { class: "card-sub", attrs: { id: `${id}-hint` }, text: hint }) : null,
-  ]) };
-}
-function choiceField(label, options, value, onChange = () => {}) {
-  const node = selectField(label, options, value, onChange);
-  return { node, input: node.querySelector("select") };
-}
 
 export async function renderUnderwriterForm(id, alive) {
   const saved = await loadDirectory();
