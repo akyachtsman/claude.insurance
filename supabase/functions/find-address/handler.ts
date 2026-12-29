@@ -34,7 +34,9 @@ const log = (where: string, e: any) => console.error(JSON.stringify({ where, sta
 
 // "1700 CONVENTION CENTER DR, MIAMI BEACH, FL, 33139" → "1700 Convention Center Dr, Miami Beach, FL 33139"
 const COMPASS = /^(N|S|E|W|NE|NW|SE|SW)$/;
-const word = (w: string) => (COMPASS.test(w) ? w : w.toLowerCase().replace(/(^|[-'])([a-z])/g, (_, a, b) => a + b.toUpperCase()));
+const ROAD = /^(SR|CR|US|FM|[A-Z]+\d[A-Z\d]*)$/; // state and county roads, "A1A"
+const word = (w: string) => (COMPASS.test(w) || ROAD.test(w) ? w
+  : w.toLowerCase().replace(/(^|[-'])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/'S$/, "'s"));
 export function tidy(matched: string): string {
   const parts = matched.split(",").map((p) => p.trim()).filter(Boolean);
   const zip = /^\d{5}$/.test(parts[parts.length - 1] || "") ? parts.pop() : "";

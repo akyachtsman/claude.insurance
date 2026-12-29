@@ -92,7 +92,9 @@ export function stepsFor(kinds) {
 
 // ── What it would cost ──────────────────────────────────────────────────────
 const usd = (n) => `$${n.toLocaleString("en-US")}`;
-const deductibleText = (d) => (/\$/.test(d.text) || d.amount == null ? d.text : d.amount === 0 ? "None" : `${usd(d.amount)} (${d.text})`);
+const deductibleText = (d) => (/\$/.test(d.text) || !d.amount ? d.text : `${usd(d.amount)} (${d.text})`);
+// "Excluded" or "N/A" is not an amount, and may mean more than "nothing to pay".
+const unread = (d) => d.amount === 0 && !/\d/.test(d.text);
 const NO_FLOOD = "No flood policy on file. Home policies don't pay for flooding, and a new federal flood policy usually takes 30 days to start.";
 const line = (label, text, ok = true) => ({ label, text, ok });
 // A policy past its date that renews by itself counts as cover, and says it is not confirmed.
@@ -108,7 +110,7 @@ function notCovered(label, { ended, refused }, what, none) {
 
 function hurricaneLine(asset, entity) {
   const { policy, name, deductible, ...other } = stormDeductible(asset, entity);
-  if (policy) return line(`${name} deductible`, (deductible ? deductibleText(deductible) : "Not on file") + unconfirmed(policy), Boolean(deductible));
+  if (policy) return line(`${name} deductible`, (!deductible ? "Not on file" : unread(deductible) ? `Listed as "${deductible.text}"` : deductibleText(deductible)) + unconfirmed(policy), Boolean(deductible) && !unread(deductible));
   return notCovered("Wind cover", other, "wind", "No policy on file covers wind.");
 }
 
@@ -117,7 +119,7 @@ function coverLine(id, label, what, asset, entity, none) {
   // No loss yet, so a deductible that is a share of the loss keeps its own words.
   const { policy, limitText, deductible, ...other } = whatIf({ asset, entity, event, loss: null });
   if (!policy) return notCovered(label, other, what, none);
-  const d = deductible ? `, ${deductibleText(deductible)} deductible` : "";
+  const d = !deductible ? "" : unread(deductible) ? `, deductible listed as "${deductible.text}"` : `, ${deductibleText(deductible)} deductible`;
   return line(label, `${limitText || "Amount not on file"}${d}${unconfirmed(policy)}`);
 }
 

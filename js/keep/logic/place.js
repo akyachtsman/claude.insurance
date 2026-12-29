@@ -13,7 +13,7 @@ export const takesAddress = (asset) => PLACE_TYPES.includes(asset.type);
 
 const ZONE = /^(forecast|county|fire)\/[A-Z]{2}[CZ]\d{3}$/;
 // One state the Weather Service does not know fails the question for every client in it.
-const STATES = new Set([...US_STATES.map(([code]) => code), "PR", "VI", "GU", "AS", "MP"]);
+const LISTED = US_STATES.map(([code]) => code), STATES = new Set([...LISTED, "PR", "VI", "GU", "AS", "MP"]);
 const RISKS = ["high", "near", "moderate", "low", "unknown", "unmapped"];
 
 // The asset's place, or null for none or one that does not read as one.
@@ -73,8 +73,11 @@ export function withPlace(attrs, place) {
   const next = { ...(attrs || {}) }, uw = { ...(next.uw || {}) };
   next.uw = uw;
   const old = uw.place, before = floodAnswer(old && old.flood);
-  if (place) Object.assign(uw, { place, ...(place.state ? { state: place.state } : {}) });
+  if (place) uw.place = place;
   else delete uw.place;
+  // The other forms list the states only, so a territory is no answer to theirs.
+  if (place && LISTED.includes(place.state)) uw.state = place.state;
+  else if (place && place.state) delete uw.state;
   const now = floodAnswer(place && place.flood);
   // The map says what it said before, so an answer the client has changed since stands.
   if (place && old && old.address === place.address && now === before) return next;

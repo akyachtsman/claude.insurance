@@ -9269,6 +9269,12 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
   await expect(page.locator('.d-pick__row')).toHaveText(['Avery Harlow']);
   await expect(page.locator('.d-msg__body')).toContainText('- Lake house');
   await expect(page.locator('.d-blanks')).toBeHidden();
+  // Left open, it is not sent on an old reading of the warnings.
+  await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 31 * 60000; window.realNow = real; });
+  await page.getByRole('button', { name: 'Send to 1 client' }).click();
+  await expect(page.locator('.d-sendlog')).toContainText('may be over');
+  expect(sent).toHaveLength(0);
+  await page.evaluate(() => { Date.now = window.realNow; });
   await page.getByRole('button', { name: 'Send to 1 client' }).click();
   await page.getByRole('dialog').or(page.getByRole('alertdialog')).getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.d-sendlog')).toContainText('Sent to 1 of 1 client.');

@@ -13,6 +13,11 @@ import { dataTable, deskPage, emptyState, loadFailed, rowLink, section, viewStat
 const people = (n) => `${n} client${n === 1 ? "" : "s"}`;
 const clientsIn = (rows) => [...new Set(rows.map((r) => r.client.id))];
 
+// A message must not go out about a warning that has since ended, so warnings read this
+// long ago are read again first.
+const OLD = 30 * 60000;
+export const isOld = (letter) => Date.now() - letter.at > OLD || letter.rows.some((r) => r.hit.ends && Date.parse(r.hit.ends) <= Date.now());
+
 export async function renderStorms(alive) {
   const [{ ok, clients }, tree] = await Promise.all([loadClients(), refreshData()]);
   if (!alive()) return;
@@ -24,14 +29,14 @@ export async function renderStorms(alive) {
   const rows = getEntities().filter((e) => byId.has(e.owner))
     .flatMap((entity) => entity.assets.filter(takesAddress).map((asset) => ({ asset, entity, client: byId.get(entity.owner), place: placeOf(asset) })));
   const placed = rows.filter((r) => r.place), without = rows.filter((r) => !r.place);
-  const watch = await stormWatch(placed.map((r) => r.asset));
+  const at = Date.now(), watch = await stormWatch(placed.map((r) => r.asset));
   if (!alive()) return;
 
   const parts = [];
   if (!watch.ok) parts.push(emptyState({ title: "The National Weather Service could not be reached.", text: "This does not mean there are no warnings.", action: { label: "Try again", onClick: retry } }));
   else {
     const groups = byEvent(placed, watch.hits);
-    parts.push(...groups.map(eventSection));
+    parts.push(...groups.map((g) => eventSection({ ...g, at }, retry)));
     if (watch.unchecked) parts.push(el("p", { class: "banner d-banner", text: `${watch.unchecked} propert${watch.unchecked === 1 ? "y" : "ies"} could not be fully checked. Open this page again in a few minutes.` }));
     else if (!groups.length && placed.length) parts.push(emptyState({ title: "No warnings over any client property.", text: `${placed.length} propert${placed.length === 1 ? "y" : "ies"} checked just now.` }));
   }
@@ -46,13 +51,14 @@ export async function renderStorms(alive) {
   deskPage(page, parts);
 }
 
-function eventSection(group) {
+function eventSection(group, retry) {
   const count = clientsIn(group.rows).length;
   const write = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: `Write to ${people(count)}` });
   write.addEventListener("click", () => {
+    if (isOld(group)) { retry(); return; }
     const only = new Map();
     for (const r of group.rows) only.set(r.client.id, [...(only.get(r.client.id) || []), r.asset.name]);
-    viewState("storm-letter", {}).letter = { ...stormMessage(group), event: group.event, only, at: Date.now() };
+    viewState("storm-letter", {}).letter = { ...stormMessage(group), event: group.event, only, at: group.at, rows: group.rows };
     go("#/desk/outreach/write?storm=1");
   });
   const box = section(group.event, [

@@ -8,13 +8,14 @@ import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
 import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, sharedBlanks } from "../logic/messages.js";
 import { dateOf, deskPage, emptyState, loadFailed, section, selectField, viewState } from "./shell.js";
+import { isOld } from "./storms.js";
 
 // `?storm=1` is a message about one weather warning, handed over by Storm watch
 // (storms.js): only the clients inside it are listed, and {items} is what each has there.
 export async function renderWrite(params, alive) {
   const storm = params.get("storm") ? viewState("storm-letter", {}).letter : null;
-  // Reloaded, or left for half an hour: the warning may be over, so ask again who is inside.
-  if (params.get("storm") && !(storm && Date.now() - storm.at < 30 * 60000)) { location.replace("#/desk/storms"); return; }
+  // Reloaded, or read a while ago: ask again who is inside.
+  if (params.get("storm") && (!storm || isOld(storm))) { location.replace("#/desk/storms"); return; }
   const [library, briefings, { ok: clientsOk, clients }, sent, tree] = await Promise.all([
     getOutreachMessages().catch(() => null), getBriefings().catch(() => null), loadClients(), loadMessages(), refreshData(),
   ]);
@@ -99,6 +100,10 @@ export async function renderWrite(params, alive) {
     const say = (text) => status.replaceChildren(el("p", { text }));
     if (sharedBlanks(`${subject.value}\n${body.value}`).length) { say("Fill in the blanks first."); return; }
     if (!subject.value.trim() || !body.value.trim()) { say("Write a subject and a message first."); return; }
+    if (storm && isOld(storm)) {
+      status.replaceChildren(el("p", {}, [el("span", { text: "The warning was read a while ago and may be over. " }), el("a", { attrs: { href: "#/desk/storms" }, text: "Check who is inside it now" })]));
+      return;
+    }
     const count = `${chosen.length} client${chosen.length === 1 ? "" : "s"}`;
     if (!(await window.House.confirm({
       title: `Send this to ${count}?`, body: "Each will see it the next time they sign in. It cannot be taken back.", confirm: "Send", kind: "primary", opener: send,

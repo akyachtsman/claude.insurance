@@ -70,6 +70,9 @@ test("a home in a hurricane warning sees its deductible, and what is missing", (
   const rows = (...deductibles) => { const l = lines({ policies: [{ ...asset.policies[0], endorsements: [], deductibles }] })[0]; return `${l.label}: ${l.text}`; };
   assert.equal(rows(["Wind/hail", "$2,500"], ["Hurricane", "5%"]), "Hurricane deductible: $46,000 (5%)");
   assert.equal(rows(["Wind/hail", "$2,500"], ["Named storm", "$9,000"]), "Named storm deductible: $9,000");
+  assert.equal(rows(["Hurricane", "Excluded"]), 'Hurricane deductible: Listed as "Excluded"');
+  assert.equal(lines({ policies: [{ ...asset.policies[0], endorsements: [], deductibles: [["Hurricane", "N/A"]] }] })[0].ok, false);
+  assert.equal(rows(["Hurricane", "$0"]), "Hurricane deductible: $0");
   assert.equal(rows(["All-peril", "$5,000"], ["Wind/hail", "$2,500"]), "Wind deductible: $2,500");
   // Not in force is not always ended.
   assert.equal(lines({ policies: set("flood-marina", { effectiveInDays: 10 }) })[1].text, "The Flood (NFIP) policy has not started yet.");

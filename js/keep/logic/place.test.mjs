@@ -50,6 +50,7 @@ test("saving a place keeps the other answers and answers the state and flood que
   assert.equal("floodZone" in withPlace(next, { ...PLACE, flood: null }), false);
   assert.equal("floodZone" in withPlace(next, null), false);
   assert.equal("place" in withPlace(next, null).uw, false);
+  assert.deepEqual(withPlace(next, { ...PLACE, state: "PR" }).uw.state, undefined, "a territory is not on the forms' list of states");
   // The client's own answer stays where the map has none.
   assert.equal(withPlace({ floodZone: true }, { ...PLACE, flood: null }).floodZone, true);
   assert.deepEqual(withPlace(undefined, null), { uw: {} });

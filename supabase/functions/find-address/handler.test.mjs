@@ -35,6 +35,7 @@ test("a typed address comes back tidy, with its state and point", async () => {
 
 test("names keep their compass points and hyphens", () => {
   assert.equal(tidy("20 NW 1ST ST, WINSTON-SALEM, NC, 27101"), "20 NW 1st St, Winston-Salem, NC 27101");
+  assert.equal(tidy("81868 SR A1A, ST MARY'S, FL, 33036"), "81868 SR A1A, St Mary's, FL 33036");
   assert.equal(tidy("5 O'BRIEN CT, SAN JOSE, CA"), "5 O'Brien Ct, San Jose, CA");
 });
 
