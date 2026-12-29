@@ -41,12 +41,12 @@ const numbered = (entities) => entities.map(({ id, name }, i) => {
   const like = (rows) => rows.filter((r) => same(r.name, name)).length;
   return [id, like(entities) > 1 ? `${name} (${like(entities.slice(0, i + 1))})` : name, name];
 });
-const which = (rows, { asset, entity }) => {
+const which = (ctx, rows, { asset, entity }) => {
   const twins = rows.filter((r) => same(r.asset.name, asset.name)), own = twins.filter((r) => r.entity === entity);
-  const said = [own.length < twins.length ? entity.name : null, own.length > 1 ? `${own.findIndex((r) => r.asset === asset) + 1} of ${own.length}, oldest first` : null];
+  const said = [own.length < twins.length ? numbered(ctx.entities).find(([id]) => id === entity.id)[1] : null, own.length > 1 ? `${own.findIndex((r) => r.asset === asset) + 1} of ${own.length}, oldest first` : null];
   return said.some(Boolean) ? ` (${said.filter(Boolean).join(", ")})` : "";
 };
-const optionsOf = (rows) => rows.map((r) => [r.asset.id, r.asset.name + which(rows, r), r.asset.name]);
+const optionsOf = (ctx, rows) => rows.map((r) => [r.asset.id, r.asset.name + which(ctx, rows, r), r.asset.name]);
 // Every policy in force on an asset. A policy's line is free text, so none is picked as "the"
 // home or car policy: the broker reads them all.
 const inForceOn = (asset) => (asset.policies || []).filter(inForce);
@@ -84,7 +84,7 @@ const car = {
       { key: "paid", label: "How it is paid for", kind: "choice", options: ["Paid in full", "Financed", "Leased"] },
       { key: "value", label: "What it is worth (US dollars)", kind: "money" },
       { ...asked("auto", "state"), label: "State it is kept in" },
-      cars.length ? { key: "replaces", label: "Does it replace a car on file?", kind: "choice", blank: "No, it is an extra car", options: optionsOf(cars) } : null,
+      cars.length ? { key: "replaces", label: "Does it replace a car on file?", kind: "choice", blank: "No, it is an extra car", options: optionsOf(ctx, cars) } : null,
       askSame("A car with this name is on file. Is it the same car?", sameCars, ctx),
     ];
   },
@@ -95,7 +95,7 @@ const car = {
     const there = chosen(sameCars, ctx, v);
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
     // Told apart from the other cars, but not from the new one, which may be saved already.
-    const otown = allAssets(ctx).filter((r) => isCar(r.asset) && r.asset !== there);
+    const others = allAssets(ctx).filter((r) => isCar(r.asset) && r.asset !== there);
     const covered = old ? inForceOn(old.asset) : [];
     // Only in front: the 2002 of "BMW 2002" is a model.
     const year = work ? "" : readField(asked("auto", "year"), (v.name.match(/^\d{4}\b/) || [])[0], Number(ctx.today.slice(0, 4))).value;
@@ -112,7 +112,7 @@ const car = {
         `Add this car to my ${work ? "company's vehicle" : "car"} policy, or start one, from the day I got it.`,
         "Check that the liability limits are still right, and what collision and comprehensive cost.",
         loan ? `The ${v.paid === "Leased" ? "leasing company" : "lender"} will need to be named on the policy. Quote gap cover too.` : null,
-        old ? `It replaces ${old.asset.name}${which(otown, old)}${covered.length ? `, which has on file: ${policyNames(covered)}` : ""}. Please check with me before any cover on that one stops.` : null,
+        old ? `It replaces ${old.asset.name}${which(ctx, others, old)}${covered.length ? `, which has on file: ${policyNames(covered)}` : ""}. Please check with me before any cover on that one stops.` : null,
       ],
       assetId: there ? there.id : null, entityId: owner.id, context: v.name,
     };
@@ -130,7 +130,7 @@ const renovation = {
   why: "Your policy pays to rebuild the property it knows about. Work that adds space or value can leave you short after a loss.",
   needs: (ctx) => (buildings(ctx).length ? null : { text: "Add the home or building first, then tell us about the work.", href: "#/keep/add-asset", label: "Add asset" }),
   questions: (ctx) => [
-    { key: "asset", label: "Which property", kind: "choice", options: optionsOf(buildings(ctx)), required: "Choose the property." },
+    { key: "asset", label: "Which property", kind: "choice", options: optionsOf(ctx, buildings(ctx)), required: "Choose the property." },
     { key: "status", label: "Where the work stands", kind: "choice", options: ["Finished", "Under way", "Planned"], required: "Say where the work stands." },
     { key: "jobs", label: "What was or will be done", kind: "many", options: JOBS, required: "Tick at least one." },
     { key: "cost", label: "What the work costs (US dollars)", kind: "money" },
@@ -188,7 +188,7 @@ const driver = {
       { key: "age", label: "Their age", kind: "number", least: 1, max: 120, placeholder: "16" },
       { key: "license", label: "What they have", kind: "choice", options: ["Learner's permit", "Driver's license"], required: "Choose a permit or a license." },
       { key: "date", label: "Since", kind: "date", past: true, start: ctx.today },
-      cars.length ? { key: "asset", label: "The car they drive most", kind: "choice", blank: "Not sure, or none of these", options: optionsOf(cars) } : null,
+      cars.length ? { key: "asset", label: "The car they drive most", kind: "choice", blank: "Not sure, or none of these", options: optionsOf(ctx, cars) } : null,
       { key: "away", label: "Away at school without a car?", kind: "choice", options: ["Yes", "No"] },
     ];
   },
@@ -223,7 +223,7 @@ const rental = {
   why: "A homeowners policy is written for the people who live there. Once you rent the home out, it may refuse a claim it would have paid before.",
   needs: (ctx) => (rentable(ctx).length ? null : { text: "There is no home of yours on file. Add the home first, then tell us about renting it out.", href: "#/keep/add-asset", label: "Add asset" }),
   questions: (ctx) => [
-    { key: "asset", label: "Which home", kind: "choice", options: optionsOf(rentable(ctx)), required: "Choose the home." },
+    { key: "asset", label: "Which home", kind: "choice", options: optionsOf(ctx, rentable(ctx)), required: "Choose the home." },
     { key: "part", label: "What you rent out", kind: "choice", options: ["The whole home", "Part of it, and I still live there"], required: "Say what you rent out." },
     { key: "stays", label: "Who stays there", kind: "choice", options: ["A tenant on a lease", "Guests for short stays", "Both"], required: "Say who stays there." },
     { key: "date", label: "From", kind: "date", start: ctx.today },

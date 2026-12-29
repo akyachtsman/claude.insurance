@@ -103,6 +103,9 @@ test("two of one name are told apart in a list, and the request reads as before"
   // Another owner's is told apart by its owner.
   cars.entities[1].assets.push(asset("c3", "commercial-auto", "Tesla"));
   assert.match(tell("car", { ...typed, same: "Yes", replaces: "c3" }, cars).request.message, /It replaces Tesla \(Cafe LLC\)\./);
+  // Two owners of one name are told apart too.
+  cars.entities.push({ id: "biz2", kind: "business", name: "Cafe LLC", assets: [asset("c4", "commercial-auto", "Tesla")] });
+  assert.match(tell("car", { ...typed, same: "Yes", replaces: "c4" }, cars).request.message, /It replaces Tesla \(Cafe LLC \(2\)\)\./);
   // "Yes, the same" is the newest one, and the page says so.
   const again = tell("car", { ...typed, same: "Yes" }, cars);
   assert.equal(again.request.assetId, "new");
