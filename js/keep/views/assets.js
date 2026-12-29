@@ -17,6 +17,8 @@ import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
 import { coverageDropdown, loadCoverageList } from "./coverage-details.js";
 import { canAskWhatIf } from "./what-if-view.js";
+import { placeLine } from "./place.js";
+import { assetStorms } from "./storm-view.js";
 import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
@@ -165,6 +167,7 @@ export async function renderKeepAsset(id) {
               ...asset.facts.map((f) => el("span", { text: f })),
               asset.value ? el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })]) : null,
             ]),
+            placeLine(asset),
           ]),
         ]),
         coverage && coverage.control,
@@ -173,6 +176,8 @@ export async function renderKeepAsset(id) {
       coverage && coverage.list,
     ]),
   ];
+
+  sections.push(assetStorms(asset, entity));
 
   // What is wrong comes before the records that show it.
   if (missing.length || fixes.length) {
