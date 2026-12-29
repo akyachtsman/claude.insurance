@@ -5869,6 +5869,19 @@ test('S181: signing out leaves nothing on the device, with the session run out a
   await expect(page.locator('.k-authcard')).toBeVisible();
 });
 
+// WebKit calls a request that a reload cuts off a page error. This reload waits until no
+// request of the page's is open and none has started for a moment.
+function quietReload(page) {
+  const open = new Set();
+  let last = Date.now();
+  page.on('request', (r) => { open.add(r); last = Date.now(); });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => { open.delete(r); last = Date.now(); });
+  return async () => {
+    await expect.poll(() => open.size === 0 && Date.now() - last > 300, { timeout: 10_000 }).toBe(true);
+    await page.reload();
+  };
+}
+
 // Serve the Keep's own tables from `tables` and apply writes to them, so a test
 // sees after a reload what the page saved. Registered after `seedKeepSession`,
 // so it answers first; a table it does not hold falls through to that fixture.
@@ -11916,11 +11929,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   let down = '';
   await page.route(REST_RE, (route) => (down && route.request().method() !== 'GET' && route.request().url().includes(`/${down}`) && route.request().method() !== 'OPTIONS'
     ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
-  // WebKit calls a request that a reload cuts off a page error, so reload once none is open.
-  let open = 0;
-  page.on('request', () => { open += 1; });
-  for (const over of ['requestfinished', 'requestfailed']) page.on(over, () => { open -= 1; });
-  const reload = async () => { await expect.poll(() => open, { timeout: 3_000 }).toBeLessThanOrEqual(0).catch(() => {}); open = 0; await page.reload(); };
+  const reload = quietReload(page);
   const field = (name) => page.getByLabel(name, { exact: true });
   const send = page.getByRole('button', { name: 'Update and send to my broker' });
   const sent = page.locator('.k-chg__sent');
@@ -12877,6 +12886,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
+  const reload = quietReload(page);
   const u = await seedKeepSession(page, 'a');
   const tables = inventoryTables(u.uid);
   await routeTables(page, tables);
@@ -12899,7 +12909,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   await expect(sheet).toContainText('Receipt kept');
   // Photos that can't be fetched are said, never left off without a word.
   store.failLinks = true;
-  await page.reload();
+  await reload();
   await page.getByLabel('Show photos').click();
   await expect(page.locator('.toast')).toContainText("photos and receipts couldn't be checked");
   await expect(page.getByLabel('Show photos')).not.toBeChecked();
@@ -12916,7 +12926,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   // A receipt whose upload was cut off is not on the claim as kept.
   store.absent = 'f2.pdf';
-  await page.reload();
+  await reload();
   await expect(sheet).toContainText('Photo kept');
   await expect(sheet).not.toContainText('Receipt kept');
   store.absent = '';
@@ -12938,7 +12948,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   // A home the database will not delete keeps its photos; one that goes takes them.
   tables.policies = tables.policies.filter((p) => p.asset_id !== 'a1');
   await page.goto('./#/keep/asset/a1');
-  await page.reload();
+  await reload();
   const refuse = (route) => (route.request().method() === 'DELETE' ? route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"23503","message":"a policy is on file"}' }) : route.fallback());
   await page.route(/\/rest\/v1\/assets/, refuse);
   await page.getByRole('button', { name: 'Delete asset' }).click();
