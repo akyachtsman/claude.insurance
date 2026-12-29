@@ -1,0 +1,57 @@
+// evals/pdf/run.mjs — has "Read from a PDF" read every made-up document that make.py wrote,
+// and saves each reading. It runs the function's own handler
+// (supabase/functions/policy-read/handler.ts) with a stand-in database and a real Claude
+// client, so a change to the prompt or the handler is measured as it would run.
+//
+//   node evals/pdf/run.mjs --dir <pdfs> --out <dir> [--model <id>] [--only <text>] [--reps 1] [--stub]
+//
+// The page sends the cover rows of the policy's asset type; this sends every row of the
+// document's type, which is the same list or a little longer.
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { handle, MODEL } from "../../supabase/functions/policy-read/handler.ts";
+import { client, pool, stubClient } from "../lib/claude.mjs";
+import { fakeDb } from "../lib/fakedb.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url)), root = join(here, "../..");
+const arg = (name, fallback = null) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? fallback : process.argv[i + 1] ?? true; };
+const dir = arg("dir"), out = arg("out"), model = arg("model", MODEL), only = arg("only"), reps = Number(arg("reps", 1));
+const stub = process.argv.includes("--stub"), concurrency = Number(arg("concurrency", 4));
+if (!dir || !out) { console.error("--dir <pdfs> and --out <dir> are required"); process.exit(2); }
+mkdirSync(out, { recursive: true });
+
+const byType = JSON.parse(readFileSync(join(root, "content/coverage-parameters.json"), "utf8"));
+const covers = Object.values(byType).filter(Array.isArray).flat().filter((d) => d && d.key && d.name);
+const expected = JSON.parse(readFileSync(join(dir, "expected.json"), "utf8"));
+
+const file = join(out, "readings.jsonl");
+const done = new Set(existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); return `${r.file}#${r.rep}`; }) : []);
+const jobs = Object.keys(expected).filter((f) => !only || f.includes(only))
+  .flatMap((f) => Array.from({ length: reps }, (_, rep) => ({ f, rep }))).filter(({ f, rep }) => !done.has(`${f}#${rep}`));
+console.log(`${jobs.length} to read (${done.size} already saved) on ${model}${stub ? ", stubbed" : ""}`);
+
+const POLICY = "00000000-0000-4000-8000-000000000001", STAFF = "broker-under-test";
+const canned = JSON.stringify({ kind: "other", facts: { insurer: "", insured: "", last4: "", effective: "", renewal: "", premium: "", premiumFor: "" }, rows: [] });
+
+await pool(jobs, concurrency, async ({ f, rep }) => {
+  const keys = (byType[expected[f].type] || []).map((d) => d.key);
+  const real = stub ? stubClient(() => canned) : client({ tag: `pdf:${model}`, maxRetries: 1 });
+  const anthropic = model === MODEL ? real : { messages: { create: (a, o) => real.messages.create({ ...a, model }, o), countTokens: (a, o) => real.messages.countTokens({ ...a, model }, o) } };
+  const started = Date.now();
+  const res = await handle(new Request("https://fn.test/policy-read", {
+    method: "POST", headers: { Authorization: "Bearer made-up" },
+    body: JSON.stringify({ policyId: POLICY, keys, pdf: readFileSync(join(dir, f)).toString("base64") }),
+  }), {
+    admin: fakeDb({ policy_reads: [] }), userDb: () => fakeDb({ desk_policies: [{ id: POLICY }] }),
+    userClient: async () => ({ data: { user: { id: STAFF } } }),
+    anthropic, loadCovers: async () => covers, hasKeys: true,
+  });
+  const reading = await res.json(), call = real.calls.at(-1);
+  appendFileSync(file, JSON.stringify({
+    file: f, rep, model: call?.model ?? model, status: res.status, ms: Date.now() - started, asked: keys.length,
+    reading, usage: call?.usage ?? null, usd: call?.usd ?? 0, stop: call?.res?.stop_reason ?? null,
+  }) + "\n");
+  process.stdout.write(reading.ok ? "." : "x");
+});
+console.log("\nsaved to", file);

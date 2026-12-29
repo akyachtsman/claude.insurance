@@ -1,0 +1,9 @@
+{
+  "name": "claude-insurance-evals",
+  "private": true,
+  "type": "module",
+  "description": "Measures the Help desk and the policy PDF reading against made-up cases. Not part of the site.",
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.131.0"
+  }
+}
