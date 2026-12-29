@@ -3,7 +3,7 @@
 // Imported by the unit tests ONLY. It is deliberately .mjs and deliberately
 // outside logic/: logic/ is production code, and this is not. Keeping it out of
 // the browser graph is what stops ~12KB of sample data shipping to every
-// visitor (see js/keep/logic/asset-meta.js for the history).
+// visitor.
 //
 // It must never appear in index.html's MODULES — check-asset-manifest.js
 // asserts that no .mjs is reachable from js/main.js.
@@ -11,11 +11,8 @@
 // NOTE: findAsset/findPolicy here are FIXTURE accessors and share their names
 // with the live ones in js/supabase.js. Views import the live pair; tests import
 // these. The .mjs extension and this directory are what disambiguate them.
-// keep/fixtures/sample.mjs — OFFLINE TEST FIXTURE for the Keep. Node-only.
-// The live app reads from Supabase via js/supabase.js; this sample tree is no
-// longer the app's data source — it backs the offline unit tests (analysis/rules)
-// which can't reach a live DB. Shapes mirror the real tables so the tests and the
-// adapter agree. ASSET_META (asset-type icon/colour) is still imported by the app.
+//
+// Shapes mirror the real tables, so the tests and the adapter agree.
 //
 // Policy records carry the standard declarations-page fields (researched against
 // NAIC / state DOIs / carriers): identity, insured item, Coverage A–F + limits,
@@ -262,8 +259,3 @@ export function findPolicy(policyId) {
   }
   return null;
 }
-
-// Asset-type display metadata (icon + the rounded icon-tile color class).
-// Per asset-type presentation: `cic`/`icon` for the marker, `label` for the
-// canonical category shown in the Type column (a fixed vocabulary, so the column
-// stays consistent instead of echoing each asset's freeform meta text).

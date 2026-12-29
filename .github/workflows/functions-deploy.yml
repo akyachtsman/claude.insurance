@@ -68,6 +68,7 @@ on:
       - "supabase/functions/notify-enhancement/**"
       - "supabase/functions/policy-read/**"
       - "supabase/functions/notify-renewal/**"
+      - "supabase/functions/notify-lead/**"
       - ".github/workflows/functions-deploy.yml"
       # ⚠️ config.toml IS A DEPLOY INPUT, not documentation. The CLI reads it for
       # per-function settings (verify_jwt, import maps, entrypoints), so a
@@ -142,6 +143,9 @@ jobs:
             probe: '{"requestId":"00000000-0000-0000-0000-000000000000","event":"requested"}'
           # It reads Authorization before the body, so any body will do.
           - fn: policy-read
+            probe: '{}'
+          # It never reads the body, and answers anyone the gateway lets in the same way.
+          - fn: notify-lead
             probe: '{}'
           # Started by renewal-reminders.yml with a GitHub token, so the gateway lets
           # everything through (config.toml) and the function's own 401 is the right one.
