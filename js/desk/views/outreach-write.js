@@ -8,7 +8,7 @@ import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
 import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, repick, sharedBlanks } from "../logic/messages.js";
-import { dateOf, deskPage, emptyState, loadFailed, section, selectField, viewState } from "./shell.js";
+import { dateOf, deskPage, loadFailed, noClients, section, selectField, viewState } from "./shell.js";
 import { isOld } from "./storms.js";
 
 // `?storm=1` is a message about one weather warning, handed over by Storm watch
@@ -17,7 +17,7 @@ export async function renderWrite(params, alive) {
   const storm = params.get("storm") ? viewState("storm-letter", {}).letter : null;
   // Reloaded, or read a while ago: ask again who is inside.
   if (params.get("storm") && (!storm || isOld(storm))) { redirect("#/desk/storms"); return; }
-  const [library, briefings, { ok: clientsOk, clients }, sent, tree] = await Promise.all([
+  const [library, briefings, { ok: clientsOk, shared, clients }, sent, tree] = await Promise.all([
     getOutreachMessages().catch(() => null), getBriefings().catch(() => null), loadClients(), loadMessages(), refreshData(),
   ]);
   if (!alive()) return;
@@ -28,7 +28,7 @@ export async function renderWrite(params, alive) {
   };
   if (!library || !briefings || !clientsOk || !sent.ok || !tree.ok) { deskPage(page, [loadFailed(() => renderWrite(params, alive))]); return; }
   if (!clients.length) {
-    deskPage(page, [emptyState({ title: "Client records are not shared with the desk yet.", text: "Once the brokerage is given access, you can write to every client from here." })]);
+    deskPage(page, [noClients("Client records", shared, "You can then write to every client from here.")]);
     return;
   }
 

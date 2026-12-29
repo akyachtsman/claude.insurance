@@ -16,10 +16,12 @@ import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/pol
 import { foldTerms, termById } from "./keep/logic/terms.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
+import { clearCards } from "./keep/card-store.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
+import { quoteSets } from "./keep/logic/quotes.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
-import { placementsFrom } from "./desk/logic/placements.js";
+import { isBound, placementsFrom } from "./desk/logic/placements.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -174,6 +176,8 @@ export async function signIn(email, password) {
 export async function signOut() {
   // 'local': this browser only. The default, 'global', ends the person's session on every
   // device, and on the shared demo account everybody else's.
+  // The ID cards kept on this device go first: the request below can hang on a weak signal.
+  clearCards().catch(() => {});
   await supabase.auth.signOut({ scope: "local" });
   setupFlag.clear();
   announceLogin(null);
@@ -712,7 +716,7 @@ export async function mayAddClients() {
 export async function inviteClient(body) {
   const { data, error } = await supabase.functions.invoke("client-invite", { body });
   if (error) console.warn("inviteClient failed —", error.message);
-  else invalidate(); // a new client comes with an entity of their own
+  invalidate(); // a new client comes with an entity of their own, even when the answer was lost
   return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
 }
 // → { email, invitedAt, joined }, null when there is none, or { failed: true }
@@ -790,14 +794,17 @@ export async function removeUnderwriter({ underwriter, company, last }) {
 export async function loadPlacements() {
   const none = { ok: true, shared: false, placements: [] };
   if (getUser()?.role !== "broker") return none;
-  const [p, l] = await Promise.all([
+  const [p, l, c] = await Promise.all([
     allRows(() => supabase.from("placements").select("*").order("created_at", { ascending: false }).order("id")),
     allRows(() => supabase.from("placement_lines").select("*").order("created_at").order("id")),
+    allRows(() => supabase.from("quote_choices").select("*").order("id")),
   ]);
-  const error = p.error || l.error;
+  // Until its migration is applied no client can choose, so there is nothing to show.
+  const canShow = !notShared(c.error);
+  const error = p.error || l.error || (canShow ? c.error : null);
   if (notShared(error)) return none;
   if (error) { console.warn("loadPlacements failed —", error.message); return { ok: false, shared: true, placements: [] }; }
-  return { ok: true, shared: true, placements: placementsFrom(p.data, l.data) };
+  return { ok: true, shared: true, canShow, placements: placementsFrom(p.data, l.data, c.data || []) };
 }
 // → { ok, row } ; `taken` is the same cover already open on this asset, or the same
 // underwriter already on this placement ; `stale` a change made since by someone else.
@@ -820,12 +827,37 @@ export async function endWaitingLines(lines) {
   if (error) console.warn("endWaitingLines failed —", error.message);
   return { ok: !error && (data || []).length === lines.length };
 }
+// The client reads a quote from here on. One changed by someone else meanwhile is left
+// alone, as is a placement another broker has closed or bound, where no client can choose.
+export async function showQuotes(placementId, lines) {
+  const [at, now] = await Promise.all([
+    supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle(),
+    supabase.from("placement_lines").select("placement_id,stage").eq("placement_id", placementId),
+  ]);
+  if (at.error || now.error) return { ok: false };
+  if (!at.data || at.data.closed_at || now.data.some(isBound)) return { ok: true, shown: 0 };
+  const { data, error } = await supabase.from("placement_lines").update({ stage: "offered" })
+    .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
+  if (error) console.warn("showQuotes failed —", error.message);
+  return { ok: !error, shown: (data || []).length };
+}
 // Only what was never sent can go; the database refuses the rest.
 export async function removePlaced(table, id) {
   const { data, error } = await supabase.from(table).delete().eq("id", id).select("id");
   if (error) console.warn("removePlaced failed —", error.message);
   return { ok: !error && (data || []).length > 0 };
 }
+
+// ── Quotes the broker shows the client (js/keep/views/quotes-view.js) ────────
+// Not shared with a viewer. A database without the view has none to show.
+export async function loadQuotes() {
+  if (viewing() || getUser()?.role !== "client") return { ok: true, sets: [] };
+  const { data, error } = await allRows(() => supabase.from("client_quotes").select("*").order("placement_id").order("id"));
+  if (error && !notShared(error)) { console.warn("loadQuotes failed —", error.message); return { ok: false, sets: [] }; }
+  return { ok: true, sets: quoteSets(data || []) };
+}
+// `stale`: it is not as the client saw it, and nothing was chosen.
+export const chooseQuote = (quote) => saveSeen("choose_quote", { p_line: quote.id, p_seen: quote.seen });
 
 // True when the entities, assets or policies could not be read, so a view that
 // judges cover can say so instead of reporting everything as missing.
@@ -1192,6 +1224,13 @@ export async function fileLink(path, name, bucket = FILE_BUCKET) {
   if (error) { console.warn("fileLink failed —", error.message); return null; }
   // Not the client library's `download` option: it encodes the name twice, so a comma saves as "%2C".
   return `${data.signedUrl}&download=${encodeURIComponent(name)}`;
+}
+
+// A stored file's bytes, or null.
+export async function downloadStored(path, bucket) {
+  const { data, error } = await supabase.storage.from(bucket).download(path);
+  if (error) { console.warn("downloadStored failed —", error.message); return null; }
+  return data.arrayBuffer();
 }
 
 // ── Policy documents (policy_documents, the policy-files bucket) ─────────────

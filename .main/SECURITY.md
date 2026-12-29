@@ -51,7 +51,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   change the demo brokerage's list, so no real person goes in it.
   `placements` and `placement_lines` (`20261229014631_placements.sql`): only the brokers of
   the brokerage read or write them, with the second step where it is set up; no client or underwriter reads
-  them. The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
+  them. A client reads the quotes shown to them through `client_quotes`, which leaves out the underwriter, the note, the
+  reason and every line neither shown to them nor bound; their one write is `choose_quote`, kept in `quote_choices`, which nobody can change.
+  The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
   A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
   `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
   `change_policy`: what a policy says about itself, never its loan number or documents. `rename_client`: the client's
@@ -86,6 +88,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   only to the path the database gave that broker, once, and is deleted only after its row is removed. At most 20 files a
   policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
   The demo broker login is published: it reads and downloads, and may not add or remove (`20261229041837_demo_documents.sql`). Made-up documents only.
+- **ID cards on a device** (`saved-cards.js`): off until the client turns it on; the copies then open without signing in, for
+  anyone who can unlock the device. Sign-out, or another login's records loading, deletes them, and so does a session the server
+  ends while the Keep is open. One that runs out while it is closed does not. A cancelled policy's card is never kept.
 - **Home inventory** (`supabase/migrations/20261229030209_home_inventory.sql`): `inventory_items`, `inventory_files` and the
   private `inventory-files` bucket are the client's alone: no broker, underwriter or named person reads them, since a
   list of valuables with photos is what a burglar would want. The client prints it or attaches it to a claim. The

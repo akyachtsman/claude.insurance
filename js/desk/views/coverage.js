@@ -3,7 +3,6 @@
 // the client list. All three show what the row policies let this login read:
 // with no access to client records yet, they say so rather than showing zeros.
 import { el } from "../../dom.js";
-import { go } from "../../main.js";
 import { fetchRules, getEntities, getUser, inviteClient, loadClientLogin, loadClients, loadGrants, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
@@ -23,7 +22,7 @@ import { documentsSection } from "./documents.js";
 import { requestCard } from "./pipeline.js";
 import { assetPlacements, startsFrom } from "./placements.js";
 import { stormLine } from "./storms.js";
-import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
+import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, noClients, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 // One read of everything the three pages share.
 async function loadDesk() {
@@ -43,14 +42,8 @@ const coverPill = ({ status }) => pill(status.gaps > 0 && status.label !== "Not 
 
 const newClient = () => el("a", { class: "btn btn-primary", attrs: { href: "#/desk/client/new" } }, [el("span", { text: "New client" })]);
 
-// A desk with no clients: none added yet, or none this database lets it read.
-function noClients(what, { shared }) {
-  return shared ? emptyState({ title: "No clients yet.", text: "Add your first client. Their assets and policies then appear here.", action: { label: "New client", onClick: () => go("#/desk/client/new") } }) : emptyState({
-    title: `${what} are not shared with the desk yet.`,
-    text: "They appear here once the brokerage is given access to its clients' records.",
-  });
-}
-
+// The owner's name, unless it is the client themselves, whose name stands beside it.
+const ownName = ({ client, entity }) => (entity && !(client && client.name === entity.name) ? entity.name : "");
 function queueCards(requests) {
   const { open } = pipelineColumns(requests);
   return el("div", { class: "grid" }, open.map((c) => el("a", { class: "card d-stat", attrs: { href: "#/desk/pipeline" } }, [
@@ -65,7 +58,7 @@ export async function renderCoverage(params, alive) {
   const sub = "Every client asset: what covers it, what is missing, and where it is in underwriting.";
   if (nobody(d)) {
     deskPage({ active: "", title: "Coverage", sub }, [
-      noClients("Client assets", d),
+      noClients("Client assets", d.shared),
       el("h2", { class: "d-h2", text: "In the pipeline now" }), queueCards(d.requests),
     ]);
     return;
@@ -107,7 +100,7 @@ export async function renderCoverage(params, alive) {
 function boardTable(rows, { withClient = true } = {}) {
   return dataTable([
     { label: "Asset", sort: (r) => r.asset.name, cell: (r) => el("div", {}, [rowLink(`#/desk/asset/${r.asset.id}`, r.asset.name), el("div", { class: "card-sub", text: assetMeta(r.asset.type).label })]) },
-    ...(withClient ? [{ label: "Client", sort: (r) => (r.client ? r.client.name : ""), cell: (r) => el("div", {}, [el("div", { text: r.client ? r.client.name : "" }), r.entity ? el("div", { class: "card-sub", text: r.entity.name }) : null]) }] : []),
+    ...(withClient ? [{ label: "Client", sort: (r) => (r.client ? r.client.name : ""), cell: (r) => el("div", {}, [el("div", { text: r.client ? r.client.name : "" }), ownName(r) ? el("div", { class: "card-sub", text: ownName(r) }) : null]) }] : []),
     { label: "Cover", sort: (r) => r.urgency, cell: (r) => el("div", {}, [coverPill(r), r.missing.length ? el("div", { class: "card-sub", text: r.missing.join(", ") }) : null]) },
     { label: "Insurer", sort: (r) => r.insurers.join(", "), cell: (r) => r.insurers.join(", ") || "None" },
     { label: "Renews", sort: (r) => r.renewsInDays, cell: (r) => el("div", {}, [el("div", { text: renewText(r.renewsInDays) || "No date" }), r.ended ? pill(`${r.ended} ended`, "pill-expired") : null]) },
@@ -140,7 +133,7 @@ export async function renderAssetFile(id, alive) {
 
   deskPage({
     active: "", title: asset.name, back,
-    sub: [client && client.name, entity && entity.name, assetMeta(asset.type).label].filter(Boolean).join(" · "),
+    sub: [client && client.name, ownName(row), assetMeta(asset.type).label].filter(Boolean).join(" · "),
     actions: [
       role === "broker" ? addPolicy(`asset=${asset.id}`) : null,
       el("a", { class: "btn", attrs: { href: `#/desk/packet/${asset.id}` }, text: "Submission packet" }),
@@ -221,7 +214,7 @@ export async function renderClients(alive) {
   if (!alive()) return;
   if (!d.ok) { failedPage({ active: "clients", title: "Clients" }, () => renderClients(alive)); return; }
   const sub = "Who the brokerage looks after, with the ones missing cover first.";
-  if (nobody(d)) { deskPage({ active: "clients", title: "Clients", sub }, [noClients("Clients", d)]); return; }
+  if (nobody(d)) { deskPage({ active: "clients", title: "Clients", sub }, [noClients("Clients", d.shared)]); return; }
   const st = viewState("clients", { query: "" });
   const all = clientSummaries(d.clients, d.rows);
   const results = el("div", { class: "d-results", attrs: { "aria-live": "polite" } });

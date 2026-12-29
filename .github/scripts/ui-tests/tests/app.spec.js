@@ -17,6 +17,7 @@ import { test as base, expect } from '@playwright/test';
 // silently returned null and local runs skipped credential-dependent coverage while
 // looking healthy. Keep these next to the function that needs them.
 import { readFileSync } from 'fs';
+import { createServer } from 'http';
 import { resolve } from 'path';
 // fitProblems (design.md → iPhone and iPad): upstream's tests/lib/fit.js, taken
 // verbatim. It has no imports, so it arrives without the kit-helper migration
@@ -7420,6 +7421,8 @@ test('S51: home, asset and policy pages lead with what needs the client', async 
   // An asset we have no standard for is said to be unchecked, never all clear.
   await seedKeepSession(page, 'a', { assets: [{ id: 'a9', entity_id: 'e1', type: 'other', name: 'Vacant lot', value: 90000 }], policies: [], requests: [] });
   await page.goto('./#/keep');
+  // Drawn first: a reload that cuts off the page's reads is a page error in WebKit.
+  await expect(page.locator('.k-stats')).toBeVisible({ timeout: 15_000 });
   await page.reload();
   await expect(page.locator('.k-report').first()).toContainText('1 asset has no standard to check against', { timeout: 15_000 });
   await expect(page.locator('.k-report').first()).not.toContainText('no gaps');
@@ -7632,6 +7635,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       }
       sent.push({ fn, body });
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+      if (fn === 'lead_invited') return answer(true);
       if (fn === 'rename_client') { tables.clients.find((c) => c.id === body.p_client).full_name = body.p_name; return route.fulfill({ status: 204, headers: CORS }); }
       const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
       if (fn === 'add_client_record') {
@@ -7713,6 +7717,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       for (const r of hit) Object.assign(r, body, { updated_at: stamp }, body.stage && body.stage !== r.stage ? { stage_at: stamp } : {});
       return answer(hit);
     }
+    if (table === 'quote_choices') return tables.quote_choices ? answer(tables.quote_choices) : missing(table);
     // The brokerage's own underwriter list, kept as the database keeps it: a
     // change must name the version it was made from.
     if (['desk_companies', 'desk_underwriters'].includes(table)) {
@@ -8201,7 +8206,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
     await expect(page.locator('.d-back'), `${path}: ways back`).toHaveCount(backs);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (over > 0) problems.push(`${path || '/'}: ${over}px sideways`);
-    const small = await page.evaluate((min) => [...document.querySelectorAll('.d-frame button, .d-nav a, .d-back, .d-frame select, .d-frame input:not([type=checkbox]), .d-frame summary, .d-head__acts a')]
+    const small = await page.evaluate((min) => [...document.querySelectorAll('.d-frame button, .d-nav a, .d-back, .d-frame select, .d-frame input:not([type=checkbox], [type=file]), .d-frame summary, .d-head__acts a')]
       .filter((e) => e.getClientRects().length).filter((e) => e.getBoundingClientRect().height < min - 0.5).map((e) => e.textContent.trim() || e.tagName), target);
     if (small.length) problems.push(`${path || '/'}: under ${target}px: ${small.join(', ')}`);
   }
@@ -9311,6 +9316,8 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   const pick = (name, body) => page.locator('#policy-pdf').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(body) });
   const read = card.getByRole('button', { name: 'Read this PDF' });
 
+  await page.goto('./#/desk/settings');
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
   await page.goto('./#/desk/cover/p1');
   await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
   await expect(card).toContainText('Anthropic, which deletes it within 30 days');
@@ -9429,6 +9436,8 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
     p_facts: { line: { was: 'Homeowners' }, carrier: { was: 'Example Mutual' }, effective_date: { was: '2020-01-05', now: '2099-01-05' }, renewal_date: { was: '2099-01-05', now: '2100-01-05' }, premium_amount: { was: 2100, now: 2400 }, premium_period: { was: 'yr', now: 'yr' } },
     p_terms: { 'home.dwelling': { has: true, value: '$650,000' }, 'home.flood': { has: false, value: '' }, 'home.water_backup': { has: true, value: '$10,000' } },
   } }]);
+  await page.goBack(); // past the saved form, to where it was opened from
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -9650,7 +9659,11 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   // An empty desk says how to start.
   await page.goto('./#/desk');
   await expect(page.locator('.empty-state')).toContainText('No clients yet.', { timeout: 15_000 });
-  await page.goto('./#/desk/clients');
+  for (const to of ['outreach', 'outreach/write', 'clients']) {
+    await page.goto(`./#/desk/${to}`);
+    await expect(deskH1(page)).toHaveText({ outreach: 'Outreach', clients: 'Clients' }[to] || 'Write to all clients', { timeout: 15_000 });
+    await expect(page.locator('.empty-state')).toContainText('No clients yet.');
+  }
   await page.getByRole('button', { name: 'New client' }).click();
   await expect(deskH1(page)).toHaveText('New client');
 
@@ -9669,7 +9682,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await add.click();
   await expect(deskH1(page)).toHaveText('Dana Example', { timeout: 15_000 });
   expect(calls.at(-1)).toEqual({ name: 'Dana Example', email: 'dana@example.com', invite: true });
-  await expect(signIn).toContainText('Not invited yet');
+  await expect(signIn).toContainText('No invitation sent, not signed in yet');
   reply = { ok: true, clientId: ID, invited: true, unsent: '' };
   await signIn.getByRole('button', { name: 'Send the invitation' }).click();
   await expect(signIn).toContainText('Invited Dec 20, 2026, not signed in yet');
@@ -9716,6 +9729,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await add.click();
   await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
   expect(sent.at(-1)).toEqual({ fn: 'lead_invited', body: { p_lead: 'l1', p_client: ID } });
+  await expect(page.locator('.toast')).toHaveText('This address is already one of your clients. Their page says whether they were invited.');
   // At an address the lead did not give, linking is asked about: it is for good.
   const links = sent.length;
   await page.goto('./#/desk/client/new?lead=l1');
@@ -9739,6 +9753,93 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await page.goto('./#/desk/client/new');
   await expect(page.locator('.d-banner')).toContainText('shared demo login', { timeout: 15_000 });
   await expect(add).toBeDisabled();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 151 — A new policy is filled in from its PDF, read once (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S151). The reading is made up.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S151: a PDF fills in a new policy, and then what it covers, from one reading', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  const sent = await seedDesk(page, 'k', { tables });
+  const reads = [];
+  const reply = {
+    ok: true, model: 'claude-opus-5-6', kind: 'policy',
+    facts: { insurer: 'Example Mutual', insured: 'Pat Example', item: '1 Test Way, Naples, FL', last4: '8812', number: 'HO-778812', line: 'Homeowners (HO-3)', effective: '2026-03-01', renewal: '2099-03-01', premium: '$2,410.00', premiumFor: 'year', page: 1 },
+    rows: [{ key: 'home.dwelling', answer: 'covered', value: '$700,000', page: 2, quote: 'Coverage A $700,000' }],
+  };
+  await page.route(/\/functions\/v1\/policy-read/, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS, body: 'ok' });
+    reads.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(reply) });
+  });
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const card = page.locator('.d-pdf');
+
+  await page.goto(`./#/desk/policy/new?client=${KEEP_USERS.a.uid}`);
+  await field('Asset').selectOption('new', { timeout: 15_000 });
+  const give = async (name) => {
+    await page.locator('#policy-pdf').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') });
+    await card.getByRole('button', { name: 'Read this PDF' }).click();
+  };
+  // Without the asset the cover could not be asked about, so the file is not sent.
+  await give('dec.pdf');
+  await expect(card).toContainText('Choose the kind of asset and its state first.');
+  expect(reads).toHaveLength(0);
+  await field('Kind of asset').selectOption('Home');
+  await field('State').selectOption('FL');
+  await field('Who owns it').selectOption('e1');
+  await field('Insurer').fill('Larkfield Mutual'); // typed before the file is read
+  // The wrong file first: the right one replaces what it filled in.
+  const { facts } = reply;
+  reply.facts = { ...facts, item: '9 Wrong Road', number: 'WR-1', line: 'Umbrella', renewal: '2098-03-01', premium: '$99.00' };
+  await give('wrong.pdf');
+  await expect(field('Policy number (optional)')).toHaveValue('WR-1');
+  await expect(field('Asset name')).toHaveValue('9 Wrong Road');
+  reply.facts = facts;
+  reads.length = 0;
+  await give('dec.pdf');
+  await expect(card).toContainText('Filled in from dec.pdf: kind of policy, policy number, named insured, start date, renewal date, premium.');
+  await expect(card).toContainText('The PDF says something else for insurer, and what was there is kept.');
+  expect(Object.keys(reads[0]).sort(), 'a policy that is not on file has no id to send').toEqual(['keys', 'pdf']);
+  expect(reads[0].keys).toContain('home.dwelling');
+  expect(sent, 'reading a PDF saved something').toHaveLength(0);
+  await expect(field('Asset name')).toHaveValue('1 Test Way, Naples, FL');
+  await expect(field('Kind of policy')).toHaveValue('Homeowners (HO-3)');
+  await expect(field('Policy number (optional)')).toHaveValue('HO-778812');
+  await expect(field('Insurer')).toHaveValue('Larkfield Mutual');
+  await field('Start date').fill('2026-03-02'); // the broker's correction outlives the reading
+  await page.getByRole('button', { name: 'Add policy' }).click();
+
+  // The rows come from the same reading, and saving is still the broker's.
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners (HO-3)', { timeout: 15_000 });
+  // It names another insurer than the one filed, so its answers wait for the broker's word.
+  await expect(card).toContainText("Its insurer is Example Mutual, and this policy's is Larkfield Mutual.");
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toBeHidden();
+  await card.getByRole('button', { name: 'Use its answers' }).click();
+  await expect(card).toContainText('1 row is filled in from dec.pdf');
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toHaveValue('$700,000');
+  await expect(field('Start date')).toHaveValue('2026-03-02');
+  expect(reads, 'the file was read twice').toHaveLength(1);
+  expect(sent.map((s) => s.fn)).toEqual(['add_client_record']);
+
+  // Handed over once: opened again, the form shows only what is on file.
+  await page.goto('./#/desk/asset/home1');
+  await expect(deskH1(page)).toHaveText('Lake house');
+  await page.goto(`./#/desk/cover/${sent[0].body.p_id}`);
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners (HO-3)', { timeout: 15_000 });
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toBeHidden();
+
+  // The demo login may not have files read here.
+  tables.mayAdd = false;
+  await page.goto('./#/desk/policy/new?asset=home1');
+  await expect(page.locator('.d-banner').first()).toContainText('shared demo login', { timeout: 15_000 });
+  await expect(card).toBeHidden();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -9998,6 +10099,17 @@ test('S111: a client downloads the real file of each document, and nothing where
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
+  // Safari's engine reports a read cut off by a reload as an error, so a reload waits for them.
+  const reads = new Set();
+  let last = 0;
+  page.on('request', (r) => { if (REST_RE.test(r.url())) { reads.add(r); last = Date.now(); } });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => reads.delete(r));
+  const reload = async () => {
+    await expect(page.locator('.k-doctable, .k-empty, .k-dd').first()).toBeAttached();
+    await expect.poll(() => reads.size === 0 && Date.now() - last > 300).toBe(true);
+    reads.clear();
+    await page.reload();
+  };
   const u = await seedKeepSession(page, 'a');
   const tables = browseTables(u.uid);
   // A name with no file behind it, from before there were files, is not offered.
@@ -10031,7 +10143,7 @@ test('S111: a client downloads the real file of each document, and nothing where
   // A full policy's menu stays on the screen and scrolls to its last file.
   const full = Array.from({ length: 18 }, (_, i) => documentRow(`x${i}`, 'p1', `Endorsement ${i + 1}`));
   docs.push(...full);
-  await page.reload();
+  await reload();
   const long = page.getByRole('button', { name: '20 documents' });
   await long.evaluate((b) => new Promise((done) => { b.scrollIntoView({ block: 'center', behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(done)); }));
   await long.click();
@@ -10043,16 +10155,16 @@ test('S111: a client downloads the real file of each document, and nothing where
   await expect(open.getByRole('menuitem').last()).toBeInViewport({ ratio: 1 });
 
   // A read that failed is not "none on file".
-  refuse.table = { message: 'down' };
   await page.goto('./#/keep/documents');
-  await page.reload();
+  refuse.table = { message: 'down' };
+  await reload();
   await expect(page.locator('.k-empty')).toContainText("couldn't be loaded");
   await page.goto('./#/keep/insurance');
   await expect(page.locator('#app')).toContainText('Not loaded');
   // Once read, one failed reading later does not take them away.
   refuse.table = null;
   await page.goto('./#/keep/documents');
-  await page.reload();
+  await reload();
   await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
   refuse.table = { message: 'down' };
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
@@ -10060,8 +10172,202 @@ test('S111: a client downloads the real file of each document, and nothing where
   await page.goto('./#/keep/documents');
   await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
-  await page.reload();
+  await reload();
   await expect(page.locator('.k-empty')).toHaveText('No documents on file yet.');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// SCENARIO 112 — ID cards kept on a device (offline)
+// In Safari's engine a page's requests go to its service worker, past `page.route`, and on to the
+// live server. So the page hands each one to a second page that has no worker, and the routes go on
+// that one.
+async function askThroughAnother(page, context, site) {
+  const relay = await context.newPage();
+  await page.exposeFunction('askRelay', async (asked) => (site.cut ? null : relay.evaluate(async ({ url, method, headers, body }) => {
+    const r = await fetch(url, { method, headers, body });
+    return { status: r.status, headers: [...r.headers], bytes: [...new Uint8Array(await r.arrayBuffer())] };
+  }, asked)));
+  await page.addInitScript((host) => {
+    const real = window.fetch;
+    window.fetch = async (input, init) => {
+      const req = new Request(input, init);
+      if (!new URL(req.url).hostname.startsWith(host)) return real(input, init);
+      const r = await window.askRelay({ url: req.url, method: req.method, headers: [...req.headers], body: (await req.text()) || undefined });
+      if (!r) throw new TypeError('Failed to fetch');
+      return new Response(r.status === 204 ? null : new Uint8Array(r.bytes), { status: r.status, headers: r.headers });
+    };
+  }, SB_REF);
+  return relay;
+}
+
+// The site through a server this test can cut. `setOffline` will not do: Safari's engine then
+// refuses to open a page at all, before its service worker is asked.
+async function siteToCut(baseURL) {
+  const from = new URL(baseURL), site = { cut: false };
+  const server = createServer(async (req, res) => {
+    if (site.cut) return req.socket.destroy();
+    try {
+      const got = await fetch(from.origin + req.url);
+      res.writeHead(got.status, { 'content-type': got.headers.get('content-type') || '', 'cache-control': 'no-cache', connection: 'close' });
+      return res.end(Buffer.from(await got.arrayBuffer()));
+    } catch { return req.socket.destroy(); }
+  });
+  await new Promise((up) => { server.listen(0, '127.0.0.1', up); });
+  server.unref();
+  site.at = (path) => `http://localhost:${server.address().port}${from.pathname}${path}`;
+  site.close = () => { server.closeAllConnections(); server.close(); };
+  return site;
+}
+
+test('S112: ID cards kept on a device open with no connection, follow the records, and go at sign-out', async ({ page, context, baseURL, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  // Firefox asks the person before it answers this, and they may never reply.
+  await page.addInitScript(() => { if (navigator.storage) navigator.storage.persist = () => new Promise(() => {}); });
+  const u = await seedKeepSession(page, 'a');
+  const site = await siteToCut(baseURL);
+  const relay = await askThroughAnother(page, context, site);
+  const strays = [];
+  page.on('request', (r) => { if (r.url().includes(SB_REF)) strays.push(r.url()); });
+  await seedKeepSession(relay, 'a');
+  await routeTables(relay, browseTables(u.uid));
+  const card = (id, over) => documentRow(id, 'p1', `ID card ${id}`, { kind: 'id_cards', ...over });
+  const rows = [card('d1', { file_type: 'image/png', file_path: 'p1/d1.png' }), card('d2'), documentRow('d3', 'p1', 'Declarations page')];
+  await routeDocuments(relay, rows);
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const fetched = [];
+  let down = false, slow = null;
+  await relay.route(/\/storage\/v1\/object\/policy-files\//, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    fetched.push(route.request().url().split('/').pop());
+    await slow;
+    return down ? route.fulfill({ status: 500, headers: CORS, body: '{}' }) : route.fulfill({ headers: { ...CORS, 'content-type': 'image/png' }, body: PNG });
+  });
+  const workers = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
+  const flip = page.getByRole('switch', { name: 'Keep ID cards on this device' });
+  const row = page.locator('.k-savedcards');
+
+  // Off until it is asked for: nothing fetched, no worker.
+  await page.goto(site.at('#/keep/documents'));
+  await expect(flip).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
+  expect(fetched).toEqual([]);
+  expect(await workers()).toBe(0);
+  await flip.click();
+  await expect(row).toContainText('2 saved. They open with no connection');
+  expect(fetched.sort()).toEqual(['d1.png', 'd2.pdf']);
+  await expect(page.locator('#app')).toContainText('Declarations page');
+
+  // No connection: the Keep's own address opens the cards, and only the cards.
+  site.cut = true;
+  await page.goto(site.at('')).catch(() => {});
+  await expect(page.getByRole('heading', { name: 'ID cards' })).toBeVisible();
+  await expect(page.locator('#offline')).toBeVisible();
+  await expect(page.locator('#cards li')).toHaveCount(2);
+  await expect.poll(() => page.locator('#cards img').evaluate((i) => i.naturalWidth)).toBe(1);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Open the card' }).click()]);
+  expect(file.suggestedFilename()).toBe('ID card d2.pdf');
+  await expect(page.locator('body')).not.toContainText('Declarations page');
+
+  // An app still open from before loads no page: its next page is the cards too.
+  site.cut = false;
+  await page.getByRole('link', { name: 'Open the Keep' }).click();
+  await expect(page.locator('#app')).toBeAttached();
+  await page.goto(site.at('#/keep/login'));
+  await expect(page.getByRole('link', { name: 'Open the ID cards on this device' })).toBeVisible({ timeout: 15_000 });
+  site.cut = true;
+  await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { get: () => false }); location.hash = '#/keep/documents'; });
+  await expect(page.locator('#cards li')).toHaveCount(2);
+
+  // Back online the Keep loads again, and a card the broker replaced replaces the copy. The
+  // old one goes first, however slow the new one is.
+  site.cut = false;
+  let arrive;
+  slow = new Promise((done) => { arrive = done; });
+  Object.assign(rows[1], { removed_at: '2026-12-28T00:00:00Z' });
+  rows.push(card('d4', { file_type: 'image/png', file_path: 'p1/d4.png' }));
+  await page.getByRole('link', { name: 'Open the Keep' }).click();
+  await expect(page.locator('#app')).toBeAttached();
+  const stored = () => page.evaluate(async () => (await (await import('./js/keep/card-store.js')).readCards()).cards.map((c) => c.id));
+  await expect.poll(stored, { timeout: 15_000 }).toEqual(['d1']);
+  arrive();
+  await page.goto(site.at('#/keep/documents'));
+  await expect(row).toContainText('2 saved.', { timeout: 15_000 });
+  // A signal too weak for the app's own files still leaves a way to the cards.
+  const weak = await context.newPage();
+  await weak.addInitScript(() => {
+    const { set } = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src');
+    Object.defineProperty(HTMLScriptElement.prototype, 'src', { set(v) { if (!/main\.js/.test(v)) set.call(this, v); } });
+  });
+  await weak.goto(site.at(''));
+  await expect.poll(() => fetched).toEqual(['d1.png', 'd2.pdf', 'd4.png']);
+  // One withdrawn while the Keep is open goes with the next look at the page.
+  const laterOn = async () => {   // past the age at which the records are read again
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+    await page.goto(site.at('#/keep/account'));
+    await page.goto(site.at('#/keep/documents'));
+  };
+  rows[0].removed_at = '2026-12-28T00:00:00Z';
+  await laterOn();
+  await expect(row).toContainText('1 saved. It opens');
+  rows[0].removed_at = null;
+  await laterOn();
+  await expect(row).toContainText('2 saved.');
+  await page.goto(site.at('id-cards.html'));
+  await expect(page.locator('#cards li')).toHaveCount(2);
+  await expect(page.locator('#cards')).toContainText('ID card d4');
+  await expect(page.locator('#cards')).not.toContainText('ID card d2');
+
+  // Cards left by someone whose session ran out go when the next person's records load.
+  await page.evaluate(async () => { const s = await import('./js/keep/card-store.js'); await s.setOwner('someone else'); });
+  await page.goto(site.at('#/keep/documents'));
+  await expect(flip).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
+  expect(await workers()).toBe(0);
+  // One that can't be fetched is said, not counted as saved.
+  down = true;
+  await flip.click();
+  await expect(row).toContainText('None saved yet');
+  down = false;
+  await page.reload();
+  await expect(row).toContainText('2 saved.', { timeout: 15_000 });
+
+  await expect(weak.getByRole('link', { name: 'Open the ID cards on this device' })).toBeVisible({ timeout: 12_000 });
+  await weak.close();
+
+  // Turning it off deletes them at once, even while a check waits on a download.
+  slow = new Promise((done) => { arrive = done; });
+  rows.push(card('d5', { file_type: 'image/png', file_path: 'p1/d5.png' }));
+  await page.reload();
+  await expect.poll(() => fetched.at(-1), { timeout: 15_000 }).toBe('d5.png');
+  await flip.click();
+  await expect(flip).toHaveAttribute('aria-checked', 'false');
+  expect(await stored()).toEqual([]);
+  arrive();
+  await expect.poll(workers).toBe(0);
+  expect(await stored(), 'a late download came back after it was turned off').toEqual([]);
+  rows.pop();
+  await page.reload();
+  await flip.click({ timeout: 15_000 });
+  await expect(row).toContainText('2 saved.');
+
+  // Signing out deletes them and the worker, and takes them off a tab that has them open.
+  const other = await context.newPage();
+  await other.goto(site.at('id-cards.html'));
+  await expect(other.locator('#cards li')).toHaveCount(2);
+  await page.goto(site.at('#/keep/account'));
+  await page.locator('#app').getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.locator('.k-authcard')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the ID cards on this device' })).toBeHidden();
+  await expect(other.locator('#cards li')).toHaveCount(0);
+  await expect(other.locator('#none')).toBeVisible();
+  await expect.poll(workers).toBe(0);
+  await page.goto(site.at('id-cards.html'));
+  await expect(page.locator('#none')).toBeVisible();
+  await expect(page.locator('#cards li')).toHaveCount(0);
+
+  site.close();
+  expect(strays, 'a request went to the live server').toEqual([]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -10550,6 +10856,18 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Cy Marsh')).toContainText('Not taken', { timeout: 15_000 });
   await expect(line('Bo Lark')).toContainText('Declined');
   await expect(page.locator('.d-stageline')).toContainText('Bound');
+  // What was bound can be filed as a policy, filled in from the quote; Cancel returns here.
+  await expect(page.getByRole('link', { name: 'File policy' }), 'on the bound line only').toHaveCount(1);
+  await line('Una Reed').getByRole('link', { name: 'File policy' }).click();
+  await expect(page.getByLabel('Insurer', { exact: true })).toHaveValue('Alder Mutual', { timeout: 15_000 });
+  await expect(page.getByLabel('Premium (optional)')).toHaveValue('4200');
+  await expect(page.getByLabel('Kind of policy', { exact: true }), 'three kinds fit Homeowners, so the broker picks').toHaveValue('');
+  await page.getByRole('link', { name: 'Cancel' }).click();
+  await expect(line('Una Reed')).toContainText('Bound', { timeout: 15_000 });
+  await expect(page.getByText('Policies on file for this asset:')).not.toContainText('Alder Mutual');
+  tables.policies.push({ ...tables.policies[0], id: 'filed1', asset_id: 'home1', line: 'Homeowners', carrier: 'Alder Mutual', effective_date: now, status: 'cancelled' });
+  await page.reload();
+  await expect(page.getByText('Policies on file for this asset:'), 'with where each one stands').toContainText(/Homeowners, Alder Mutual, from .*, cancelled/, { timeout: 15_000 });
 
   // Our reason for ending it is never offered as theirs.
   tables.placement_lines.find((l) => l.underwriter_id === 'u-cy').reason = 'Client chose another';
@@ -10695,8 +11013,10 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
 
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
   Object.assign(tables.placements[0], { asset_id: null });
+  Object.assign(tables.placement_lines[0], { stage: 'bound', premium: 4200 });
   await page.goto(`./#/desk/placement/${tables.placements[0].id}`);
   await expect(page.locator('.d-sub')).toContainText('Lake house', { timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'File policy' })).toHaveCount(0);
   await expect(add.locator('optgroup')).toHaveCount(1);
   await expect(add.locator('optgroup')).toHaveAttribute('label', 'Your list');
 
@@ -10833,7 +11153,26 @@ test('S171: a broker files the next term beside the one in force, and lists the 
   await expect(page.locator('.d-page')).toContainText('No renewals yet.', { timeout: 15_000 });
 
   // The form starts where this term ends. Last year's premium is not passed off as the new one.
+  // Reached from Add a policy, it takes that form's place, so Cancel does not reopen it.
   await page.goto('./#/desk/asset/home1');
+  await page.getByRole('link', { name: 'Add a policy' }).click();
+  await page.locator('.d-banner').getByRole('link', { name: 'Homeowners (HO-3)' }).click({ timeout: 15_000 });
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Cancel' }).dblclick();
+  await expect(deskH1(page), 'a second click goes no further back').toHaveText('Lake house', { timeout: 15_000 });
+  // Come back to after a reload further on, it does not know what is behind it: Cancel goes to the asset.
+  await page.goto('./#/desk/renewals');
+  await expect(deskH1(page)).toHaveText('Renewals', { timeout: 15_000 });
+  await page.goto('./#/desk/policy/p1/renew');
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.goto('./#/desk/settings');
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
+  await page.reload();
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
+  await page.goBack();
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Cancel' }).click();
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   await page.getByRole('link', { name: 'Renew Homeowners (HO-3)' }).click();
   await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
   await expect(field('Start date')).toHaveValue(end);
@@ -11209,6 +11548,281 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.empty-state')).toContainText('No warnings over any client property');
   await expect(page.locator('.empty-state')).toContainText('2 properties checked');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIOS 125, 126 — Quotes side by side for the client, and the broker's half (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S125, S126)
+// Who may read a quote or choose one is the database's job
+// (supabase/proposed/tests/client_quotes.sql); this checks the screens.
+// ─────────────────────────────────────────────────────────────────────────────
+const quoteRow = (id, over) => ({ id, placement_id: 'pl1', asset_id: 'a1', asset_name: 'Harbour House', cover: 'Homeowners', request_id: 'r1', company_name: id, market: 'standard', stage: 'offered', premium: 4200, premium_period: 'yr',
+  limits: '', deductible: '', leaves_out: '', valid_until: dayOffset(20), seen: `seen-${id}`, chosen_at: null, chosen_changed: false, ...over });
+const clientQuotes = () => [
+  quoteRow('Alder Mutual', { premium: 5400, limits: 'Dwelling: $1,850,000\nLiability: $500,000', deductible: '2% hurricane, $5,000 all other', leaves_out: 'Flood' }),
+  quoteRow('Birch Specialty', { market: 'surplus', premium: 390, premium_period: 'mo', limits: 'Dwelling: $1,700,000', deductible: '$10,000' }),
+  quoteRow('Cedar Home', { premium: 4100, valid_until: dayOffset(-2) }),
+];
+test('S125: a client compares the quotes shown to them and chooses one', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const requests = [{ id: 'r1', asset_id: 'a1', subject: 'New home insurance', message: 'Shop it please', status: 'underwriting', created_at: `${dayOffset(-5)}T00:00:00Z` }];
+  await seedKeepSession(page, 'a', { requests });
+  const tables = { client_quotes: clientQuotes(), request_messages: [] };
+  await routeTables(page, tables);
+  const push = await routeRealtime(page);
+  const calls = [];
+  let answer = 'ok', held = null;
+  await page.route(/\/rpc\/choose_quote/, async (route) => {
+    const body = JSON.parse(route.request().postData());
+    calls.push(body);
+    if (held) await held;
+    const row = tables.client_quotes.find((r) => r.id === body.p_line);
+    if (answer === 'ok') for (const r of tables.client_quotes) Object.assign(r, { chosen_at: r === row ? new Date().toISOString() : null, chosen_changed: false });
+    const reply = { ok: [200, '"2026-12-29T00:00:00Z"'], stale: [200, 'null'], down: [500, '{"message":"down"}'] }[answer];
+    return route.fulfill({ status: reply[0], headers: { ...CORS, 'content-type': 'application/json' }, body: reply[1] });
+  });
+  const table = page.locator('.k-quotes'), cells = (label) => table.locator('tr', { has: page.getByRole('rowheader', { name: label, exact: true }) }).locator('td');
+  const dialog = page.getByRole('dialog');
+  const choose = (name) => table.getByRole('button', { name: `Choose ${name}` });
+  const noSideways = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // Home says there is something to choose, without the one past its date.
+  await page.goto('./#/keep');
+  const line = page.locator('.k-newmsg');
+  await expect(line).toContainText('2 quotes to compare for Harbour House', { timeout: 15_000 });
+  await expect(line).toContainText('Homeowners, from $390 / mo.');
+  await line.click();
+
+  // Side by side, lowest first and the one past its date last. A limit both name has its own row.
+  await expect(page.locator('.k-h1')).toHaveText('Homeowners quotes', { timeout: 15_000 });
+  await expect(table.locator('thead th')).toHaveText([/Birch Specialty\s*Surplus lines/, 'Alder Mutual', 'Cedar Home']);
+  await expect(cells('Premium')).toHaveText([/\$390 \/ mo\s*\$4,680 for a year\s*Lowest premium/, '$5,400 / yr', '$4,100 / yr']);
+  await expect(cells('Dwelling')).toHaveText(['$1,700,000', '$1,850,000', 'Not stated']);
+  await expect(cells('Other limits')).toHaveText(['Nothing else listed', 'Liability: $500,000', 'Not stated']);
+  await expect(cells('Deductible')).toHaveText(['$10,000', '2% hurricane, $5,000 all other', 'Not stated']);
+  await expect(cells('What it leaves out')).toHaveText(['Not stated', 'Flood', 'Not stated']);
+  await expect(cells('Good until').last()).toContainText('Ended');
+  await expect(choose('Cedar Home'), 'one past its date cannot be chosen').toHaveCount(0);
+  await expect(page.locator('.k-quoteset')).toContainText('guaranty fund');
+  await noSideways();
+  const target = await minTarget(page);
+  expect((await choose('Alder Mutual').boundingBox()).height).toBeGreaterThanOrEqual(target);
+
+  // Choosing asks first, and says it is not cover yet.
+  await choose('Alder Mutual').click();
+  await expect(dialog).toContainText('Choose Alder Mutual at $5,400 / yr?');
+  await expect(dialog).toContainText('You are not covered by it until');
+  expect(await fitProblems(dialog, { timeout: 10_000 })).toEqual([]);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(calls).toHaveLength(0);
+  answer = 'down';
+  await choose('Alder Mutual').click();
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect(page.locator('.toast')).toContainText("wasn't saved");
+  await expect(choose('Alder Mutual')).toBeEnabled();
+  answer = 'ok';
+  await choose('Alder Mutual').click();
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect(page.locator('.k-notice')).toContainText('You chose Alder Mutual', { timeout: 15_000 });
+  expect(calls.at(-1), 'the version on the screen goes with it').toEqual({ p_line: 'Alder Mutual', p_seen: 'seen-Alder Mutual' });
+  await expect(cells('Your choice').nth(1)).toContainText('Chosen');
+  await expect(choose('Birch Specialty'), 'they can still change their mind').toBeVisible();
+
+  // The home page stops asking; the asset and the request still lead here.
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-welcome__h')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.k-newmsg')).toHaveCount(0);
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('.k-quotelinks')).toContainText(/Homeowners: 3 quotes.*Alder Mutual, chosen/, { timeout: 15_000 });
+  // On the request, quotes shown while it is open appear by themselves.
+  const quotes = tables.client_quotes;
+  tables.client_quotes = [];
+  await page.goto('./#/keep/conversation/r1');
+  await expect(page.locator('.k-reqcard')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.k-quotelinks')).toHaveCount(0);
+  tables.client_quotes = quotes;
+  await push();
+  await page.locator('.k-quotelinks a').click({ timeout: 15_000 });
+
+  // A choice still being saved does not pull the client back from where they went.
+  let release;
+  held = new Promise((done) => { release = done; });
+  await choose('Birch Specialty').click({ timeout: 15_000 });
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect.poll(() => calls.length).toBe(3);
+  await page.evaluate(() => { location.hash = '#/keep/account'; });
+  await expect(page.locator('.k-h1')).toHaveText('Account', { timeout: 15_000 });
+  held = null;
+  release();
+  await expect(page.locator('.toast')).toContainText('You chose Birch Specialty');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('.k-h1')).toHaveText('Account');
+  Object.assign(quotes[0], { chosen_at: quotes[1].chosen_at });
+  quotes[1].chosen_at = null;
+  await page.goto('./#/keep/quotes/pl1');
+
+  // The broker changed the terms: said, and asked for again.
+  Object.assign(tables.client_quotes[0], { premium: 6100, chosen_changed: true, seen: 'later' });
+  await page.reload();
+  await expect(page.locator('.k-notice')).toContainText('Alder Mutual changed its quote after you chose it', { timeout: 15_000 });
+  await expect(choose('Alder Mutual')).toBeVisible();
+  // It changed once more while the page was open: nothing is agreed to.
+  answer = 'stale';
+  await choose('Alder Mutual').click();
+  Object.assign(tables.client_quotes[0], { premium: 6400 });
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect(page.locator('.toast')).toContainText('has changed or is no longer offered');
+  await expect(cells('Premium').nth(1)).toContainText('$6,400', { timeout: 15_000 });
+
+  // The one chosen has ended and another has not: asked for again.
+  Object.assign(tables.client_quotes[0], { chosen_changed: false, valid_until: dayOffset(-1) });
+  await page.reload();
+  await expect(page.locator('.k-notice')).toContainText("Alder Mutual's quote is past its date", { timeout: 15_000 });
+  await expect(choose('Birch Specialty')).toBeVisible();
+  await expect(cells('Your choice').nth(1)).toHaveText('Past its date');
+
+  // Bound: no more choosing.
+  // Two of them share this cover, and a bound one does not end with its quote.
+  Object.assign(tables.client_quotes[0], { stage: 'bound', chosen_changed: false });
+  tables.client_quotes[2].stage = 'bound';
+  await page.reload();
+  await expect(page.locator('.k-notice')).toContainText('is bound', { timeout: 15_000 });
+  await expect(cells('Your choice').filter({ hasText: 'Bound' })).toHaveCount(2);
+  await expect(table).not.toContainText('Ended');
+  await expect(table.getByRole('button')).toHaveCount(0);
+
+  // Taken back, none, and unread are three different things.
+  tables.client_quotes = [];
+  await page.reload();
+  await expect(page.locator('.k-empty')).toContainText('no longer open', { timeout: 15_000 });
+  await page.goto('./#/keep/quotes');
+  await expect(page.locator('.k-empty')).toContainText('No quotes yet', { timeout: 15_000 });
+  await page.route(/\/client_quotes/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
+  await page.reload();
+  await expect(page.locator('.k-empty')).toContainText("couldn't be loaded", { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S126: a broker shows quotes to the client and sees which one they chose', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = placedTables();
+  tables.placements = [{ id: 'pl1', owner: KEEP_USERS.a.uid, asset_id: 'home1', asset_name: 'Lake house', request_id: 'r-new', cover: 'Homeowners', note: '', created_at: `${dayOffset(-9)}T00:00:00Z`, closed_at: null, updated_at: 'x' }];
+  const quoted = (id, name, over) => ({ id, placement_id: 'pl1', underwriter_id: `u-${id}`, underwriter_name: name, company_name: `${name} Co`, market: 'standard', stage: 'quoted', stage_at: `${dayOffset(-2)}T00:00:00Z`,
+    sent_on: dayOffset(-8), answered_on: dayOffset(-2), premium: 4200, premium_period: 'yr', limits: 'Dwelling: $1,850,000', deductible: '', leaves_out: '', valid_until: null, reason: '', note: '', updated_at: 'x', ...over });
+  tables.placement_lines = [quoted('una', 'Una'), quoted('bo', 'Bo', { premium: 5000 }), quoted('cy', 'Cy', { stage: 'declined', reason: 'Roof' })];
+  const sent = await seedDesk(page, 'k', { tables });
+  const messages = [];
+  await page.route(/\/rest\/v1\/request_messages/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    messages.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ status: 201, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'm1', created_at: new Date().toISOString(), ...messages.at(-1) }) });
+  });
+  await routeNotify(page);
+  const show = page.getByRole('button', { name: 'Show quotes to client' }), dialog = page.getByRole('dialog');
+  const line = (name) => page.locator('.d-page tbody tr', { hasText: `${name} Co` });
+
+  // Before the database can keep a choice, the client could see nothing: no button.
+  await page.goto('./#/desk/placement/pl1');
+  await expect(line('Una')).toBeVisible({ timeout: 15_000 });
+  await expect(show).toHaveCount(0);
+
+  const choices = tables.quote_choices = [];
+  await page.reload();
+  await show.click({ timeout: 15_000 });
+  await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+  await expect(dialog).not.toContainText('Cy Co');
+  expect(await fitProblems(dialog, { timeout: 10_000 })).toEqual([]);
+  await dialog.getByLabel('Una Co, $4,200 / yr').uncheck();
+  await dialog.getByLabel('Bo Co, $5,000 / yr').uncheck();
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Choose at least one quote');
+  expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
+  await dialog.getByLabel('Una Co, $4,200 / yr').check();
+  await dialog.getByLabel('Bo Co, $5,000 / yr').check();
+  // Closed by another broker meanwhile: nothing is shown, and nobody is told it was.
+  tables.placements[0].closed_at = `${dayOffset(0)}T12:00:00Z`;
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('has changed since you opened it');
+  expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
+  expect(messages).toHaveLength(0);
+  tables.placements[0].closed_at = null;
+  // Nor once another has been bound.
+  await page.reload();
+  await show.click({ timeout: 15_000 });
+  Object.assign(tables.placement_lines[2], { stage: 'bound' });
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('has changed since you opened it');
+  expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
+  Object.assign(tables.placement_lines[2], { stage: 'declined' });
+  await page.reload();
+  await show.click({ timeout: 15_000 });
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(line('Una')).toContainText('With client', { timeout: 15_000 });
+  await expect(line('Bo')).toContainText('With client');
+  await expect(line('Cy')).toContainText('Declined');
+  await expect(show).toHaveCount(0);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toMatchObject({ request_id: 'r-new', body: expect.stringContaining('Your Homeowners quotes for Lake house') });
+
+  // The client chose: said on the line, the list and the board.
+  choices.push({ id: 1, placement_id: 'pl1', line_id: 'bo', chosen_at: `${dayOffset(-1)}T12:00:00Z`, cover: 'Homeowners', company_name: 'Bo Co', premium: 5000, premium_period: 'yr', limits: 'Dwelling: $1,850,000', deductible: '', leaves_out: '' });
+  await page.reload();
+  await expect(line('Bo')).toContainText('Client chose it', { timeout: 15_000 });
+  await expect(line('Una')).not.toContainText('Client chose');
+  await expect(page.locator('.d-stageline')).toContainText('Client chose');
+  await page.goto('./#/desk/placements');
+  await expect(deskH1(page)).toHaveText('Placements', { timeout: 15_000 });
+  await expect(page.locator('.d-page tbody tr')).toContainText('Client chose', { timeout: 15_000 });
+  await page.goto('./#/desk');
+  await expect(page.locator('.d-page tbody tr', { hasText: 'Lake house' })).toContainText('Client chose', { timeout: 15_000 });
+
+  // Terms altered since are not what they agreed to.
+  tables.placement_lines[1].premium = 5600;
+  await page.goto('./#/desk/placement/pl1');
+  await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
+  await expect(page.locator('.d-stageline')).toContainText('With client');
+  // Taking back the one they chose: the form says that nobody tells them.
+  await page.getByRole('button', { name: 'Update Bo' }).click();
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByLabel('Stage').selectOption('declined');
+  await expect(dialog.getByText('The client chose this quote')).toBeVisible();
+  await dialog.getByLabel('Stage').selectOption('bound');
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  // Setting the stage by hand shows it too, and the form says so while the client can see it.
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
+  await dialog.getByLabel('Stage').selectOption('quoted');
+  await expect(dialog.getByText('The client sees this quote')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(line('Una')).toContainText('Quoted', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await dialog.getByLabel('Stage').selectOption('offered');
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The chosen one has ended: it is the client's turn again.
+  const ended = tables.placement_lines.find((l) => l.id === 'bo');
+  ended.valid_until = dayOffset(-1);
+  Object.assign(choices[0], { premium: ended.premium, valid_until: ended.valid_until });
+  await page.reload();
+  await expect(line('Bo')).toContainText('It is past its date', { timeout: 15_000 });
+  // Bound on other terms: that is said, and nothing more is offered to them, though one set by hand is still seen.
+  choices[0].premium = 5000;
+  tables.placement_lines.find((l) => l.id === 'bo').stage = 'bound';
+  tables.placement_lines.find((l) => l.id === 'una').stage = 'quoted';
+  await page.reload();
+  await expect(line('Bo')).toContainText('The terms have changed since.', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await dialog.getByLabel('Stage').selectOption('offered');
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(show).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -11737,6 +12351,33 @@ test('S89: requests that cannot be read are never shown as none, and an owner th
   await page.evaluate(() => new Promise((done) => { setTimeout(done, 500); }));
   await expect(told.getByRole('button', { name: 'Cancel' })).toBeVisible();
   await told.getByRole('button', { name: 'Cancel' }).click();
+
+  // Nor does one that fails go unsaid: the shopping form's answers, then its request.
+  down = false;
+  for (const [table, method, button, said] of [
+    ['assets', 'PATCH', 'Save without sending', /^Your details for .+ were not saved/],
+    ['enhancement_requests', 'POST', 'Send to my broker', /^Your request about .+ was not sent/],
+  ]) {
+    let fail;
+    const failing = new Promise((resolve) => { fail = resolve; });
+    const at = new RegExp(`rest/v1/${table}`);
+    const refuse = async (route) => {
+      if (route.request().method() !== method) return route.fallback();
+      await failing;
+      return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+    };
+    await page.route(at, refuse);
+    await page.goto('./#/keep/shop/a1');
+    const tried = page.waitForRequest((r) => at.test(r.url()) && r.method() === method);
+    await page.getByRole('button', { name: button }).click();
+    await tried;
+    await page.evaluate(() => { location.hash = '#/keep/account'; });
+    await expect(page.locator('h1')).toHaveText('Account');
+    fail();
+    await expect(page.getByText(said)).toBeVisible();
+    await page.unroute(at, refuse);
+  }
+  down = true;
 
   // Records that can't be read: no page says there are none, or that one is gone.
   let lost = true;

@@ -56,7 +56,7 @@ and checks its caller itself.
 - What crosses to Anthropic: the whole file, so whatever is printed in it (names, address, policy number, VIN), and the
   served names of the coverage rows asked about. No database record. The security page and the help guide tell clients so.
   Opus 5.6 keeps inputs and outputs 30 days, then they are deleted; the screens say so, so check it when the model changes.
-- Who may: a caller to whom `desk_policies` shows the policy, which is a broker of that client's brokerage past the
+- Who may, for a policy on file: a caller to whom `desk_policies` shows it, which is a broker of that client's brokerage past the
   second step. The demo broker login is published, so anyone can use it up to the caps.
 - Owner, 2026-12-27: made-up policies only for now. A real client's PDF needs a separate yes, and a private broker
   account first. The card says so; when that changes, have it ask to leave out pages with a loan number.
@@ -65,8 +65,12 @@ and checks its caller itself.
   40 a day for all, 80,000 tokens a file (about 25 pages).
 - `service_role` touches `policy_reads` only. Logs hold a cause and counts, never a file name or its words.
 - The answer is constrained by a JSON schema and checked again (`readingFrom`): only rows asked about, no run of seven
-  digits in a quote, real dates only, four characters of the policy number. A PDF is untrusted: the prompt says so, and
+  digits in a quote, real dates only, four characters of the policy number (a new policy gets it whole). A PDF is untrusted: the prompt says so, and
   the most a hostile one can do is fill the form wrongly for a broker to check.
+- `#/desk/policy/new` sends `{ keys, pdf }` with no `policyId`: a policy not on file yet. Who may: `may_add_clients()`, so not the
+  published demo login. The answer adds the kind of policy and its whole number, which that form files; every other read gets the last
+  four characters. The asset is chosen first, since its kind and state decide `keys`. The rows are handed to Record
+  cover in memory, so one file is one read.
 
 ## notify-enhancement
 - Every table access goes through the caller's client under RLS ([RULINGS.md](RULINGS.md)). The
