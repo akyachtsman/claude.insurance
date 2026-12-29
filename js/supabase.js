@@ -774,13 +774,8 @@ export async function setHelpModel(model) {
 }
 
 // ── Writes (clients have CRUD on their own entities/assets) ──────────────────
-//
-// A caller that may have to save the same thing twice, because the first answer got lost,
-// passes the new row's `id`: here, in addRelationship and in addAsset, a row that is
-// already there is then a save that worked.
-const landed = (error, id) => Boolean(id) && error.code === "23505";
 // `epoch`, when given: refuse any other login than the one the form was drawn for.
-export async function addEntity({ id, kind, name, typeLabel, industry, epoch }) {
+export async function addEntity({ kind, name, typeLabel, industry, epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
   if (epoch !== undefined && loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
@@ -788,21 +783,21 @@ export async function addEntity({ id, kind, name, typeLabel, industry, epoch }) 
   // derive from `kind` + `subtype` via entity-display. `subtype` is the one
   // specific-type column; `label` is left null (display-only, always derived).
   const { data, error } = await supabase.from("entities")
-    .insert({ ...(id ? { id } : {}), owner: user.id, kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) })
+    .insert({ owner: user.id, kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) })
     .select().single();
-  if (error && !landed(error, id)) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: error.message };
   invalidate();
-  return { ok: true, id: data ? data.id : id, owner: user.id };
+  return { ok: true, id: data.id, owner: user.id };
 }
 
 // Create a directed ownership/relationship edge: `fromEntity` (owner) holds
 // `toEntity`, with a role and optional stake ("60%"). `owner` is whoever owns the
 // entity, never whoever is signed in by now: RLS keys owner=auth.uid(), so when another
 // tab changed the login the row is refused, not filed under the new one.
-export async function addRelationship({ id, owner, fromEntity, toEntity, role, stake }) {
+export async function addRelationship({ owner, fromEntity, toEntity, role, stake }) {
   const { error } = await supabase.from("entity_relationships")
-    .insert({ ...(id ? { id } : {}), owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null });
-  if (error && !landed(error, id)) return { ok: false, error: error.message };
+    .insert({ owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null });
+  if (error) return { ok: false, error: error.message };
   invalidate();
   return { ok: true };
 }
@@ -839,17 +834,17 @@ export async function saveOwners(entityId, { add, update, remove }) {
   return { ok };
 }
 
-export async function addAsset({ id, entityId, type, name, meta, value, facts = [], attrs = {} }) {
+export async function addAsset({ entityId, type, name, meta, value, facts = [], attrs = {} }) {
   const { error, data } = await supabase.from("assets")
     .insert({
-      ...(id ? { id } : {}), entity_id: entityId, type, name,
+      entity_id: entityId, type, name,
       meta: meta || "", value: value != null ? value : null,
       facts, attrs, held: [],
     })
     .select().single();
-  if (error && !landed(error, id)) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: error.message };
   invalidate();
-  return { ok: true, id: data ? data.id : id };
+  return { ok: true, id: data.id };
 }
 
 // Edits and deletions of the client's own records. RLS answers a row that isn't
@@ -860,7 +855,7 @@ async function changed(query, label) {
   if (error || !data || !data.length) {
     console.warn(`${label} failed —`, error ? error.message : "no row matched");
     // 23503: the database's own refusal to delete what still has a policy.
-    return { ok: false, gone: !error, hasPolicies: error?.code === "23503" };
+    return { ok: false, hasPolicies: error?.code === "23503" };
   }
   invalidate();
   return { ok: true };
@@ -902,7 +897,7 @@ export async function saveAssetAttrs(assetId, change) {
     const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
     if (read.error || !read.data) {
       if (read.error) console.warn("saveAssetAttrs read failed —", read.error.message);
-      return { ok: false, gone: !read.error };
+      return { ok: false };
     }
     const attrs = change(read.data.attrs);
     const { data, error } = await supabase.from("assets").update({ attrs })
@@ -960,8 +955,7 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
       context: context || null, kind,
     })
     .select().single();
-  // 23503: a record it names is no longer there.
-  if (error) return { ok: false, gone: error.code === "23503", error: error.message };
+  if (error) return { ok: false, error: error.message };
   return { ok: true, id: data.id };
 }
 

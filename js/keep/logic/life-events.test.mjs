@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { homeForm } from "./coverage-details.js";
 import { validateRequest } from "./requests.js";
-import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers, settle } from "./life-events.js";
+import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers } from "./life-events.js";
 
 const live = (id, line, carrier) => ({ id, line, carrier, status: "active", effectiveInDays: -100, renewalInDays: 200, coverages: [], endorsements: [], interests: [] });
 const asset = (id, type, name, over = {}) => ({ id, type, name, meta: "", value: null, facts: [], attrs: {}, held: [], policies: [], ...over });
 const CTX = () => ({
-  today: "2026-12-29", businessKinds: ["Restaurant", "Trades"],
+  today: "2026-12-29", businessKinds: ["Restaurant", "Trades"], relationships: [],
   entities: [
     { id: "me", kind: "personal", name: "Me", assets: [
       asset("h1", "home", "Harbour House", { meta: "Home · Naples, FL", policies: [live("p1", "Homeowners (HO-3)", "Chubb")] }),
@@ -47,17 +47,18 @@ test("a new car goes under its owner with its state, year and loan, and names th
   assert.equal(validateRequest(p.request).ok, true);
 });
 
-test("a request is there already only when it is open and about the same records", () => {
+test("a request is there already when it says the same about the same records, whatever was decided", () => {
   const { request } = tell("rental", { asset: "h1", part: "The whole home", stays: "Both" });
-  const there = { id: "r1", status: "requested", ...request };
+  const there = { id: "r1", status: "requested", createdInDays: 0, ...request };
   assert.equal(alreadySent([there], request), there);
-  for (const other of [{ status: "approved" }, { assetId: "h9" }, { entityId: "biz" }, { policyId: null }, { message: "" }]) assert.equal(alreadySent([{ ...there, ...other }], request), undefined);
+  assert.ok(alreadySent([{ ...there, status: "approved", createdInDays: -1 }], request));
+  for (const other of [{ createdInDays: -30 }, { assetId: "h9" }, { entityId: "biz" }, { policyId: null }, { message: "" }]) assert.equal(alreadySent([{ ...there, ...other }], request), undefined);
 });
 
 test("only another car with the same name is in the way of a new one", () => {
   const ctx = CTX();
   ctx.entities[0].assets.push(asset("v1", "valuables", "Vintage Vespa"));
-  assert.ok(tell("car", { name: "Vintage Vespa", owner: "me", date: "2026-12-20" }, ctx).writes);
+  assert.equal(tell("car", { name: "Vintage Vespa", owner: "me", date: "2026-12-20" }, ctx).writes.length, 1);
 });
 
 test("a car a company owns is a commercial vehicle, and a paid one needs no lender", () => {
@@ -99,22 +100,35 @@ test("an age that cannot be is answered with one that can", () => {
   assert.deepEqual(tell("driver", { who: "sam", license: "Driver's license", age: "150" }), { age: "Enter a number, such as 16." });
 });
 
-test("new records carry their ids through every later step and the request", () => {
-  const ids = { entity: "E", asset: "A", owner: "O" };
-  const firm = settle(tell("company", { name: "X", type: "LLC", does: "Trades", share: "100" }), ids);
-  assert.deepEqual(firm.writes.map((w) => [w.do, w.id, w.to || w.entityId]), [["entity", "E", undefined], ["owner", "O", "E"], ["asset", "A", "E"]]);
-  assert.deepEqual([firm.request.assetId, firm.request.entityId], ["A", "E"]);
-  const bought = settle(tell("car", { name: "Kia", owner: "biz", date: "2026-12-20" }), ids);
-  assert.deepEqual([bought.writes[0].entityId, bought.request.assetId, bought.request.entityId], ["biz", "A", "biz"]);
-  // An edit adds nothing, so nothing new is named.
-  const work = settle(tell("renovation", { asset: "h1", status: "Finished", jobs: ["other"], value: "5" }), ids);
-  assert.deepEqual([work.request.assetId, work.request.entityId], ["h1", "me"]);
-  const known = settle(tell("driver", { who: "sam", license: "Driver's license" }), ids);
-  assert.deepEqual([known.request.assetId, known.request.entityId], [null, "sam"]);
+test("telling it again after it was cut off leaves out what was saved, and asks the broker the same", () => {
+  const again = (id, raw, land) => {
+    const ctx = CTX(), first = tell(id, raw, ctx);
+    land(ctx);
+    const second = tell(id, raw, ctx);
+    assert.deepEqual([second.request.subject, second.request.message, second.request.policyId], [first.request.subject, first.request.message, first.request.policyId]);
+    return second;
+  };
+  const car = again("car", { name: "kia", owner: "me", date: "2026-12-20" }, (ctx) => ctx.entities[0].assets.push(asset("new", "auto", "Kia")));
+  assert.deepEqual([car.writes, car.changes, car.request.assetId, car.request.entityId], [[], ["Kia is on file already and is not added again."], "new", "me"]);
+  const rental = again("rental", { asset: "h1", part: "The whole home", stays: "Both" }, (ctx) => { ctx.entities[0].assets[0].meta = "Rental property · Naples, FL"; });
+  assert.deepEqual([rental.writes, rental.changes, rental.request.assetId], [[], [], "h1"]);
+  const driver = again("driver", { who: "new", name: "Ana", relation: "Child", license: "Driver's license" }, (ctx) => ctx.entities.push({ id: "ana", kind: "person", name: "Ana", assets: [] }));
+  assert.deepEqual([driver.writes, driver.request.entityId], [[], "ana"]);
+
+  // A company is saved in three steps, and each may be the last that landed.
+  const raw = { name: "New LLC", type: "LLC", does: "Trades", share: "60" };
+  const firm = { id: "new", kind: "business", name: "New LLC", assets: [] };
+  const one = again("company", raw, (ctx) => ctx.entities.push({ ...firm }));
+  assert.deepEqual(one.writes.map((w) => [w.do, w.to || w.entityId]), [["owner", "new"], ["asset", "new"]]);
+  assert.deepEqual(one.changes, ["New LLC is on file already and is not added again.", "Me is added as its owner (60%).", "Its business is added as an asset, and checked for the cover it should carry."]);
+  const link = { from: "me", to: "new" };
+  const two = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push(link); });
+  assert.deepEqual(two.writes.map((w) => w.do), ["asset"]);
+  const three = again("company", raw, (ctx) => { ctx.entities.push({ ...firm, assets: [asset("b1", "business", "New LLC")] }); ctx.relationships.push(link); });
+  assert.deepEqual([three.writes, three.request.assetId, three.request.entityId], [[], "b1", "new"]);
 });
 
-test("the same car twice, a bad amount and a missing name are refused", () => {
-  assert.deepEqual(tell("car", { name: "tesla", owner: "me", date: "2026-12-20" }), { name: "Me already has a car with this name on file." });
+test("a bad amount and a missing name are refused", () => {
   assert.deepEqual(Object.keys(tell("car", { name: "", owner: "me", date: "2026-12-20", value: "lots" })), ["name", "value"]);
   assert.deepEqual(Object.keys(tell("car", { name: "Kia", owner: "someone else", date: "20 Dec" })), ["owner", "date"]);
 });
@@ -144,7 +158,6 @@ test("a new driver becomes a person on file, and one already there is not added 
   assert.match(p.request.message, /They are your: Son or daughter|away at school/);
   const known = tell("driver", { who: "sam", name: "typed before", license: "Driver's license" });
   assert.deepEqual([known.writes, known.changes, known.request.subject, known.request.entityId], [[], [], "New driver: Sam", "sam"]);
-  assert.deepEqual(Object.keys(tell("driver", { who: "new", name: "sam", relation: "Child", license: "Driver's license" })), ["name"]);
   // Nobody on file: the name is asked at once.
   const ctx = CTX();
   ctx.entities = ctx.entities.filter((e) => e.kind !== "person");
@@ -162,16 +175,14 @@ test("a home rented out whole is then read as a landlord's, address kept; a room
   assert.deepEqual(tell("rental", { asset: "h1", part: "Part of it, and I still live there", stays: "Both" }).writes, []);
   ctx.entities[0].assets[0].meta = "Condo";
   assert.equal(tell("rental", { asset: "h1", part: "The whole home", stays: "Both" }, ctx).writes[0].patch.meta, "Rental property · Condo");
-  // One that is a rental already is not offered.
-  assert.deepEqual(Object.keys(tell("rental", { asset: "h2", part: "The whole home", stays: "Both" })), ["asset"]);
 });
 
 test("a company that works is filed with its owner and its business; one that only holds things is not a business", () => {
   const p = tell("company", { name: "Bright Wiring LLC", type: "LLC", does: "Trades", share: "60", state: "CA", employees: "0", revenue: "250,000", space: "Space it leases", vehicles: "Yes" });
   assert.deepEqual(p.writes, [
     { do: "entity", kind: "business", name: "Bright Wiring LLC", typeLabel: "LLC", industry: "Trades" },
-    { do: "owner", from: "me", stake: "60%" },
-    { do: "asset", type: "business", name: "Bright Wiring LLC", meta: "Trades", value: null, facts: ["Leased space"], attrs: { employees: 0, revenue: 250000, uw: { state: "CA" } } },
+    { do: "owner", from: "me", to: null, stake: "60%" },
+    { do: "asset", entityId: null, type: "business", name: "Bright Wiring LLC", meta: "Trades", value: null, facts: ["Leased space"], attrs: { employees: 0, revenue: 250000, uw: { state: "CA" } } },
   ]);
   assert.doesNotMatch(p.request.message, /workers' compensation/);
   assert.match(p.request.message, /Yearly revenue: \$250,000/);
@@ -179,7 +190,6 @@ test("a company that works is filed with its owner and its business; one that on
   assert.deepEqual(holds.writes.map((w) => w.do), ["entity", "owner"]);
   assert.equal(holds.writes[1].stake, null);
   assert.doesNotMatch(holds.request.message, /Employees|general liability/);
-  assert.deepEqual(tell("company", { name: "cafe llc", type: "LLC", does: "holds" }), { name: "A company with this name is already on file." });
   assert.deepEqual(Object.keys(tell("company", { name: "X", type: "LLC", does: "holds", share: "140" })), ["share"]);
 });
 

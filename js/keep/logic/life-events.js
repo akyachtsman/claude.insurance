@@ -7,7 +7,10 @@
 // `required` is what to say when it is blank; `when(values)` hides one that does not apply,
 // and a hidden answer is never read. `past` refuses a day still to come. `start` is the answer it opens with.
 //
-// ctx: { entities, today: "2026-12-29", businessKinds } — the kinds of business Add asset offers.
+// What is on file already is never added again: an update that was cut off is finished by
+// telling it once more, and `planFor` leaves out what the first time saved.
+//
+// ctx: { entities, relationships, today: "2026-12-29", businessKinds } — the kinds of business Add asset offers.
 
 import { inForce } from "./analysis.js";
 import { homeForm } from "./coverage-details.js";
@@ -16,7 +19,7 @@ import { longDay, usd } from "./format.js";
 import { parsePct } from "./ownership.js";
 import { policyPresentation } from "./policies.js";
 import { NAME_MAX, parseMoney } from "./record-edit.js";
-import { CONTEXT_MAX, MESSAGE_MAX, SUBJECT_MAX, isPending } from "./requests.js";
+import { CONTEXT_MAX, MESSAGE_MAX, SUBJECT_MAX } from "./requests.js";
 import { fieldsFor, readField, stateName } from "./underwriting.js";
 
 const asked = (type, key) => fieldsFor(type).find((f) => f.key === key);
@@ -35,6 +38,7 @@ const HOME_POLICY = ["home", "dwelling", "condo"];
 
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
+const onFile = (name) => `${name} is on file already and is not added again.`;
 const isCar = (asset) => asset.type === "auto" || asset.type === "commercial-auto";
 
 // ── Bought a car ────────────────────────────────────────────────────────────
@@ -56,13 +60,10 @@ const car = {
       cars.length ? { key: "replaces", label: "Does it replace a car on file?", kind: "choice", blank: "No, it is an extra car", options: optionsOf(cars) } : null,
     ];
   },
-  taken: (ctx, v) => {
-    const owner = ctx.entities.find((e) => e.id === v.owner);
-    return owner && (owner.assets || []).some((a) => isCar(a) && same(a.name, v.name)) ? { name: `${owner.name} already has a car with this name on file.` } : null;
-  },
   plan: (ctx, v) => {
     const owner = ctx.entities.find((e) => e.id === v.owner);
     const work = owner.kind === "business";
+    const there = (owner.assets || []).find((a) => isCar(a) && same(a.name, v.name));
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
     const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
     // Only in front: the 2002 of "BMW 2002" is a model.
@@ -72,8 +73,8 @@ const car = {
     const loan = v.paid === "Financed" || v.paid === "Leased";
     return {
       says: `I ${got} a car.`,
-      changes: [`${v.name} is added to ${owner.name}.`],
-      writes: [{ do: "asset", entityId: owner.id, type: work ? "commercial-auto" : "auto", name: v.name, meta: work ? "Commercial vehicle" : "Car, truck or SUV",
+      changes: [there ? onFile(there.name) : `${v.name} is added to ${owner.name}.`],
+      writes: [there ? null : { do: "asset", entityId: owner.id, type: work ? "commercial-auto" : "auto", name: v.name, meta: work ? "Commercial vehicle" : "Car, truck or SUV",
         value: v.value === "" ? null : v.value, facts: loan ? [v.paid] : [], attrs: Object.keys(uw).length ? { uw } : {} }],
       subject: `${got === "leased" ? "Leased" : "Bought"} a car: ${v.name}`,
       asks: [
@@ -82,7 +83,7 @@ const car = {
         loan ? `The ${v.paid === "Leased" ? "leasing company" : "lender"} will need to be named on the policy. Quote gap cover too.` : null,
         old ? `It replaces ${old.asset.name}${oldPolicy ? ` (${policyName(oldPolicy)})` : ""}. Please check with me before any cover on that one stops.` : null,
       ],
-      policy: null, entityId: owner.id, context: v.name,
+      policy: null, assetId: there ? there.id : null, entityId: owner.id, context: v.name,
     };
   },
 };
@@ -159,28 +160,28 @@ const driver = {
       { key: "away", label: "Away at school without a car?", kind: "choice", options: ["Yes", "No"] },
     ];
   },
-  taken: (ctx, v) => (isNew(v) && people(ctx).some((e) => same(e.name, v.name)) ? { name: "This person is already on file. Choose them above." } : null),
   plan: (ctx, v) => {
-    const name = isNew(v) ? v.name : people(ctx).find((e) => e.id === v.who).name;
+    const known = people(ctx).find((e) => (isNew(v) ? same(e.name, v.name) : e.id === v.who));
+    const name = known ? known.name : v.name;
     const row = v.asset ? findRow(ctx, v.asset) : null;
     const policy = row && livePolicy(row.asset, ["auto"]);
     return {
       says: `${name} ${v.license === "Driver's license" ? "started driving" : "is learning to drive"}.`,
-      changes: [isNew(v) ? `${name} is added to your entities as a person.` : null],
-      writes: [isNew(v) ? { do: "entity", kind: "person", name, typeLabel: v.relation } : null],
+      changes: [known ? (isNew(v) ? onFile(name) : null) : `${name} is added to your entities as a person.`],
+      writes: [known ? null : { do: "entity", kind: "person", name, typeLabel: v.relation }],
       subject: `New driver: ${name}`,
       asks: [
         `Tell me whether ${name} has to be listed on my car policy now, and what it costs.`,
         "Check that the liability limits are high enough, and whether an umbrella policy makes sense.",
         `Tell me which discounts they could get, such as for good grades or driver training${v.away === "Yes" ? ", or for being away at school" : ""}.`,
       ],
-      policy, assetId: row ? row.asset.id : null, entityId: row ? row.entity.id : isNew(v) ? null : v.who, context: row ? row.asset.name : name,
+      policy, assetId: row ? row.asset.id : null, entityId: row ? row.entity.id : known ? known.id : null, context: row ? row.asset.name : name,
     };
   },
 };
 
 // ── Renting out a home ──────────────────────────────────────────────────────
-const rentable = (ctx) => allAssets(ctx).filter(({ asset }) => asset.type === "home" && !["renter", "landlord"].includes(homeForm(asset)));
+const rentable = (ctx) => allAssets(ctx).filter(({ asset }) => asset.type === "home" && homeForm(asset) !== "renter");
 const RENTAL = "Rental property";
 // The kinds that say the owner lives there. What sort of building it is stays on file.
 const LIVED_IN = ["Home", "Vacation / second home"];
@@ -188,7 +189,7 @@ const rental = {
   id: "rental", icon: "commercial-property", label: "I'm renting out a home", hint: "To a tenant, or for short stays",
   title: "You're renting out a home",
   why: "A homeowners policy is written for the people who live there. Once you rent the home out, it may refuse a claim it would have paid before.",
-  needs: (ctx) => (rentable(ctx).length ? null : { text: "There is no home on file that you live in. Add the home first, or ask your broker about a rental you already have on file.", href: "#/keep/add-asset", label: "Add asset" }),
+  needs: (ctx) => (rentable(ctx).length ? null : { text: "There is no home of yours on file. Add the home first, then tell us about renting it out.", href: "#/keep/add-asset", label: "Add asset" }),
   questions: (ctx) => [
     { key: "asset", label: "Which home", kind: "choice", options: optionsOf(rentable(ctx)), required: "Choose the home." },
     { key: "part", label: "What you rent out", kind: "choice", options: ["The whole home", "Part of it, and I still live there"], required: "Say what you rent out." },
@@ -200,11 +201,12 @@ const rental = {
     const { asset, entity } = findRow(ctx, v.asset);
     const policy = livePolicy(asset, HOME_POLICY);
     const whole = v.part === "The whole home", later = Boolean(v.date) && v.date > ctx.today;
+    const already = homeForm(asset) === "landlord", turns = whole && !already;
     const rest = String(asset.meta || "").split("·").map((s) => s.trim()).filter((s) => s && !LIVED_IN.some((k) => same(k, s)));
     return {
       says: `${later ? "I'm going to rent" : "I'm renting"} out ${whole ? "" : "part of "}${asset.name}.`,
-      changes: [whole && later ? `Nothing yet: ${asset.name} is still lived in until ${day(v.date)}. Come back here then to change it to a rental property.` : whole ? `${asset.name} becomes a rental property, and its list of covers shows what applies to a rental.` : null],
-      writes: [whole && !later ? { do: "update", assetId: asset.id, patch: { meta: [RENTAL, ...rest].join(" · ") } } : null],
+      changes: [turns && later ? `Nothing yet: ${asset.name} is still lived in until ${day(v.date)}. Come back here then to change it to a rental property.` : turns ? `${asset.name} becomes a rental property, and its list of covers shows what applies to a rental.` : null],
+      writes: [turns && !later ? { do: "update", assetId: asset.id, patch: { meta: [RENTAL, ...rest].join(" · ") } } : null],
       subject: `Renting out ${whole ? "" : "part of "}${asset.name}`,
       asks: [
         "Tell me whether my policy still covers the home while it is rented, and quote a landlord policy if it does not.",
@@ -237,20 +239,24 @@ const company = {
     { key: "space", label: "Where it works", kind: "choice", options: Object.keys(SPACES), when: works },
     { key: "vehicles", label: "Does it use vehicles for work?", kind: "choice", options: ["Yes", "No"], when: works },
   ],
-  taken: (ctx, v) => (ctx.entities.some((e) => e.kind === "business" && same(e.name, v.name)) ? { name: "A company with this name is already on file." } : null),
   plan: (ctx, v) => {
-    const me = account(ctx), run = works(v);
+    const me = account(ctx);
+    const there = ctx.entities.find((e) => e.kind === "business" && same(e.name, v.name));
+    const firm = there && (there.assets || []).find((a) => a.type === "business");
+    const run = works(v), share = v.share ? `${v.share}%` : null, by = share ? ` (${share})` : "";
+    const owned = !me || Boolean(there && ctx.relationships.some((r) => r.to === there.id));
     const attrs = { ...(typeof v.employees === "number" ? { employees: v.employees } : {}), ...(typeof v.revenue === "number" ? { revenue: v.revenue } : {}), ...(v.state ? { uw: { state: v.state } } : {}) };
     return {
       says: `I formed ${v.name}.`,
       changes: [
-        `${v.name} is added to your entities${me ? `, owned by ${me.name}${v.share ? ` (${v.share}%)` : ""}` : ""}.`,
-        run ? "Its business is added as an asset, and checked for the cover it should carry." : null,
+        there ? onFile(there.name) : `${v.name} is added to your entities${me ? `, owned by ${me.name}${by}` : ""}.`,
+        there && !owned ? `${me.name} is added as its owner${by}.` : null,
+        run && !firm ? "Its business is added as an asset, and checked for the cover it should carry." : null,
       ],
       writes: [
-        { do: "entity", kind: "business", name: v.name, typeLabel: v.type, industry: run ? v.does : null },
-        me ? { do: "owner", from: me.id, stake: v.share ? `${v.share}%` : null } : null,
-        run ? { do: "asset", type: "business", name: v.name, meta: v.does, value: null, facts: SPACES[v.space] || [], attrs } : null,
+        there ? null : { do: "entity", kind: "business", name: v.name, typeLabel: v.type, industry: run ? v.does : null },
+        owned ? null : { do: "owner", from: me.id, to: there ? there.id : null, stake: share },
+        run && !firm ? { do: "asset", entityId: there ? there.id : null, type: "business", name: v.name, meta: v.does, value: null, facts: SPACES[v.space] || [], attrs } : null,
       ],
       subject: `New company: ${v.name}`,
       asks: [
@@ -259,7 +265,7 @@ const company = {
         v.space === "Space it leases" ? "Check what the lease says I must insure, and cover what is inside." : v.space === "Space it owns" ? "Cover the building and what is inside." : v.space === "From home" ? "Tell me what my home policy leaves out when I work from home." : null,
         v.vehicles === "Yes" ? "Tell me whether the vehicles need a commercial policy." : null,
       ],
-      policy: null, entityId: null, context: v.name,
+      policy: null, assetId: run && firm ? firm.id : null, entityId: there ? there.id : null, context: v.name,
     };
   },
 };
@@ -296,8 +302,7 @@ function readOne(q, raw) {
   return read.error && q.placeholder ? { error: `Enter a number, such as ${q.placeholder}.` } : read;
 }
 
-// The form as typed → { ok, values, errors, taken }. Only what applies is read. `taken`:
-// everything is answered, but it is on file already, and `errors` says so.
+// The form as typed → { ok, values, errors }. Only what applies is read.
 export function readAnswers(event, ctx, raw) {
   const values = {}, errors = {};
   for (const q of applies(questionsOf(event, ctx), raw)) {
@@ -307,9 +312,7 @@ export function readAnswers(event, ctx, raw) {
     else if (q.required && !value.length) errors[q.key] = q.required;
     else values[q.key] = value;
   }
-  const taken = Object.keys(errors).length || !event.taken ? null : event.taken(ctx, values);
-  Object.assign(errors, taken);
-  return { ok: !Object.keys(errors).length, values, errors, taken: Boolean(taken) };
+  return { ok: !Object.keys(errors).length, values, errors };
 }
 
 function shown(q, value) {
@@ -323,8 +326,9 @@ function shown(q, value) {
 }
 
 // Complete answers → { changes: [sentence…], writes: [step…], request }. The steps run in
-// order. What a new record is called in the steps after it, and in the request, is settled
-// by `settle`.
+// order; a later one may use what an earlier one made (views/changed-view.js), and so may
+// the request, whose own ids are then left out. The request reads the same whether or not
+// the records are on file already, so `alreadySent` can tell it was sent.
 export function planFor(event, ctx, values) {
   const p = event.plan(ctx, values);
   const answers = applies(questionsOf(event, ctx), values)
@@ -348,19 +352,7 @@ export function planFor(event, ctx, values) {
   };
 }
 
-// The plan with the id of every new record in it (`ids`: { entity, asset, owner }), so that
-// doing a step a second time, because the answer to the first got lost, adds nothing.
-export function settle(plan, ids) {
-  const adds = (what) => (plan.writes.some((w) => w.do === what) ? ids[what] : null);
-  return {
-    ...plan,
-    writes: plan.writes.map((w) => (w.do === "entity" ? { ...w, id: ids.entity }
-      : w.do === "owner" ? { ...w, id: ids.owner, to: ids.entity }
-        : w.do === "asset" ? { ...w, id: ids.asset, entityId: w.entityId || ids.entity } : w)),
-    request: { ...plan.request, assetId: plan.request.assetId || adds("asset"), entityId: plan.request.entityId || adds("entity") },
-  };
-}
-
-// The open request that already says this about the same records, or undefined.
-export const alreadySent = (requests, request) => requests.find((r) => isPending(r.status)
+// The request that already says this about the same records, from today or yesterday, or
+// undefined. Whatever the broker has decided since, it arrived.
+export const alreadySent = (requests, request) => requests.find((r) => Math.abs(r.createdInDays) <= 1
   && ["subject", "message", "policyId", "assetId", "entityId"].every((k) => r[k] === request[k]));
