@@ -8833,7 +8833,7 @@ test('S86: someone a client named reads every record and can change nothing', as
   const pages = { 'insurance': '.k-ptable', 'summary': '.k-sched__sheet', 'what-if': '.k-wi', 'list': '.k-enttable', 'grid': '.k-etile', 'entities': '.k-relsvg',
     'entity/e2': 'h1:text-is("Coastal Cafe")', 'assets': '.k-atable', 'asset/a1': 'h1:text-is("Harbour House")', 'asset/a3': 'h1:text-is("Van")',
     'policy/p1': 'h1:text-is("Homeowners (HO-3)")', 'policy/p2': 'h1:text-is("Flood (NFIP)")', 'documents': '.k-doctable', 'review': '.k-rev' };
-  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'add-asset', 'add-entity', 'help'];
+  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'add-asset', 'add-entity', 'help', 'inventory'];
   // An allow-list: a new button on these pages is a decision about viewers, not an oversight.
   const HARMLESS = /^(coverage possibilities.*|clear filters|add( renewal)? to calendar|download .+|\d+ documents?|print or save as pdf|vertical|horizontal|ownership|by type|fit to screen|zoom (in|out)|how we check|sign out)$/i;
   for (const [route, shown] of Object.entries(pages)) {
@@ -8870,7 +8870,7 @@ test('S86: someone a client named reads every record and can change nothing', as
   await expect(page.locator('.k-et', { hasText: /^You$/ })).toHaveCount(0);
 
   // An address typed by hand goes home, and the search does not offer it.
-  for (const route of ['request/p1', 'add-asset', 'shop/a1', 'requests', 'help']) {
+  for (const route of ['request/p1', 'add-asset', 'shop/a1', 'requests', 'help', 'inventory/a1']) {
     await page.goto(`./#/keep/${route}`);
     await expect(page, route).toHaveURL(/#\/keep$/);
   }
@@ -9086,4 +9086,173 @@ test('S92b: the demo says its leads are invented, and a brokerage that takes non
   tables.brokerages[0].takes_leads = true;
   await page.reload();
   await expect(page.locator('.d-page')).toContainText('No leads yet');
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 130 — A client lists what is in a home (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S130)
+// ─────────────────────────────────────────────────────────────────────────────
+function inventoryTables(uid) {
+  const tables = browseTables(uid);
+  tables.policies[0].coverages = [{ label: 'Personal property', limit: '$10,000' }, { label: 'Special limits', limit: '$1,500' }];
+  const item = (id, room, name, kind, value_each, over = {}) => ({ id, asset_id: 'a1', owner: uid, room, name, kind, quantity: 1, value_each, bought_year: null, notes: null, insured_apart: false,
+    created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...over });
+  // `inventory_item_id` is only for routeTables, which finds a row's parent by that name.
+  const file = (id, item_id, kind, type) => ({ id, item_id, inventory_item_id: item_id, owner: uid, kind, file_type: type, file_path: `${uid}/${item_id}/${id}.${type === 'image/jpeg' ? 'jpg' : 'pdf'}`, created_at: '2026-12-01T00:00:00Z' });
+  tables.inventory_items = [
+    item('i1', 'Living room', 'Sofa', 'furniture', 3200, { bought_year: 2023 }),
+    item('i2', 'Living room', 'Dining chair', 'furniture', 250, { quantity: 6 }),
+    item('i3', 'Bedroom', 'Gold necklace', 'jewelry', 4800, { notes: '18k, 20 inch' }),
+    item('i4', 'Bedroom', 'Wedding ring', 'jewelry', 9000, { insured_apart: true }),
+    item('i5', 'Garage', 'Old bicycle', 'tools', null),
+  ];
+  tables.inventory_files = [file('f1', 'i1', 'photo', 'image/jpeg'), file('f2', 'i1', 'receipt', 'application/pdf')];
+  return tables;
+}
+// Private storage: what goes up, what is taken off, and a picture behind every link.
+async function routeInventoryStorage(page) {
+  const store = { up: [], gone: [], failUpload: false };
+  const cors = { ...CORS, 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS' };
+  const json = (route, body, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  await page.route(/\/storage\/v1\//, async (route) => {
+    const req = route.request(), path = decodeURIComponent(new URL(req.url()).pathname);
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (req.method() === 'GET') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'image/svg+xml' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#8aa"/></svg>' });
+    if (req.method() === 'DELETE') { store.gone.push(...req.postDataJSON().prefixes); return json(route, []); }
+    if (path.includes('/object/sign/')) return json(route, req.postDataJSON().paths.map((p) => ({ path: p, error: null, signedURL: `/object/sign/inventory-files/${p}?token=t` })));
+    if (store.failUpload) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
+    store.up.push({ path: path.split('/inventory-files/')[1], type: req.headers()['content-type'], size: (req.postDataBuffer() || '').length });
+    return json(route, { Key: 'k', Id: 'i' });
+  });
+  return store;
+}
+
+test('S130: a client lists what is in a home, with photos, against the contents limit', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = inventoryTables(u.uid);
+  const writes = await routeTables(page, tables, { inventory_files: { file_path: 'picked/by/the-database.jpg' } });
+  const store = await routeInventoryStorage(page);
+  const dialog = page.getByRole('dialog'), rows = page.locator('.k-inv__row'), tile = (label) => page.locator('.k-astats > *').filter({ hasText: label });
+  const fits = async (what) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${what} scrolls sideways`).toBeLessThanOrEqual(0);
+
+  // From the home's own page, and only a home's.
+  await page.goto('./#/keep/asset/a3');
+  await expect(page.locator('h1')).toHaveText('Van');
+  await expect(page.getByRole('link', { name: 'Home inventory' })).toHaveCount(0);
+  await page.goto('./#/keep/asset/a1');
+  await page.getByRole('link', { name: 'Home inventory' }).click();
+  await expect(page.locator('h1')).toHaveText('Home inventory');
+
+  // The totals: what is insured on its own is left out of the contents.
+  await expect(rows).toHaveCount(5);
+  await expect(tile('Cost to replace')).toContainText('$9,500');
+  await expect(tile('Contents limit')).toContainText('$10,000');
+  await expect(tile('Insured on its own')).toContainText('$9,000');
+  await expect(tile('Listed')).toContainText('1 with no value yet');
+  await expect(page.locator('.k-notice')).toHaveCount(1);
+  await expect(page.locator('.k-notice')).toContainText('Yours is $1,500.');
+  await expect(page.locator('.k-inv__capped li')).toHaveText([/Jewelry.*\$4,800/]);
+  await expect(rows.first().locator('img')).toBeVisible();
+  await expect(page.locator('#app')).toContainText('Only you can see this list.');
+  await fits('the list');
+
+  // A mistake is said beside the form and nothing is sent.
+  await page.getByRole('button', { name: 'Add something' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).not.toBeEmpty();
+  expect(writes).toHaveLength(0);
+
+  // A photo that fails to go up says so; saving again changes the same thing.
+  const png = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); Object.assign(c, { width: 2400, height: 1200 }); c.getContext('2d').fillRect(0, 0, 900, 900); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+  await dialog.getByLabel('What it is').fill('Television');
+  await dialog.getByLabel('Room', { exact: true }).selectOption({ label: 'Living room' });
+  await dialog.getByLabel('Kind').selectOption({ label: 'Electronics' });
+  await dialog.getByLabel(/Cost of a new one/).fill('1,200');
+  await dialog.locator('[data-files="photo"]').setInputFiles([{ name: 'tv.png', mimeType: 'image/png', buffer: png }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+  await expect(dialog.locator('.k-inv__files li')).toHaveCount(1);
+  await expect(dialog).toContainText("notes.txt couldn't be read as a photo.");
+  await fits('the form');
+  store.failUpload = true;
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).toContainText("wasn't saved");
+  store.failUpload = false;
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(rows).toHaveCount(6);
+  expect(tables.inventory_items.filter((i) => i.name === 'Television')).toHaveLength(1);
+  expect(tables.inventory_files, 'the row of the photo that failed was taken off').toHaveLength(3);
+  expect(Object.keys(writes[0].body).sort(), 'the owner is the database\'s to set').toEqual(['asset_id', 'bought_year', 'insured_apart', 'kind', 'name', 'notes', 'quantity', 'room', 'value_each']);
+  expect(store.up).toHaveLength(1);
+  expect(store.up[0].path).toBe('picked/by/the-database.jpg');
+
+  // Now over the limit, which asks about a higher one.
+  await expect(page.locator('.k-notice').first()).toContainText('$700 over your contents limit');
+  await expect(page.getByRole('link', { name: 'Ask about a higher limit' })).toHaveAttribute('href', '#/keep/request?asset=a1&row=home.personal_property');
+
+  // Search, a change, and a delete that takes the files first.
+  await page.getByLabel('Find something').fill('necklace');
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: 'Edit Gold necklace' }).click();
+  await dialog.getByLabel(/Cost of a new one/).fill('500');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(rows).toContainText('$500');
+  await page.getByLabel('Find something').fill('');
+  await expect(page.locator('.k-notice')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete Sofa' }).click();
+  await expect(dialog).toContainText('Its photos and receipts go with it.');
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(rows).toHaveCount(5);
+  expect(store.gone.sort()).toEqual([`${u.uid}/i1/f1.jpg`, `${u.uid}/i1/f2.pdf`]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S130b: the list prints by room for a claim, and goes with its home', async ({ page, renderWitness, browserName }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = inventoryTables(u.uid);
+  await routeTables(page, tables);
+  const store = await routeInventoryStorage(page);
+
+  // With one home the address needs no id.
+  await page.goto('./#/keep/inventory');
+  await expect(page).toHaveURL(/#\/keep\/inventory\/a1$/);
+  await page.getByRole('link', { name: 'Print or download' }).click();
+  const sheet = page.locator('.k-sched__sheet');
+  await expect(sheet).toContainText('Demo Client · Harbour House · prepared');
+  await expect(sheet).toContainText('10 things');
+  await expect(sheet).toContainText('Photo kept');
+  await page.getByLabel('Show photos').check();
+  await expect(sheet.locator('img')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByLabel('Bedroom').uncheck();
+  await expect(sheet).not.toContainText('Gold necklace');
+  if (browserName !== 'webkit') {
+    const csv = await savedFile(page, () => page.getByRole('button', { name: 'Download spreadsheet' }).click());
+    expect(csv.name).toBe('home-inventory.csv');
+    expect(csv.text).toContain('Sofa');
+    expect(csv.text, 'only the rooms chosen').not.toContain('Gold necklace');
+  }
+
+  // A list that could not be read is not an empty one.
+  await page.route(/\/rest\/v1\/inventory_items/, (route) => (route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' })));
+  await page.goto('./#/keep/inventory/a1');
+  await expect(page.locator('#app')).toContainText("couldn't be loaded");
+  await page.unroute(/\/rest\/v1\/inventory_items/);
+
+  // Deleting the home says so and takes the files.
+  tables.policies = tables.policies.filter((p) => p.asset_id !== 'a1');
+  await page.goto('./#/keep/asset/a1');
+  await page.reload();
+  await page.getByRole('button', { name: 'Delete asset' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Its home inventory, if you made one, goes with it.');
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(page).toHaveURL(/#\/keep\/entity\/e1$/);
+  expect(store.gone).toHaveLength(2);
+  expect(tables.assets.some((a) => a.id === 'a1')).toBe(false);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

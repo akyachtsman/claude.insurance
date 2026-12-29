@@ -673,6 +673,7 @@ const BACK_ELIGIBLE = {
   entity: true,
   assets: true,
   asset: true,
+  inventory: true,
   policy: true,
   request: false,        // ⚠️ single-use form; returning duplicates a request
   requests: true,        // the LIST is an ordinary page — not the form

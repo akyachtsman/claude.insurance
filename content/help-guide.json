@@ -65,6 +65,14 @@
       "ask": "How do I add a new asset?"
     },
     {
+      "id": "inventory",
+      "title": "Home inventory",
+      "route": "#/keep/inventory",
+      "nav": "Assets \u2192 open a home \u2192 Home inventory",
+      "body": "A list of what is in a home, by room, kept ready for a claim. Each thing can have photos, receipts, how many there are, what a new one would cost, the year it was bought and its make, model and serial number. The page adds the list up against the contents limit on the home policy and points out jewelry, art and other valuables that a policy may hold to a special limit. Things listed by name on a policy with their own amount are counted apart. Print or download gives a PDF or a spreadsheet of the rooms chosen, to attach to a claim. Only the client sees the list: their broker and anyone they share records with cannot.",
+      "ask": "How do I list what is in my home?"
+    },
+    {
       "id": "insurance",
       "title": "All your policies",
       "route": "#/keep/insurance",
@@ -173,7 +181,7 @@
       "title": "Security and privacy",
       "route": "#/keep/security",
       "nav": "Account menu \u2192 Security & privacy",
-      "body": "How your account is protected and who can see your records: your entities, assets and policies are visible to you, your licensed broker and anyone you have named under People who can view on your Account page, where you also add or remove them. They can read but not change anything. No one else can see your records. Three things leave the Keep. When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records go to our AI provider (Anthropic) to answer it. Your broker can have the same provider read a policy document, to fill in what your policy covers: your broker checks every answer before it is saved, the document is not kept here, and the provider deletes it within 30 days. When you send a request, its details are emailed to your broker and to you, and as it moves on you get short emails that name it. What you and your broker write on it afterwards stays in the Keep. Two-step sign-in is also turned on here: it asks for a code from an authenticator app on your phone after your password.",
+      "body": "How your account is protected and who can see your records: your entities, assets and policies are visible to you, your licensed broker and anyone you have named under People who can view on your Account page, where you also add or remove them. They can read but not change anything. No one else can see your records. A home inventory is yours alone: your broker and the people you name cannot see it. Three things leave the Keep. When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records go to our AI provider (Anthropic) to answer it. Your broker can have the same provider read a policy document, to fill in what your policy covers: your broker checks every answer before it is saved, the document is not kept here, and the provider deletes it within 30 days. When you send a request, its details are emailed to your broker and to you, and as it moves on you get short emails that name it. What you and your broker write on it afterwards stays in the Keep. Two-step sign-in is also turned on here: it asks for a code from an authenticator app on your phone after your password.",
       "ask": "Who can see my information?"
     }
   ]

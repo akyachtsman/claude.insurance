@@ -192,6 +192,7 @@ export async function renderKeepAsset(id) {
       policiesSection(asset),
       canAskWhatIf(asset) ? el("p", { class: "k-wilink" }, [
         el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }),
+        asset.type === "home" && !viewing() ? el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/inventory/${asset.id}` }, text: "Home inventory" }) : null,
       ]) : null,
     ]),
     el("div", {}, [

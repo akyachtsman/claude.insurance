@@ -41,7 +41,7 @@ export function entityPatch(entity, { name, typeLabel, industry }) {
 export function assetDeletion(asset) {
   const n = (asset.policies || []).length;
   return n ? { ok: false, why: `${asset.name} has ${count(n, "policy", "policies")} on file, and deleting it would delete ${n === 1 ? "that record" : "those records"} too. Ask your broker to remove the ${n === 1 ? "policy" : "policies"} first.` }
-    : { ok: true };
+    : { ok: true, also: asset.type === "home" ? "Its home inventory, if you made one, goes with it. " : "" };
 }
 
 export function entityDeletion(entity) {
@@ -49,7 +49,7 @@ export function entityDeletion(entity) {
   const n = entity.assets.reduce((t, a) => t + (a.policies || []).length, 0);
   if (n) return { ok: false, why: `${entity.name} holds assets with ${count(n, "policy", "policies")} on file, and deleting it would delete ${n === 1 ? "that record" : "those records"} too. Ask your broker to remove the ${n === 1 ? "policy" : "policies"} first.` };
   const a = entity.assets.length;
-  return { ok: true, also: a ? `Its ${count(a, "asset", "assets")} and its ownership links go with it. ` : "Its ownership links go with it. " };
+  return { ok: true, also: a ? `Its ${count(a, "asset", "assets")} and its ownership links go with it${entity.assets.some((x) => x.type === "home") ? ", and so does any home inventory" : ""}. ` : "Its ownership links go with it. " };
 }
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;

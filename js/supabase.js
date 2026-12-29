@@ -894,6 +894,7 @@ async function hasPolicies(query) {
 export async function deleteAsset(id) {
   const p = await hasPolicies(supabase.from("policies").select("id").eq("asset_id", id));
   if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
+  if (!await clearInventoryFiles("inventory_items!inner(asset_id)", "inventory_items.asset_id", id)) return { ok: false };
   return changed(supabase.from("assets").delete().eq("id", id), "deleteAsset");
 }
 
@@ -901,6 +902,7 @@ export async function deleteEntity(id) {
   // Asked by entity, not by a list of its assets, which the API would cut at one page.
   const p = await hasPolicies(supabase.from("policies").select("id, assets!inner(entity_id)").eq("assets.entity_id", id));
   if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
+  if (!await clearInventoryFiles("inventory_items!inner(assets!inner(entity_id))", "inventory_items.assets.entity_id", id)) return { ok: false };
   return changed(supabase.from("entities").delete().eq("id", id), "deleteEntity");
 }
 
@@ -1026,6 +1028,87 @@ export async function fileLink(path, name) {
   const { data, error } = await supabase.storage.from(FILE_BUCKET).createSignedUrl(path, 60, { download: name });
   if (error) { console.warn("fileLink failed —", error.message); return null; }
   return data.signedUrl;
+}
+
+// ── Home inventory ──────────────────────────────────────────────────────────
+// What a client keeps in a home. Only that client can read or write it
+// (the home_inventory migration): not their broker, nor anyone they share records with.
+const INVENTORY_BUCKET = "inventory-files";
+const NOT_SAVED = "That wasn't saved. Check your connection and try again.";
+const inventoryProblem = (error, full) => (error.code === "54000" ? full : NOT_SAVED);
+const adaptItem = (row, files) => ({
+  id: row.id, room: row.room, name: row.name, kind: row.kind, quantity: row.quantity,
+  valueEach: row.value_each != null ? Number(row.value_each) : null, year: row.bought_year, notes: row.notes || "",
+  apart: row.insured_apart, updatedAt: row.updated_at,
+  files: files.map((f) => ({ id: f.id, kind: f.kind, type: f.file_type, path: f.file_path })),
+});
+
+// { items } of one home, oldest first; { off } where the tables are not there yet;
+// { failed } when they could not be read, which is not an empty list.
+export async function loadInventory(assetId) {
+  const [items, files] = await Promise.all([
+    allRows(() => supabase.from("inventory_items").select("*").eq("asset_id", assetId).order("created_at").order("id")),
+    allRows(() => supabase.from("inventory_files").select("*").order("created_at").order("id")),
+  ]);
+  const error = items.error || files.error;
+  if (error) { console.warn("loadInventory failed —", error.message); return notShared(error) ? { off: true } : { failed: true }; }
+  const of = groupBy(files.data, (f) => f.item_id);
+  return { items: items.data.map((r) => adaptItem(r, of[r.id] || [])) };
+}
+
+// Adds a thing, or changes the one named by `id`. `epoch` is the login the form was drawn under.
+export async function saveInventoryItem({ id, assetId, row, epoch }) {
+  if (viewing()) return { ok: false, error: "These records are read only." };
+  if (loginChanged((await supabase.auth.getUser()).data.user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  const table = supabase.from("inventory_items");
+  const { data, error } = await (id ? table.update(row).eq("id", id) : table.insert({ asset_id: assetId, ...row })).select("id");
+  if (error) { console.warn("saveInventoryItem failed —", error.message); return { ok: false, error: inventoryProblem(error, "This list is full. Remove something first.") }; }
+  if (!data.length) return { ok: false, error: "This is no longer on your list. Close this and add it again." };
+  return { ok: true, id: data[0].id };
+}
+
+// The row first: the database picks where the file goes. A file that did not go up takes
+// its row with it, so the list never shows a photo that is not there.
+export async function addInventoryFile({ itemId, kind, file, epoch }) {
+  if (loginChanged((await supabase.auth.getUser()).data.user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  const { data, error } = await supabase.from("inventory_files").insert({ item_id: itemId, kind, file_type: file.type }).select().single();
+  if (error) { console.warn("addInventoryFile failed —", error.message); return { ok: false, error: inventoryProblem(error, "There is no room for more photos and receipts here. Remove some first.") }; }
+  const up = await supabase.storage.from(INVENTORY_BUCKET).upload(data.file_path, file, { contentType: file.type });
+  if (!up.error) return { ok: true };
+  console.warn("inventory upload failed —", up.error.message);
+  await supabase.from("inventory_files").delete().eq("id", data.id);
+  return { ok: false, error: NOT_SAVED };
+}
+
+// The files go before their rows: a failure leaves something to try again on, never a
+// photo kept with nothing pointing at it.
+async function dropInventoryFiles(paths) {
+  if (!paths.length) return true;
+  const { error } = await supabase.storage.from(INVENTORY_BUCKET).remove(paths);
+  if (error) console.warn("inventory files not removed —", error.message);
+  return !error;
+}
+async function removeRow(table, id, paths) {
+  if (!await dropInventoryFiles(paths)) return false;
+  const { error } = await supabase.from(table).delete().eq("id", id);
+  if (error) console.warn(`${table} row not deleted —`, error.message);
+  return !error;
+}
+export const removeInventoryFile = (file) => removeRow("inventory_files", file.id, [file.path]);
+export const deleteInventoryItem = (item) => removeRow("inventory_items", item.id, item.files.map((f) => f.path));
+// Before a home, or the entity that owns it, is deleted: its rows go by themselves.
+async function clearInventoryFiles(embed, column, id) {
+  const { data, error } = await allRows(() => supabase.from("inventory_files").select(`id, file_path, ${embed}`).eq(column, id).order("id"));
+  if (error) { console.warn("inventory files could not be listed —", error.message); return notShared(error); }
+  return dropInventoryFiles(data.map((f) => f.file_path));
+}
+
+// Links that show these files for an hour: path → address. One that is missing has no file.
+export async function inventoryLinks(files) {
+  if (!files.length) return new Map();
+  const { data, error } = await supabase.storage.from(INVENTORY_BUCKET).createSignedUrls(files.map((f) => f.path), 3600);
+  if (error) { console.warn("inventoryLinks failed —", error.message); return new Map(); }
+  return new Map(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
 }
 
 // Calls back when a request or a message the caller can see is added or changed.
