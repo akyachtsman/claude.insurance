@@ -6067,6 +6067,129 @@ test('S95: files are kept until a deploy, a newer deploy is picked up once, and 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 96 — Getting around with a keyboard and a screen reader (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S96)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness, browserName }) => {
+  renderWitness();
+  const pageErrors = [];
+  // The map's ResizeObserver raises this on every load in WebKit, before this scenario (see S33).
+  const known = (m) => browserName === 'webkit' && m === 'ResizeObserver loop completed with undelivered notifications.';
+  const watch = (p) => p.on('pageerror', (e) => { if (!known(e.message)) pageErrors.push(e.message); });
+  const focused = (p) => p.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : e.id || e.className; });
+  // "Skip to content" moves to the page's own content, past the menu, and nowhere else.
+  const skips = async (p, hash, heading, content) => {
+    await p.goto('about:blank');
+    await p.goto(`./${hash}`);
+    const h1 = p.locator('#app h1').first();
+    await expect(h1).toHaveText(heading, { timeout: 15_000 });
+    expect(await focused(p), `${hash} takes focus on a first load, past the skip link`).toBe('BODY');
+    const skip = p.locator('.skip-link');
+    await skip.focus();
+    await expect(skip).toBeInViewport();
+    await p.keyboard.press('Enter');
+    await expect(p).toHaveURL((url) => url.hash === hash);
+    await expect(h1, `the skip link left ${hash}`).toHaveText(heading);
+    expect(await focused(p), `the skip link on ${hash}`).toContain(content);
+    await p.keyboard.press('Tab');
+    expect(await p.evaluate(() => {
+      const e = document.activeElement, r = e.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return e.contains(top) || Boolean(top?.contains(e)) || `${top?.className} covers ${e.className || e.tagName}`;
+    }), `the first control after the skip link on ${hash}`).toBe(true);
+  };
+
+  watch(page);
+  await skips(page, '#/residential', 'Residential coverage', 'app');
+  await expect(page).toHaveTitle('Residential coverage — Harborline Insurance');
+  const outline = (node) => node.evaluate((e) => { const s = getComputedStyle(e); return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor }; });
+  await page.keyboard.press('Shift');   // the last thing used is the keyboard
+  const onBlue = page.locator('.band--deep a').first();
+  await onBlue.focus();
+  expect((await outline(onBlue)).color, 'the blue band hides an outline of its own colour').toBe('rgb(255, 255, 255)');
+  // Focus in the sticky header leaves the page where it was being read.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => window.scrollTo(0, 700));
+  const at = await page.evaluate(() => window.scrollY);
+  expect(at, 'the page is too short to scroll').toBeGreaterThan(300);
+  for (const control of await page.locator('.site-header :is(a, summary):visible').all()) await control.focus();
+  // Within a line: a card settling above moves the page a few pixels by itself.
+  expect(Math.abs(await page.evaluate(() => window.scrollY) - at), 'the header scrolls the page away').toBeLessThan(40);
+  // An address that only sends on to another is still a first load.
+  await page.goto('about:blank');
+  await page.goto('./#/hub');
+  await expect(page).toHaveTitle('Residential coverage — Harborline Insurance', { timeout: 15_000 });
+  expect(await focused(page), 'a redirect takes focus on a first load').toBe('BODY');
+  // The questionnaire's heading is its question, which changes under one address.
+  await page.goto('./#/qualify');
+  await expect(page).toHaveTitle('Find coverage — Harborline Insurance');
+  // Each answer draws the next question, and the pressed button goes with the old one.
+  await page.locator('.choices button').first().press('Enter');
+  await expect(page.locator('.qualify__q')).not.toHaveText('Who are we protecting?');
+  expect(await focused(page), 'an answer sends the keyboard back to the top').toBe('app');
+
+  const keep = await context.newPage();
+  watch(keep);
+  const u = await seedKeepSession(keep, 'a');
+  await routeTables(keep, browseTables(u.uid));
+  await skips(keep, '#/keep/insurance', 'Policies', 'k-wrap');
+  await expect(keep).toHaveTitle('Policies — The Keep');
+  const lit = keep.locator('.k-nav [aria-current]');
+  await expect(lit).toHaveText('Policies');
+  await expect(lit).toHaveAttribute('aria-current', 'page');
+  // A page long enough to scroll: its first control must not end up under the sticky bar.
+  await keep.emulateMedia({ reducedMotion: 'reduce' });   // the scroll is over when the key is
+  await keep.setViewportSize({ width: keep.viewportSize().width, height: 500 });
+  await skips(keep, '#/keep/policy/p1', /Homeowners/, 'k-wrap');
+  // A record's page is named for its kind: the name goes into the browser's history.
+  await expect(keep).toHaveTitle('Policy — The Keep');
+  await expect(lit).toHaveAttribute('aria-current', 'true');
+  await keep.goto('./#/keep/insurance');
+  await expect(keep.locator('#app h1')).toHaveText('Policies');
+  expect(await focused(keep), 'a new page keeps focus on the last one').toContain('k-wrap');
+  // A page that redraws itself, as when a message arrives, keeps that focus.
+  await keep.evaluate(async () => {
+    const { mount } = await import(new URL('js/dom.js', document.baseURI).href);
+    const again = document.querySelector('#app > *').cloneNode(true);
+    again.querySelector('.k-wrap').removeAttribute('tabindex');
+    mount(again);
+  });
+  expect(await focused(keep), 'a redraw drops focus').toContain('k-wrap');
+
+  // A keyboard's focus is a solid outline, on the map's switches too.
+  await keep.goto('./#/keep/entities');
+  for (const control of ['.k-segj__b.is-on', '.k-relzoom__b', '.k-brand']) {
+    const node = keep.locator(control).first();
+    await expect(node).toBeVisible();
+    await keep.keyboard.press('Shift');   // the last thing used is the keyboard
+    await node.focus();
+    const ring = await outline(node);
+    expect(ring.style, control).toBe('solid');
+    expect(ring.width, control).toBeGreaterThanOrEqual(2);
+    expect(ring.color, `${control}: a see-through outline cannot be seen`).toBe('rgb(47, 106, 246)');
+  }
+  // A card outlined for its state gives way to the focus outline.
+  await keep.goto('./#/keep/asset/a1');
+  const card = keep.locator('a.k-pcard').first();
+  await expect(card).toBeVisible();
+  for (const state of ['exp', 'lapsed']) {
+    await card.evaluate((e, s) => { e.classList.remove('exp', 'lapsed'); e.classList.add(s); }, state);
+    await keep.keyboard.press('Shift');
+    await card.focus();
+    expect((await outline(card)).color, `a focused ${state} policy card`).toBe('rgb(47, 106, 246)');
+  }
+  await keep.goto('./#/keep/entities');
+  // As one picture, the map would hide its links from a screen reader.
+  await expect(keep.getByRole('group', { name: 'Ownership map of your entities' }).getByRole('link', { name: 'Open Me.' })).toHaveCount(1);
+
+  const desk = await context.newPage();
+  watch(desk);
+  await seedDesk(desk);
+  await skips(desk, '#/desk/clients', 'Clients', 'd-main');
+  await expect(desk).toHaveTitle('Clients — Broker desk');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 58 — Policies and assets can be filtered, and Back keeps it (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S58)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -7460,7 +7583,11 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       status: 404, headers: { ...CORS, 'content-type': 'application/json' },
       body: JSON.stringify({ code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` }),
     });
-    if (table === 'desk_clients') return shared ? answer(DESK_CLIENTS) : missing(table);
+    if (table === 'desk_clients') return shared ? answer(tables.clients || DESK_CLIENTS) : missing(table);
+    if (table === 'desk_client_logins') {
+      const id = (req.url().match(/id=eq\.([\w-]+)/) || [])[1];
+      return tables.logins ? answer(tables.logins.find((r) => r.id === id) || null) : missing(table);
+    }
     if (['outreach_messages', 'outreach_decisions'].includes(table)) {
       const list = (tables[table] ||= []);
       if (req.method() === 'GET') return answer(list);
@@ -7490,6 +7617,10 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
     // page read: null is "someone else has saved since".
     if (table === 'coverage_checklists') return answer(tables.checklists || []);
     if (table === 'coverage_log') return answer(tables.coverage_log || []);
+    if (table === 'leads') {
+      const [, one] = req.url().match(/[?&]id=eq\.([\w-]+)/) || [];
+      return answer((tables.leads || []).filter((l) => !one || l.id === one));
+    }
     if (table === 'rpc') {
       const fn = req.url().split('/rpc/')[1], body = JSON.parse(req.postData() || '{}');
       if (fn === 'may_add_clients') {
@@ -7497,6 +7628,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       }
       sent.push({ fn, body });
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+      if (fn === 'rename_client') { tables.clients.find((c) => c.id === body.p_client).full_name = body.p_name; return route.fulfill({ status: 204, headers: CORS }); }
       const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
       if (fn === 'add_client_record') {
         const { p_client: owner, p_entity: e, p_asset: a, p_policy: p } = body;
@@ -8044,7 +8176,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   const pages = { '': 0, '/pipeline': 0, '/leads': 0, '/lead/l-new': 1, '/lead/nope': 1, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
     '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
     '/asset/home1': 1, '/placements': 0, '/placement/pl1': 1, '/placement/nope': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1,
-    '/policy/new': 1, '/policy/new?asset=home1': 1, [`/policy/new?client=${KEEP_USERS.a.uid}`]: 1, '/policy/new?asset=nope': 1, '/policy/p1': 1, '/policy/nope': 1, '/packet/home1': 1, '/packet/nope': 1 };
+    '/client/new': 1, [`/client/${KEEP_USERS.a.uid}/edit`]: 1, '/client/nope/edit': 1, '/policy/new': 1, '/policy/new?asset=home1': 1, [`/policy/new?client=${KEEP_USERS.a.uid}`]: 1, '/policy/new?asset=nope': 1, '/policy/p1': 1, '/policy/nope': 1, '/packet/home1': 1, '/packet/nope': 1 };
   const problems = [];
   const target = await minTarget(page);
   for (const [path, backs] of Object.entries(pages)) {
@@ -9467,6 +9599,131 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 150 — A broker adds a client and sends the invitation (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S150)
+// Who may be added is the server's job, proved in client-invite/handler.test.mjs and
+// supabase/proposed/tests/desk_records.sql. This checks the screens over its answers.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S150: a broker adds a client, sends the invitation, and corrects the address until they sign in', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const ID = '33333333-3333-4333-8333-333333333333';
+  const tables = { entities: [], assets: [], policies: [], enhancement_requests: [], clients: [], logins: [] };
+  const sent = await seedDesk(page, 'k', { tables });
+  const calls = [];
+  let reply = { ok: false, reason: 'taken' };
+  await page.route(/\/functions\/v1\/client-invite/, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS, body: 'ok' });
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    if (reply.ok && !body.clientId) {
+      tables.clients.push({ id: ID, full_name: body.name });
+      tables.logins.push({ id: ID, email: body.email, invited_at: null, joined: false });
+      tables.entities.push({ id: 'me1', owner: ID, kind: 'personal', name: body.name });
+    } else if (reply.ok) Object.assign(tables.logins[0], { invited_at: '2026-12-20T20:00:00Z', ...(body.email ? { email: body.email } : {}) });
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(reply) });
+  });
+  const form = page.locator('.d-editform'), add = page.getByRole('button', { name: 'Add client' });
+  const signIn = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Sign-in' }) });
+
+  // An empty desk says how to start.
+  await page.goto('./#/desk');
+  await expect(page.locator('.empty-state')).toContainText('No clients yet.', { timeout: 15_000 });
+  await page.goto('./#/desk/clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  await expect(deskH1(page)).toHaveText('New client');
+
+  // Mistakes send nothing; an address in use is said beside the address.
+  await add.click();
+  await expect(form).toContainText("Type the client's name.");
+  await expect(form).toContainText('Type their full email address');
+  expect(calls).toHaveLength(0);
+  await page.getByLabel("Client's name").fill('Dana Example');
+  await page.getByLabel('Email', { exact: true }).fill('Dana@Example.com');
+  await add.click();
+  await expect(form).toContainText('This address already belongs to a client or to someone on your team.');
+
+  // Added, but the email did not go: the client is there, and their page can send it.
+  reply = { ok: true, clientId: ID, invited: false, unsent: 'not_sent' };
+  await add.click();
+  await expect(deskH1(page)).toHaveText('Dana Example', { timeout: 15_000 });
+  expect(calls.at(-1)).toEqual({ name: 'Dana Example', email: 'dana@example.com', invite: true });
+  await expect(signIn).toContainText('Not invited yet');
+  reply = { ok: true, clientId: ID, invited: true, unsent: '' };
+  await signIn.getByRole('button', { name: 'Send the invitation' }).click();
+  await expect(signIn).toContainText('Invited Dec 20, 2026, not signed in yet');
+  await expect(signIn.getByRole('button', { name: 'Send it again' })).toBeVisible();
+  expect(calls.at(-1)).toEqual({ clientId: ID });
+
+  // The new client can be given a policy at once: their own entity is there.
+  await page.getByRole('link', { name: 'Add a policy' }).click();
+  await expect(page.getByLabel('Who owns it')).toHaveValue('me1', { timeout: 15_000 });
+
+  // The name and the address are corrected together, and a new invitation goes.
+  await page.goto(`./#/desk/client/${ID}`);
+  await page.getByRole('link', { name: 'Edit client' }).click();
+  await expect(deskH1(page)).toHaveText('Edit Dana Example', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('Nothing has changed yet.');
+  await page.getByLabel("Client's name").fill('Dana Q. Example');
+  await page.getByLabel('Email', { exact: true }).fill('dana.q@example.com');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
+  await expect(signIn).toContainText('dana.q@example.com');
+  expect(sent).toEqual([{ fn: 'rename_client', body: { p_client: ID, p_name: 'Dana Q. Example' } }]);
+  expect(calls.at(-1)).toEqual({ clientId: ID, email: 'dana.q@example.com' });
+
+  // Once they have signed in, the address is theirs to change.
+  tables.logins[0].joined = true;
+  await page.goto(`./#/desk/client/${ID}/edit`);
+  await expect(page.getByLabel('Email', { exact: true })).not.toBeEditable({ timeout: 15_000 });
+  await page.goto(`./#/desk/client/${ID}`);
+  await expect(signIn).toContainText('Has signed in', { timeout: 15_000 });
+  await expect(signIn.getByRole('button')).toHaveCount(0);
+
+  // From a lead: filled in from it, and what they told the website follows them.
+  const LEAD = { id: 'l1', created_at: '2026-12-20T18:00:00Z', domain: 'residential', profile: {}, needs: [], contact_name: 'Kai Example', contact_email: 'kai@example.com', contact_phone: null, sample: false, status: 'new', client_id: null };
+  tables.leads = [LEAD];
+  await page.goto('./#/desk/client/new?lead=gone');
+  await expect(page.locator('.empty-state')).toContainText('This lead is not on file.', { timeout: 15_000 });
+  await page.goto('./#/desk/lead/l1');
+  await page.getByRole('link', { name: 'Invite as client' }).click();
+  await expect(page.getByLabel("Client's name")).toHaveValue('Kai Example', { timeout: 15_000 });
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue('kai@example.com');
+  // A first try went through and its answer was lost: this one opens the client it made.
+  reply = { ok: false, reason: 'already', clientId: ID };
+  await add.click();
+  await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
+  expect(sent.at(-1)).toEqual({ fn: 'lead_invited', body: { p_lead: 'l1', p_client: ID } });
+  // At an address the lead did not give, linking is asked about: it is for good.
+  const links = sent.length;
+  await page.goto('./#/desk/client/new?lead=l1');
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue('kai@example.com', { timeout: 15_000 });
+  await page.getByLabel('Email', { exact: true }).fill('dana.q@example.com');
+  await add.click();
+  const ask = page.getByRole('dialog', { name: 'Is this lead already your client?' });
+  await expect(ask).toContainText('dana.q@example.com is one of your clients.');
+  expect(sent, 'linked before the broker said so').toHaveLength(links);
+  await ask.getByRole('button', { name: 'Yes, link them' }).click();
+  await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
+  expect(sent).toHaveLength(links + 1);
+  // A lead who is a client already opens as one.
+  LEAD.client_id = ID;
+  await page.goto('./#/desk/client/new?lead=l1');
+  await expect(page).toHaveURL(new RegExp(`#/desk/client/${ID}$`), { timeout: 15_000 });
+  await expect(signIn).toBeVisible({ timeout: 15_000 });
+
+  // The shared demo login says so before anything is typed.
+  tables.mayAdd = false;
+  await page.goto('./#/desk/client/new');
+  await expect(page.locator('.d-banner')).toContainText('shared demo login', { timeout: 15_000 });
+  await expect(add).toBeDisabled();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // POLICY DOCUMENTS (S110–S111, offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios
 // Who can read a row or a file is the database's job, proved in
@@ -9823,6 +10080,8 @@ test('S85: a client names someone who can view, sees when they last opened it, a
 
   await page.goto('./#/keep/account');
   await expect(current).toHaveCount(1);
+  await expect(page.locator('main')).toContainText('your messages with your broker.');
+  await expect(page.locator('main'), "a real client is given the demo's broker").not.toContainText('Rosa');
   await expect(current).toContainText('Spouse or partner · sam@home.test');
   await expect(current).toContainText('Last opened Dec 20, 2026');
   await people.getByText('Past access (1)').click();
@@ -9882,6 +10141,7 @@ test('S86: someone a client named reads every record and can change nothing', as
   await page.goto('./#/keep');
   await expect(h1).toHaveText('Robin Mercer’s insurance');
   await expect(bar).toContainText('You are viewing Robin Mercer’s insurance. Read only.');
+  await expect(page.locator('.k-ribbon'), 'a real login is called a demo').toHaveCount(0);
   await expect(page.locator('.k-att').first()).toBeVisible();
   await expect.poll(() => writes.map((w) => [w.table, w.body])).toEqual([['note_shared_open', { p_owner: VIEWED.owner }]]);
 

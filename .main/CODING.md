@@ -49,7 +49,7 @@ owner-scoping cannot fence them apart.
 ## Router and data cache
 - `route()` bumps `dispatchGen` immediately before its `try` (after `nav.track` and the hash
   parse); `dispatchKeep` checks it after every await, `route()`'s `catch` checks it, and so do
-  `setActiveNav`/`focusMain`. One counter per layer; an auth change supersedes by calling `route()`.
+  `setActiveNav`/`arrive`. One counter per layer; an auth change supersedes by calling `route()`.
 - `ensureData()` stamps each fill with `cacheGen` and refuses to store one whose stamp changed:
   under the same login it reads again, after a login change it returns the tree, and every caller
   discards it. `invalidate()` (a write) moves the stamp and leaves the old records readable until

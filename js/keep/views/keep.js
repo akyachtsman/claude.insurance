@@ -15,6 +15,7 @@ import { shortDay } from "../logic/format.js";
 import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
 import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
+import { isDemoAddress } from "../logic/auth-link.js";
 import { stageInfo, isPending } from "../logic/requests.js";
 import { validateOwnership, stakeLabel } from "../logic/ownership.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
@@ -24,7 +25,7 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
-import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
+import { brokerName, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -94,7 +95,7 @@ export function renderKeepLogin(audience) {
   ]);
   form.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
 
-  mount(el("div", {}, [ribbon(), el("div", { class: "k-authwrap" }, [form])]));
+  mount(el("div", { class: "k-authwrap" }, [form]));
 }
 
 // Renewal urgency band → display treatment (colour escalates as the date nears).
@@ -179,7 +180,7 @@ function attentionReport(entities, settings) {
   }
   const unchecked = uncheckedAssets(entities, settings);
   const caveat = unchecked
-    ? `${unchecked} asset${unchecked === 1 ? " has" : "s have"} no standard to check against. Ask ${BROKER_NAME} what ${unchecked === 1 ? "it needs" : "they need"}.` : "";
+    ? `${unchecked} asset${unchecked === 1 ? " has" : "s have"} no standard to check against. Ask ${brokerName()} what ${unchecked === 1 ? "it needs" : "they need"}.` : "";
   if (!items.length) {
     return reportCard("check", "Needs your attention", review,
       [el("div", { class: "k-report__empty", text: unchecked ? `Nothing to fix in the assets we checked. ${caveat}`
@@ -262,7 +263,7 @@ export function renderKeepInsurance(params) {
 
   const columns = [
     // Leading column: the detailed, frame-less policy-type picture. No `get` → not sortable.
-    { label: "", cell: (r) => policyTypeIcon(r.policy) },
+    { label: "", name: "Picture", cell: (r) => policyTypeIcon(r.policy) },
     POLICY_COLUMN,
     ENTITY_COLUMN,
     ASSET_COLUMN,
@@ -426,7 +427,7 @@ export async function renderKeepDocuments() {
   const view = page("documents", [
     originBackRow(),
     el("h1", { class: "k-h1", text: "Documents" }),
-    el("p", { class: "k-sub", text: rows.length ? `Every document across your policies — ${rows.length} on file.` : `The policies, declarations pages and ID cards ${BROKER_NAME} adds appear here.` }),
+    el("p", { class: "k-sub", text: rows.length ? `Every document across your policies — ${rows.length} on file.` : `The policies, declarations pages and ID cards ${brokerName()} adds appear here.` }),
     rows.length ? search : null,
     rows.length ? table.wrap : el("div", { class: "k-empty", text: documentsState() === "failed" ? "Your documents couldn't be loaded. Reload the page to try again." : "No documents on file yet." }),
     empty,
@@ -464,7 +465,7 @@ export function renderKeepAccount() {
     detailGroup("user", "Profile", [
       // No "Member since": profiles exposes no created_at the client can read.
       defList([["Name", user.name], ["Email", user.email],
-          ...(user.isClient ? [["Role", roleLabel(user.role)]] : []), ["Broker", BROKER_NAME]]),
+          ...(user.isClient ? [["Role", roleLabel(user.role)]] : []), ...(isDemoAddress(user.email) ? [["Broker", brokerName()]] : [])]),
     ]),
     ...(user.isClient ? [peopleSection(), outreachSettings(), buildReminderSettings()] : []),
     installSection(),
@@ -503,12 +504,12 @@ export function renderKeepSecurity() {
     el("div", { class: "sgrid" }, SECURITY_CARDS.map((c) =>
       el("div", { class: "scard" }, [
         el("span", { class: "k-cic" }, [icon(c.ic, { size: 24 })]),
-        el("h3", { text: c.t }),
+        el("h2", { text: c.t }),
         el("p", { text: c.b }),
       ]))),
     el("div", { class: "snote" }, [
       icon("shield", { size: 14 }),
-      el("span", {}, [el("b", { text: " Questions about how your data is handled? " }), el("span", { text: `Your licensed broker (${BROKER_NAME}) can walk you through it, or see our privacy policy.` })]),
+      el("span", {}, [el("b", { text: " Questions about how your data is handled? " }), el("span", { text: `${brokerName(true)} can walk you through it, or see our privacy policy.` })]),
     ]),
   ], { read: true });
   mount(view);
