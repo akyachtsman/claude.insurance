@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/analysis.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeAsset, assetStatus, awaitingRenewal, entitySummary, hasEnded, markReplaced } from "./analysis.js";
+import { analyzeAsset, assetStatus, awaitingRenewal, entitySummary, hasEnded, isReplaced, markReplaced } from "./analysis.js";
 import { getEntity, findAsset } from "../fixtures/sample.mjs";
 import { SETTINGS } from "../../test-settings.mjs";
 
@@ -228,6 +228,43 @@ test("a two-part cover is a gap when either part is turned down", () => {
   const bop = "Business owner's policy (BOP)";
   assert.equal(status("business", bop, "commercial-property", ["Building", "$500,000"], ["Business personal property", "Not covered"]), "gap");
   assert.equal(status("business", bop, "commercial-property", ["Building", "Not covered"], ["Business personal property", "$80,000"]), "in-place", "a tenant insures no building");
+});
+
+test("a card counts one gap as one, and an entity adds up what is in place", () => {
+  const car = (...held) => ({ type: "auto", held, policies: [] });
+  assert.deepEqual(assetStatus(car("auto-liability"), SETTINGS), { cls: "gap", icon: "alert", label: "1 gap found", gaps: 1 });
+  const cafe = { type: "business", held: ["general-liability"], policies: [], attrs: {} };
+  assert.equal(assetStatus(cafe, SETTINGS).label, "2 gaps found");
+  assert.deepEqual(entitySummary({ assets: [car("auto-liability", "auto-physical"), car("auto-liability"), { type: "unheard-of" }] }, SETTINGS), { assets: 3, inPlace: 3, gaps: 1 });
+});
+
+test("a home's value raises an umbrella, and one with no value on file does not", () => {
+  const rec = (over, settings = SETTINGS) => analyzeAsset({ type: "home", held: [], policies: [], attrs: { floodZone: false }, ...over }, settings).recommended.map((c) => c.id);
+  assert.deepEqual(rec({ value: 5000000 }), ["umbrella", "water-backup"]);
+  assert.deepEqual(rec({ value: null }), ["water-backup"]);
+  assert.deepEqual(rec({ value: 5000000 }, null), ["water-backup"], "no settings, no threshold");
+});
+
+test("turnover on file raises a commercial umbrella", () => {
+  const rec = (attrs) => analyzeAsset({ type: "business", held: [], policies: [], attrs }, SETTINGS).recommended.map((c) => [c.id, c.status]);
+  assert.ok(rec({ revenue: "9000000" }).some(([id, status]) => id === "commercial-umbrella" && status === "gap"));
+  assert.deepEqual(rec({}), [["cyber", "suggested"], ["workers-comp", "suggested"]]);
+});
+
+test("an ended policy is replaced only by one that carries the same cover", () => {
+  const ended = live("General liability", { renewalInDays: -5 });
+  assert.equal(isReplaced(ended, [ended], []), false);
+  assert.equal(isReplaced(ended, [ended, live("Business owner's policy (BOP)")], []), true);
+  assert.equal(isReplaced(ended, [ended, live("Cyber liability")], []), false);
+  assert.equal(isReplaced(ended, [ended], [live("General liability")]), false, "another asset's policy covers that asset");
+  const umbrella = live("Personal umbrella", { renewalInDays: -5 });
+  assert.equal(isReplaced(umbrella, [umbrella], [live("Umbrella")]), true, "an umbrella follows the household");
+  const auto = live("Personal auto", { renewalInDays: -5 });
+  assert.equal(isReplaced(auto, [auto], [live("Personal auto")]), false);
+  assert.equal(isReplaced(auto, [auto, live("Personal auto", { effectiveInDays: 4 })], []), true, "next year's is on file");
+  const odd = live("Pet health", { renewalInDays: -5 });
+  assert.equal(isReplaced(odd, [odd, live("Travel")], []), false);
+  assert.equal(isReplaced(odd, [odd, live(" pet health ")], []), true);
 });
 
 test("a policy that renews by itself has ended once another took over, and two unconfirmed ones do not replace each other", () => {

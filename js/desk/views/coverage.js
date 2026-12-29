@@ -16,6 +16,7 @@ import { formatPremium, policyKind, renews, statusText } from "../../keep/logic/
 import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
+import { documentsSection } from "./documents.js";
 import { requestCard } from "./pipeline.js";
 import { assetPlacements, startsFrom } from "./placements.js";
 import { stormLine } from "./storms.js";
@@ -158,6 +159,7 @@ export async function renderAssetFile(id, alive) {
       ...(role === "broker" && isListed(asset) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
       ...(role === "broker" ? [{ label: "Edit", cell: (p) => el("a", { class: "row-open", attrs: { href: `#/desk/policy/${p.id}`, "aria-label": `Edit ${p.line || "policy"}` }, text: "Edit" }) }] : []),
     ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
+    role === "broker" ? documentsSection(asset, () => (alive() ? renderAssetFile(id, alive) : null)) : null,
     !d.placed.ok ? section("Placements", el("p", { text: "These could not be loaded. Reload the page to try again." })) : d.placed.shared ? assetPlacements({ asset, placements: d.placed.placements, ...startsFrom(row) }) : null,
     el("section", {}, [
       el("h2", { class: "d-h2", text: "Requests" }),

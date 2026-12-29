@@ -23,7 +23,7 @@ begin
   return case when got = want then 'ok   ' else 'FAIL ' end || label || ' [' || got || ']';
 end $$;
 select pg_temp.as_user('b', 'a broker adds a company without it', $$insert into public.desk_companies (name, states) values ('Plain', '{CA}')$$, '1');
-select case when by_state = '{}' then 'ok   ' else 'FAIL ' end || 'and it holds no answer by state' from public.desk_companies where name = 'Plain';
+select case when count(*) filter (where by_state = '{}') = 1 then 'ok   ' else 'FAIL ' end || 'and it holds no answer by state' from public.desk_companies where name = 'Plain';
 select pg_temp.as_user('b', 'a broker adds one with answers by state', $$insert into public.desk_companies (name, states, by_state) values ('Alder', '{CA,FL}', '{"CA":{"network":"in","since":"2024","partner":""},"FL":{"network":"none"}}')$$, '1');
 select pg_temp.as_user('b', 'and changes them', $$update public.desk_companies set by_state = '{"FL":{"network":"partner","partner":"Birch"}}' where name = 'Alder'$$, '1');
 select pg_temp.as_user('b', 'an unknown answer is refused', $$update public.desk_companies set by_state = '{"CA":{"network":"yes"}}' where name = 'Alder'$$, '23514');
@@ -36,5 +36,5 @@ select pg_temp.as_user('b', 'an oversized note is refused', $$update public.desk
 select pg_temp.as_user('b', 'the brokerage still cannot be sent', $$update public.desk_companies set brokerage_id = '10000000-0000-0000-0000-000000000002' where name = 'Alder'$$, '42501');
 select pg_temp.as_user('d', 'another brokerage changes nothing', $$update public.desk_companies set by_state = '{}'$$, '0');
 select pg_temp.as_user('c', 'nor does a client', $$update public.desk_companies set by_state = '{}'$$, '0');
-select case when by_state #>> '{FL,partner}' = 'Birch' then 'ok   ' else 'FAIL ' end || 'the last good change stands' from public.desk_companies where name = 'Alder';
+select case when count(*) filter (where by_state #>> '{FL,partner}' = 'Birch') = 1 then 'ok   ' else 'FAIL ' end || 'the last good change stands' from public.desk_companies where name = 'Alder';
 rollback;
