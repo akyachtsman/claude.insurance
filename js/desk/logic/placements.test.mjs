@@ -47,7 +47,7 @@ test("the furthest open placement speaks for the asset; a declined one never out
   assert.equal(furthest([issued, sent]), sent, "cover still being placed is not hidden by a policy already issued");
   assert.equal(furthest([issued]), issued);
   const none = one(), ended = one(row("e", "not_taken")), next = one(row("f", "ready"));
-  assert.deepEqual(new Set(Object.keys(STAGES).filter((k) => furthest([one(row("g", k, { premium: 1 })), none]) !== none)), new Set(Object.keys(STAGES).filter((k) => k !== "issued")), "every stage has its place");
+  assert.deepEqual(new Set(Object.keys(STAGES).filter((k) => furthest([one(row("g", k, { premium: 1 })), none]) !== none)), new Set(Object.keys(STAGES).filter((k) => !["issued", "not_taken"].includes(k))), "every stage has its place");
   for (const order of [[none, next, ended, lost, issued], [issued, lost, ended, next, none]]) assert.equal(furthest(order), lost, "a refusal is not hidden by one nothing was sent for");
 });
 

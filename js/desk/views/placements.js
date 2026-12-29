@@ -22,7 +22,7 @@ import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, sea
 const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
 const OFFLINE = "That was not saved. Check your connection and try again.";
-const notAdded = (res) => (res.closed ? "This placement was closed. Reopen it to add someone." : res.gone ? "This placement was removed. Reload the page to start another." : res.missing ? "They are no longer on your list. Reload the page to see who is." : OFFLINE);
+const notAdded = (res) => (res.closed ? "This placement was closed. Reload the page to see it as it is now." : res.gone ? "This placement was removed. Reload the page to start another." : res.missing ? "They are no longer on your list. Reload the page to see who is." : OFFLINE);
 const STALE = "Someone else has changed this since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const dayOf = (iso) => (iso ? dateOf(Date.parse(`${iso}T00:00:00`)) : "");

@@ -59,10 +59,10 @@ export function placementStage({ lines }) {
 }
 // Nothing more is coming, whether or not someone has closed it yet.
 export const isDone = (placement) => ["issued", "not_taken"].includes(placementStage(placement).key);
-// The open placement that speaks for an asset. What is under way comes first, then what
-// the underwriters said, then what we ended or have not begun. One whose policy was issued
-// comes last: it must not hide other cover still being placed.
-const STANDING = ["issued", "none", "not_taken", "ready", "declined", "sent", "details", "quoted", "offered", "bound"];
+// The open placement that speaks for an asset: what is under way, then what the
+// underwriters said, then what has not begun. One that is over comes last, so it hides
+// nothing that is still being placed.
+const STANDING = ["issued", "not_taken", "none", "ready", "declined", "sent", "details", "quoted", "offered", "bound"];
 export function furthest(placements) {
   const at = (p) => STANDING.indexOf(placementStage(p).key);
   return placements.filter((p) => !p.closedAt).sort((a, b) => at(b) - at(a))[0] || null;

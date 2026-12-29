@@ -103,6 +103,7 @@ test("the asset stands where its underwriters do, once one was approached", () =
   assert.equal(row([placement(["issued"], { closedAt: 1 })]).stage, "");
   assert.equal(filterBoard([row([placement(["sent"])])], { filter: "working" }).length, 1);
   for (const over of ["issued", "not_taken"]) assert.equal(filterBoard([row([placement([over])])], { filter: "working" }).length, 0, over);
+  assert.equal(filterBoard([row([placement(["not_taken"]), placement([], { id: "q" })])], { filter: "working" }).length, 1, "one over hides none just started");
   assert.equal(filterBoard([row([placement(["issued"]), placement(["sent"], { id: "q" })])], { filter: "working" })[0].stage, "Sent");
   assert.equal(row([placement(["issued"])], asked).stage, "With underwriters");
   assert.equal(row([placement(["not_taken", "declined"])], asked).stage, "With underwriters", "we ended it, so it hides no new request");
