@@ -9520,6 +9520,9 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   Object.assign(tables.placement_lines.find((l) => l.underwriter_id === 'u-bo'), { reason: 'Changed elsewhere', updated_at: 'later' });
   await field('Reason').fill('Mine');
   await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('this line has changed');
+  await expect(field('Reason'), 'the typing stays').toHaveValue('Mine');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(line('Bo Lark')).toContainText('Changed elsewhere', { timeout: 15_000 });
 
   // A half-typed date is named, and nothing is written.
@@ -9618,6 +9621,14 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await page.goto('./#/desk/finder?asset=home1');
   await expect(match('Una Reed')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.d-results')).toContainText('placements could not be loaded');
+  for (const path of ['', '/clients', `/client/${KEEP_USERS.a.uid}`]) {
+    await page.goto(`./#/desk${path}`);
+    await expect(page.locator('.d-page .inline-msg.err'), path).toContainText('Placements could not be loaded', { timeout: 15_000 });
+    await expect(page.locator('.d-page tbody tr').first()).toBeVisible();
+  }
+  await page.goto('./#/desk/asset/home1');
+  await expect(page.locator('.d-section', { hasText: 'Placements' })).toContainText('could not be loaded', { timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Start a placement' })).toHaveCount(0);
   await expect(page.locator('[data-place]')).toHaveCount(0);
   await page.goto('./#/desk/placements');
   await expect(page.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });

@@ -23,7 +23,7 @@ const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
 const OFFLINE = "That was not saved. Check your connection and try again.";
 const notAdded = (res) => (res.closed ? "This placement was closed. Reload the page to see it as it is now." : res.gone ? "This placement was removed. Reload the page to start another." : res.missing ? "They are no longer on your list. Reload the page to see who is." : OFFLINE);
-const STALE = "Someone else has changed this since you opened it. Showing the latest.";
+const STALE = "This has changed since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const dayOf = (iso) => (iso ? dateOf(Date.parse(`${iso}T00:00:00`)) : "");
 const sub = (text) => (text ? el("div", { class: "card-sub", text }) : null);
@@ -93,7 +93,7 @@ async function start({ asset, open, missing, requestId, opener }) {
       if (authEpoch() !== login) return OFFLINE;
       const res = await startPlacement({ assetId: asset.id, requestId, cover: cover.value.trim() });
       made = res.row || null;
-      return res.ok ? "" : res.taken ? "This cover is already being placed for this asset." : res.missing ? "The asset or its request was removed. Reload the page." : OFFLINE;
+      return res.ok ? "" : res.taken ? "This cover is already being placed for this asset. Reload the page to see it." : res.missing ? "The asset or its request was removed. Reload the page." : OFFLINE;
     },
   });
   return made;
@@ -194,7 +194,7 @@ async function updateLine({ line, placement, opener }) {
     show();
   });
   show();
-  let after = "";
+  let after = "", stale = false;
   const saved = await formDialog({
     title: line.name, intro: line.company, submit: "Save", opener,
     body: [dialogField("Stage", f.stage), cleared, el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
@@ -206,7 +206,9 @@ async function updateLine({ line, placement, opener }) {
       if (!v.ok) { f[v.field].focus(); return v.error; }
       if (authEpoch() !== login) return OFFLINE;
       const res = await savePlacementLine(v.row, line);
-      if (res.stale) { after = STALE; return ""; }
+      // Someone else's change, or an earlier save of this form whose answer was lost: the typing
+      // stays to copy, and closing shows the line as it is now.
+      if (res.stale) { stale = true; return "Not saved: this line has changed since you opened it. Cancel to see it as it is now."; }
       if (!res.ok) return OFFLINE;
       after = `${line.name}: ${stageOf(v.row.stage).label.toLowerCase()}.`;
       if (!othersRow.hidden && others.checked && !(await endWaitingLines(placement.id, line.id)).ok) after = `${line.name} was saved. The others were not changed.`;
@@ -214,7 +216,7 @@ async function updateLine({ line, placement, opener }) {
     },
   });
   if (saved) window.House.toast(after);
-  return saved;
+  return saved || stale;
 }
 
 function linesTable(p, redraw) {
