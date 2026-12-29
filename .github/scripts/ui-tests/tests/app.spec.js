@@ -8861,8 +8861,11 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await expect(page.getByRole('link', { name: 'Edit Flood (NFIP)' })).toBeVisible();
 
   // Saved, but the answer was lost: a second press adds nothing, and says so.
-  await page.goto('./#/desk/policy/new?asset=home1&line=Umbrella&carrier=Example+Mutual&effective=2026-03-01&renewal=2027-03-01');
+  await page.goto('./#/desk/policy/new?asset=home1&line=Umbrella&carrier=Example+Mutual&effective=2026-05-01');
   await expect(deskH1(page)).toHaveText('Add a policy', { timeout: 15_000 });
+  await expect(field('Renewal date')).toHaveValue('2027-05-01');
+  await field('Start date').fill('2026-03-01');
+  await expect(field('Renewal date'), 'the year offered by a link does not follow').toHaveValue('2027-03-01');
   tables.lose = true;
   await page.getByRole('button', { name: 'Add policy' }).click();
   await expect(form).toContainText('That was not saved. Check your connection and try again.');
@@ -8907,6 +8910,11 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await expect(form).toContainText('On file: …6789. Leave this blank to keep it.');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(form).toContainText('Nothing has changed yet.');
+  await field('Renewal date').fill('');
+  await field('Start date').fill('2020-01-06');
+  await expect(field('Renewal date'), 'a date nobody typed').toHaveValue('');
+  await field('Start date').fill('2020-01-05');
+  await field('Renewal date').fill('2099-01-05');
   await field('Insurer').fill('Example Casualty');
   await field('Status').selectOption('cancelled');
   tables.policies[0].carrier = 'Somebody else’s edit';
