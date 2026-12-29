@@ -4,6 +4,7 @@
 # Uses the server PGHOST names; with none set, starts a scratch one and removes it afterwards.
 # NEVER point it at the live database: it drops and creates databases. It refuses a host that isn't this machine.
 set -uo pipefail
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE   # each would override PGHOST, and with it the refusal below
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); root=$(cd "$here/../../.." && pwd)
 export PGUSER=${PGUSER:-postgres} PGOPTIONS='-c client_min_messages=warning'
 work=$(mktemp -d); chmod 755 "$work"; scratch=
@@ -44,10 +45,12 @@ for t in "$root"/proposed/tests/*.sql; do
   ran=$((ran + 1)); fresh keep_run keep_tpl
   # A check whose migration is written and not applied yet: that file goes on first.
   for p in "$root"/proposed/*_"$name".sql; do [ -e "$p" ] && apply keep_run "$p"; done
-  psql -X -q -d keep_run -f "$t" >"$work/out" 2>&1; code=$?
+  # A null result, or FAIL in a notice, fails too: a step that is no check sends its row to /dev/null.
+  PGOPTIONS= psql -X -q -P null='FAIL: null' -d keep_run -f "$t" >"$work/out" 2>&1; code=$?
   ok=$(grep -cE '^ ?ok ' "$work/out"); total=$((total + ok))
-  if [ $code -ne 0 ] || [ "$ok" -eq 0 ] || grep -qE 'FAIL |ERROR:|FATAL:' "$work/out"; then
-    bad=$((bad + 1)); echo "::error::$name failed"; grep -E 'FAIL |ERROR:|FATAL:' "$work/out"; [ "$ok" -eq 0 ] && echo "  it checked nothing"
+  [ -z "${SHOW:-}" ] || grep -vE '^ ?ok |^ *$' "$work/out"
+  if [ $code -ne 0 ] || [ "$ok" -eq 0 ] || grep -qE 'FAIL|ERROR:|FATAL:' "$work/out"; then
+    bad=$((bad + 1)); echo "::error::$name failed"; grep -E 'FAIL|ERROR:|FATAL:' "$work/out"; [ "$ok" -eq 0 ] && echo "  it checked nothing"
   else echo "ok    $name ($ok)"; fi
 done
 [ $ran -gt 0 ] || { echo "No check has that name"; exit 2; }
