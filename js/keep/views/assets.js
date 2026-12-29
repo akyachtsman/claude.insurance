@@ -201,6 +201,7 @@ export async function renderKeepAsset(id) {
       el("p", { class: "k-headacts k-wilink" }, [
         canAskWhatIf(asset) ? el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }) : null,
         el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/changed?asset=${asset.id}` }, text: "Something changed" }),
+        asset.type === "home" ? el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/inventory/${asset.id}` }, text: "Home inventory" }) : null,
       ]),
     ]),
     el("div", {}, [

@@ -8,7 +8,7 @@ const KEEP = {
   list: "Entities", grid: "Entities", entities: "Relationships", entity: "Entity", "add-entity": "Add an entity",
   assets: "Assets", asset: "Asset", "add-asset": "Add an asset", shop: "Shop this asset",
   insurance: "Policies", policy: "Policy", summary: "Summary of insurance", "what-if": "What if this happened?",
-  changed: "Something changed", requests: "My requests", request: "New request", conversation: "Request",
+  inventory: "Home inventory", changed: "Something changed", requests: "My requests", request: "New request", conversation: "Request",
   documents: "Documents", review: "Coverage review", updates: "Insurance updates", messages: "Messages", help: "Help",
   shared: "Shared with you", account: "Account", security: "Security",
 };

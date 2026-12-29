@@ -20,6 +20,8 @@ create table storage.buckets (id text primary key, name text, public boolean def
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text, owner uuid);
 alter table storage.objects enable row level security;
 create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+create function storage.operation() returns text language sql stable as $$ select current_setting('storage.operation', true) $$;
+create function storage.allow_only_operation(expected_operation text) returns boolean language sql stable as $$ select coalesce(regexp_replace(storage.operation(), '^storage\.', '') = regexp_replace(expected_operation, '^storage\.', ''), false) and expected_operation <> '' $$;
 grant usage on schema storage to anon, authenticated, service_role;
 grant all on storage.objects, storage.buckets to anon, authenticated, service_role;
 set client_min_messages = error; create publication supabase_realtime; reset client_min_messages;

@@ -10,7 +10,7 @@
   - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),
     `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`, `#/keep/shop/:id` (Shop this asset), `#/keep/changed` (Something changed; `/:event` is one event's questions, `?asset=<id>` starts them on an asset),
     `#/keep/policy/:id`, `#/keep/add-asset`, `#/keep/add-entity`, `#/keep/documents`,
-    `#/keep/insurance` (all policies), `#/keep/summary` (the same to print), `#/keep/what-if`, `#/keep/requests` (My requests), `#/keep/request/:id` (and
+    `#/keep/insurance` (all policies), `#/keep/summary` (the same to print), `#/keep/what-if`, `#/keep/inventory/:id` (what is in a home; `/print`), `#/keep/requests` (My requests), `#/keep/request/:id` (and
     bare `#/keep/request`, the general enhancement form; `?asset=<id>&cover=<finding id>` prefills it
     from the Coverage review), `#/keep/assets` (all assets),
     `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/review` (Coverage review), `#/keep/updates` (insurance updates), `#/keep/messages` (messages from the broker), `#/keep/account`, `#/keep/security`.
@@ -58,6 +58,9 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
     `replaceRoute`) and the 12-month renewals chart. `schedule.js` — the summary of insurance (print, CSV).
   - `owners.js` — the ownership editor (Add entity, and the "Edit owners" dialog on an entity and the map).
   - `what-if-view.js` — "What if this happened?" (`logic/what-if`): who pays for a loss, from the limits on file.
+  - `inventory.js` — the home inventory (`logic/inventory`): things by room with photos and receipts, their total against the
+    policy's contents and special limits, and a print page and spreadsheet for a claim. `photo.js` redraws a picked photo as a
+    smaller JPEG, which drops its hidden location.
   - `coverage-details.js` — the "Coverage possibilities" drop-down in the box that names every kind of asset (of "other", only land; `logic/coverage-details`): every parameter
     of the asset's own state that the brokerage shows clients, and what the broker recorded or the policies' text says.
     A row that is not in place links to a request about it (`#/keep/request?asset=&row=`).

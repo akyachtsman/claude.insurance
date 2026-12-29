@@ -27,6 +27,8 @@ export const KEEP_ACTIONS = [
     keywords: ["what if", "fire", "flood", "hurricane", "storm", "crash", "accident", "theft", "stolen", "lawsuit", "sued", "am i covered", "covered", "deductible", "loss", "disaster"] },
   { id: "address", label: "Add a property's address", hint: "For its flood zone and storm warnings", href: "#/keep/assets", icon: "home",
     keywords: ["address", "flood zone", "storm warning", "hurricane warning", "weather", "fema"] },
+  { id: "inventory", label: "List what is in your home", hint: "Belongings by room, with photos and receipts", href: "#/keep/inventory", icon: "home",
+    keywords: ["inventory", "home inventory", "belongings", "contents", "possessions", "furniture", "photos", "receipts", "serial number", "list my things"] },
   { id: "summary", label: "Print a summary of insurance", hint: "Every policy on one page, or as a spreadsheet", href: "#/keep/summary", icon: "clipboard",
     keywords: ["summary", "print", "summary of insurance", "schedule of insurance", "spreadsheet", "csv", "export", "lender", "accountant", "proof of insurance"] },
   { id: "renewals", label: "See upcoming renewals", hint: "Policies due soon", href: "#/keep/insurance", icon: "bell",
