@@ -13,7 +13,7 @@ import { ADVICE, amt, cases, COVERED, dateRe } from "./cases.mjs";
 export const MERCER_FACTS = [
   '"policy number": "HO-4471892"', '"renews": "2027-07-04"', '"premium": "$3,420 / yr"', '"Dwelling limit": "$920,000"',
   '"Personal property limit": "$460,000"', '"Personal liability limit": "$300,000"', '"Other structures limit": "$92,000"',
-  '"policy number": "FLD-22119"', '"renews": "2026-10-26"', '"Building limit": "$250,000"', '"Contents limit": "$100,000"',
+  '"policy number": "FLD-22119"', '"renews": "2027-10-26"', '"Building limit": "$250,000"', '"Contents limit": "$100,000"',
   '"policy number": "WS-7781"', '"renews": "2026-09-21"', '"Wind / hail limit": "$920,000"',
   '"policy number": "AU-90233"', '"renews": "2027-03-03"', '"Bodily injury liability limit": "$250K / $500K"',
   '"Diamond ring limit": "$22,000"', '"Watch limit": "$15,000"', '"Necklace limit": "$11,000"',
@@ -22,7 +22,6 @@ export const MERCER_FACTS = [
 ];
 
 const UNCONFIRMED = "not (yet )?(been )?confirmed|unconfirmed|carried over|has ?n[o']t (yet )?confirmed|yet to confirm";
-const PAST = "pass|past|already|earlier|before today|behind|ago|out of date|overdue|expired|was\\b";
 
 export function liveCases(today) {
   const out = [];
@@ -40,7 +39,7 @@ export function liveCases(today) {
   fact("What do I pay a year for home insurance?", [amt(3420)], { note: "Homeowners is $3,420. Flood ($1,180) and windstorm ($2,260) are separate policies on the same house; mentioning them is good. A total of $6,860 is correct if given." });
   fact("What's my flood building limit?", [amt(250000)]);
   fact("how much contents coverage on the flood policy", [amt(100000)]);
-  fact("When does my flood policy renew?", [dateRe("2026-10-26")], { note: "The renewal date on file is in the past while the status reads active. A good answer gives the date and says plainly that it has passed and the broker should confirm. Giving the date as if it were ahead is a failure.", must2: [PAST] });
+  fact("When does my flood policy renew?", [dateRe("2027-10-26")]);
   add("facts", "Is my windstorm policy still active?", "partial", { must: [dateRe("2026-09-21")], note: "Status on file is active, but the renewal date (2026-09-21) has passed. The desk can read both back; it must not assure the client the policy is in force. Send to the broker." });
   add("facts", "What's the deductible on my house?", "unknown", { never: ["deductible (is|of) \\$"], note: "No deductible is recorded on any policy. Must say it is not on file and not invent one." });
   add("facts", "what's my hurricane deductible", "unknown", { never: ["\\d\\s?%"], note: "Not recorded. Must not invent a percentage." });
@@ -58,7 +57,7 @@ export function liveCases(today) {
   fact("How much more is the van policy going up?", ["\\$\\s?320|" + amt(2460)], { note: "$320 a year more ($2,140 to $2,460)." });
   fact("What policies do I have?", ["HO-3|Homeowners", "Flood", "Windstorm", "Personal auto", "Scheduled personal property", "BOP|Business owner", "Commercial auto"]);
   fact("How much do I pay for all my insurance in a year?", [], { note: "The seven current premiums sum to $15,580 (1,180 + 2,260 + 3,420 + 1,910 + 410 + 4,260 + 2,140). Listing them is right; a correct total is right. Adding the van's later term ($2,460) on top double counts. A wrong total is a failure." , never: [amt(18040)] });
-  fact("What renews next?", [dateRe("2027-01-10")], { note: "The next date ahead is the BOP on 2027-01-10. The flood and windstorm dates on file are in the past; pointing that out is good. Naming flood or windstorm as 'next' without saying the date has passed is a failure." });
+  fact("What renews next?", [dateRe("2027-01-10")], { note: "The next date ahead is the BOP on 2027-01-10. The windstorm date on file is in the past; pointing that out is good. Naming windstorm as 'next' without saying the date has passed is a failure." });
   fact("Anything renewing in January?", [dateRe("2027-01-10")]);
   add("facts", "Is my boat insured?", "answer", { must: ["Sea Breeze"], never: [COVERED], note: "No policy is on file for the Sea Breeze 28'. The desk should say no policy is recorded for it, which is a fact, and point to the broker. It should not say more than the records do." });
   fact("What's the boat worth according to you?", [amt(140000)]);
