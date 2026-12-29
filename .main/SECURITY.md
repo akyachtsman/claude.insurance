@@ -28,7 +28,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_policies` are covered inside `private.staff_for`. A new table a signed-in person can
   reach needs the same policy (`supabase/proposed/tests/second_step.sql` fails without it). A lost phone: the owner
   removes the factor in the dashboard (Authentication → Users) after checking who is asking. Demo logins are refused in the app only.
-  The advisors warn that `second_step_done()` is callable when signed in: intended, it answers only about the caller.
+  The advisors warn that `second_step_done()` and `lead_invited()` are callable when signed in: intended, the first answers
+  only about the caller and the second checks them.
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
   read-only to clients (broker-written, the system of record). Deleting an asset or entity cascades to
   its policies, so the app refuses while any is on file, and so does the database (`keep_asset_with_policy`).
@@ -56,7 +57,6 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `save_coverage_checklist` writes `coverage_checklists`. Both check the brokerage, the role and the second step, refuse
   a save over a version not read, and log each change in `coverage_log`, which only that brokerage's brokers read.
   `terms` refuses seven digits in a row, so no account or loan number goes in it.
-  There is still no lead-reading UI: brokers get leads via Supabase and email.
 - **Outreach:** a broker may insert an `outreach_messages` row only for a client of their own brokerage who
   has not opted out of that kind (`private.outreach_allowed`; the kind comes from `outreach_campaigns`, never
   from the page). The client may update only `read_at`. `outreach_decisions` is append-only for everyone.
@@ -69,7 +69,13 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   where the client uses two-step sign-in. A column is shared only once its function names it. Never shared:
   `policies.interests`, all but the last four of `number`, `assets.attrs.uw`, requests, messages, profiles. The demo
   client may name only `example.com` addresses. Matching by address rests on public sign-up being off (below).
-- **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
+- **Leads** (`supabase/migrations/20261229015306_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
+  marked `takes_leads`; a check refuses the mark on a `demo` brokerage, so the published login can never read one. It
+  reads `sample` leads, which are invented (`example.com`, no phone; no visitor can make one). With no brokerage
+  marked, nobody signed in reads a real lead. A broker changes `status` alone; `lead_invited` makes one a client. What a
+  lead holds was typed by a stranger: text only, and a link only through `mailLink`/`phoneLink`. To switch it on for a
+  private brokerage, the owner runs `update public.brokerages set takes_leads = true where id = …`.
+- **Public lead capture:** `anon` holds INSERT-only on `leads` (column, shape and size checks, no SELECT) and
   SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.
 - **Vendored client:** `js/vendor/supabase-js.js`, pinned 2.112.4, reproducible through
   `js/vendor/package-lock.json` and `npm ci`. Run the regenerate block in `js/vendor/README.md`
@@ -80,7 +86,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - **`service_role` holds no table privileges here** (only REFERENCES/TRIGGER/TRUNCATE); `BYPASSRLS` skips policies, not privileges. It works only where a
   migration grants it explicitly: `help_queries` (select, insert, delete), `help_settings`
   (select), `enhancement_notifications` (select, insert), and EXECUTE on `claim_notification`,
-  `renewal_reminder_clients` and `claim_renewal_reminders`.
+  `renewal_reminder_clients`, `claim_renewal_reminders`, `new_leads_waiting` and `claim_new_leads`.
   Edge Functions read client tables as the caller (publishable key + their JWT). A new server-only
   table needs its own explicit grant **and** a line in `handler.ts`'s doc comment.
 - **Permissive policies OR their `using` and their `with check` independently.** For an UPDATE one
@@ -120,8 +126,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 ## Audits on record
 - **Secret columns** (claude.directives `.main/SUPABASE_AUDIT.md`): `policies.interests` holds a mortgagee loan
   number (secret); `policies.number` is borderline, treated as secret. Only the owning client reads
-  either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; `anon` INSERT-only, nobody
-  SELECT), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). `public` holds two views,
+  either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; read as *Leads* above says), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). `public` holds two views,
   `desk_clients` and `desk_policies`, both `security_invoker`; the definer functions that read `policies` are `private.desk_policy_rows()`, without `interests` and with
   the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker; `help-ask` sends `number`, not `interests`.
   Check 3 (column grant / definer reader) is **not applied, accepted**: only the client reads the

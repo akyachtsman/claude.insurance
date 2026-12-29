@@ -2214,6 +2214,14 @@ const LEAD_COLUMNS = ['contact_email', 'contact_name', 'contact_phone', 'domain'
 async function captureLeads(page, { failFirst = false } = {}) {
   const leads = [];
   let failed = !failFirst;
+  // The broker's email about a saved lead: asked for, and told nothing about it.
+  leads.announced = [];
+  await page.route(/\/functions\/v1\/notify-lead/, async (route) => {
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: cors, body: 'ok' });
+    leads.announced.push(route.request().postData());
+    return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: '{"ok":true}' });
+  });
   await page.route(/\/rest\/v1\/leads/, async (route) => {
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -2286,6 +2294,7 @@ test('S5: residential flow reaches a summary framed as a lead, not a quote', asy
   expect(leads[0]).toMatchObject({ domain: 'residential', contact_name: 'Test Person', contact_email: 'test@example.com', contact_phone: null });
   expect(Object.keys(leads[0].profile.answers).length, 'the answers travel with the lead').toBeGreaterThan(1);
   expect(leads[0].needs.length, 'the needs travel with the lead').toBeGreaterThan(0);
+  await expect.poll(() => leads.announced, 'one call for the email, carrying nothing').toEqual(['{}']);
 
   expect(errors, `JS errors during flow: ${errors.join('; ')}`).toHaveLength(0);
 });
@@ -2324,6 +2333,7 @@ test('S6: commercial flow reaches a summary framed as a lead, not a quote', asyn
   await expect(page.locator('.submit-ok')).toContainText(/sent to a broker/i);
   expect(leads).toHaveLength(1);
   expect(leads[0]).toMatchObject({ domain: 'commercial', contact_name: 'Test Business', contact_email: null, contact_phone: '5551234567' });
+  await expect.poll(() => leads.announced.length, 'a refused lead is not announced').toBe(1);
   expect(errors, `JS errors during flow: ${errors.join('; ')}`).toHaveLength(0);
 });
 
@@ -5971,6 +5981,83 @@ const savedFile = async (page, press) => {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 95 — The page loads once, styled, in its own chrome (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S95)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S95: files are kept until a deploy, a newer deploy is picked up once, and nothing shows unstyled', async ({ page, context, renderWitness, browserName }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const home = page.locator('.hero h1');
+  const stamps = [];
+  page.on('request', (r) => {
+    const { pathname, searchParams } = new URL(r.url());
+    if (/\/(js|css|styles)\/.*\.(js|css)$/.test(pathname)) stamps.push(searchParams.get('v'));
+  });
+  // The first paint waits for the sheets, the last of which comes late.
+  await page.route(/css\/desk\.css/, async (route) => { await new Promise((ok) => setTimeout(ok, 700)); await route.fallback(); });
+  await page.goto('./');
+  await expect(home).toBeVisible({ timeout: 15_000 });
+  if (browserName === 'chromium') {
+    const [painted, styled] = await page.evaluate(() => [
+      performance.getEntriesByName('first-contentful-paint')[0].startTime,
+      Math.max(...performance.getEntriesByType('resource').filter((r) => /\.css/.test(r.name)).map((r) => r.responseEnd)),
+    ]);
+    expect(painted, 'the page painted before its styles arrived').toBeGreaterThan(styled);
+  }
+  expect(stamps.length).toBeGreaterThan(20);
+  expect(new Set(stamps).size, 'the files of one page carry more than one stamp').toBe(1);
+  expect(stamps[0], 'a file is fetched without a stamp').toBeTruthy();
+  // The same deploy, visited again, names the same files. (GitHub's own servers can
+  // date one deploy a second apart, so this is asked of the local copy only.)
+  if (!LIVE_TARGET) {
+    await page.reload();
+    await expect(home).toBeVisible({ timeout: 15_000 });
+    expect(new Set(stamps).size, 'a second visit downloads the app again').toBe(1);
+  }
+
+  // A page the browser kept past a deploy starts again, once.
+  const late = await context.newPage();
+  let loads = 0, asked = 0;
+  late.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
+  const newer = new Date(Date.now() + 86_400_000).toUTCString();
+  await late.route((url) => url.pathname.endsWith('/'), (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback();
+    asked += 1;
+    return route.fulfill({ status: 200, headers: { 'last-modified': newer }, body: '' });
+  });
+  await late.goto('./');
+  await expect.poll(() => [loads, asked], { message: 'a newer deploy should reload the page exactly once' }).toEqual([2, 2]);
+  await expect(late.locator('.hero h1')).toBeVisible({ timeout: 15_000 });
+  expect(loads, 'the page went on reloading').toBe(2);
+  // Never with an emailed link in the address: its tokens are used once.
+  asked = 0;
+  await late.goto('about:blank');
+  await late.goto('./#error_code=otp_expired');
+  await expect(late.locator('#app h1')).toBeVisible({ timeout: 15_000 });
+  expect(asked, 'an emailed link must not be reloaded').toBe(0);
+  await late.close();
+
+  // Before the app is here, a client or broker address shows nothing of the public site.
+  for (const [route, isPublic] of [['#/', true], ['#/keep/list', false], ['#/desk', false]]) {
+    const early = await context.newPage();
+    let release;
+    const held = new Promise((ok) => { release = ok; });
+    await early.route(/js\/main\.js/, async (r) => { await held; await r.fallback(); });
+    await early.goto(`./${route}`, { waitUntil: 'commit' });
+    await expect(early.locator('.boot span'), route).toBeVisible();
+    await expect(early.locator('.site-header'), route).toBeVisible({ visible: isPublic });
+    if (isPublic) await expect(early.locator('.site-footer'), 'the footer jumps when the page arrives').not.toBeInViewport();
+    else await expect(early.locator('.site-footer'), route).toBeHidden();
+    release();
+    await expect(early.locator('#app h1, .k-authcard').first()).toBeVisible({ timeout: 15_000 });
+    await expect(early.locator('.boot')).toHaveCount(0);
+    await early.close();
+  }
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 58 — Policies and assets can be filtered, and Back keeps it (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S58)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -7486,8 +7573,9 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   tables.placement_lines = [{ id: 'l1', placement_id: 'pl1', underwriter_id: 'u-sam-castellan', underwriter_name: 'Sam Castellan', company_name: 'Larkfield', market: 'surplus', stage: 'quoted', stage_at: `${dayOffset(-2)}T00:00:00Z`,
     sent_on: dayOffset(-8), answered_on: dayOffset(-2), premium: 4200, premium_period: 'yr', limits: '$1,850,000 dwelling, $500,000 liability', deductible: '2% hurricane', leaves_out: 'Flood', valid_until: dayOffset(20), reason: '', note: '', updated_at: 'x' }];
   await seedDesk(page, 'k', { tables });
+  await routeTables(page, leadTables());
   const width = page.viewportSize().width;
-  const pages = { '': 0, '/pipeline': 0, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
+  const pages = { '': 0, '/pipeline': 0, '/leads': 0, '/lead/l-new': 1, '/lead/nope': 1, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
     '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
     '/asset/home1': 1, '/placements': 0, '/placement/pl1': 1, '/placement/nope': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
   const problems = [];
@@ -7505,7 +7593,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   expect(problems).toEqual([]);
 
   if (width >= 1024) {
-    await expect(page.locator('.d-nav a')).toHaveCount(7);
+    await expect(page.locator('.d-nav a')).toHaveCount(8);
     await expect(page.locator('.d-nav a').first()).toBeVisible();
   } else {
     await expect(page.locator('.d-side')).toBeHidden();
@@ -8944,6 +9032,92 @@ test('S88: a policy that renews by itself, a few days past its date, is never ca
   await expect(page.locator('.k-wi__h')).toContainText("isn't on file");
   await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 92 — Leads from the website's questionnaire (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S92)
+// Who may read a lead is the row policies' job (supabase/proposed/tests/leads_inbox.sql);
+// this checks the screens over a given answer.
+// ─────────────────────────────────────────────────────────────────────────────
+function leadTables({ sample = false, brokerage = { demo: false, takes_leads: true } } = {}) {
+  const row = (id, days, over) => ({ id, created_at: `${dayOffset(-days)}T18:00:00Z`, domain: 'residential', profile: {}, needs: [], contact_name: id, contact_email: null, contact_phone: null, sample, status: 'new', client_id: null, ...over });
+  return {
+    brokerages: [brokerage],
+    leads: [
+      row('l-old', 9, { contact_name: 'Bo Closed', contact_phone: 'call me maybe', status: 'closed' }),
+      row('l-new', 1, {
+        contact_name: '<img src=x onerror=alert(1)>', contact_email: 'ana@home.test', contact_phone: '(305) 555-0100', domain: 'commercial',
+        profile: { answers: { home_status: { value: 'own' }, industry: { value: 'food' }, revenue: { value: 'made up' } }, domains: ['residential', 'commercial'] },
+        needs: [{ id: 'home', priority: 'high' }, { id: 'umbrella', priority: 'medium' }, { id: 'not-a-cover', priority: 'high' }],
+      }),
+      row('l-mid', 4, { contact_name: 'Cy Contacted', contact_email: 'cy@home.test', status: 'contacted' }),
+    ].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+  };
+}
+
+test('S92: a broker reads the leads from the website and marks where each one is', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedDesk(page);
+  const tables = leadTables();
+  const writes = await routeTables(page, tables);
+  const rows = page.locator('.d-results tbody tr');
+  await page.goto('./#/desk/leads');
+  await expect(rows).toHaveCount(3, { timeout: 15_000 });
+  await expect(rows.first()).toContainText('<img src=x onerror=alert(1)>');
+  await expect(rows.first()).toContainText('Household and business');
+  await expect(rows.first()).toContainText('1 essential');
+  await expect(page.locator('.d-page')).not.toContainText('Sample leads');
+  await page.getByLabel('Status').selectOption('closed');
+  await expect(rows).toHaveCount(1);
+  await page.getByLabel('Status').selectOption('');
+  await page.getByRole('searchbox').fill('ana@');
+  await expect(rows).toHaveCount(1);
+
+  // One lead: how to reach them, the covers, and the answers in the questionnaire's words.
+  await rows.first().getByRole('link').click();
+  await expect(deskH1(page)).toHaveText('<img src=x onerror=alert(1)>');
+  await expect(page.getByRole('link', { name: 'ana@home.test' })).toHaveAttribute('href', 'mailto:ana@home.test');
+  await expect(page.getByRole('link', { name: '(305) 555-0100' })).toHaveAttribute('href', 'tel:3055550100');
+  await expect(page.locator('.d-list li')).toHaveCount(2);
+  await expect(page.locator('.d-page')).toContainText('I own it');
+  await expect(page.locator('.d-page')).toContainText('Food & beverage');
+  await expect(page.locator('.d-page')).not.toContainText('made up');
+
+  await page.getByRole('button', { name: 'Mark contacted' }).click();
+  await expect(page.locator('.d-facts .pill').first()).toHaveText('Contacted');
+  await expect(page.getByRole('button', { name: 'Mark contacted' })).toHaveCount(0);
+  // Another broker closed it meanwhile: nothing is written over theirs.
+  tables.leads.find((l) => l.id === 'l-new').status = 'closed';
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.locator('.d-facts .pill').first()).toHaveText('Closed');
+  await expect(page.getByText('Someone else has already changed this lead')).toBeVisible();
+  expect(writes.map((w) => w.body)).toEqual([{ status: 'contacted' }, { status: 'closed' }]);
+
+  // What is not a phone number is text, never a link.
+  await page.goto('./#/desk/lead/l-old');
+  await expect(page.locator('.d-page')).toContainText('call me maybe');
+  await expect(page.getByRole('link', { name: 'call me maybe' })).toHaveCount(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S92b: the demo says its leads are invented, and a brokerage that takes none says so', async ({ page, renderWitness }) => {
+  renderWitness();
+  await seedDesk(page);
+  const tables = leadTables({ sample: true, brokerage: { demo: true, takes_leads: false } });
+  await routeTables(page, tables);
+  await page.goto('./#/desk/leads');
+  await expect(page.locator('.d-banner')).toContainText('Sample leads', { timeout: 15_000 });
+  await page.goto('./#/desk/lead/l-new');
+  await expect(page.locator('.d-banner')).toContainText('Sample leads');
+  Object.assign(tables, { leads: [], brokerages: [{ demo: false, takes_leads: false }] });
+  await page.goto('./#/desk/leads');
+  await expect(page.locator('.d-page')).toContainText('Leads are not switched on');
+  tables.brokerages[0].takes_leads = true;
+  await page.reload();
+  await expect(page.locator('.d-page')).toContainText('No leads yet');
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
