@@ -300,8 +300,8 @@ export async function ensureData(user) {
   const gen = cacheGen;
   const tree = await loadTree(user);
   // A read that outlived its login is never cached, or the next person to sign in would
-  // be served the last one's records. It is still returned: every caller throws it away
-  // and draws through the route guard, which checks the login again.
+  // be served the last one's records. It is still returned, but callers
+  // read the cache instead, which is then empty.
   if (cacheGen !== gen) return tree;
   cache = tree;
   cachedAt = Date.now();

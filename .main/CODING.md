@@ -9,7 +9,7 @@
   is no prior in-app page (deep link, fresh load). Never assume a fixed parent.
 - **One canonical label, one shared module.** Every label derives from one canonical record field
   through one shared module (`js/keep/logic/entity-display.js` for entities; `ASSET_META`, `money`,
-  `dateShort`, `formatPremium` for the rest; reference: `docs/data-model.md`). Never re-synthesize
+  `formatPremium` and `js/keep/logic/format.js` for the rest; reference: `docs/data-model.md`). Never re-synthesize
   a label per view.
 - **Non-overlapping connectors.** claude.directives `.main/design/LOOK_AND_COLOURS.md` is the rule, including
   edge labels on their own lane ([DESIGN.md](DESIGN.md)).
