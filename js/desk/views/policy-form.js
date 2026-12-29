@@ -121,7 +121,7 @@ export async function renderNewPolicy(params, alive) {
   if (!d.clients.length) return page([emptyState({ title: "There are no clients yet.", text: "A policy belongs to a client's asset. It can be added once the client is on your list." })]);
 
   const id = crypto.randomUUID();
-  let tried = ""; // what a save without an answer sent
+  const tried = new Set(); // what each save without an answer sent
   const { save, acts, say } = savingParts("Add policy", home);
   const policy = policyFields({ ...prefill(params), insured: "", form: "" }, { type: fixed ? fixed.asset.type : "", insurers: d.insurers });
 
@@ -189,18 +189,18 @@ export async function renderNewPolicy(params, alive) {
     };
     // A save whose answer was lost may have gone through, as a policy or as an asset.
     // Unless that can be seen, sending again could add it twice.
-    if (tried && !(await refreshData(0)).ok) {
+    if (tried.size && !(await refreshData(0)).ok) {
       if (alive()) { done(); say(FAILED); }
       return;
     }
-    const there = tried && (findPolicy(id) || findAsset(id));
+    const there = tried.size && (findPolicy(id) || findAsset(id));
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
     if (!alive()) return;
-    if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried ||= JSON.stringify(record); return; }
+    if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried.add(JSON.stringify(record)); return; }
     await reload();
     if (!alive()) return;
     const filed = findPolicy(id), now = filed || findAsset(id);
-    const older = res.again && tried !== JSON.stringify(record);
+    const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
     const cover = filed && isListed(now.asset);
     window.House.toast(older ? "An earlier try was saved, perhaps without your last changes. Check it here."
       : res.again ? "This was already saved." : cover ? "Policy added. Now record what it covers." : pol ? "Policy added." : "Asset added.");
@@ -289,7 +289,7 @@ export async function renderEditPolicy(policyId, alive) {
     number: keepNumber(policy),
   });
 
-  let tried = false; // a save went without an answer, so it may have gone through
+  let tried = false, owed = ""; // a save went without an answer, so it may have gone through
   async function submit(e) {
     e.preventDefault();
     say("");
@@ -309,9 +309,12 @@ export async function renderEditPolicy(policyId, alive) {
     if (!alive()) return;
     if (!saved.ok) {
       done();
-      say(saved.taken ? "Another renewal has taken this one's place, so it can't be brought back." : !saved.stale ? problem(saved) : tried ? "An earlier try may have been saved. Reload to see what is on file, then make any change still missing."
+      say(saved.taken ? "Another renewal has taken this one's place, so it can't be brought back." : !saved.stale ? problem(saved) : tried ? `An earlier try may have been saved. Reload to see what is on file, then make any change still missing.${owed}`
         : "Someone changed this policy since you opened the page. Nothing was saved. Reload to see the latest.");
-      tried ||= !saved.stale && !saved.refused && !saved.invalid && !saved.taken;
+      if (!saved.stale && !saved.refused && !saved.invalid && !saved.taken) {
+        tried = true;
+        if (recheck) owed = " Then check the recorded cover too.";
+      }
       return;
     }
     await reload();

@@ -8968,7 +8968,13 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await page.getByRole('button', { name: 'Save changes' }).click();
   await check.getByRole('button', { name: 'Save and check it' }).click();
   await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
-  Object.assign(tables.policies[0], { terms: {}, carrier: 'Example Casualty' });
+  // Record cover starts from what is on file now, not from what this tab read before.
+  tables.policies[0].renewal_date = '2099-02-05';
+  await page.goto('./#/desk/clients');
+  await expect(deskH1(page)).toHaveText('Clients');
+  await page.goto('./#/desk/cover/p1');
+  await expect(page.getByLabel('Renewal date')).toHaveValue('2099-02-05', { timeout: 15_000 });
+  Object.assign(tables.policies[0], { renewal_date: '2099-01-05', carrier: 'Example Casualty' });
   // Saved, but the answer was lost: the next press does not say that nothing was.
   await page.goto('./#/desk/clients');
   await expect(deskH1(page)).toHaveText('Clients');
@@ -8977,10 +8983,14 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await field('Insurer').fill('Example Mutual');
   tables.lose = true;
   await page.getByRole('button', { name: 'Save changes' }).click();
+  await check.getByRole('button', { name: 'Save and check it' }).click();
   await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
   tables.lose = false;
   await page.getByRole('button', { name: 'Save changes' }).click();
+  await check.getByRole('button', { name: 'Save and check it' }).click();
   await expect(form).toContainText('An earlier try may have been saved. Reload to see what is on file');
+  await expect(form).toContainText('Then check the recorded cover too.');
+  tables.policies[0].terms = {};
 
   // The shared demo login, and a database without the change, say so and cannot save.
   for (const [mayAdd, words] of [[false, 'shared demo login'], ['missing', 'not turned on yet']]) {
