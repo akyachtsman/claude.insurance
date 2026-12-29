@@ -14,7 +14,7 @@ const KEEP = {
 };
 const DESK = {
   "": "Coverage", asset: "Asset", cover: "Record cover", pipeline: "Pipeline", request: "Request", leads: "Leads", lead: "Lead",
-  packet: "Submission packet", placements: "Placements", placement: "Placement", policy: "Policy", storms: "Storm watch",
+  packet: "Submission packet", placements: "Placements", placement: "Placement", policy: "Policy", renewals: "Renewals", storms: "Storm watch",
   underwriters: "Underwriters", underwriter: "Underwriter", finder: "Market finder", clients: "Clients", client: "Client",
   outreach: "Outreach", settings: "Settings", "client-list": "What clients see",
 };

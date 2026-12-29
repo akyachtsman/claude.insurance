@@ -10,7 +10,8 @@ import { icon } from "../../icons.js";
 import { monthDay, shortDay } from "../logic/format.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { renewalNotices } from "../logic/attention.js";
-import { policyKind, policyType, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
+import { isPastTerm, isRenewed, policyKind, policyType, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
+import { cutShortBy } from "../logic/terms.js";
 import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { downloadName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
@@ -849,6 +850,11 @@ const onFile = (iso, days) => {
 const renewsOn = (policy) => onFile(policy.renewalDate, policy.renewalInDays);
 const startDate = (policy) => dateText(onFile(policy.effectiveDate, policy.effectiveInDays));
 const endDate = (policy) => dateText(renewsOn(policy));
+// The day a past term stopped: its own end, or the next one's start where that came first.
+function ranTo(policy) {
+  const next = cutShortBy(policy);
+  return next ? startDate(next) : endDate(policy);
+}
 function endDateShort(policy) {
   const d = renewsOn(policy);
   return d ? monthDay(d) : "—";
@@ -867,6 +873,7 @@ function expiryBadge(policy) {
   // known to end a policy gets the alarm; anything else (`pending`, `quoted`) is neutral.
   if (kind === "ended") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: statusText(policy.status) })]);
   if (kind === "unknown") return el("span", { class: "k-exp" }, [el("span", { text: statusText(policy.status) })]);
+  if (isPastTerm(policy)) return el("span", { class: "k-exp" }, [el("span", { text: `Past term · ended ${ranTo(policy)}` })]);
   if (kind === "pending") return el("span", { class: "k-exp" }, [el("span", { text: `Cover starts ${startDate(policy)}` })]);
   // No renewal date on file. Must come before the Active fallthrough, which would
   // claim the policy renews on a date nobody recorded.
@@ -874,6 +881,7 @@ function expiryBadge(policy) {
   if (kind === "exp" && Number(renewalInDays) === 0) return el("span", { class: "k-exp k-exp--exp" }, [icon("alert", { size: 14 }), el("span", { text: "Due today" })]);
   if (kind === "exp") return el("span", { class: "k-exp k-exp--exp" }, [icon("x", { size: 14 }), el("span", { text: `Lapsed ${endDateShort(policy)}` })]);
   if (kind === "warn") return el("span", { class: "k-exp k-exp--warn" }, [icon("alert", { size: 14 }), el("span", { text: `Expires in ${renewalInDays} day${renewalInDays === 1 ? "" : "s"} · ${endDateShort(policy)}` })]);
+  if (isRenewed(policy)) return el("span", { class: "k-exp k-exp--ok" }, [el("span", { text: `Active · next term starts ${startDate(policy.next)}` })]);
   // Active: no check icon — the subtle green text alone conveys the state.
   return el("span", { class: "k-exp k-exp--ok" }, [el("span", { text: `Active · renews ${endDate(policy)}` })]);
 }
@@ -1048,7 +1056,7 @@ export {
   brokerName, loadCardOrder, saveCardOrder, buildReminderSettings,
   money, saveFile, openFile, documentButton, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
-  coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,
+  coveragePill, dateFromDays, endDate, ranTo, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,
   setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection, noticePanel,
 };

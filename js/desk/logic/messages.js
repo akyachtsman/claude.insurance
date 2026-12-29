@@ -16,6 +16,7 @@ export const MESSAGE_KINDS = {
 export const EXAMPLE = {
   first_name: "Jordan", entity: "Coastal Cafe LLC", asset: "123 Marina Way", policy: "Flood",
   date: "January 6, 2027", cover: "Personal liability is below our minimum", covers: "Personal property",
+  ending: "It ends in 20 days and is not set to renew automatically, so the cover stops unless it is renewed.",
   why: "The policy covers $100,000. We look for at least $300,000.", issue: "Insurance update, December 2026",
   items: "Home insurance prices are rising more slowly", change: "a new roof rule",
   summary: "some lenders now accept a roof insured for its depreciated value.", action: "check how your policy pays for the roof.",

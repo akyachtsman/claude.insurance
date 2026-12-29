@@ -7201,6 +7201,10 @@ test('S50: a claim and proof of insurance start from a policy and follow their o
   page.on('pageerror', (e) => pageErrors.push(e.message));
   const u = await seedKeepSession(page, 'a');
   const tables = { ...browseTables(u.uid), enhancement_requests: [], request_messages: [] };
+  // It renewed in the summer: the claim below is from the term before.
+  const home = tables.policies.find((p) => p.id === 'p1');
+  tables.policies.push({ ...home, id: 'p0', effective_date: '2025-07-01', renewal_date: '2026-07-01' });
+  Object.assign(home, { renews: 'p0', effective_date: '2026-07-01' });
   const writes = await routeTables(page, tables);
   await routeRealtime(page);
 
@@ -7222,7 +7226,7 @@ test('S50: a claim and proof of insurance start from a policy and follow their o
   await expect(page.locator('.k-reqcard h1')).toHaveText('Claim on Homeowners (HO-3)');
   await expect(page.locator('.k-msg')).toContainText('Happened on January 15, 2026.');
   await expect(page.locator('.k-step')).toHaveText([/Reported/, /With your broker/, /With the insurer/, /Settled/]);
-  expect(writes[0].body).toMatchObject({ kind: 'claim', policy_id: 'p1', asset_id: 'a1', entity_id: 'e1' });
+  expect(writes[0].body).toMatchObject({ kind: 'claim', policy_id: 'p0', asset_id: 'a1', entity_id: 'e1' });
 
   await page.goto('./#/keep/requests');
   await page.getByRole('button', { name: 'Get proof of insurance' }).click();
@@ -7646,6 +7650,17 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         const policy = tables.policies.find((x) => x.id === body.p_policy), changes = Object.entries(body.p_changes);
         if (changes.some(([k, c]) => (policy[k] ?? null) !== c.was || (k === 'number' && c.seen !== ((tables.coverage_log || [])[0]?.id ?? null)))) return answer(false);
         for (const [k, c] of changes) policy[k] = c.now;
+        if (tables.lose) return route.abort();
+        return answer(true);
+      }
+      if (fn === 'renew_policy') {
+        const { p_policy: old, p_id: id, p_new: n, p_terms: terms } = body;
+        if (tables.policies.some((x) => x.id === id)) return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'duplicate key' }) });
+        const was = tables.policies.find((x) => x.id === old), seen = body.p_seen;
+        if (tables.policies.some((x) => x.renews === old && x.status !== 'cancelled')) return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'another term already stands in its place' }) });
+        if (['line', 'carrier', 'effective_date', 'renewal_date', 'premium_amount', 'premium_period'].some((k) => !(k in seen)) || Object.entries(seen).some(([k, v]) => (was[k] ?? '') !== (v ?? ''))) return answer(false);
+        if (!n.carrier || !(n.renewal_date > n.effective_date && n.effective_date > was.effective_date)) return route.fulfill({ status: 400, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '22023', message: 'dates' }) });
+        tables.policies.push({ ...was, ...n, id, renews: old, status: 'active', number: n.number ? `…${n.number.slice(-4)}` : was.number, terms: terms || was.terms, terms_checked_at: terms ? stamp : null });
         if (tables.lose) return route.abort();
         return answer(true);
       }
@@ -8177,7 +8192,8 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   const pages = { '': 0, '/pipeline': 0, '/leads': 0, '/lead/l-new': 1, '/lead/nope': 1, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
     '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
     '/asset/home1': 1, '/placements': 0, '/placement/pl1': 1, '/placement/nope': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1,
-    '/client/new': 1, [`/client/${KEEP_USERS.a.uid}/edit`]: 1, '/client/nope/edit': 1, '/policy/new': 1, '/policy/new?asset=home1': 1, [`/policy/new?client=${KEEP_USERS.a.uid}`]: 1, '/policy/new?asset=nope': 1, '/policy/p1': 1, '/policy/nope': 1, '/packet/home1': 1, '/packet/nope': 1 };
+    '/client/new': 1, [`/client/${KEEP_USERS.a.uid}/edit`]: 1, '/client/nope/edit': 1, '/policy/new': 1, '/policy/new?asset=home1': 1, [`/policy/new?client=${KEEP_USERS.a.uid}`]: 1, '/policy/new?asset=nope': 1, '/policy/p1': 1, '/policy/nope': 1, '/packet/home1': 1, '/packet/nope': 1,
+      '/policy/p1/renew': 1, '/policy/nope/renew': 1, '/renewals': 0 };
   const problems = [];
   const target = await minTarget(page);
   for (const [path, backs] of Object.entries(pages)) {
@@ -8193,7 +8209,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   expect(problems).toEqual([]);
 
   if (width >= 1024) {
-    await expect(page.locator('.d-nav a')).toHaveCount(9);
+    await expect(page.locator('.d-nav a')).toHaveCount(10);
     await expect(page.locator('.d-nav a').first()).toBeVisible();
   } else {
     await expect(page.locator('.d-side')).toBeHidden();
@@ -9281,6 +9297,7 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
     carrier: 'Example Mutual', number: '…6789', effective_date: '2020-01-05', renewal_date: '2099-01-05', premium_amount: 2100, premium_period: 'yr',
     coverages: [{ label: 'Dwelling', limit: '$650,000' }], endorsements: [], deductibles: [], terms: {}, terms_checked_at: null,
   });
+  tables.mayAdd = false;
   const sent = await seedDesk(page, 'k', { tables });
   const reads = [];
   let reply = { ok: false, reason: 'too_long' }, release = null;
@@ -9396,15 +9413,17 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await expect(page.locator('.d-editform')).toContainText('The renewal date must be after the start date.');
   expect(sent).toHaveLength(0);
   await page.getByLabel('Renewal date').fill('2100-01-05');
-  // The term on file is still running, so replacing it with a later one asks first.
+  // These are the dates of a later term. The demo login can't file one, so saving over the
+  // term on file asks first.
   await save.click();
-  const ask = page.getByRole('dialog', { name: 'Replace the term in force?' });
+  const ask = page.getByRole('dialog', { name: 'Replace the term on file?' });
   await expect(ask).toContainText('This term starts on Jan 5, 2099, and the one on file runs until Jan 5, 2099.');
+  await expect(ask).toContainText('the client sees this policy as not started until then');
   await ask.getByRole('button', { name: 'Cancel' }).click();
   await expect(ask).toHaveCount(0);
   expect(sent, 'saved without a yes').toHaveLength(0);
   await save.click();
-  await ask.getByRole('button', { name: 'Save the new term' }).click();
+  await ask.getByRole('button', { name: 'Save over it' }).click();
   await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   expect(sent).toEqual([{ fn: 'save_policy_cover', body: {
     p_policy: 'p1', p_seen: null,
@@ -10933,6 +10952,241 @@ test('S94: a desk whose database has no placements shows none of it, nor does an
   await under.goto('./#/desk/placements');
   await expect(under).toHaveURL(/#\/desk\/pipeline$/, { timeout: 15_000 });
   await expect(under.locator('.d-views')).toHaveCount(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIOS 130, 131 — Each renewal is a term of its own (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S170, S171)
+// ─────────────────────────────────────────────────────────────────────────────
+const TERM = { asset_id: 'a1', line: 'Homeowners (HO-3)', carrier: 'Example Mutual', number: 'HO-6789', status: 'active', auto_renew: false, premium_period: 'yr', endorsements: [], deductibles: [] };
+const termRows = () => [
+  { ...TERM, id: 't1', renews: null, effective_date: dayOffset(-710), renewal_date: dayOffset(-345), premium_amount: 2000,
+    coverages: [{ label: 'Dwelling', limit: '$600,000' }, { label: 'Personal liability', limit: '$300,000' }], endorsements: ['Water backup $10K'] },
+  { ...TERM, id: 't2', renews: 't1', effective_date: dayOffset(-345), renewal_date: dayOffset(20), premium_amount: 2400,
+    coverages: [{ label: 'Dwelling', limit: '$650,000' }, { label: 'Personal liability', limit: '$100,000' }] },
+  { ...TERM, id: 't3', renews: 't2', carrier: 'Other Example Co', effective_date: dayOffset(20), renewal_date: dayOffset(385), premium_amount: 2700,
+    coverages: [{ label: 'Dwelling', limit: '$650,000' }] },
+];
+
+test('S170: a client sees this term against the last, and a renewal filed early waits beside it', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const policies = termRows();
+  await seedKeepSession(page, 'a', { policies });
+
+  // One policy, not three, and nothing says it is ending or has not started.
+  await page.goto('./#/keep/insurance');
+  await expect(page.locator('a[href^="#/keep/policy/"]').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('a[href="#/keep/policy/t2"]').first()).toBeVisible();
+  for (const id of ['t1', 't3']) await expect(page.locator(`a[href="#/keep/policy/${id}"]`)).toHaveCount(0);
+  await expect(page.locator('#app')).not.toContainText(/Lapsed \w|Cover starts|Expires in/);
+
+  await page.goto('./#/keep/policy/t2');
+  const compared = page.locator('.k-grp', { has: page.getByRole('heading', { name: 'Compared with the term before' }) });
+  await expect(compared).toContainText('Was $2,000 a year. Now $2,400 a year.', { timeout: 15_000 });
+  await expect(compared).toContainText('+20%');
+  const rows = await compared.locator('li').allInnerTexts();
+  expect(rows.slice(1).map((t) => t.replace(/\s*\n\s*/g, ' | '))).toEqual([
+    expect.stringMatching(/^Water.* \| Dropped \| Was \$10K\. Now not listed\.$/), expect.stringMatching(/liability.* \| Less cover \| Was \$300,000\. Now \$100,000\.$/i), expect.stringMatching(/ \| More cover \| Was \$600,000\. Now \$650,000\.$/),
+  ]);
+  await expect(page.locator('.k-grp', { hasText: 'Coverages & limits' }).last()).toContainText('Your broker has not confirmed it for this one yet.');
+  const ready = page.locator('.k-notice', { hasText: 'Your renewal is on file' });
+  await expect(ready).toContainText('with Other Example Co. The premium is $2,700 a year (+12.5%). 1 cover dropped.');
+  await expect(page.locator('.k-phead .k-exp')).toContainText('Active · next term starts');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+
+  // The next term's own page, and back.
+  await ready.getByRole('link', { name: 'Compare it with this term' }).click();
+  await expect(page.locator('.k-notice', { hasText: 'This is the next term' })).toBeVisible();
+  await expect(compared).toContainText('Was Example Mutual. Now Other Example Co.');
+  await page.getByRole('link', { name: 'Open the current term' }).click();
+  await expect(ready).toBeVisible();
+
+  // An earlier term is a record: nothing on it asks to be renewed or changed.
+  await page.locator('.k-grp', { hasText: 'Earlier terms' }).last().getByRole('link').first().click();
+  await expect(page.locator('.k-notice', { hasText: 'This is an earlier term' })).toBeVisible();
+  await expect(page.locator('.k-phead .k-exp')).toContainText('Past term · ended');
+  await expect(page.locator('a[href^="#/keep/request/"], a[href^="#/keep/help?"]')).toHaveCount(0);
+
+  // Called off, the next term no longer hides that this one is ending.
+  policies[2].status = 'cancelled';
+  await page.goto('./#/keep/policy/t2');
+  await page.reload();
+  await expect(page.locator('.k-phead .k-exp')).toContainText('Expires in 20 days', { timeout: 15_000 });
+  await expect(ready).toHaveCount(0);
+  await page.goto('./#/keep/policy/t3');
+  await expect(page.locator('.k-notice', { hasText: 'This renewal did not go ahead' })).toBeVisible();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S171: a broker files the next term beside the one in force, and lists the renewals that rose', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: {} });
+  const start = dayOffset(-345), end = dayOffset(20);
+  Object.assign(tables.policies[0], { line: 'Homeowners (HO-3)', number: '…6789', effective_date: start, renewal_date: end, auto_renew: true, premium_amount: 2000, premium_period: 'yr',
+    coverages: [{ label: 'Dwelling', limit: '$650,000' }], endorsements: [], deductibles: [], terms: {}, terms_checked_at: null });
+  const sent = await seedDesk(page, 'k', { tables });
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const form = page.locator('.d-editform'), file = page.getByRole('button', { name: 'File the next term' });
+  const noOverflow = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+
+  await page.goto('./#/desk/renewals');
+  await expect(page.locator('.d-page')).toContainText('No renewals yet.', { timeout: 15_000 });
+
+  // The form starts where this term ends. Last year's premium is not passed off as the new one.
+  await page.goto('./#/desk/asset/home1');
+  await page.getByRole('link', { name: 'Renew Homeowners (HO-3)' }).click();
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await expect(field('Start date')).toHaveValue(end);
+  await expect(field('Insurer')).toHaveValue('Larkfield Mutual');
+  await expect(field('Premium (optional)')).toHaveValue('');
+  await noOverflow();
+  await field('Start date').fill(start);
+  await file.click();
+  await expect(form).toContainText('The new term must start after the one on file did.');
+  expect(sent, 'a term that starts too soon was sent').toHaveLength(0);
+  await field('Start date').fill(end);
+  await field('Premium (optional)').fill('$2,500');
+
+  // Someone else has filed the next term by now.
+  tables.policies.push({ ...tables.policies.find((p) => p.id === 'p1'), id: 'theirs', renews: 'p1' });
+  await file.click();
+  await expect(form).toContainText('Someone has changed this policy or filed its next term since you opened the page. Nothing was saved.');
+  tables.policies.pop();
+  sent.length = 0;
+  // An answer that never came: trying again files it once.
+  tables.lose = true;
+  await file.click();
+  await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
+  tables.lose = false;
+  await file.click();
+  await expect(deskH1(page)).toHaveText('Edit policy', { timeout: 15_000 });
+  expect(sent.map((s) => [s.fn, s.body.p_policy, s.body.p_id === sent[0].body.p_id])).toEqual([['renew_policy', 'p1', true], ['renew_policy', 'p1', true]]);
+  expect(sent[0].body.p_new).toMatchObject({ carrier: 'Larkfield Mutual', number: null, effective_date: end, premium_amount: 2500, premium_period: 'yr', auto_renew: true });
+  expect(sent[0].body.p_terms).toBeNull();
+  expect(tables.policies.find((p) => p.id === 'p1'), 'the term in force was changed').toMatchObject({ effective_date: start, renewal_date: end, premium_amount: 2000 });
+
+  // Both terms are on the asset's page, and this one can't be renewed twice.
+  await page.goto('./#/desk/asset/home1');
+  const policies = page.getByRole('table', { name: 'Policies' });
+  await expect(policies.locator('tbody tr')).toHaveCount(2, { timeout: 15_000 });
+  await expect(policies).toContainText('Next term');
+  await expect(page.getByRole('link', { name: /^Renew / })).toHaveCount(0);
+  await page.goto('./#/desk/policy/p1/renew');
+  await expect(page.locator('.d-banner')).toContainText('A later term is already on file.');
+
+  // The list: 25% up is past 10, and not past 30.
+  await page.goto('./#/desk/renewals');
+  const list = page.getByRole('table', { name: 'Renewals' });
+  await expect(list.locator('tbody tr')).toHaveCount(1, { timeout: 15_000 });
+  await expect(list).toContainText('+25%');
+  await expect(list).toContainText('Avery Harlow');
+  await noOverflow();
+  await field('Rose more than (%)').fill('30');
+  await expect(page.locator('.d-page')).toContainText('No renewal rose more than 30%.');
+  await field('Show').selectOption('all');
+  await expect(list).toContainText('+25%');
+  await field('Rose more than (%)').fill('lots');
+  await expect(page.locator('.d-page')).toContainText('Type a percentage, such as 10.');
+  await page.reload();
+  await expect(field('Rose more than (%)'), 'the percentage is kept').toHaveValue('30');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S171b: the dates of a later term typed on Record cover are filed as the next term', async ({ page, renderWitness }) => {
+  renderWitness();
+  const tables = deskTables();
+  Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: {} });
+  const start = dayOffset(-345), end = dayOffset(20), after = dayOffset(385);
+  Object.assign(tables.policies[0], { effective_date: start, renewal_date: end, premium_amount: 2000, premium_period: 'yr', coverages: [{ label: 'Dwelling', limit: '$650,000' }], endorsements: [], deductibles: [], terms: {}, terms_checked_at: null });
+  const sent = await seedDesk(page, 'k', { tables });
+  const open = async (until) => {
+    await page.goto('./#/desk/cover/p1');
+    await page.reload();
+    await page.getByLabel('Start date').fill(end, { timeout: 15_000 });
+    await page.getByLabel('Renewal date').fill(until);
+    await page.getByRole('button', { name: 'Save cover' }).click();
+  };
+  const ask = page.getByRole('dialog', { name: 'File this as the next term?' }), form = page.locator('.d-editform');
+  // Who may file one can't be checked: saving over the term in force is not offered instead.
+  await page.route('**/rest/v1/rpc/may_add_clients*', (route) => route.abort(), { times: 1 });
+  await open(after);
+  await expect(form).toContainText("couldn't be checked");
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await open(after);
+  await expect(ask).toContainText('The premium is unchanged at $2,000 / yr.');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByLabel('Premium covers').selectOption('mo');
+  await page.getByRole('button', { name: 'Save cover' }).click();
+  await expect(ask).toContainText('Its premium is $2,000 / mo.');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByLabel('Premium covers').selectOption('yr');
+  await expect(ask).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+  await page.getByRole('button', { name: 'Save cover' }).click();
+  // The answer never comes: the next try finds the first, and opens it to be checked.
+  tables.lose = true;
+  await ask.getByRole('button', { name: 'File the next term' }).click();
+  await expect(form).toContainText('Check your connection and try again.');
+  tables.lose = false;
+  await page.getByRole('button', { name: 'Save cover' }).click();
+  await ask.getByRole('button', { name: 'File the next term' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/desk/cover/${sent[0].body.p_id}$`), { timeout: 15_000 });
+  expect(sent.map((s) => [s.fn, s.body.p_id === sent[0].body.p_id])).toEqual([['renew_policy', true], ['renew_policy', true]]);
+  expect(sent[0].body).toMatchObject({ p_policy: 'p1', p_new: { effective_date: end, renewal_date: after, premium_amount: 2000 }, p_terms: { 'home.dwelling': { has: true, value: '$650,000' } } });
+
+  // With that one on file, the same dates have a page of their own.
+  await open(after);
+  await expect(form).toContainText('The next term is already on file');
+
+  // Called off, it can be filed anew, and stays on file itself.
+  tables.policies.find((p) => p.renews === 'p1').status = 'cancelled';
+  await open(after);
+  await ask.getByRole('button', { name: 'File the next term' }).click();
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  await expect(page.getByRole('table', { name: 'Policies' })).toContainText('Next term');
+  await expect(page.getByRole('table', { name: 'Earlier terms' })).toContainText('Did not go ahead');
+  expect(sent).toHaveLength(3);
+
+  // The day it was to start has passed: one filed for that day follows the term before it.
+  const off = tables.policies.find((p) => p.renews === 'p1' && p.status === 'cancelled'), then = dayOffset(-5);
+  tables.policies = [Object.assign(tables.policies.find((p) => p.id === 'p1'), { renewal_date: then }), Object.assign(off, { effective_date: then })];
+  await page.reload();
+  await page.getByRole('link', { name: /^Renew / }).click();
+  // The form follows the term it renews, so it waits for the answer.
+  const ran = page.getByLabel('Did this term ever start?'), starts = page.getByLabel('Start date', { exact: true });
+  await expect(ran).toBeVisible({ timeout: 15_000 });
+  await expect(form).toHaveCount(0);
+  await ran.selectOption('yes');
+  await expect(starts).toHaveValue('');
+  await ran.selectOption('no');
+  await expect(starts).toHaveValue(then);
+  await page.getByRole('button', { name: 'File the next term' }).click();
+  await expect.poll(() => sent.length).toBe(4);
+  expect(sent[3].body).toMatchObject({ p_policy: 'p1', p_new: { effective_date: then }, p_seen: { renewal_date: then } });
+  await expect(page).toHaveURL(new RegExp(`#/desk/cover/${sent[3].body.p_id}$`), { timeout: 15_000 });
+
+  // What follows a cancelled term is filed with Renew, which asks whether it ran.
+  Object.assign(tables.policies.find((p) => p.id === 'p1'), { status: 'cancelled' });
+  tables.policies = tables.policies.filter((p) => p.id === 'p1');
+  await open(after);
+  await expect(form).toContainText('File the new one with Renew');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toHaveLength(4);
+
+  // A kind of policy with no row on the list has nothing to answer, and is still confirmed.
+  const first = Object.assign(tables.policies[0], { status: 'active', line: 'Earthquake', effective_date: dayOffset(-370), renewal_date: then });
+  tables.policies.push({ ...first, id: 'p2', renews: 'p1', effective_date: then, renewal_date: dayOffset(360), terms_checked_at: null });
+  await page.goto('./#/desk/cover/p2');
+  await page.reload();
+  await page.getByRole('button', { name: 'Confirm for this term' }).click({ timeout: 15_000 });
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  expect(sent.slice(4).map((s) => [s.fn, s.body.p_policy, s.body.p_terms])).toEqual([['save_policy_cover', 'p2', first.terms]]);
 });
 
 // ════════════════════════════════════════════════════════════════════════════

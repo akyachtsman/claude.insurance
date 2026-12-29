@@ -11,7 +11,7 @@ caused the "You · personal" (map) vs "UBO" (table) divergence.
 | `entities` | `kind` ∈ {personal, business, trust, person}, `name`, `subtype` | `subtype` is the **one** specific-type column ("LLC", "Revocable Trust", "Spouse"). `label` is legacy/display-only — no longer written or read as identity. |
 | `entity_relationships` | `from_entity`, `to_entity`, `role`, `stake` | Directed ownership/trustee edges. |
 | `assets` | `type`, `name`, `value`, `meta` | `type` is the one key driving icon/label/depreciation. |
-| `policies` | `line`, `carrier`, `number`, `renewal_date`, `premium`, `coverages`, `documents` | `line` is the one key driving type label + icons + colour. |
+| `policies` | `line`, `carrier`, `number`, `renewal_date`, `premium`, `coverages`, `documents`, `renews` | `line` is the one key driving type label + icons + colour. One row is one term; `renews` is the term before it, and at most one that was not called off names it. |
 | `inventory_items` | `room`, `name`, `kind`, `value_each`, `insured_apart` | What is in a home. `kind` is a key from `js/keep/logic/inventory.js` `KINDS`, which owns the labels. Its photos and receipts are in `inventory_files`. |
 | `profiles` | `full_name`, `role` ∈ {client, broker, underwriter} | |
 

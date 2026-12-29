@@ -40,7 +40,8 @@ import { renderStorms } from "./desk/views/storms.js";
 import { renderSettings } from "./desk/views/settings.js";
 import { renderEditClient, renderNewClient } from "./desk/views/client-form.js";
 import { renderCoverEntry } from "./desk/views/cover-entry.js";
-import { renderEditPolicy, renderNewPolicy } from "./desk/views/policy-form.js";
+import { renderEditPolicy, renderNewPolicy, renderRenewPolicy } from "./desk/views/policy-form.js";
+import { renderRenewals } from "./desk/views/renewals.js";
 import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
@@ -327,7 +328,8 @@ async function dispatchDesk(rest, params, gen) {
     case "storms": return renderStorms(alive);
     case "settings": return renderSettings();
     case "cover": return renderCoverEntry(id, alive);
-    case "policy": return id === "new" ? renderNewPolicy(params, alive) : renderEditPolicy(id, alive);
+    case "policy": return id === "new" ? renderNewPolicy(params, alive) : act === "renew" ? renderRenewPolicy(id, params, alive) : renderEditPolicy(id, alive);
+    case "renewals": return renderRenewals(alive);
     case "client-list": return renderClientList(alive);
   }
 }

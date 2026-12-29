@@ -8,7 +8,7 @@
 //   consider  worth asking about; not a shortfall
 import { LABELS, analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
 import { wholeUsd } from "./format.js";
-import { policyPresentation } from "./policies.js";
+import { daysToNext, firstTerm, isRenewed, nextTermText, policyPresentation, termsOf } from "./policies.js";
 import { CONTEXT_MAX, SUBJECT_MAX } from "./requests.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
@@ -129,8 +129,9 @@ const minimumText = (m) => m.person ? `${wholeUsd(m.person)} per person and ${wh
 
 const finding = (group, id, title, why, policy) => ({ group, id, title, why, policyId: policy ? policy.id : null });
 
+const after = (p) => (nextTermText(p) ? ` ${nextTermText(p)}` : "");
 const WHY_NOT = {
-  ended: (c) => `The ${c.policy.line} policy that covered this has ended.`,
+  ended: (c) => `The ${c.policy.line} policy that covered this has ended.${after(c.policy)}`,
   pending: (c) => `The ${c.policy.line} policy that covers this starts in ${c.policy.effectiveInDays} day${c.policy.effectiveInDays === 1 ? "" : "s"}.`,
   unclear: (c) => `The records don't say whether the ${c.policy.line} policy is in force.`,
 };
@@ -155,13 +156,17 @@ export function reviewAsset(asset, settings, around = []) {
   for (const p of policies.filter(hasEnded)) {
     if (told.has(p.id) || isReplaced(p, policies, around)) continue;
     out.push(finding("fix", `ended-${p.id}`, `${p.line} has ended`,
-      "It is no longer in force and no other policy on file replaces it. Renew it, or confirm you no longer need it.", p));
+      nextTermText(p) ? `It is no longer in force.${after(p)} Ask whether you can be covered until then.`
+        : "It is no longer in force and no other policy on file replaces it. Renew it, or confirm you no longer need it.", p));
   }
   for (const p of live) {
     if (awaitingRenewal(p)) {
       out.push(finding("fix", `renew-${p.id}`, `Confirm that ${p.line} renewed`,
         "It is set to renew automatically and its renewal date has passed, but the new dates are not on file.", p));
-    } else if (!p.autoRenew && p.renewalInDays <= s.renewalNoticeDays) {
+    } else if (p.renewalInDays <= s.renewalNoticeDays && !isRenewed(p) && nextTermText(p)) {
+      out.push(finding("fix", `gap-${p.next.id}`, `${p.line} ends before its next term starts`,
+        `It ends in ${p.renewalInDays} day${p.renewalInDays === 1 ? "" : "s"}.${after(p)} There is no cover between the two.`, p));
+    } else if (!p.autoRenew && p.renewalInDays <= s.renewalNoticeDays && !isRenewed(p)) {
       out.push(finding("fix", `renew-${p.id}`, `${p.line} ends soon`,
         `It ends in ${p.renewalInDays} day${p.renewalInDays === 1 ? "" : "s"} and is not set to renew automatically, so the cover stops unless it is renewed.`, p));
     }
@@ -270,10 +275,15 @@ function liabilityFindings(asset, live, around, s) {
     if (out.length) found.rows.forEach((c) => seen.add(`${found.policy.id}|${c.label}`));
   }
   for (const p of live) {
-    rows(p).forEach((c, i) => {
+    // A decision about it outlives the term, and the place of the row, so the id is made of
+    // the first term and the row's label.
+    const first = firstTerm(p).id, ids = new Map();
+    rows(p).forEach((c) => {
+      const label = String(c.label || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 80), n = (ids.get(label) || 0) + 1;
+      ids.set(label, n);
       const want = limitAmounts(c.recommended), have = limitAmounts(c.limit);
       if (!want.length || !have.length || !want.some((w, k) => have[k] != null && have[k] < w) || seen.has(`${p.id}|${c.label}`)) return;
-      out.push(finding("fix", `recommended-${p.id}-${i}`, `${c.label} is below the recommended limit`,
+      out.push(finding("fix", `recommended-${first}-${label}${n > 1 ? `-${n}` : ""}`, `${c.label} is below the recommended limit`,
         `The policy covers ${c.limit}. Your broker recommends ${c.recommended}.`, p));
     });
   }
@@ -311,7 +321,7 @@ function householdFindings(entity, asset, around, findings, settings) {
   const autos = (entity.assets || []).filter((a) => a.type === "auto");
   if (!(min > 0) || autos.length < min || autos[0] !== asset) return [];
   // One that has not started counts: the client has already bought it.
-  if (around.some((p) => isUmbrella(p) && !hasEnded(p))) return [];
+  if (around.some((p) => isUmbrella(p) && (!hasEnded(p) || daysToNext(p) > 0))) return [];
   const homeAsks = (entity.assets || []).some((a) => analyzeAsset(a, settings, around).recommended.some((c) => c.id === "umbrella"));
   if (homeAsks || findings.some((f) => f.id === "umbrella")) return [];
   return [finding("consider", "umbrella", "Umbrella insurance",
@@ -341,8 +351,11 @@ export function requestFor(item, findingId) {
 // finding and the request name a policy, it must be the same one.
 export function askedAbout(item, findingId, openRequests) {
   const { context, policyId } = requestFor(item, findingId);
+  // Asked about one term, it is asked about the next.
+  const policy = policyId && item.entity.assets.flatMap((a) => a.policies || []).find((p) => p.id === policyId);
+  const ids = policy ? termsOf(policy).map((p) => p.id) : [policyId];
   return (openRequests || []).some((r) => r.assetId === item.asset.id && r.context === context
-    && (!policyId || !r.policyId || r.policyId === policyId));
+    && (!policyId || !r.policyId || ids.includes(r.policyId)));
 }
 
 // The standard in words, one row per asset type, for the "How we check" table.

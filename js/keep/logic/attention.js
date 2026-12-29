@@ -3,7 +3,7 @@
 // review's own findings (standards.js), so nothing can be wrong there and fine
 // here. Added to them are the renewals that need no action yet.
 import { assetStatus, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced } from "./analysis.js";
-import { policyKind, renewalBand } from "./policies.js";
+import { isRenewed, nextTermText, policyKind, renewalBand } from "./policies.js";
 import { reviewEntities } from "./standards.js";
 
 // Most urgent first. `confirm` renews by itself but has no new dates on file;
@@ -33,7 +33,7 @@ export function attentionItems(entities, settings) {
       // Cover lost with a policy that ended is that policy's row, not a second one.
       if (policy && hasEnded(policy)) addPolicy("lapsed", policy);
       else if (f.group === "missing") gaps.push(f.title);
-      else if (policy && f.id === `renew-${policy.id}`) addPolicy(awaitingRenewal(policy) ? "confirm" : "expiring", policy);
+      else if (policy && (f.id === `renew-${policy.id}` || f.id === `gap-${policy.next?.id}`)) addPolicy(awaitingRenewal(policy) ? "confirm" : "expiring", policy);
       else out.push({ kind: "limit", asset, title: f.title });
     }
     if (gaps.length) {
@@ -42,7 +42,7 @@ export function attentionItems(entities, settings) {
     }
   }
   for (const policy of owner.keys()) {
-    if (inForce(policy) && renewalBand(policy.renewalInDays)) addPolicy("renewing", policy);
+    if (inForce(policy) && renewalBand(policy.renewalInDays) && !isRenewed(policy)) addPolicy("renewing", policy);
   }
 
   // Within a kind, the nearest renewal first; the rest keep the review's order.
@@ -59,11 +59,11 @@ export function renewalNotices(entities) {
     const around = entityPolicies(entity);
     return (entity.assets || []).flatMap((asset) => (asset.policies || []).flatMap((policy) => {
       const say = (kind, what, next) => [{ kind, policy, asset, text: `${policy.line} ${what}`, sub: `${asset.name} · ${next}` }];
-      const state = policyKind(policy), days = policy.renewalInDays;
-      if (state === "warn") return say("warn", `expires in ${days} day${days === 1 ? "" : "s"}`, "renew soon");
+      const state = policyKind(policy), days = policy.renewalInDays, then = isRenewed(policy) ? "" : nextTermText(policy).replace(/^Its|\.$/g, "").trim();
+      if (state === "warn") return say("warn", `expires in ${days} day${days === 1 ? "" : "s"}`, then || "renew soon");
       if (state !== "exp" || isReplaced(policy, asset.policies, around)) return [];
       if (awaitingRenewal(policy)) return say("warn", days === 0 ? "renews today" : "was due to renew", "confirm that it renewed");
-      return say("exp", days === 0 ? "is due today" : "has lapsed", "action needed");
+      return say("exp", days === 0 ? "is due today" : "has lapsed", then || "action needed");
     }));
   });
 }

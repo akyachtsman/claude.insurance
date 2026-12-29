@@ -276,6 +276,14 @@ button.k-cov__main:hover .k-cov__name { color: var(--color-accent-hover); }
 .k-people__check:empty { display: none; }
 @media (max-width: 700px) { .k-viewbar { padding-inline: var(--space-4); } }
 
+/* ── Policy terms (views/terms.js) ───────────────────────────────────────── */
+.k-terms { margin: 0; padding: 0; list-style: none; }
+.k-note + .k-terms { margin-top: var(--space-2); }
+.k-terms li { display: grid; gap: 2px; padding: var(--space-3) 0; border-top: 1px solid var(--color-border); font: 400 var(--font-sm)/1.45 var(--font-sans); color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.k-terms__h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+.k-terms__h b { font: 700 var(--font-base)/1.35 var(--font-sans); color: var(--color-text-primary); }
+.k-terms__h .k-exp { flex: none; }
+
 /* ── Home inventory (views/inventory.js) ─────────────────────────────────── */
 .k-inv__top { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .k-inv__homes { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font: 400 var(--font-base) var(--font-sans); }
