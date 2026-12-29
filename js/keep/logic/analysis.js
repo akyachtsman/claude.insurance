@@ -134,6 +134,9 @@ function coverBasis(id, asset, around) {
 // different products ("liability" is both general and cyber), so where the policy
 // proves such a cover, every cover it proves must be carried by another policy.
 // Lines no cover knows are compared by name when they share a catch-all key.
+// An umbrella for the household does not take over from one for the business.
+export const FOR_PERSONAL = /personal/i;
+export const FOR_BUSINESS = /commercial|business/i;
 const FOLLOWS_ENTITY = new Set(["umbrella", "workers"]);
 const CATCH_ALL = new Set(["liability", "business", "other"]);
 export function isReplaced(ended, own, around) {
@@ -150,7 +153,9 @@ export function isReplaced(ended, own, around) {
     return rules.every((r) => standing(r.wide ? [...own, ...around] : own).some((p) => proves(p, r)));
   }
   const pool = standing(FOLLOWS_ENTITY.has(key(ended)) ? [...own, ...around] : own);
-  return pool.some((p) => key(p) === key(ended) && (!CATCH_ALL.has(key(ended)) || name(p) === name(ended)));
+  const says = (a, b) => FOR_PERSONAL.test(name(a)) && FOR_BUSINESS.test(name(b));
+  const apart = (p) => key(p) === "umbrella" && (says(p, ended) || says(ended, p));
+  return pool.some((p) => key(p) === key(ended) && !apart(p) && (!CATCH_ALL.has(key(ended)) || name(p) === name(ended)));
 }
 
 const covered = (b) => b.basis === "policy" || b.basis === "marked";
