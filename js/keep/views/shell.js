@@ -634,13 +634,14 @@ export function tellIfLeft(here, epoch, text) {
   if (!here() && authEpoch() === epoch) window.House.toast(text);
 }
 // The save went through: on to `href`, or, for a client who has left, say so and draw the
-// list they are on again, which may have been read before it. Not while they type there.
+// list they are on again, which may have been read before it. Not while they type there or
+// have a dialog open, which a new drawing closes.
 export function saved(here, epoch, href, text) {
   if (here()) return go(href);
   tellIfLeft(here, epoch, text);
-  const typing = document.activeElement?.matches("input, textarea, select");
+  const busy = document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea, select");
   const lists = isTab(location.hash) || ["entity", "requests"].includes(keepSubRoute(location.hash));
-  if (authEpoch() === epoch && lists && !typing) go(location.hash);
+  if (authEpoch() === epoch && lists && !busy) go(location.hash);
 }
 
 // In place of a list that could not be read, which is never shown as an empty one.

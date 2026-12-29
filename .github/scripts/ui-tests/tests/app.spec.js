@@ -10817,6 +10817,34 @@ test('S89: requests that cannot be read are never shown as none, and an owner th
   await expect(main.getByRole('heading', { level: 1 })).toHaveText(/Assets/);
   await page.goBack();
   await expect(page).not.toHaveURL(/#\/keep\/assets$/);
+  // Landed on by Forward, it is put behind them: Forward goes on from it.
+  await page.goForward();
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await page.goForward();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 500); }));
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+
+  // A save that ends behind an open dialog leaves the dialog alone.
+  let finish;
+  const third = new Promise((resolve) => { finish = resolve; });
+  await page.route(/\/rest\/v1\/assets/, async (route) => { if (route.request().method() === 'POST') await third; await route.fallback(); });
+  await page.goto('./#/keep/add-asset');
+  await page.locator('#app .k-choice').first().click();
+  await page.getByLabel('Name').fill('Third Late House');
+  await page.getByLabel('Belongs to').selectOption({ index: 1 });
+  const thirdSent = page.waitForRequest((r) => /rest\/v1\/assets/.test(r.url()) && r.method() === 'POST');
+  await page.getByRole('button', { name: /^Add / }).last().click();
+  await thirdSent;
+  await page.evaluate(() => { location.hash = '#/keep/entity/e2'; });
+  await page.getByRole('button', { name: 'Edit owners' }).click();
+  await told.getByRole('button', { name: 'Cancel' }).focus();
+  finish();
+  await expect(page.getByText('Third Late House was added.')).toBeVisible();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 500); }));
+  await expect(told.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await told.getByRole('button', { name: 'Cancel' }).click();
 
   // Records that can't be read: no page says there are none, or that one is gone.
   let lost = true;
