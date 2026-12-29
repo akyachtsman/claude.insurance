@@ -10798,9 +10798,15 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   // Sent to somebody else instead, the line's own link still opens on its underwriter.
   await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
   await expect(sheet).not.toContainText('For Dana Example');
+  await page.getByLabel('Note to the underwriter').fill('For anyone.');
   await page.locator('.d-back').click();
   await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
   await expect(sheet).toContainText('For Dana Example, Gulf Example');
+  // And the draft written for the other choice is still there, not written over.
+  await expect(page.getByLabel('Note to the underwriter')).toHaveValue('');
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
+  await expect(page.getByLabel('Note to the underwriter')).toHaveValue('For anyone.');
+  await expect(page.getByLabel('Underwriter', { exact: true })).toBeFocused();
   await page.goto('./#/desk/finder?asset=home1');
   await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
   await expect(page.getByLabel('Asking for')).toHaveValue('Wind & hail');

@@ -117,14 +117,20 @@ export async function renderPacket(id, params, alive) {
   if (directory.ok && !who()) st.to = "";
   pick.value = who() ? st.to : "";
   pick.addEventListener("change", () => {
-    // Opened for one underwriter: the address follows the choice, and what was typed goes
-    // with it, so the link that led here still opens on its own underwriter.
+    // Opened for one underwriter: the address follows the choice, so the link that led here
+    // still opens on its own. What was typed goes along, unless they have a draft already:
+    // then that one opens, and this one stays with its underwriter.
     if (params.has("to")) {
       const next = new URLSearchParams(params);
       next.set("to", pick.value);
+      const theirs = viewState(`packet:${id}?${next}`, {});
+      replaceRoute(`#/desk/packet/${id}?${next}`);
+      if (theirs.asked != null || theirs.note || theirs.start) {
+        renderPacket(id, next, alive).then(() => { if (alive()) document.getElementById("d-packet-to")?.focus(); });
+        return;
+      }
       params = next;
-      st = Object.assign(viewState(`packet:${id}?${params}`, {}), st);
-      replaceRoute(`#/desk/packet/${id}?${params}`);
+      st = Object.assign(theirs, st);
     }
     st.to = pick.value; drawAbout(); draw();
   });
