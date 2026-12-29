@@ -102,7 +102,9 @@ export function stageChoices(line) {
 }
 // The day to offer for the underwriter's answer: the one on file, or none, while the
 // answer is the same, else today. A quote carries on to the policy; a question and a refusal are
-// answers of their own; Not taken is ours, so the answer under it is what they last gave.
+// answers of their own; Not taken is ours, so the answer under it is what they last gave:
+// the quote if there is one. Only one day is kept, so a question asked after that quote
+// leaves its own day here. It is a starting value, on screen to change.
 const answerAt = (stage) => (PRICED.includes(stage) ? "quoted" : stage);
 export function answerDay(line, stage, today) {
   const last = line.stage !== "not_taken" ? line.stage : line.premium != null ? "quoted" : line.answeredOn ? "details" : "sent";
