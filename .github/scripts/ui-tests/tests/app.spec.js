@@ -9512,8 +9512,13 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await line('Una Reed').getByRole('link', { name: 'File the policy' }).click();
   await expect(page.getByLabel('Insurer', { exact: true })).toHaveValue('Alder Mutual', { timeout: 15_000 });
   await expect(page.getByLabel('Premium (optional)')).toHaveValue('4200');
+  await expect(page.getByLabel('Kind of policy', { exact: true }), 'three kinds fit Homeowners, so the broker picks').toHaveValue('');
   await page.goBack();
   await expect(line('Una Reed')).toContainText('Bound', { timeout: 15_000 });
+  await expect(line('Una Reed')).not.toContainText('On file');
+  tables.policies.push({ ...tables.policies[0], id: 'filed1', asset_id: 'home1', line: 'Homeowners', carrier: 'Alder Mutual', effective_date: dayOffset(0) });
+  await page.reload();
+  await expect(line('Una Reed'), 'filed once is said').toContainText('On file: Homeowners, from', { timeout: 15_000 });
 
   // Our reason for ending it is never offered as theirs.
   tables.placement_lines.find((l) => l.underwriter_id === 'u-cy').reason = 'Client chose another';

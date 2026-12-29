@@ -5,6 +5,7 @@
 import { money } from "./directory.js";
 import { networkInfo } from "./markets.js";
 import { formatPremium } from "../../keep/logic/policies.js";
+import { OTHER, lineOptions } from "./policy-form.js";
 
 // In order: a placement stands where its furthest line does. The database holds the
 // same keys (placement_lines.stage).
@@ -165,11 +166,18 @@ export function suggestCover({ missing = [], asset, open = [] }) {
   return [...missing, ...(asset.policies || []).map((p) => p.line)].find((c) => c && !placing.has(key(c))) || "";
 }
 
-// Add a policy, filled in from a bound line (logic/policy-form.js, `prefill`).
-export function policyHref(placement, line) {
-  const about = { asset: placement.assetId, line: placement.cover, carrier: line.company, ...(line.premium == null ? {} : { premium: String(line.premium), period: line.period }) };
+// Add a policy, filled in from a bound line (logic/policy-form.js, `prefill`). A cover is
+// named freely, but the kind of policy decides which gaps it closes: it is filled in only
+// when the cover is a kind on offer for this asset, and otherwise left for the broker.
+const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+export function policyHref(placement, line, type) {
+  const kind = lineOptions(type).map(([value]) => value).find((k) => k && k !== OTHER && same(k, placement.cover));
+  const about = { asset: placement.assetId, ...(kind ? { line: kind } : {}), carrier: line.company, ...(line.premium == null ? {} : { premium: String(line.premium), period: line.period }) };
   return `#/desk/policy/new?${new URLSearchParams(about)}`;
 }
+// The asset's policies from this company that started since the line was sent: it may be
+// filed already. Nothing on file says which quote a policy came from.
+export const maybeFiled = (line, policies) => (policies || []).filter((p) => same(p.carrier, line.company) && (p.effectiveDate || "") >= line.sentOn);
 
 // Who could still be added, best first: the finder's matches, then everyone else on
 // the list. `rows` are { underwriter, company }.
