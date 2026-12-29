@@ -24,3 +24,8 @@ __pycache__/
 # js/vendor/package-lock.json IS committed — it is what makes the recorded
 # sha256 reproducible, and `npm ci` requires it.
 js/vendor/entry.mjs
+
+# Test output (evals/README.md): never committed
+evals/out/
+evals/out-pdfs/
+evals/sealed/
