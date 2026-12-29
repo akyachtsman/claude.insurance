@@ -9725,7 +9725,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// POLICY DOCUMENTS (S110–S112, offline)
+// POLICY DOCUMENTS (S110–S111, offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios
 // Who can read a row or a file is the database's job, proved in
 // supabase/proposed/tests/policy_documents.sql. These check the screens over an answer.
@@ -10058,6 +10058,7 @@ test('S111: a client downloads the real file of each document, and nothing where
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+// SCENARIO 112 — ID cards kept on a device (offline)
 // In Safari's engine a page's requests go to its service worker, past `page.route`, and on to the
 // live server. So the page hands each one to a second page that has no worker, and the routes go on
 // that one.
