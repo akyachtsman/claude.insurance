@@ -9692,6 +9692,15 @@ test('S111: a client downloads the real file of each document, and nothing where
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
+  // Safari's engine reports a read cut off by a reload as an error, so a reload waits for them.
+  let reading = 0;
+  page.on('request', (r) => { if (REST_RE.test(r.url())) reading += 1; });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => { if (REST_RE.test(r.url())) reading -= 1; });
+  const reload = async () => {
+    await expect(page.locator('.k-doctable, .k-empty, .k-dd').first()).toBeAttached();
+    await expect.poll(() => reading).toBe(0);
+    await page.reload();
+  };
   const u = await seedKeepSession(page, 'a');
   const tables = browseTables(u.uid);
   // A name with no file behind it, from before there were files, is not offered.
@@ -9725,7 +9734,7 @@ test('S111: a client downloads the real file of each document, and nothing where
   // A full policy's menu stays on the screen and scrolls to its last file.
   const full = Array.from({ length: 18 }, (_, i) => documentRow(`x${i}`, 'p1', `Endorsement ${i + 1}`));
   docs.push(...full);
-  await page.reload();
+  await reload();
   const long = page.getByRole('button', { name: '20 documents' });
   await long.evaluate((b) => new Promise((done) => { b.scrollIntoView({ block: 'center', behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(done)); }));
   await long.click();
@@ -9737,16 +9746,16 @@ test('S111: a client downloads the real file of each document, and nothing where
   await expect(open.getByRole('menuitem').last()).toBeInViewport({ ratio: 1 });
 
   // A read that failed is not "none on file".
-  refuse.table = { message: 'down' };
   await page.goto('./#/keep/documents');
-  await page.reload();
+  refuse.table = { message: 'down' };
+  await reload();
   await expect(page.locator('.k-empty')).toContainText("couldn't be loaded");
   await page.goto('./#/keep/insurance');
   await expect(page.locator('#app')).toContainText('Not loaded');
   // Once read, one failed reading later does not take them away.
   refuse.table = null;
   await page.goto('./#/keep/documents');
-  await page.reload();
+  await reload();
   await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
   refuse.table = { message: 'down' };
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
@@ -9754,10 +9763,32 @@ test('S111: a client downloads the real file of each document, and nothing where
   await page.goto('./#/keep/documents');
   await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
-  await page.reload();
+  await reload();
   await expect(page.locator('.k-empty')).toHaveText('No documents on file yet.');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// In Safari's engine a page's requests go to its service worker, past `page.route`, and on to the
+// live server. So the page hands each one to a second page that has no worker, and the routes go on
+// that one.
+async function askThroughAnother(page, context) {
+  const relay = await context.newPage();
+  await page.exposeFunction('askRelay', (asked) => relay.evaluate(async ({ url, method, headers, body }) => {
+    const r = await fetch(url, { method, headers, body });
+    return { status: r.status, headers: [...r.headers], bytes: [...new Uint8Array(await r.arrayBuffer())] };
+  }, asked));
+  await page.addInitScript((host) => {
+    const real = window.fetch;
+    window.fetch = async (input, init) => {
+      const req = new Request(input, init);
+      if (!new URL(req.url).hostname.startsWith(host)) return real(input, init);
+      if (!navigator.onLine) throw new TypeError('Failed to fetch');
+      const r = await window.askRelay({ url: req.url, method: req.method, headers: [...req.headers], body: (await req.text()) || undefined });
+      return new Response(r.status === 204 ? null : new Uint8Array(r.bytes), { status: r.status, headers: r.headers });
+    };
+  }, SB_REF);
+  return relay;
+}
 
 test('S112: ID cards kept on a device open with no connection, follow the records, and go at sign-out', async ({ page, context, renderWitness }) => {
   renderWitness();
@@ -9767,20 +9798,23 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   // Firefox asks the person before it answers this, and they may never reply.
   await page.addInitScript(() => { if (navigator.storage) navigator.storage.persist = () => new Promise(() => {}); });
   const u = await seedKeepSession(page, 'a');
-  await routeTables(page, browseTables(u.uid));
+  const relay = await askThroughAnother(page, context);
+  const strays = [];
+  page.on('request', (r) => { if (r.url().includes(SB_REF)) strays.push(r.url()); });
+  await seedKeepSession(relay, 'a');
+  await routeTables(relay, browseTables(u.uid));
   const card = (id, over) => documentRow(id, 'p1', `ID card ${id}`, { kind: 'id_cards', ...over });
   const rows = [card('d1', { file_type: 'image/png', file_path: 'p1/d1.png' }), card('d2'), documentRow('d3', 'p1', 'Declarations page')];
-  await routeDocuments(page, rows);
+  await routeDocuments(relay, rows);
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const fetched = [];
   let down = false, slow = null;
-  await page.route(/\/storage\/v1\/object\/policy-files\//, async (route) => {
+  await relay.route(/\/storage\/v1\/object\/policy-files\//, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     fetched.push(route.request().url().split('/').pop());
     await slow;
     return down ? route.fulfill({ status: 500, headers: CORS, body: '{}' }) : route.fulfill({ headers: { ...CORS, 'content-type': 'image/png' }, body: PNG });
   });
-  await page.route(/\/auth\/v1\/logout/, (route) => route.fulfill({ status: 204, headers: CORS }));
   const workers = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
   const flip = page.getByRole('switch', { name: 'Keep ID cards on this device' });
   const row = page.locator('.k-savedcards');
@@ -9832,7 +9866,10 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   await expect(row).toContainText('2 saved.', { timeout: 15_000 });
   // A signal too weak for the app's own files still leaves a way to the cards.
   const weak = await context.newPage();
-  await weak.route(/\/js\/main\.js/, (route) => route.abort());
+  await weak.addInitScript(() => {
+    const { set } = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src');
+    Object.defineProperty(HTMLScriptElement.prototype, 'src', { set(v) { if (!/main\.js/.test(v)) set.call(this, v); } });
+  });
   await weak.goto(new URL('./', page.url()).href);
   await expect.poll(() => fetched).toEqual(['d1.png', 'd2.pdf', 'd4.png']);
   // One withdrawn while the Keep is open goes with the next look at the page.
@@ -9899,6 +9936,7 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   await expect(page.locator('#none')).toBeVisible();
   await expect(page.locator('#cards li')).toHaveCount(0);
 
+  expect(strays, 'a request went to the live server').toEqual([]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
