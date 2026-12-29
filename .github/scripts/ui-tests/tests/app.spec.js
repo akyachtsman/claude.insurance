@@ -9199,6 +9199,31 @@ test('S89: requests that cannot be read are never shown as none, and an owner th
   await page.evaluate(() => new Promise((done) => { setTimeout(done, 800); }));
   await expect(page).toHaveURL(/#\/keep\/documents$/);
 
+  // A link to a policy that is gone shows the list, and its Back goes to the page before.
+  await page.goto('./#/keep/account');
+  await expect(page.locator('h1')).toHaveText('Account');
+  await page.evaluate(() => { location.hash = '#/keep/policy/gone'; });
+  await expect(page).toHaveURL(/#\/keep\/insurance$/);
+  await page.locator('#app .k-back').first().click();
+  await expect(page).toHaveURL(/#\/keep\/account$/);
+
+  // An asset that takes long to save does not pull back a client who has left.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/rest\/v1\/assets/, async (route) => { if (route.request().method() === 'POST') await held; await route.fallback(); });
+  await page.goto('./#/keep/add-asset');
+  await page.locator('#app .k-choice').first().click();
+  await page.getByLabel('Name').fill('Late House');
+  await page.getByLabel('Belongs to').selectOption({ index: 1 });
+  const sent = page.waitForRequest((r) => /rest\/v1\/assets/.test(r.url()) && r.method() === 'POST');
+  await page.getByRole('button', { name: /^Add / }).last().click();
+  await sent;
+  await page.evaluate(() => { location.hash = '#/keep/documents'; });
+  await expect(page.locator('h1')).toHaveText('Documents');
+  release();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 1000); }));
+  await expect(page).toHaveURL(/#\/keep\/documents$/);
+
   // Try again reads them.
   await page.goto('./#/keep/requests');
   await expect(main).toContainText("Your requests couldn't be loaded.");

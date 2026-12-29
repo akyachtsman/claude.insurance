@@ -3,7 +3,7 @@
 // The answers are saved on the asset (logic/underwriting.js), so the broker's
 // asset page and market finder start from them.
 import { el, mount } from "../../dom.js";
-import { go } from "../../main.js";
+import { go, redirect } from "../../main.js";
 import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhancement, saveAssetAttrs } from "../../supabase.js";
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
 import { backLink, cic, page, renderGuard } from "./shell.js";
@@ -26,7 +26,7 @@ function control(f, value) {
 
 export async function renderKeepShop(id) {
   const found = findAsset(id);
-  if (!found) return go("#/keep/assets");
+  if (!found) return redirect("#/keep/assets");
   const { asset, entity } = found;
   const current = renderGuard();
   // A login change redraws the page; what this one was doing then stops, so the
@@ -91,6 +91,7 @@ export async function renderKeepShop(id) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!send) { save.click(); return; }
+    const here = renderGuard();
     const done = window.House.busy(send, "Sending…");
     const saved = await keep();
     if (!sameLogin()) return;
@@ -103,7 +104,7 @@ export async function renderKeepShop(id) {
       return addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, 300), epoch });
     });
     if (!sameLogin()) return;
-    if (res.already) { window.House.toast("Your broker already has this request."); go("#/keep/requests"); return; }
+    if (res.already) { window.House.toast("Your broker already has this request."); if (here()) go("#/keep/requests"); return; }
     if (!res.ok) {
       done();
       window.House.message(send, "Your details are saved, but the request was not sent. Try again.", { after: buttons });
@@ -112,7 +113,7 @@ export async function renderKeepShop(id) {
     await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
     if (!sameLogin()) return;
     window.House.toast("Sent to your broker.");
-    go("#/keep/requests");
+    if (here()) go("#/keep/requests");
   });
 
   const view = page("list", [

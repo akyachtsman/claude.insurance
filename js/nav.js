@@ -56,7 +56,8 @@ export function createNavStack() {
       // if it did). Observing it needs a `popstate` listener, which would
       // double-fire every hash navigation and is out of scope here.
       const sameEntry = !(sig && sig.traversal && sig.id != null && sig.id !== top?.id);
-      if (top && fullHash === top.hash && sameEntry) return;
+      // A redirect onto the page we came from is that page again, on a new entry.
+      if (top && fullHash === top.hash && sameEntry) { if (sig && !sig.traversal) top.id = sig.id; return; }
 
       if (sig && sig.traversal) {
         // Resolve by entry identity. A Forward onto an entry an earlier unwind
@@ -79,6 +80,9 @@ export function createNavStack() {
     // The current entry's address changed in place (a filter chosen), without a
     // navigation: what comes after must return to the new address.
     replaceTop(fullHash) { const top = stack[stack.length - 1]; if (top) top.hash = fullHash; },
+    // The current entry only sent the visitor on (`redirect` in js/main.js): it is not a
+    // page to return to.
+    dropTop() { stack.pop(); },
     // The route to return to (one below the top), or null at the root.
     previous() { return stack.length >= 2 ? stack[stack.length - 2].hash : null; },
     get depth() { return stack.length; },

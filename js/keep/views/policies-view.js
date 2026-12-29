@@ -3,7 +3,7 @@
 // requests list (lifecycle: requested → broker review → underwriting →
 // approved/declined). Hangs in the shared chrome from shell.js. Public: renderKeepPolicy / renderKeepRequest / renderKeepRequests.
 import { el, mount } from "../../dom.js";
-import { go } from "../../main.js";
+import { go, redirect } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
 import { policyKind, policyStatusLabel, formatPremium } from "../logic/policies.js";
@@ -28,8 +28,8 @@ function calendarButton(row) {
 export function renderKeepPolicy(id) {
   const found = findPolicy(id);
   // Unknown policy id (a stale or shared link, or a policy the broker removed)
-  // → the policies list, and Back must not land here again.
-  if (!found) return location.replace("#/keep/insurance");
+  // → the policies list.
+  if (!found) return redirect("#/keep/insurance");
   const { entity, asset, policy } = found;
   const kind = policyKind(policy);
   const statusLabel = policyStatusLabel(policy);
@@ -166,6 +166,7 @@ export async function renderKeepRequest(policyId, params) {
   const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
 
   async function create() {
+    const here = renderGuard();
     error.textContent = "";
     const subject = subjectInput.value.trim();
     const message = messageInput.value.trim();
@@ -181,8 +182,7 @@ export async function renderKeepRequest(policyId, params) {
     }
     // Best-effort email to broker + client; the request is already saved.
     await notifyEnhancement(res.id, "requested");
-    if (authEpoch() !== epoch) return;
-    go("#/keep/requests");
+    if (here()) go("#/keep/requests"); // or the client has gone to another page
   }
 
   const form = el("form", {}, [

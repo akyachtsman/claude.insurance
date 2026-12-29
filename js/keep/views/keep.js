@@ -392,7 +392,7 @@ function collectDocuments() {
 export async function renderKeepDocuments() {
   const current = renderGuard();
   const rows = collectDocuments();
-  const [{ requests }, messages] = await Promise.all([loadRequests(), loadRequestMessages()]);
+  const [{ ok, requests }, messages] = await Promise.all([loadRequests(), loadRequestMessages()]);
   if (!current()) return;
   const files = (messages || []).filter((m) => m.filePath).reverse();
 
@@ -427,7 +427,7 @@ export async function renderKeepDocuments() {
     rows.length ? table.wrap : el("div", { class: "k-empty", text: "No documents on file yet." }),
     empty,
     files.length ? sentFiles(files, requests) : null,
-    messages ? null : el("p", { class: "k-note", text: "Files sent on your requests couldn't be loaded. Reload the page to try again." }),
+    messages && (ok || !files.length) ? null : el("p", { class: "k-note", text: `${messages ? "The requests these files belong to" : "Files sent on your requests"} couldn't be loaded. Reload the page to try again.` }),
   ]);
   mount(view);
 }

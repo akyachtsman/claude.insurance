@@ -312,17 +312,8 @@ export async function ensureData(user) {
   // which outlives it. Found by Codex, round 20 — the finding named cache fills
   // explicitly and the first fix only covered the render.
   //
-  // The tree is still RETURNED, and the reason given here was WRONG: it said
-  // "the only caller awaiting this call is the dispatch that started it".
-  // There are three callers — `dispatchKeep` plus `renderKeepAddEntity`
-  // (keep/views/keep.js) and the add-asset submit (keep/views/assets.js), both of
-  // which invalidate and re-await after a write. The conclusion survives for a
-  // different reason: those two DISCARD the return value and then `go(...)`,
-  // which re-dispatches through the route guard — so a stale return reaches
-  // nobody, and a sign-out mid-write lands on the login card. `dispatchKeep`
-  // discards it too and checks its own generation before mounting. Found by an
-  // independent review of the round-20 commit; a comment that is right about the
-  // conclusion and wrong about the reason is the kind this PR keeps producing.
+  // After a login change the tree is still returned, and every caller discards it: `dispatchKeep`
+  // checks its own generation, and the add-entity and add-asset forms check they are still open.
   // Overtaken by a save under the same login: this page still needs the records, so read
   // them again. After a login change they are the next person's to load.
   if (cacheGen !== gen) return loginEpoch === login ? ensureData(user) : tree;

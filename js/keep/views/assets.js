@@ -3,7 +3,7 @@
 // schedule), and the add-asset picker flow. Hangs in the shared chrome from shell.js. Public: renderKeepAssets / renderKeepAsset
 // / renderKeepAddAsset.
 import { el, mount } from "../../dom.js";
-import { go } from "../../main.js";
+import { go, redirect } from "../../main.js";
 import { icon } from "../../icons.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { analyzeAsset, entityPolicies, insured } from "../logic/analysis.js";
@@ -320,7 +320,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
   // rendered EMPTY and submitting showed "Choose which entity this belongs to."
   // for a control that offered no choice — an error the user could not act on.
   // A freshly invited client with no entities yet lands here from the Add menu.
-  if (!entities.length) { location.replace("#/keep/add-entity"); return; } // Back must not land here again
+  if (!entities.length) { redirect("#/keep/add-entity"); return; }
   const current = renderGuard();
   const settings = await fetchRules();
   if (!current()) return;
@@ -415,6 +415,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
       const name = nameInput.value.trim();
       if (!name) { error.textContent = "Give this asset a name."; return; }
       if (!entSelect.value) { error.textContent = "Choose which entity this belongs to."; return; }
+      const here = renderGuard();
       const done = setButtonBusy(submit, "Adding…");
       const res = await addAsset({
         entityId: entSelect.value, type: state.type, name,
@@ -426,7 +427,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
         return;
       }
       await ensureData();
-      go(`#/keep/asset/${res.id}`);
+      if (here()) go(`#/keep/asset/${res.id}`); // or the client has gone to another page
     }
 
     const form = el("form", {}, [

@@ -305,3 +305,24 @@ test("integration: a stamped entry reads back as a traversal, a fresh one does n
   cur = 0;                                        // Back to the first
   assert.deepEqual(navSignal(), { id: "load1:1", traversal: true });
 });
+
+test("a redirect leaves no page to return to", () => {
+  const nav = createNavStack();
+  nav.track("#/home", { id: "1", traversal: false });
+  nav.track("#/policy/gone", { id: "2", traversal: false });
+  nav.dropTop();
+  nav.track("#/policies", { id: "3", traversal: false });
+  assert.equal(nav.previous(), "#/home");
+});
+
+test("a redirect onto the page we came from is that page again, on its new entry", () => {
+  const nav = createNavStack();
+  nav.track("#/policies", { id: "1", traversal: false });
+  nav.track("#/policy/gone", { id: "2", traversal: false });
+  nav.dropTop();
+  nav.track("#/policies", { id: "3", traversal: false });
+  assert.equal(nav.previous(), null);
+  nav.track("#/asset", { id: "4", traversal: false });
+  nav.track("#/policies", { id: "3", traversal: true });
+  assert.equal(nav.depth, 1);
+});

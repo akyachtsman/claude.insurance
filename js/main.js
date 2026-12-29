@@ -46,6 +46,13 @@ export function go(hash) {
   else location.hash = hash;
 }
 
+// Send the visitor on from an address that shows no page. Neither the browser's Back nor
+// the page's own returns to it.
+export function redirect(hash) {
+  nav.dropTop();
+  location.replace(hash);
+}
+
 // Navigation stack for "origin-aware back" (.main/CODING.md, Standards).
 // Logic lives in js/nav.js (pure + unit-tested in js/nav.test.mjs).
 const nav = createNavStack();
@@ -132,7 +139,7 @@ async function dispatch(parts, params, gen) {
     case "desk":
       return dispatchDesk(parts.slice(1), params, gen);
     case "hub": // back-compat with the old default route
-      location.replace("#/residential");
+      redirect("#/residential");
       return;
     default:
       return renderLanding();
@@ -170,7 +177,7 @@ async function dispatchKeep(rest, params, gen) {
   // The last gate before a signed-in view mounts (see `dispatchGen`).
   if (gen !== dispatchGen) return;
   // Staff have their own portal; nothing in the Keep is for them.
-  if (isStaff()) return location.replace("#/desk");
+  if (isStaff()) return redirect("#/desk");
   const instead = viewerPage(rest);
   if (instead) return instead();
 
@@ -235,7 +242,7 @@ async function dispatchKeep(rest, params, gen) {
 function viewerPage([sub]) {
   const theirs = viewing();
   if (theirs) {
-    if (!viewerMayOpen(sub)) return () => location.replace("#/keep");
+    if (!viewerMayOpen(sub)) return () => redirect("#/keep");
     return theirs.locked && !isOwnPage(sub) ? renderKeepLocked : null;
   }
   // Someone who only views, once no client shares with them, or a new client whose
@@ -269,9 +276,9 @@ async function dispatchDesk(rest, params, gen) {
   }
   await ensureData(session.user);
   if (gen !== dispatchGen) return;
-  if (!isStaff()) return location.replace("#/keep");
+  if (!isStaff()) return redirect("#/keep");
   const { role } = getUser();
-  if (!mayOpen(role, sub)) return location.replace(deskHome(role));
+  if (!mayOpen(role, sub)) return redirect(deskHome(role));
 
   // Desk views load their own rows, so each checks this again before mounting.
   const alive = () => gen === dispatchGen;
