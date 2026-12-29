@@ -8871,3 +8871,45 @@ test('S87: a client can switch to records shared with them; a locked one asks fo
   await expect(section).not.toContainText('Old Adviser');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 88 — A policy that renews by itself reads the same everywhere (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S88)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S88: a policy that renews by itself, a few days past its date, is never called lapsed cover', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  Object.assign(tables.policies[0], {
+    renewal_date: dayOffset(-5), auto_renew: true,
+    coverages: [{ label: 'Dwelling', limit: '$900,000' }], deductibles: [['All-peril', '$5,000']],
+  });
+  tables.policies[2].renewal_date = dayOffset(1);
+  await routeTables(page, tables);
+
+  // The bell, the home page and the policy's own page.
+  await page.goto('./#/keep');
+  await expect(page.locator('h1')).toContainText('Welcome back', { timeout: 15_000 });
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  const bell = page.locator('.k-notif');
+  await expect(bell).toContainText('Homeowners (HO-3) was due to renew');
+  await expect(bell).not.toContainText('Homeowners (HO-3) has lapsed');
+  await expect(bell).toContainText('General liability expires in 1 day');
+  await expect(bell).not.toContainText('1 days');
+  await expect(bell).toContainText('Flood (NFIP) has lapsed');
+  expect(await fitProblems(bell)).toEqual([]);
+  await bell.getByRole('link', { name: /Homeowners/ }).click();
+  await expect(page.locator('.k-notice', { hasText: 'Confirm that this policy renewed' })).toBeVisible();
+
+  // It still pays for a fire, and the page says what that rests on.
+  await page.goto('./#/keep/what-if?asset=a1&event=fire');
+  await expect(page.locator('.k-wi__h')).toHaveText('You would pay the $5,000 deductible');
+  await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
+  // Said too when the amount is not on file.
+  await page.getByLabel('Someone is hurt there and sues').check();
+  await expect(page.locator('.k-wi__h')).toContainText("isn't on file");
+  await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});

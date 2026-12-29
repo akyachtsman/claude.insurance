@@ -6,10 +6,9 @@
 // a limit or deductible that is missing or not an amount is said to be so, never
 // guessed, and a cover listed as not carried pays nothing. The policy wording decides a real claim, and the page says that too.
 
-import { NOT_COVERED, TAKES_AWAY, entityPolicies } from "./analysis.js";
-import { policyKind, policyPresentation } from "./policies.js";
+import { FOR_BUSINESS, FOR_PERSONAL, NOT_COVERED, TAKES_AWAY, entityPolicies, inForce } from "./analysis.js";
+import { policyPresentation } from "./policies.js";
 
-const inForce = (p) => ["ok", "warn"].includes(policyKind(p));
 const isLine = (...keys) => (p) => keys.includes(policyPresentation(p).key);
 const property = isLine("home", "dwelling", "condo");
 const vehicle = isLine("auto", "commercial-auto");
@@ -274,7 +273,7 @@ const GENERAL = anyOf([whole(["umbrella", "excess"], ["personal", "commercial", 
 // An umbrella is for the household or for the business, and it may turn down injuries
 // altogether, or one kind of asset while covering the rest.
 function umbrellaReaches(policy, asset) {
-  if (isCommercial(asset.type) ? /personal/i.test(policy.line) : /commercial|business/i.test(policy.line)) return false;
+  if ((isCommercial(asset.type) ? FOR_PERSONAL : FOR_BUSINESS).test(policy.line)) return false;
   return ![ofKind(asset.type), GENERAL, BODILY].some((label) => turnsDown(policy, label));
 }
 

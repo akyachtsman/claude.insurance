@@ -125,13 +125,6 @@
 .section-head--center .lede { margin-left: auto; margin-right: auto; }
 
 /* ── Cards ───────────────────────────────────────────────────────────────── */
-.legacy-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-5);
-  box-shadow: var(--shadow-sm);
-}
 .card-grid { display: grid; gap: var(--space-3); }
 .card-grid--2 { grid-template-columns: repeat(2, 1fr); }
 .card-grid--3 { grid-template-columns: repeat(3, 1fr); }

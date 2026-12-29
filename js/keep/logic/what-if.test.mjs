@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eventsFor, firstAmount, lossRange, whatIf } from "./what-if.js";
+import { markReplaced } from "./analysis.js";
 import { findAsset } from "../fixtures/sample.mjs";
 
 const run = (assetId, eventId, loss, over = {}) => {
@@ -465,4 +466,25 @@ test("a limit counts only when its words leave the amount as what one event pays
   };
   for (const limit of ["$50,000", "$50K / $100K", "Up to $50,000", "$50,000 per occurrence", "$50,000 each claim / $100,000 aggregate"]) assert.equal(pays(limit), 50000, limit);
   for (const limit of ["$5,000 per month", "80% of $50,000", "$500 per day", "$50,000 after 72 hours", "12 months"]) assert.equal(pays(limit), null, limit);
+});
+
+test("a policy that renews by itself still pays for a month past its date, as the review says", () => {
+  const fire = (over) => {
+    const { asset } = findAsset("home-marina");
+    return run("home-marina", "fire", 100000, { policies: asset.policies.map((p) => ({ ...p, ...over })) });
+  };
+  for (const days of [0, -1, -29]) assert.equal(fire({ autoRenew: true, renewalInDays: days }).policy?.id, "ho3-marina", `${days}`);
+  assert.equal(fire({ autoRenew: true, renewalInDays: -30 }).policy, null);
+  assert.equal(fire({ autoRenew: false, renewalInDays: -1 }).policy, null);
+});
+
+test("once a new policy is on file, the one it took over from pays nothing, even for what the new one leaves out", () => {
+  const auto = (id, limit, over) => ({ id, line: "Personal auto", status: "active", coverages: [{ label: "Collision", limit }], ...over });
+  const asset = { id: "car", name: "Car", type: "auto", value: 60000, policies: [auto("old", "$50,000", { autoRenew: true, renewalInDays: -5 }), auto("new", "Not carried", { renewalInDays: 360 })] };
+  const entity = { assets: [asset] };
+  const event = eventsFor(asset).find((e) => e.id === "damage");
+  assert.equal(whatIf({ asset, entity, event, loss: 20000 }).policy?.id, "old", "the records as they arrive");
+  markReplaced([entity]);
+  const r = whatIf({ asset, entity, event, loss: 20000 });
+  assert.deepEqual([r.policy, r.refused.id, r.you], [null, "new", 20000]);
 });

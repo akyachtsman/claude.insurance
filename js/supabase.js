@@ -12,6 +12,7 @@
 // their Keep session. js/vendor/README.md carries the version, the regenerate
 // command, the sha256 and the revisit trigger a pinned copy obliges us to keep.
 import { createClient } from "./vendor/supabase-js.js";
+import { markReplaced } from "./keep/logic/analysis.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
@@ -19,6 +20,7 @@ import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js"
 import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
+import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
 
@@ -504,7 +506,7 @@ async function loadTree(knownUser) {
   const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
-  const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed)));
+  const entities = markReplaced(entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed))));
 
   const entityById = new Map(entities.map((e) => [e.id, e]));
   const relationships = relRows.map((r) => ({
@@ -559,10 +561,6 @@ function adaptEntity(row, assets, viewed) {
     initials: row.kind === "personal" && !viewed ? "ME" : initialsOf(row.name),
     viewed, // someone else's records: "You" would name the wrong person
     assets,
-    // Every entity the client creates — including family members (People) — is
-    // theirs to manage: listed in My Entities, clickable on the map, and
-    // selectable as an owner.
-    _managed: true,
   };
 }
 
@@ -721,9 +719,9 @@ export async function removeUnderwriter({ underwriter, company, last }) {
 // judges cover can say so instead of reporting everything as missing.
 export function recordsFailed() { return Boolean(cache && cache.failed); }
 
-// Dashboard / entity lists show entities you manage (yourself, businesses,
-// trusts); related individuals (e.g. a spouse) live only in the map.
-export function getEntities() { return cache ? cache.entities.filter((e) => e._managed) : []; }
+// Every entity in the open records, family members included. A copy, so a caller
+// may sort it.
+export function getEntities() { return cache ? [...cache.entities] : []; }
 
 export function getEntity(id) { return cache ? cache.entityById.get(id) || null : null; }
 
@@ -757,7 +755,6 @@ export function findPolicy(policyId) {
 }
 
 // Relationship-map data: every entity referenced by a relationship, plus edges.
-// Only entities you manage (with assets) get a clickable href.
 export function getMapData() {
   if (!cache) return { nodes: [], edges: [] };
   const ids = new Set();
@@ -765,7 +762,7 @@ export function getMapData() {
   // added (spouse, partners…), even those with no relationship yet, so no one is
   // missing from the flowchart — plus any entity that appears in a relationship
   // edge. Unlinked people simply sit in the top band with no connectors.
-  cache.entities.forEach((e) => { if (e._managed && isIndividual(e)) ids.add(e.id); });
+  cache.entities.forEach((e) => { if (isIndividual(e)) ids.add(e.id); });
   cache.relationships.forEach((r) => { ids.add(r.from); ids.add(r.to); });
   const nodes = [...ids].map((id) => {
     const e = cache.entityById.get(id);
@@ -776,15 +773,12 @@ export function getMapData() {
       viewed: e.viewed,
       subtype: e.subtype || e.label || "",
       name: e.name,
-      // Raw record fields only — the view derives the display sub-label via the
-      // single entity-display source (getMapData stays a thin data adapter).
-      sub: e.subtype || e.label || "",
       // Personal shows real initials on the map (e.g. "JM"), consistent with the
       // other individual nodes — not the "ME" marker used in the entity views.
       initials: e.kind === "personal" ? initialsOf(e.name) : e.initials,
       assetNames: (e.assets || []).map((a) => a.name),
       assetIcons: (e.assets || []).map((a) => assetMeta(a.type).icon),
-      href: e._managed ? `#/keep/entity/${e.id}` : null,
+      href: `#/keep/entity/${e.id}`,
     };
   }).filter(Boolean);
   // Only keep edges whose endpoints both survived (a relationship to an entity
@@ -792,11 +786,7 @@ export function getMapData() {
   const present = new Set(nodes.map((n) => n.id));
   const edges = cache.relationships
     .filter((r) => present.has(r.from) && present.has(r.to))
-    .map((r) => ({
-      from: r.from, to: r.to,
-      role: r.role, stake: r.stake || "",
-      label: r.role + (r.stake ? ` · ${r.stake}` : ""),
-    }));
+    .map((r) => ({ from: r.from, to: r.to, role: r.role, stake: r.stake || "" }));
   return { nodes, edges };
 }
 
@@ -831,14 +821,14 @@ export async function savePrefs(prefs, epoch) {
 // control renders and written when it moves, and that is all.
 
 export async function getHelpModel() {
-  const { data, error } = await supabase.from("help_settings").select("model, updated_at, updated_by").maybeSingle();
+  const { data, error } = await supabase.from("help_settings").select("model").maybeSingle();
   // ⚠️ THREE OUTCOMES, NOT TWO, and collapsing them is the defect to avoid: a
   // broker whose read FAILED must not be shown the default as though it were
   // the stored value — they would conclude the switch says Opus when nobody
   // knows what it says. `ok: false` is for "could not read"; a null `model` with
   // `ok: true` is a genuinely empty table.
   if (error) return { ok: false, error: error.message, model: null };
-  return { ok: true, model: data ? data.model : null, updatedAt: data ? data.updated_at : null, updatedBy: data ? data.updated_by : null };
+  return { ok: true, model: data ? data.model : null };
 }
 
 export async function setHelpModel(model) {
@@ -850,7 +840,7 @@ export async function setHelpModel(model) {
   const { data, error } = await supabase.from("help_settings")
     .update({ model })
     .eq("id", true)
-    .select("model, updated_at")
+    .select("model")
     .maybeSingle();
   if (error) return { ok: false, error: error.message };
   // ⚠️ A ROW COUNT OF ZERO IS NOT SUCCESS. An UPDATE whose policy `using` clause
@@ -858,7 +848,7 @@ export async function setHelpModel(model) {
   // who somehow reached this would be told their change saved. Measured as part
   // of this migration's probe 8: a client UPDATE returns 0 rows, not 42501.
   if (!data) return { ok: false, error: "No settings row was updated." };
-  return { ok: true, model: data.model, updatedAt: data.updated_at };
+  return { ok: true, model: data.model };
 }
 
 // ── Writes (clients have CRUD on their own entities/assets) ──────────────────
@@ -1011,8 +1001,7 @@ function adaptRequest(row) {
     context: row.context || "",
     status: row.status,
     kind: row.kind || "change",
-    createdInDays: daysFromToday((row.created_at || "").slice(0, 10)),
-    approved: row.status === "approved",
+    createdInDays: daysSince(row.created_at),
   };
 }
 
@@ -1296,14 +1285,6 @@ export async function advanceRequest(requestId, status, from) {
 // ── helpers ──────────────────────────────────────────────────────────────────
 function initialsOf(name) {
   return (name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
-}
-
-function daysFromToday(dateStr) {
-  if (!dateStr) return null;
-  const d = new Date(`${dateStr}T00:00:00`);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((d - today) / 86400000);
 }
 
 function groupBy(arr, keyFn) {
