@@ -27,14 +27,18 @@ const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
 const startsSoon = (p) => policyKind(p) === "pending" && p.effectiveInDays <= RENEWAL_WINDOW;
 
 // A policy whose status or renewal date is not on file is read as running: the record lacks
-// the word or the date, not the cover.
-const asRunning = (p) => ([null, "nostatus"].includes(policyKind(p)) ? { ...p, status: "active", renewalInDays: p.renewalInDays ?? RENEWAL_WINDOW } : p);
+// the word or the date, not the cover. The date given is past what counts as renewing.
+const LATER = RENEWAL_WINDOW + 1;
+const asRunning = (p) => ([null, "nostatus"].includes(policyKind(p)) ? { ...p, status: "active", renewalInDays: p.renewalInDays ?? LATER } : p);
+const runs = (p) => carries(asRunning(p));
 
 // Has another policy taken over from this one, or is one bound to?
 const followed = (p, own, around) => {
   const others = (pool) => pool.filter((o) => o !== p).map(asRunning);
   return isReplaced({ ...p, autoRenew: false }, others(own), others(around));
 };
+// Would `later`, had it not ended, carry what `p` did? An older term of the same cover.
+const sameCover = (p, later) => isReplaced({ ...p, autoRenew: false }, [{ ...later, status: "active", effectiveInDays: null, renewalInDays: LATER }], []);
 
 // What to start the "Asking for" box with, one a line: the cover that is missing, what is
 // about to renew and what ran out lately. With none, the asset is being taken to market
@@ -42,7 +46,7 @@ const followed = (p, own, around) => {
 // request the client typed is not copied in: its words are theirs (openAsks shows it to
 // the broker instead). `dayText` turns days from now into a date.
 export function askedFor({ asset, entity, missing = [] }, dayText) {
-  const own = listed(asset), around = entityPolicies(entity);
+  const own = listed(asset).map(asRunning), around = entityPolicies(entity).map(asRunning);
   // The next term of `p` starts about when `p` renews. One that starts long before or after,
   // or nobody knows when, may be a second policy beside it: both are asked for.
   const next = (p) => (o) => p.renewalInDays != null && o.effectiveInDays != null && Math.abs(o.effectiveInDays - p.renewalInDays) < RENEWAL_WINDOW;
@@ -58,7 +62,7 @@ export function askedFor({ asset, entity, missing = [] }, dayText) {
   };
   const due = current.filter((p) => ranOut(p) || (p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW));
   // A gap left by one of these is that same cover.
-  const lines = [...missing.filter((m) => !due.includes(m.policy)).map((m) => m.title), ...due.map((p) => `${p.line}, ${when(p)}`)];
+  const lines = [...missing.filter((m) => !(m.policy && due.some((p) => ranOut(p) && sameCover(m.policy, p)))).map((m) => m.title), ...due.map((p) => `${p.line}, ${when(p)}`)];
   return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
 }
 
@@ -111,7 +115,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
   // The client's own first entity is called "Me": their name says it.
   const owner = entity && entity.kind !== "personal" ? entity.name : "";
   // An ended policy that another in force took over from is history, not a lapse.
-  const own = listed(asset), running = own.filter(carries), around = entityPolicies(entity).filter(carries);
+  const own = listed(asset), running = own.filter(runs), around = entityPolicies(entity).filter(runs);
   const policies = own.filter((p) => !hasEnded(p) || !followed(p, running, around)).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
   const place = placeOf(asset);
   const items = linesOf(asked), words = String(note || "").trim();

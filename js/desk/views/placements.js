@@ -109,13 +109,26 @@ export function assetPlacements({ asset, placements, missing, requestId }) {
   return section("Placements", [mine.length ? placementTable(mine, null, "Placements") : el("p", { text: "Not sent to any underwriter yet." }), el("div", { class: "d-req__acts" }, [btn])]);
 }
 
+// An asset's open placements, and the one the finder is working on: `chosen`, or the only one.
+function placingNow({ asset, placements, chosen }) {
+  const open = placements.filter((p) => p.assetId === asset.id && !p.closedAt);
+  return { open, target: open.find((p) => p.id === chosen) || (open.length === 1 ? open[0] : null) };
+}
+const isOnFor = (underwriter) => (p) => p.lines.some((l) => l.underwriterId === underwriter.id);
+// The packet for one match, for the cover being placed with them where that is known.
+export function packetLink({ asset, underwriter, placements, chosen }) {
+  const { open, target } = placingNow({ asset, placements, chosen });
+  const on = open.filter(isOnFor(underwriter));
+  const p = target || (on.length === 1 ? on[0] : null);
+  return el("a", { class: "link-action", attrs: { href: packetHref(asset, underwriter.id, p && p.cover), "aria-label": `Submission packet for ${underwriter.name}` }, text: "Submission packet" });
+}
+
 // ── The finder's button on a match, when it was opened from an asset ─────────
 // `placements` is the page's own list, kept up to date here; `redraw(id)` shows every
 // match again, since a placement started on one is where the next should go.
 export function placeButton({ asset, underwriter, placements, chosen, redraw, missing, requestId }) {
-  const open = placements.filter((p) => p.assetId === asset.id && !p.closedAt);
-  const target = open.find((p) => p.id === chosen) || (open.length === 1 ? open[0] : null);
-  const isOn = (p) => p.lines.some((l) => l.underwriterId === underwriter.id);
+  const { open, target } = placingNow({ asset, placements, chosen });
+  const isOn = isOnFor(underwriter);
   const free = (target ? [target] : open).filter((p) => !isOn(p));
   const host = el("div", { class: "d-req__acts", attrs: { "data-place": underwriter.id } },
     (target ? [target] : open).filter(isOn).map((p) => el("a", { class: "link-action", attrs: { href: hrefOf(p) }, text: `On the ${p.cover} placement` })));

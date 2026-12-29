@@ -16,7 +16,7 @@ import { coverageRow } from "../logic/coverage.js";
 import { tally } from "../logic/placements.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
-import { packetHref, placeButton, startsFrom } from "./placements.js";
+import { packetLink, placeButton, startsFrom } from "./placements.js";
 import { dataTable, deskPage, emptyState, facts, linked, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 const typeName = (t) => assetMeta(t).label;
@@ -168,7 +168,6 @@ export async function renderFinder(params, alive) {
   if (st.startedFrom !== startedFrom) Object.assign(st, start, { startedFrom });
   const canPlace = Boolean(found) && placed.shared && !directory.sample;
   const from = canPlace ? startsFrom(coverageRow({ ...found, requests, settings })) : {};
-  const placing = canPlace && placed.placements.find((p) => p.id === params.get("placement") && !p.closedAt);
   const reasons = (list) => el("ul", { class: "d-why" }, list.map((t) => el("li", { text: t })));
   // The form and its results, for one state's panel or, with no code, for an
   // asset, whose own state can still be corrected here.
@@ -201,7 +200,7 @@ export async function renderFinder(params, alive) {
             el("p", { class: "card-sub", text: `${m.company.name}.${m.underwriter.days == null ? "" : ` Usually answers in ${daysText(m.underwriter.days)}.`}` }),
             reasons([...m.goods, ...(m.company.partner ? [`Goes through ${m.company.partner}`] : [])]),
             canPlace ? placeButton({ asset: found.asset, underwriter: m.underwriter, placements: placed.placements, chosen: params.get("placement"), redraw: placeAgain, ...from }) : null,
-            found && !directory.sample ? el("a", { class: "link-action", attrs: { href: packetHref(found.asset, m.underwriter.id, placing && placing.cover), "aria-label": `Submission packet for ${m.underwriter.name}` }, text: "Submission packet" }) : null,
+            found && !directory.sample ? packetLink({ asset: found.asset, underwriter: m.underwriter, placements: canPlace ? placed.placements : [], chosen: params.get("placement") }) : null,
           ])))
           : el("p", { text: ruledOut.length ? "Change an answer, or look at why each one is ruled out below." : "No underwriter on the list writes this kind of asset there." }),
         ruledOut.length ? el("details", { class: "d-ruled" }, [

@@ -78,6 +78,8 @@ test("cover in force comes first; an ended policy says so and a replaced one is 
     [["Renewing", "Due to have renewed, not confirmed"], ["Home", "Renewal date not on file"], ["Wind", "Cover not started"], ["Flood", "Cancelled"]]);
   const terms = buildPacket({ ...base, asset: asset({ policies: [policy({ renewalInDays: -90 }), policy({ renewalInDays: null }), policy({ line: "Wind", status: "cancelled", premiumAmount: 7777 })] }) }, dayText).parts[2].policies;
   assert.deepEqual(terms.map((p) => p.rows[0][1]), ["Renewal date not on file", "Cancelled"], "last year's term is not a lapse");
+  const noStatus = buildPacket({ ...base, asset: asset({ policies: [policy({ renewalInDays: -90 }), policy({ status: null })] }) }, dayText).parts[2].policies;
+  assert.deepEqual(noStatus.map((p) => p.rows[0][1]), ["Status not on file"]);
   assert.ok(!JSON.stringify(terms).includes("7,777"), "a premium nobody pays now");
   assert.equal(buildPacket({ ...base, asset: asset({ policies: [] }) }, dayText).parts[2].text, "No policy on file.");
 });
@@ -113,6 +115,9 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
     const renewed = asset({ attrs: {}, value: 1, policies: [{ ...held, renewalInDays: -9 }, { ...held, ...thin }] });
     assert.ok(!/dwelling|personal|ended/i.test(askedFor({ asset: renewed, missing: toFind({ asset: renewed, settings: {} }) }, dayText)), JSON.stringify(thin));
   }
+  assert.equal(from([policy({ status: null, renewalInDays: 10 })]), "Homeowners, renews day 10", "no status on file");
+  const twice = asset({ attrs: { floodZone: true }, policies: [policy(), policy({ line: "Flood (NFIP)", renewalInDays: -374 }), policy({ line: "Flood (NFIP)", renewalInDays: -9 })] });
+  assert.deepEqual(askedFor({ asset: twice, missing: toFind({ asset: twice, settings: {} }) }, dayText).split("\n").filter((l) => /flood/i.test(l)), ["Flood (NFIP), ended day -9"], "two ended terms");
   assert.equal(from([policy({ renewalInDays: -90 })]), "", "ended long ago");
   const umbrella = (over) => policy({ line: "Umbrella", ...over });
   const elsewhere = { assets: [{ policies: [umbrella({ effectiveInDays: 25, renewalInDays: 390 })] }] };

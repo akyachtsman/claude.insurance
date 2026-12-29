@@ -10795,7 +10795,7 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
   await expect(page.getByLabel('Asking for')).toHaveValue('Wind & hail');
   await expect(sheet).toContainText('For Dana Example, Gulf Example');
-  await page.goto('./#/desk/finder?asset=home1&placement=pl1');
+  await page.goto('./#/desk/finder?asset=home1');
   await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
   await expect(page.getByLabel('Asking for')).toHaveValue('Wind & hail');
   expect(sent, 'something was saved or sent').toEqual([]);
