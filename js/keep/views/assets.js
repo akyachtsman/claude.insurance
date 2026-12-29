@@ -21,7 +21,7 @@ import { ASKED_UNKNOWN } from "./outreach-view.js";
 import { canAskWhatIf } from "./what-if-view.js";
 import { placeLine } from "./place.js";
 import { assetStorms } from "./storm-view.js";
-import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, saved, tellIfLeft } from "./shell.js";
+import { brokerName, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, saved, tellIfLeft } from "./shell.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
 function assetBrowser(columns, rows, params) {
@@ -189,7 +189,7 @@ export async function renderKeepAsset(id) {
       fixes.length ? `${fixes.length} thing${fixes.length === 1 ? " needs" : "s need"} fixing` : "",
     ].filter(Boolean).join(" and ");
     sections.push(noticePanel(bare ? "out" : "gap", bare ? "This asset is not insured" : said,
-      viewing() ? `${BROKER_NAME} can say what's available and what it costs.` : `Ask here and ${BROKER_NAME} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
+      viewing() ? `${brokerName(true)} can say what's available and what it costs.` : `Ask here and ${brokerName()} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
     if (!ok) sections.push(el("p", { class: "k-note", attrs: { role: "status" }, text: ASKED_UNKNOWN }));
   } else if (review.analyzed) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));

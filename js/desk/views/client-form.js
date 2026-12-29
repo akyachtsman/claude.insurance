@@ -43,12 +43,16 @@ export async function renderNewClient(params, alive) {
       else say(refusalText(made.reason));
       return;
     }
-    // What they told the questionnaire they have goes on their record, for good: on one
-    // that was there before only when the address is the lead's own.
-    const same = lead && res.row.email === (lead.email || "").toLowerCase();
-    const linked = lead && (!already || same) ? await leadInvited(lead.id, made.clientId) : null;
+    // What they told the questionnaire they have goes on their record, for good: the broker
+    // says so when the address is another client's than the lead gave.
+    const link = lead && (!already || res.row.email === (lead.email || "").toLowerCase() || await window.House.confirm({
+      title: "Is this lead already your client?", confirm: "Yes, link them", opener: save,
+      body: `${res.row.email} is one of your clients. Linking puts what this lead told the website on that client's record, and it cannot be undone.`,
+    }));
     if (!alive()) return;
-    if (already) window.House.toast("This address is already one of your clients. This is their page."); else told(made);
+    const linked = link ? await leadInvited(lead.id, made.clientId) : null;
+    if (!alive()) return;
+    if (already) window.House.toast("This address is already one of your clients. Their page says whether they were invited."); else told(made);
     if (linked && !linked.ok) window.House.toast("The lead could not be linked to this client. Open the lead and try again.", { error: true });
     leaveTo(`#/desk/client/${made.clientId}`);
   }
