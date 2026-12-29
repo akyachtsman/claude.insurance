@@ -197,7 +197,7 @@ export async function renderFinder(params, alive) {
         unsure.length ? el("p", { class: "inline-msg", text: `Not checked yet: ${unsure.join(" and ")}. Fill in the form to narrow the list.` }) : el("span", {}),
         matches.length && matches.every((m) => networkInfo(m.company) === NETWORK.none)
           ? el("p", { class: "inline-msg", text: "None of these companies has approved you yet. Ask for an appointment first, or go through a wholesaler." }) : el("span", {}),
-        shows && !placedOk ? el("p", { class: "inline-msg err", text: "This asset's placements could not be loaded, so nobody can be added from here. Reload the page to try again." }) : el("span", {}),
+        shows && !placedOk ? el("p", { class: "inline-msg err", text: "This asset's placements or requests could not be loaded, so nobody can be added from here. Reload the page to try again." }) : el("span", {}),
         matches.length
           ? el("ol", { class: "d-matches" }, matches.map((m) => el("li", { class: "card d-match" }, [
             el("div", { class: "d-match__head" }, [

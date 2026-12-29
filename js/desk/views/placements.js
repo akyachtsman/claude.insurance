@@ -161,7 +161,7 @@ const input = (attrs, value) => { const i = el(attrs.rows ? "textarea" : "input"
 // Moves a line to a stage and asks only what that stage needs.
 async function updateLine({ line, placement, opener }) {
   const login = authEpoch();
-  const waiting = placement.lines.filter((l) => l.id !== line.id && WAITING.includes(l.stage)).length;
+  const waiting = placement.lines.filter((l) => l.id !== line.id && WAITING.includes(l.stage));
   const f = {
     stage: el("select", {}, stageChoices(line).map((k) => el("option", { attrs: { value: k }, text: stageOf(k).label }))),
     sentOn: input({ type: "date", max: today() }, line.sentOn || today()),
@@ -182,13 +182,13 @@ async function updateLine({ line, placement, opener }) {
   const others = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
   // Ticked on the way in only: a bound line edited later must not end what was left open.
   others.checked = !isBound(line);
-  const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting} still waiting as not taken` })]);
+  const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting.length === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting.length} still waiting as not taken` })]);
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
   const show = () => {
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
-    othersRow.hidden = !(waiting && isBound({ stage: f.stage.value }));
+    othersRow.hidden = !(waiting.length && isBound({ stage: f.stage.value }));
   };
   // A stage starts from its own day and reason until something is typed there.
   let dated = false, said = false;
@@ -217,7 +217,7 @@ async function updateLine({ line, placement, opener }) {
       if (res.stale) { stale = true; return `Not saved: this line has changed since you opened it.${!othersRow.hidden && others.checked ? " The others were not changed." : ""} Cancel to see it as it is now.`; }
       if (!res.ok) return OFFLINE;
       after = `${line.name}: ${stageOf(v.row.stage).label.toLowerCase()}.`;
-      if (!othersRow.hidden && others.checked && !(await endWaitingLines(placement.id, line.id)).ok) { partly = true; after = `${line.name} was saved. The others were not changed. Update each of them.`; }
+      if (!othersRow.hidden && others.checked && !(await endWaitingLines(waiting)).ok) { partly = true; after = `${line.name} was saved. Not every other line could be marked as not taken. Check each of them.`; }
       return "";
     },
   });

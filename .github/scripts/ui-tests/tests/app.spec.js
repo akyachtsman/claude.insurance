@@ -7117,7 +7117,8 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         list.push(row);
         return answer([row]);
       }
-      const hit = q.get('placement_id') ? list.filter((r) => r.placement_id === by('placement_id') && r.id !== by('id') && q.get('stage').includes(r.stage))
+      const some = (k) => q.get(k).slice(4, -1).split(',');
+      const hit = q.get('id').startsWith('in.') ? list.filter((r) => some('id').includes(r.id) && some('updated_at').includes(r.updated_at))
         : list.filter((r) => r.id === by('id') && (method === 'DELETE' ? !r.sent_on : r.updated_at === by('updated_at')));
       if (method === 'DELETE') { tables[table] = list.filter((r) => !hit.includes(r)); return answer(hit); }
       for (const r of hit) Object.assign(r, body, { updated_at: stamp }, body.stage && body.stage !== r.stage ? { stage_at: stamp } : {});
@@ -9528,6 +9529,14 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Una Reed')).toContainText('Policy issued', { timeout: 15_000 });
   await expect(line('Cy Marsh')).toContainText('Sent');
 
+  // Ending the others touches only what this page showed.
+  await line('Una Reed').getByRole('button', { name: 'Update' }).click();
+  await field(/still waiting as not taken/).check();
+  Object.assign(tables.placement_lines.find((l) => l.underwriter_id === 'u-cy'), { stage: 'details', updated_at: 'later' });
+  await save.click();
+  await expect(page.locator('.toast.err')).toContainText('Not every other line', { timeout: 15_000 });
+  await expect(line('Cy Marsh')).toContainText('Wants details');
+
   // Changed by someone else meanwhile: nothing of theirs is overwritten.
   await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
   Object.assign(tables.placement_lines.find((l) => l.underwriter_id === 'u-bo'), { reason: 'Changed elsewhere', updated_at: 'later' });
@@ -9648,7 +9657,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(page.getByRole('heading', { name: 'What they write' })).toBeVisible();
   await page.goto('./#/desk/finder?asset=home1');
   await expect(match('Una Reed')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.d-results')).toContainText('placements could not be loaded');
+  await expect(page.locator('.d-results')).toContainText('placements or requests could not be loaded');
   for (const path of ['', '/clients', `/client/${KEEP_USERS.a.uid}`]) {
     await page.goto(`./#/desk${path}`);
     await expect(page.locator('.d-page .inline-msg.err'), path).toContainText('Placements could not be loaded', { timeout: 15_000 });

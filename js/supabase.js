@@ -19,7 +19,7 @@ import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
-import { WAITING, placementsFrom } from "./desk/logic/placements.js";
+import { placementsFrom } from "./desk/logic/placements.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -735,11 +735,13 @@ export async function addPlacementLine(placementId, underwriterId) {
   return saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
 }
 export const savePlacementLine = (row, line) => saveListed("placement_lines", row, line);
-// Once one is bound, the ones still waiting are not taken.
-export async function endWaitingLines(placementId, exceptId) {
-  const { error } = await supabase.from("placement_lines").update({ stage: "not_taken" }).eq("placement_id", placementId).neq("id", exceptId).in("stage", WAITING);
+// Once one is bound, the `lines` still waiting are not taken. Only as they were read: one
+// that was added or changed since is left alone, and `ok` is false.
+export async function endWaitingLines(lines) {
+  const { data, error } = await supabase.from("placement_lines").update({ stage: "not_taken" })
+    .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
   if (error) console.warn("endWaitingLines failed —", error.message);
-  return { ok: !error };
+  return { ok: !error && (data || []).length === lines.length };
 }
 // Only what was never sent can go; the database refuses the rest.
 export async function removePlaced(table, id) {
