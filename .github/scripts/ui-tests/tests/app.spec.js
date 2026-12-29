@@ -6253,6 +6253,20 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   await expect(rows.first().getByLabel('Stake %')).toHaveValue('60');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(writes).toHaveLength(sent);
+  // A save that fails part-way shows what is stored, so saving again adds nothing twice.
+  let refused = true;
+  await page.route(/\/rest\/v1\/entity_relationships/, (route) => (refused && route.request().method() === 'POST' ? route.abort() : route.fallback()));
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
+  await rows.first().getByLabel('Stake %').fill('50');
+  await dialog.getByRole('button', { name: 'Add owner' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).not.toBeEmpty();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByLabel('Stake %')).toHaveValue('50');
+  refused = false;
+  await rows.first().getByLabel('Stake %').fill('60');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
   await page.goto('./#/keep/entities');
 
   // The marks, on the box and in its name for a screen reader.
@@ -9249,9 +9263,14 @@ test('S89: requests that cannot be read are never shown as none, and an owner th
     await expect(main, at).toContainText("Your records couldn't be loaded.");
     await expect(page, at).toHaveURL(new RegExp(`#/keep/${at}$`));
   }
+  await page.goto('./#/keep');
+  await expect(main).toContainText("Your records couldn't be loaded, so your cover can't be checked.");
+  await expect(main).not.toContainText('At a glance');
+  await page.goto('./#/keep/requests');
+  await expect(main).toContainText("Your policies couldn't be loaded, so a claim");
   lost = false;
   await page.goto('./#/keep/assets');
-  await expect(page.locator('h1')).not.toHaveText('Your records');
+  await expect(page.locator('h1')).toHaveText('Assets');
 
   // Try again reads them.
   await page.goto('./#/keep/requests');

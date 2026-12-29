@@ -4,7 +4,7 @@
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { ensureData, getEntities, getEntity, getOwners, getRelationships, loadOwners, saveOwners } from "../../supabase.js";
+import { rereadData, getEntities, getEntity, getOwners, getRelationships, loadOwners, saveOwners } from "../../supabase.js";
 import { OWNERSHIP_ROLES, totalStake, validateOwnership, ownershipChanges, ownedBelow } from "../logic/ownership.js";
 import { dialogField, formDialog } from "./dialogs.js";
 
@@ -102,5 +102,5 @@ export async function editOwners({ entityId = "", opener }) {
       return res.ok ? "" : redraw();
     },
   });
-  if (saved) { await ensureData(); go(location.hash); }
+  if (saved) { await rereadData(); go(location.hash); }
 }

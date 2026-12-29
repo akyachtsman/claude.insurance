@@ -237,7 +237,7 @@ async function dispatchKeep(rest, params, gen) {
   }
 }
 
-const RECORD_PAGES = ["insurance", "summary", "what-if", "list", "grid", "entities", "entity", "assets", "asset", "policy", "request", "shop", "add-asset", "add-entity", "documents"];
+const RECORD_PAGES = ["insurance", "summary", "what-if", "list", "grid", "entities", "entity", "assets", "asset", "policy", "request", "shop", "add-asset", "add-entity", "documents", "updates"];
 
 // What someone who only views gets in place of the page asked for, or null for the
 // page itself. It refuses routes and adds none: every route is a `case` above.

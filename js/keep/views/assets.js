@@ -11,7 +11,7 @@ import { inForceNote, renewalCounts } from "../logic/policies.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
-import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadRequests, viewing } from "../../supabase.js";
+import { fetchRules, findAsset, addAsset, rereadData, getAllAssets, getEntities, loadRequests, viewing } from "../../supabase.js";
 import { assetFilters } from "../logic/filters.js";
 import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
@@ -426,7 +426,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
         done();
         return;
       }
-      await ensureData();
+      await rereadData();
       if (here()) go(`#/keep/asset/${res.id}`); // or the client has gone to another page
     }
 

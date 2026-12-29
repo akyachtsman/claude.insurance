@@ -7,7 +7,7 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
-  ensureData, DEMO_CREDENTIAL, addRelationship, loadRequestMessages, loadRequests,
+  rereadData, DEMO_CREDENTIAL, addRelationship, loadRequestMessages, loadRequests,
   recordsFailed, viewing, authEpoch,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
@@ -238,7 +238,7 @@ export async function renderKeepLanding() {
       attentionReport(entities, settings),
       pendingRequestsReport(asked),
     ]),
-    el("section", {}, [
+    recordsFailed() ? null : el("section", {}, [
       el("h2", { class: "k-lbl", text: "At a glance" }),
       el("div", { class: "k-stats" }, [
         statTile("Entities", entities.length, null, "#/keep/list"),
@@ -369,7 +369,7 @@ export function renderKeepAddEntity() {
       if (!owner.ok) unsaved += 1;
     }
     if (unsaved && authEpoch() === login) await window.House.notice({ title: `${name} is added, but not ${unsaved === rows.length ? "its owners" : "every owner"}`, body: "The owners couldn't all be saved. Check them with Edit owners on its page.", opener: submit });
-    await ensureData();
+    await rereadData();
     if (!current()) return; // the client has gone to another page
     go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
   }

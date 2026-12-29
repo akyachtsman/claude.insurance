@@ -316,6 +316,12 @@ export async function ensureData(user) {
   return cache;
 }
 
+// After a save, before the next page: what was saved stays saved when this fails, so the
+// failure is for that page to say.
+export async function rereadData() {
+  try { await ensureData(); } catch (e) { console.warn("records not read again —", e && e.message); }
+}
+
 // Load the tree again once it is older than `maxAge`: the desk watches its clients'
 // records, and a client's policies change by their broker's hand. A failed reload keeps
 // the rows on screen and says so, and a tree that failed to load is never fresh: "Try
@@ -811,10 +817,11 @@ export function getOwners(entityId) {
   return cache ? cache.relationships.filter((r) => r.to === entityId) : [];
 }
 export function ownersKnown() { return Boolean(cache && !cache.linksFailed); }
-// Are the ownership links on hand, reading them again when the last read failed?
+// Are the ownership links as stored on hand, reading them again when the last read failed
+// or something was saved since?
 export async function loadOwners() {
-  if (!ownersKnown()) await ensureData().catch(() => null);
-  return ownersKnown();
+  if (stale || !ownersKnown()) await rereadData();
+  return !stale && ownersKnown();
 }
 export function getRelationships() { return cache ? cache.relationships : []; }
 

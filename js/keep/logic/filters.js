@@ -47,7 +47,7 @@ export function assetFilters(rows, typeLabel) {
       options: unique(rows.map((r) => [r.asset.type, typeLabel(r.asset)])),
       test: (r, v) => r.asset.type === v },
     { key: "cover", label: "Policies", all: "With or without",
-      options: [["yes", "Policy in force"], ["no", "No policy in force"]].filter(([v]) => rows.some((r) => covered(r) === (v === "yes"))),
+      options: [["yes", "Policy in force, or not clear"], ["no", "No policy in force"]].filter(([v]) => rows.some((r) => covered(r) === (v === "yes"))),
       test: (r, v) => covered(r) === (v === "yes") },
   ];
 }

@@ -4,7 +4,7 @@
 
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
-import { ensureData, getEntities, getOwners, loadOwners, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
+import { rereadData, getEntities, getOwners, loadOwners, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
 import { NAME_MAX, assetPatch, entityPatch, assetDeletion, entityDeletion } from "../logic/record-edit.js";
 
@@ -62,7 +62,7 @@ const OFFLINE = "That wasn't saved. Check your connection and try again.";
 
 // Redraw the page the person is on with what is now stored.
 async function refresh(hash = location.hash) {
-  await ensureData();
+  await rereadData();
   go(hash);
 }
 

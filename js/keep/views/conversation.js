@@ -7,7 +7,7 @@ import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { go } from "../../main.js";
 import {
-  addEnhancementRequest, authEpoch, fileLink, getEntities, getUser,
+  addEnhancementRequest, authEpoch, fileLink, getEntities, getUser, recordsFailed,
   loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
@@ -237,7 +237,9 @@ export function openCertificate(policyId, opener) {
 
 // The buttons for both, for the policy page and the list of requests.
 export function claimAndProofButtons(policyId) {
-  if (viewing() || getUser()?.role !== "client" || !policies().length) return [];
+  if (viewing() || getUser()?.role !== "client") return [];
+  if (recordsFailed()) return [el("p", { class: "k-note", text: "Your policies couldn't be loaded, so a claim or a proof of insurance can't be started here. Reload the page to try again." })];
+  if (!policies().length) return [];
   const button = (text, open) => {
     const b = el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text });
     b.addEventListener("click", () => open(policyId, b));
