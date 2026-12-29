@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { floodFrom, floodText, keepKnown, placeOf, takesAddress, withPlace, withUnit, zoneOf } from "./place.js";
+import { floodFrom, floodText, isTyped, keepKnown, placeOf, takesAddress, withPlace, withUnit, zoneOf } from "./place.js";
 import { analyzeAsset } from "./analysis.js";
 import { answersOf, attrsWith } from "./underwriting.js";
 import { SETTINGS } from "../../test-settings.mjs";
@@ -14,6 +14,20 @@ test("a place is read back only when it has an address and a point", () => {
   assert.equal(placeOf({}), null);
   const odd = placeOf({ attrs: { uw: { place: { ...PLACE, state: "ZZ", zones: ["forecast/FLZ069", "x", 4], flood: { zone: "AE", risk: "dire" } } } } });
   assert.deepEqual([odd.state, odd.zones, odd.flood], ["", ["forecast/FLZ069"], null]);
+});
+
+test("only the address that was typed is taken without asking", () => {
+  const spring = "200 S Spring St, Los Angeles, CA 90012", eighth = "735 8th St S, Naples, FL 34102", main = "100 Main St, Miami, FL 33101";
+  const pointe = "400 S Pointe Dr, Miami Beach, FL 33139", us1 = "11911 US Hwy 1, North Palm Beach, FL 33408";
+  for (const [found, typed] of [[spring, "200 south spring street, los angeles"], [eighth, "735 8th St S, Naples, FL 34102"], [eighth, "735 8th st s 34102"],
+    [pointe, "400 South Pointe Drive Apt 4B, Miami Beach, FL"], [eighth, "735 8th St S, Unit S, Naples"], [pointe, "400 S Pointe Dr #1204 Miami Beach"], ["200 S Dixie Hwy, South Miami, FL 33143", "200 south dixie highway south miami florida"], [us1, "11911 US Highway #1, North Palm Beach, FL"],
+    ["1 Broadway, San Diego, CA 92101", "1 broadway san diego ca"], ["1 Broadway, New York, NY 10004", "1 Broadway, New York, New York 10004-1007"],
+    ["555 California St, San Francisco, CA 94104", "555 California Street, San Francisco, California"], ["175 5th St N, St Petersburg, FL 33701", "175 5th St North, Saint Petersburg, Florida 33701"], ["81868 SR A1A, St Mary's, FL 33036", "81868 sr a1a st marys fl"]]) assert.equal(isTyped(found, typed), true, typed);
+  for (const [found, typed] of [[spring, "200 N Spring St, Los Angeles, CA 90012"], [spring, "200 spring st, los angeles"], [main, "100 N Main St, Miami, FL"], [main, "101 Main St, Miami, FL"],
+    ["200 S Dixie Hwy, Miami, FL 33133", "200 Dixie Hwy, South Miami, FL"], ["200 Dixie Hwy S, Miami, FL 33133", "200 Dixie Hwy, South Miami, FL"],
+    ["200 Dixie Hwy S, Miami, FL 33133", "200 Dixie Hwy South Miami FL"], ["100 Lake Way, North Palm Beach, FL 33408", "100 N Lake Way, Palm Beach, FL"], [main, "100 Main St, Tampa, FL"], [main, "100 Main St, Miami, FL 33102"], [main, "100 Elm St, Miami, FL 33101"], ["100 W Broadway, San Diego, CA 92101", "100 W Elm, San Diego"],
+    ["9 State Rd 7, Margate, FL 33063", "9 State Rd 9, Margate"], [main, "100 Main St"], [main, "100 Main Ave, Miami, FL"],
+    [main, "100 Old Main St, Miami, FL"], [main, "100 Main, Miami, FL"], ["111 NW 1st St, Miami, FL 33128", "111 NW 1st Ct, Miami, FL"], ["100 Ave B, New York, NY 10009", "100 Avenue A, New York, NY"]]) assert.equal(isTyped(found, typed), false, typed);
 });
 
 test("the unit the client typed is put back on the building's address", () => {
@@ -61,7 +75,7 @@ test("the flood zone is the riskiest at the point, and says when a high-risk one
 test("saving a place keeps the other answers and answers the state and flood questions", () => {
   const attrs = { employees: 3, uw: { built: 1990, state: "CA", traits: ["coastal"] } };
   const next = withPlace(attrs, PLACE);
-  assert.deepEqual(next, { employees: 3, floodZone: true, uw: { built: 1990, state: "FL", traits: ["coastal"], place: PLACE } });
+  assert.deepEqual(next, { employees: 3, floodZone: true, uw: { built: 1990, state: "FL", traits: ["coastal"], place: { ...PLACE, saidState: "CA" } } });
   assert.deepEqual(attrs, { employees: 3, uw: { built: 1990, state: "CA", traits: ["coastal"] } }, "the original is untouched");
   assert.equal(withPlace(next, { ...PLACE, flood: { zone: "X", risk: "low" } }).floodZone, false);
   // The next address's zone is not known: the old map answer goes with the old address.
@@ -72,6 +86,11 @@ test("saving a place keeps the other answers and answers the state and flood que
   // The client's own answer stays where the map has none.
   assert.equal(withPlace({ floodZone: true }, { ...PLACE, flood: null }).floodZone, true);
   assert.deepEqual(withPlace(undefined, null), { uw: {} });
+  assert.equal(withPlace(withPlace({ uw: { state: "FL" } }, { ...PLACE, state: "PR" }), null).uw.state, "FL");
+  // The state goes with the address, and one the client gave before it comes back.
+  assert.equal("state" in withPlace(withPlace({}, PLACE), null).uw, false);
+  assert.equal(withPlace(withPlace(withPlace({ uw: { state: "FL" } }, PLACE), { ...PLACE, lat: 34, state: "CA" }), null).uw.state, "FL");
+  assert.equal(withPlace({ uw: { state: "TX", place: PLACE } }, null).uw.state, "TX", "answered again since");
   // What the client said before any address comes back with the address gone.
   for (const said of [true, false]) assert.equal(withPlace(withPlace(withPlace({ floodZone: said }, PLACE), { ...PLACE, lat: 26.2 }), null).floodZone, said);
 });
