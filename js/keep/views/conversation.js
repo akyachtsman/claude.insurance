@@ -13,6 +13,7 @@ import {
   CONTEXT_MAX, FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
 } from "../logic/requests.js";
 import { policyRows } from "../logic/policies.js";
+import { termOn } from "../logic/terms.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { backLink, failedBox, formError, openFile, page, renderGuard, requestStepper, saved, setButtonBusy, tellIfLeft } from "./shell.js";
 import { quoteLinks } from "./quotes-view.js";
@@ -185,12 +186,13 @@ function policySelect(policyId) {
   return select;
 }
 
-// `epoch` is the login the dialog was opened under (addEnhancementRequest).
-async function startRequest(built, policyId, epoch) {
+// `epoch` is the login the dialog was opened under (addEnhancementRequest). `day` files it
+// under the term the policy was in then.
+async function startRequest(built, policyId, epoch, day) {
   if (!built.ok) return built.error;
   const row = policies().find((r) => r.policy.id === policyId);
   const from = location.hash, here = () => location.hash === from && authEpoch() === epoch;
-  const res = await addEnhancementRequest({ ...built.request, policyId, assetId: row?.asset.id, entityId: row?.entity.id,
+  const res = await addEnhancementRequest({ ...built.request, policyId: row && day ? termOn(row.policy, day).id : policyId, assetId: row?.asset.id, entityId: row?.entity.id,
     context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, CONTEXT_MAX) : null, epoch });
   if (!res.ok) {
     tellIfLeft(here, epoch, "Your request was not sent. Please try again.");
@@ -213,7 +215,7 @@ export function openClaim(policyId, opener) {
     title: "Report a claim", opener, submit: "Send to your broker",
     intro: "If anyone is hurt or in danger, call 911 first. You can add photos and papers on the next page.",
     body: [dialogField("Policy", policy, { required: true }), dialogField("Day it happened", date, { required: true }), dialogField("What happened", what, { required: true })],
-    save: () => startRequest(claimRequest({ policyLine: lineOf(policy.value), date: date.value, today, what: what.value }), policy.value, epoch),
+    save: () => startRequest(claimRequest({ policyLine: lineOf(policy.value), date: date.value, today, what: what.value }), policy.value, epoch, date.value),
   });
 }
 

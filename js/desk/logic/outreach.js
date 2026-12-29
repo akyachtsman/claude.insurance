@@ -2,6 +2,7 @@
 // held to the minimum standard, and each thing that falls short is paired with
 // a message from the library. Pure (outreach.test.mjs).
 import { followsEntity } from "../../keep/logic/analysis.js";
+import { daysToNext, nextTermText } from "../../keep/logic/policies.js";
 import { decisionOn, decisionRow } from "../../keep/logic/decisions.js";
 import { askedAbout, reviewEntities } from "../../keep/logic/standards.js";
 import { isPending } from "../../keep/logic/requests.js";
@@ -17,7 +18,7 @@ const BY_ID = {
 // These state a fact on file (a flood zone, staff), so an optional tip about the
 // same cover, raised because the fact is not on file, must not use them.
 const WHEN_MISSING = { flood: "flood", "workers-comp": "workers-comp" };
-const BY_START = [["ended-", "ended"], ["pending-", "not-started"], ["unclear-", "confirm-status"], ["renew-", "lapse"]];
+const BY_START = [["ended-", "ended"], ["pending-", "not-started"], ["unclear-", "confirm-status"], ["renew-", "lapse"], ["gap-", "lapse"]];
 const BY_GROUP = { missing: "missing-cover", fix: "low-limit", consider: "worth-adding" };
 
 export function messageIdFor(finding) {
@@ -32,7 +33,7 @@ export function messageIdFor(finding) {
 // or its status is not recorded) is a message about that policy, not an offer to
 // buy what the client already bought. One policy often carries several covers.
 const ABOUT_POLICY = {
-  ended: (line, covers) => [`${line} has ended`, `It is no longer in force, and no other policy on file carries: ${covers}.`],
+  ended: (line, covers, then) => [`${line} has ended`, then ? `It is no longer in force. ${then} Until then, no policy on file carries: ${covers}.` : `It is no longer in force, and no other policy on file carries: ${covers}.`],
   pending: (line, covers) => [`${line} has not started`, `Until it starts, nothing on file carries: ${covers}.`],
   unclear: (line, covers) => [`Confirm that ${line} is in force`, `The records don't say whether it is in force, and no other policy on file carries: ${covers}.`],
 };
@@ -84,13 +85,19 @@ export function outreachJobs({ entities = [], clients = [], requests = [], decis
     || a.client.name.localeCompare(b.client.name) || a.asset.name.localeCompare(b.asset.name));
 }
 
+// One that ended before its next term starts is a message about that start.
+function messageFor(entity, f) {
+  const id = messageIdFor(f);
+  return id === "ended" && daysToNext(policyIn(entity, f.policyId).policy) > 0 ? "not-started" : id;
+}
+
 // The lines one asset's findings make. `parts` are the findings a line stands for;
 // `scope` is what it may be raised for twice.
 function jobsOn(item, findings, asking) {
   const { asset, entity } = item;
   const asked = (fs) => fs.some((f) => askedAbout(item, f.id, asking));
   const line = (f, fs, scope, extra) => ({
-    scope, entity, asset, finding: f, id: f.id, group: f.group, title: f.title, messageId: messageIdFor(f),
+    scope, entity, asset, finding: f, id: f.id, group: f.group, title: f.title, messageId: messageFor(entity, f),
     parts: fs.map((x) => ({ item, finding: x })), asked: asked(fs), ...extra,
   });
   const lacking = findings.filter((f) => f.group === "missing" || f.id === "no-policy");
@@ -111,7 +118,7 @@ function jobsOn(item, findings, asking) {
     told.add(id);
     const same = findings.filter((x) => x.basis === f.basis && x.policyId === f.policyId);
     const { policy, holder } = policyIn(entity, f.policyId);
-    const [title, why] = about(policy.line, same.map((x) => x.title).join(", "));
+    const [title, why] = about(policy.line, same.map((x) => x.title).join(", "), nextTermText(policy));
     const whole = { id, group: same.some((x) => x.group === "missing") ? "missing" : f.group, title, why, policyId: f.policyId };
     out.push(line(whole, same, entity.id, { asset: holder }));
   }
@@ -158,7 +165,7 @@ export function ownSubject(job, message, options) {
 // `options`: `broker` signs it, `dateOf` turns a day count into a date.
 export function draftFor(job, message, options = {}) {
   const { policy } = policyIn(job.entity, job.finding.policyId);
-  const day = policy && (job.id.startsWith("pending-") ? policy.effectiveInDays : policy.renewalInDays);
+  const day = policy && (job.messageId !== "not-started" ? policy.renewalInDays : messageIdFor(job.finding) === "ended" ? daysToNext(policy) : policy.effectiveInDays);
   const facts = {
     first_name: firstName(job.client),
     entity: job.entity.name, asset: job.asset.name, broker: options.broker || "",
@@ -166,11 +173,15 @@ export function draftFor(job, message, options = {}) {
     policy: policy ? policy.line.replace(/\s+policy$/i, "") : "", date: Number.isFinite(day) && options.dateOf ? options.dateOf(day) : "",
     cover: job.finding.title, covers: job.finding.covers || "",
     // Written for the client to read about their broker; here the broker speaks.
+    ending: job.finding.why,
     why: job.finding.why.replace(/Your broker recommends/g, "I recommend"),
   };
   // A subject too long to send gives up the end of the asset's name first: the rest
   // says what the message is about.
-  let subject = fill(message.subject, facts);
-  if (subject.length > SUBJECT_MAX) subject = fill(message.subject, { ...facts, asset: `${facts.asset.slice(0, 40).trim()}…` }).slice(0, SUBJECT_MAX);
+  // The days between two terms are named in full: a message sent before the next term was
+  // filed gave the end alone, and was about that.
+  const about = facts.date && job.finding.id.startsWith("gap-") ? { ...facts, date: `${facts.date} to ${options.dateOf(daysToNext(policy))}` } : facts;
+  let subject = fill(message.subject, about);
+  if (subject.length > SUBJECT_MAX) subject = fill(message.subject, { ...about, asset: `${facts.asset.slice(0, 40).trim()}…` }).slice(0, SUBJECT_MAX);
   return { subject, body: fill(message.body, facts) };
 }

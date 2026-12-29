@@ -57,7 +57,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
   `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
   `change_policy`: what a policy says about itself, never its loan number or documents. `rename_client`: the client's
-  name, not logged. The last three refuse a brokerage marked `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step.
+  name, not logged. `renew_policy`: the next term of a policy, as a new row that carries the lender over; the term on
+  file is not changed. The last four refuse a brokerage marked `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step.
   A change to a policy or the checklist is refused over a version not read, and logged in `coverage_log`, which only that
   brokerage's brokers read. A new asset or entity with no policy is not logged. `save_policy_record` and `save_policy_terms`
   can still be called directly, and check only the version of the cover.
@@ -87,6 +88,14 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   only to the path the database gave that broker, once, and is deleted only after its row is removed. At most 20 files a
   policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
   The demo broker login is published: it reads and downloads, and may not add or remove (`20261229041837_demo_documents.sql`). Made-up documents only.
+- **Home inventory** (`supabase/migrations/20261229030209_home_inventory.sql`): `inventory_items`, `inventory_files` and the
+  private `inventory-files` bucket are the client's alone: no broker, underwriter or named person reads them, since a
+  list of valuables with photos is what a burglar would want. The client prints it or attaches it to a claim. The
+  database picks each file's path, an upload needs its row first, and signed upload links are refused: they are
+  checked when made, not when used, and would pass the caps. JPEG and PDF, 5 MB, 10 files a thing, 600 a client (40 in
+  a demo brokerage, whose login is published). The app removes a home's files once the home is gone. Any it could not
+  reach then, and those of a client deleted in the dashboard, stay in the bucket, open to nobody but that client:
+  empty that folder there. Until then they count toward that client's file cap.
 - **Leads** (`supabase/migrations/20261229015306_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
   marked `takes_leads`; a check refuses the mark on a `demo` brokerage, so the published login can never read one. It
   reads `sample` leads, which are invented (`example.com`, no phone; no visitor can make one). With no brokerage
@@ -150,7 +159,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   number (secret); `policies.number` is borderline, treated as secret. Only the owning client reads
   either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; read as *Leads* above says), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). `public` holds two views,
   `desk_clients` and `desk_policies`, both `security_invoker`; the definer functions that read `policies` are `private.desk_policy_rows()`, without `interests` and with
-  the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker; `help-ask` sends `number`, not `interests`.
+  the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker, and `private.policy_links()` (`id` and `renews` only), for that broker and the people the client names; `help-ask` sends `number`, not `interests`.
   Check 3 (column grant / definer reader) is **not applied, accepted**: only the client reads the
   table, and a column revoke would break `loadTree`'s `select("*")`. A person the client names reads
   `private.shared_policy_rows()`, which leaves both out as staff's does. **Revisit trigger:** any
@@ -191,12 +200,14 @@ A session asks the owner for the reading and never claims the setting from this 
 - Even with sign-up open, a self-made account sees an empty Keep and never reaches a paid Help desk
   ask, because `help-ask` requires a `profiles` row and no client can create one.
 
-## Invite runbook (every new client)
+## Invite runbook
+A broker adds and invites their own clients on the desk: New client, through the `client-invite` function
+([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). By hand only for staff, or when the desk cannot be used:
 1. Create the auth user through the dashboard or the Admin API. Never a hand-written
    `insert into auth.users`: NULL `confirmation_token`, `recovery_token`, `email_change_token_new`
    or `email_change` make GoTrue answer HTTP 500 "Database error querying schema".
-2. Create the `profiles` row with the right `role` and their `full_name` (emails use it) as `postgres` (dashboard SQL editor). Nothing
-   else creates it; without it the Keep opens, but filing a request and every Help desk question are refused. Set
+2. Create the `profiles` row with the right `role` and their `full_name` (emails use it) as `postgres` (dashboard SQL editor). For a client also their personal
+   `entities` row, which `add_client` makes. Nothing else creates the profile; without it the Keep opens, but filing a request and every Help desk question are refused. Set
    `brokerage_id` too, for clients and staff: without it the person sees nothing of a brokerage and no staff member sees them. Never
    place a real client in the demo brokerage: its staff logins are published.
 3. Before the first real client: rotate the broker and underwriter passwords out of the repo, or

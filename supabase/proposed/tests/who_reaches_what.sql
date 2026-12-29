@@ -100,7 +100,8 @@ insert into public.help_settings (id) values (true) on conflict do nothing;
 
 -- Live, but their files reach migrations/ in later pull requests: checked wherever they are built.
 select to_regclass('public.placements') is not null as has_placements,
-       to_regclass('public.policy_documents') is not null as has_documents \gset
+       to_regclass('public.policy_documents') is not null as has_documents,
+       to_regclass('public.inventory_items') is not null as has_inventory \gset
 \if :has_placements
 insert into public.placements (id, brokerage_id, asset_id, cover) values
   ('80000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-00000000000a', 'Flood'),
@@ -123,6 +124,17 @@ insert into public.policy_documents (policy_id, owner, kind, name, file_type, fi
 insert into storage.objects (bucket_id, name) values
   ('policy-files', '50000000-0000-0000-0000-00000000000a/1.pdf'), ('policy-files', '50000000-0000-0000-0000-00000000000a/3.pdf'), ('policy-files', '50000000-0000-0000-0000-000000000007/1.pdf');
 alter table public.policy_documents enable trigger user;
+\endif
+\if :has_inventory
+alter table public.inventory_items disable trigger user;
+alter table public.inventory_files disable trigger user;
+insert into public.inventory_items (id, asset_id, owner, room, name) values
+  ('90000000-0000-0000-0000-0000000000a9', '40000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a', 'Kitchen', 'Table');
+insert into public.inventory_files (item_id, owner, kind, file_type, file_path) values
+  ('90000000-0000-0000-0000-0000000000a9', '00000000-0000-0000-0000-00000000000a', 'photo', 'image/jpeg', '00000000-0000-0000-0000-00000000000a/i/1.jpg');
+insert into storage.objects (bucket_id, name) values ('inventory-files', '00000000-0000-0000-0000-00000000000a/i/1.jpg');
+alter table public.inventory_items enable trigger user;
+alter table public.inventory_files enable trigger user;
 \endif
 
 -- `others`: the seeded ids that belong to somebody else, matched in the text of any row a person reaches.
@@ -208,6 +220,11 @@ insert into may_read values ('placements', 'broker 1, broker 2 1, broker G 1'), 
 insert into may_read values ('policy_documents', 'broker 3, broker 2 3, broker G 1, client A 1');
 update may_read set want = 'broker 4, broker 2 4, broker G 2, client A 3, client G 1, underwriter 1, underwriter G 1' where rel = 'storage.objects';
 \endif
+\if :has_inventory
+-- The client's alone: a list of valuables with photos is not even their broker's.
+insert into may_read values ('inventory_items', 'client A 1'), ('inventory_files', 'client A 1');
+update may_read set want = case when want like '%client A 3%' then replace(want, 'client A 3', 'client A 4') else replace(want, 'client A 2', 'client A 3') end where rel = 'storage.objects';
+\endif
 select pg_temp.verdict('who reads ' || rel, g.seen, w.want) from (
 select rel, coalesce(string_agg(label || ' ' || n || case whose when '0' then '' when 'E42501' then ', whose unread' else ', NOT THEIRS ' || whose end,
          ', ' order by label) filter (where n not in ('0', 'E42501')), 'nobody') as seen
@@ -267,6 +284,12 @@ insert into may_change values
   ('policy_documents', 'filed_at removed_at: broker 2, broker 2 2, broker G 1'),
   ('storage.objects', 'DELETE: broker 1, broker 2 1');
 \endif
+\if :has_inventory
+insert into may_change values
+  ('inventory_items', 'DELETE: client A 1 / bought_year insured_apart kind name notes quantity room value_each: client A 1'), ('inventory_files', 'DELETE: client A 1');
+update may_change set want = want || ', client A 1' where rel = 'storage.objects';
+insert into may_change select 'storage.objects', 'DELETE: client A 1' where not exists (select 1 from may_change where rel = 'storage.objects');
+\endif
 create temp table rights as
   select rel, label, who, aal, others, full_name,
          (select string_agg(a.attname, ' ' order by a.attname) from pg_attribute a where a.attrelid = id and a.attnum > 0
@@ -310,6 +333,10 @@ insert into may_add values
 \endif
 \if :has_documents
 insert into may_add values ('policy_documents', 'authenticated: file_type kind name policy_id');
+\endif
+\if :has_inventory
+insert into may_add values
+  ('inventory_items', 'authenticated: asset_id bought_year insured_apart kind name notes quantity room value_each'), ('inventory_files', 'authenticated: file_type item_id kind');
 \endif
 select pg_temp.verdict('what a browser adds to ' || rel, coalesce(g.adds, 'nothing'), coalesce(w.want, 'nothing')) from rels left join (
 select rel, string_agg(who || ': ' || cols, ' / ' order by who) as adds from (

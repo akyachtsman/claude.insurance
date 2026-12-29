@@ -7,7 +7,7 @@ import { authEpoch, chooseQuote, loadQuotes } from "../../supabase.js";
 import { daysFromToday, isoDay } from "../logic/days.js";
 import { quotedPremium } from "../logic/format.js";
 import { canChoose, compareRows, lowestOf, setNotice, toChoose, yearlyNote } from "../logic/quotes.js";
-import { BROKER_NAME, backLink, dateFromDays, failedBox, ilink, noticePanel, page, renderGuard, saved } from "./shell.js";
+import { backLink, brokerName, dateFromDays, failedBox, ilink, noticePanel, page, renderGuard, saved } from "./shell.js";
 
 const hrefOf = (set) => `#/keep/quotes/${encodeURIComponent(set.id)}`;
 const dayOf = (iso) => dateFromDays(daysFromToday(iso));
@@ -22,12 +22,12 @@ function askHref(set) {
 function standing(set) {
   const who = set.pick && set.pick.company;
   const say = {
-    bound: ["ok", `${who} is bound`, `${BROKER_NAME} has arranged this cover. The policy appears with ${set.assetName} once it is issued.`],
+    bound: ["ok", `${who} is bound`, `${brokerName(true)} has arranged this cover. The policy appears with ${set.assetName} once it is issued.`],
     issued: ["ok", `${who} issued the policy`, `Find it with ${set.assetName}.`],
-    chosen: ["ok", `You chose ${who}`, `${BROKER_NAME} arranges it next. You are not covered by it until ${BROKER_NAME} confirms it is bound. You can still choose another.`],
+    chosen: ["ok", `You chose ${who}`, `${brokerName(true)} arranges it next. You are not covered by it until ${brokerName()} confirms it is bound. You can still choose another.`],
     changed: ["gap", `${who} changed its quote after you chose it`, "The new terms are below. Choose again if you still want it."],
-    lapsed: ["gap", `${who}'s quote is past its date`, `You chose it, and it was not bound in time. Choose another, or ask ${BROKER_NAME} for a new one.`],
-    past: ["gap", "These quotes are past their date", `Ask ${BROKER_NAME} for new ones.`],
+    lapsed: ["gap", `${who}'s quote is past its date`, `You chose it, and it was not bound in time. Choose another, or ask ${brokerName()} for a new one.`],
+    past: ["gap", "These quotes are past their date", `Ask ${brokerName()} for new ones.`],
   }[set.state];
   return say ? noticePanel(...say) : null;
 }
@@ -64,7 +64,7 @@ function choice(set, q, redraw) {
   btn.addEventListener("click", async () => {
     const yes = await window.House.confirm({
       title: `Choose ${q.company} at ${quotedPremium(q)}?`, confirm: "Choose this quote", opener: btn,
-      body: `${BROKER_NAME} sees your choice and arranges the policy. You are not covered by it until ${BROKER_NAME} confirms it is bound.`,
+      body: `${brokerName(true)} sees your choice and arranges the policy. You are not covered by it until ${brokerName()} confirms it is bound.`,
     });
     if (!yes || authEpoch() !== epoch) return;
     const done = window.House.busy(btn, "Saving…");
@@ -86,7 +86,7 @@ function setSection(set, redraw, alone) {
     standing(set),
     comparison(set, redraw),
     surplus ? el("p", { class: "k-note", text: "Surplus lines: the state's guaranty fund does not pay your claims if this insurer fails." }) : null,
-    el("p", { class: "k-note" }, [el("span", { text: "Something unclear? " }), ilink(askHref(set), `Ask ${BROKER_NAME}`), el("span", { text: "." })]),
+    el("p", { class: "k-note" }, [el("span", { text: "Something unclear? " }), ilink(askHref(set), `Ask ${brokerName()}`), el("span", { text: "." })]),
   ]);
 }
 
@@ -102,11 +102,11 @@ export async function renderKeepQuotes(id) {
     window.House.toast(text, { error });
     return renderKeepQuotes(id);
   };
-  const empty = !ok || shown.length ? "" : id ? `These quotes are no longer open. Ask ${BROKER_NAME} if you expected to see them.` : `No quotes yet. When ${BROKER_NAME} has some for you to compare, they appear here.`;
+  const empty = !ok || shown.length ? "" : id ? `These quotes are no longer open. Ask ${brokerName()} if you expected to see them.` : `No quotes yet. When ${brokerName()} has some for you to compare, they appear here.`;
   mount(page("assets", [
     alone ? backLink(`#/keep/asset/${encodeURIComponent(alone.assetId)}`, alone.assetName) : backLink("#/keep", "home"),
     el("h1", { class: "k-h1", text: alone ? `${alone.cover} quotes` : "Quotes" }),
-    el("p", { class: "k-sub", text: alone ? `For ${alone.assetName}, gathered by ${BROKER_NAME}.` : `What insurers offered, gathered by ${BROKER_NAME}.` }),
+    el("p", { class: "k-sub", text: alone ? `For ${alone.assetName}, gathered by ${brokerName()}.` : `What insurers offered, gathered by ${brokerName()}.` }),
     ok ? null : failedBox("Your quotes", () => renderKeepQuotes(id)),
     empty ? el("div", { class: "k-empty", text: empty }) : null,
     ...shown.map((s) => setSection(s, redraw, Boolean(alone))),

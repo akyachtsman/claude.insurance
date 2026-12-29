@@ -26,6 +26,12 @@ export function statusIsAffirmative(status) {
   return IN_FORCE_STATUS.has(normStatus(status));
 }
 
+// Ended by its date, where the other words mean that it was stopped.
+const RAN_OUT = new Set(["expired", "lapsed", "non-renewed", "nonrenewed", "non renewed"]);
+// "Not renewed" is also what a broker calls a renewal the client did not take up.
+export const statusIsNotRenewed = (status) => /^non[- ]?renewed$/.test(normStatus(status));
+export const statusIsStopped = (status) => statusIsEnded(status) && !RAN_OUT.has(normStatus(status));
+
 export function statusIsEnded(status) {
   return ENDED_STATUS.has(normStatus(status));
 }
@@ -41,15 +47,53 @@ export function statusText(status) {
 // The policy's state as a short label, for a detail page or a printed summary.
 // (`expiryBadge` in shell.js says the same with its date.)
 export function policyStatusLabel(policy) {
-  switch (policyKind(policy)) {
-    case "nostatus": return "Status not on file";
-    case "ended": case "unknown": return statusText(policy.status);
+  const kind = policyKind(policy);
+  if (kind === "nostatus") return "Status not on file";
+  if (kind === "ended" || kind === "unknown") return statusText(policy.status);
+  if (isPastTerm(policy)) return "Past term";
+  switch (kind) {
     case "pending": return "Cover not started";
     case "exp": return Number(policy.renewalInDays) === 0 ? "Due today" : "Lapsed";
     case "warn": return "Expiring soon";
     case "ok": return "Active";
     default: return "Renewal date not on file";
   }
+}
+
+// `current`, `past` and `next` come from terms.js, and are not on a policy read alone.
+// Every term of a policy: the one that counts today, the next, and the ones that no longer do.
+export const termsOf = (policy) => [policy, ...(policy.next ? [policy.next] : []), ...(policy.later || []), ...(policy.past || [])];
+export function firstTerm(policy) {
+  let p = policy;
+  while (p.previous) p = p.previous;
+  return p;
+}
+// A term that no longer counts: another has followed it, or it was a renewal called off.
+export function isPastTerm(policy) {
+  const { current } = policy || {};
+  return Boolean(current && (current.past || []).includes(policy));
+}
+
+// Was this term's cover copied from the one before, and not yet checked for this one?
+export const isCarriedOver = (policy) => Boolean(policy.previous) && !policy.termsCheckedAt;
+
+// Is the next term on file, active, and starting no later than this one ends?
+export function isRenewed(policy) {
+  const { next, renewalInDays } = policy || {};
+  return Boolean(next) && statusIsAffirmative(next.status) && next.effectiveInDays != null && renewalInDays != null && next.effectiveInDays <= renewalInDays;
+}
+
+// How long until the active term that follows starts, or null.
+export function daysToNext(policy) {
+  const { next } = policy || {};
+  return next && statusIsAffirmative(next.status) ? next.effectiveInDays : null;
+}
+// The term whose end is the next date to act on: the next one, once this one is renewed.
+export const lastTerm = (policy) => (isRenewed(policy) ? policy.next : policy);
+// "Its next term starts in 3 days.", for one that ended with a gap before the next, or "".
+export function nextTermText(policy) {
+  const days = daysToNext(policy);
+  return days > 0 ? `Its next term starts in ${days} day${days === 1 ? "" : "s"}.` : "";
 }
 
 // Badge state for a policy.
@@ -61,6 +105,7 @@ export function policyStatusLabel(policy) {
 //
 // Kinds: "nostatus" · "ended" · "unknown" · "pending" · null (no renewal date) ·
 // "exp" · "warn" · "ok". Only "ok" and "warn" mean in force.
+// A policy about to end whose next term is on file (isRenewed) is "ok".
 //
 // `ended` is a status known to be terminal, and loud; `unknown` is any other that is not
 // "in force", shown neutrally, because the policy may simply not be bound yet.
@@ -80,7 +125,7 @@ export function policyKind(policy) {
   const d = p.renewalInDays;
   if (d == null) return null;  // unknown — not a state, absent data
   if (d <= 0) return "exp";    // due today / expired / lapsed
-  if (d <= 30) return "warn";  // expiring soon
+  if (d <= 30 && !isRenewed(p)) return "warn";  // expiring soon
   return "ok";                 // active
 }
 
@@ -197,8 +242,7 @@ export function policyType(policy) {
 export function annualPremium(policy) {
   if (policy == null) return null;
   if (policy.premiumAmount != null && Number.isFinite(policy.premiumAmount)) {
-    const amt = Math.round(policy.premiumAmount);
-    return /mo|month/i.test(policy.premiumPeriod || "") ? amt * 12 : amt;
+    return Math.round(policy.premiumAmount * (/mo|month/i.test(policy.premiumPeriod || "") ? 12 : 1));
   }
   const raw = policy.premium;
   if (raw == null) return null;

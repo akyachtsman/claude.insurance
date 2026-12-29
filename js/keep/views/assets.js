@@ -21,7 +21,7 @@ import { ASKED_UNKNOWN } from "./outreach-view.js";
 import { canAskWhatIf } from "./what-if-view.js";
 import { placeLine } from "./place.js";
 import { assetStorms } from "./storm-view.js";
-import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, saved, tellIfLeft } from "./shell.js";
+import { brokerName, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, saved, tellIfLeft } from "./shell.js";
 import { quoteLinks } from "./quotes-view.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
@@ -46,7 +46,7 @@ export function renderKeepAssets(params) {
 
   const columns = [
     // Leading column: the detailed, frame-less asset-type picture. No `get` → not sortable.
-    { label: "", cell: (r) => assetTypeIcon(r.asset) },
+    { label: "", name: "Picture", cell: (r) => assetTypeIcon(r.asset) },
     { label: "Asset", get: (r) => r.asset.name, cell: (r) => ilink(`#/keep/asset/${r.asset.id}`, r.asset.name) },
     { label: "Type", get: (r) => assetTypeLabel(r.asset), cell: (r) => el("span", { text: assetTypeLabel(r.asset) }) },
     { label: "Entity", get: (r) => (r.entity ? r.entity.name : "￿"), cell: (r) => entityCell(r.entity) },
@@ -190,7 +190,7 @@ export async function renderKeepAsset(id) {
       fixes.length ? `${fixes.length} thing${fixes.length === 1 ? " needs" : "s need"} fixing` : "",
     ].filter(Boolean).join(" and ");
     sections.push(noticePanel(bare ? "out" : "gap", bare ? "This asset is not insured" : said,
-      viewing() ? `${BROKER_NAME} can say what's available and what it costs.` : `Ask here and ${BROKER_NAME} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
+      viewing() ? `${brokerName(true)} can say what's available and what it costs.` : `Ask here and ${brokerName()} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
     if (!ok) sections.push(el("p", { class: "k-note", attrs: { role: "status" }, text: ASKED_UNKNOWN }));
   } else if (review.analyzed) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
@@ -200,9 +200,11 @@ export async function renderKeepAsset(id) {
   sections.push(el("div", { class: "k-two" }, [
     el("div", {}, [
       policiesSection(asset),
-      canAskWhatIf(asset) ? el("p", { class: "k-wilink" }, [
-        el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }),
-      ]) : null,
+      el("p", { class: "k-headacts k-wilink" }, [
+        canAskWhatIf(asset) ? el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }) : null,
+        el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/changed?asset=${asset.id}` }, text: "Something changed" }),
+        asset.type === "home" ? el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/inventory/${asset.id}` }, text: "Home inventory" }) : null,
+      ]),
     ]),
     el("div", {}, [
       rest.length ? detailSection("Coverage check", "What is in place, and what is worth asking about", [

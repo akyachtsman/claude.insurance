@@ -136,6 +136,7 @@ body.in-desk .site-footer { display: none; }
 .d-editform { display: flex; flex-direction: column; gap: var(--space-4); max-width: 800px; }
 .d-formgrid { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .d-formgrid--tight { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.d-signin { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; }
 .d-formgrid__after { margin-top: var(--space-3); }
 .d-checks { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: var(--space-2); }
 .d-formacts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
@@ -235,6 +236,7 @@ body.in-desk .site-footer { display: none; }
 .d-ticks label { flex: 1; min-width: 0; min-height: var(--size-target-min); cursor: pointer; }
 .d-ticks code { margin-left: var(--space-2); color: var(--color-text-secondary); font-size: var(--font-sm); overflow-wrap: anywhere; }
 .d-ticks .card-sub { display: block; }
+.d-rowacts { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 
 /* ── Documents on an asset (documents.js) ─────────────────────────────────── */
 .d-docs { margin-bottom: var(--space-3); }

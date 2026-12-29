@@ -3,6 +3,7 @@
 // (js/keep/logic/search.test.mjs). Powers both the top-nav search box and the
 // "what would you like to accomplish?" command input on the landing page.
 import { entitySubtype } from "./entity-display.js";
+import { termsOf } from "./policies.js";
 
 const typeOf = (entity) => { const type = entitySubtype(entity); return type === "—" ? "Entity" : type; };
 
@@ -13,6 +14,8 @@ export const KEEP_ACTIONS = [
     keywords: ["add entity", "new entity", "add business", "new business", "add trust", "create company", "add company", "llc", "corporation"] },
   { id: "add-asset", label: "Add an asset", hint: "Home, vehicle, valuables and more", href: "#/keep/add-asset", icon: "plus",
     keywords: ["add asset", "new asset", "add home", "add house", "add car", "add vehicle", "add property", "add boat", "add jewelry", "insure something"] },
+  { id: "something-changed", label: "Something changed", hint: "A car, a renovation, a new driver, a rental or a company", href: "#/keep/changed", icon: "swap",
+    keywords: ["something changed", "life event", "bought a car", "new car", "leased a car", "renovated", "renovation", "remodel", "new roof", "pool", "teenager", "teen driver", "new driver", "started driving", "rent out", "renting out", "airbnb", "tenant", "formed a company", "new company", "started a business", "new llc"] },
   { id: "request-enhancement", label: "Request a policy enhancement", hint: "Ask your broker to add or increase coverage", href: "#/keep/request", icon: "spark",
     keywords: ["request enhancement", "policy enhancement", "enhance", "enhance coverage", "modify policy", "modify my policy", "increase coverage", "add coverage", "upgrade policy", "change policy", "improve coverage", "request change", "raise limits"] },
   { id: "audit", label: "Audit my policies", hint: "Review coverage and find gaps", href: "#/keep/review", icon: "clipboard",
@@ -25,6 +28,8 @@ export const KEEP_ACTIONS = [
     keywords: ["what if", "fire", "flood", "hurricane", "storm", "crash", "accident", "theft", "stolen", "lawsuit", "sued", "am i covered", "covered", "deductible", "loss", "disaster"] },
   { id: "address", label: "Add a property's address", hint: "For its flood zone and storm warnings", href: "#/keep/assets", icon: "home",
     keywords: ["address", "flood zone", "storm warning", "hurricane warning", "weather", "fema"] },
+  { id: "inventory", label: "List what is in your home", hint: "Belongings by room, with photos and receipts", href: "#/keep/inventory", icon: "home",
+    keywords: ["inventory", "home inventory", "belongings", "contents", "possessions", "furniture", "photos", "receipts", "serial number", "list my things"] },
   { id: "summary", label: "Print a summary of insurance", hint: "Every policy on one page, or as a spreadsheet", href: "#/keep/summary", icon: "clipboard",
     keywords: ["summary", "print", "summary of insurance", "schedule of insurance", "spreadsheet", "csv", "export", "lender", "accountant", "proof of insurance"] },
   { id: "renewals", label: "See upcoming renewals", hint: "Policies due soon", href: "#/keep/insurance", icon: "bell",
@@ -95,7 +100,7 @@ export function searchRecords(query, entities, limit = 8) {
       for (const p of a.policies || []) {
         const pScore = Math.max(scoreText(p.line, q), scoreText(p.carrier, q), scoreText(p.number, q));
         push("policy", p.line, `${a.name}${p.carrier ? ` · ${p.carrier}` : ""}`, `#/keep/policy/${p.id}`, "shield", pScore);
-        for (const d of p.documents || []) push("document", d.name, `${p.line} · document`, `#/keep/policy/${p.id}`, "doc", scoreText(d.name, q));
+        for (const t of termsOf(p)) for (const d of t.documents || []) push("document", d.name, `${t.line} · document`, `#/keep/policy/${t.id}`, "doc", scoreText(d.name, q));
       }
     }
   }
