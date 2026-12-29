@@ -1,6 +1,6 @@
 -- Clients, assets and policies added from the Broker desk.
 --
--- NOT APPLIED: waits for the owner's explicit approval (README.md in this directory).
+-- NOT APPLIED YET. Approved by the owner; apply it before merging the app that calls it.
 --
 -- What it does:
 --   1. public.brokerages.demo: marks the brokerage whose broker login is published.
@@ -16,6 +16,8 @@
 --      clients, and the entity that owns it when it is new, in one step or not at all.
 --   5. change_policy: a broker corrects what a policy says about itself. Each change
 --      names the value it replaces; if that is no longer what is on file, nothing is saved.
+--   6. save_policy_cover: save_policy_record for the Record cover page, where the dates and
+--      the premium also name the value they replace, since a correction can now change them.
 --
 -- It is the first way for staff to create a record of a client's, and it reaches only
 -- clients of the broker's own brokerage. Clients gain and lose nothing: they still cannot
@@ -264,7 +266,35 @@ begin
 end
 $$;
 
+-- ── 6. Record cover, beside corrections ──────────────────────────────────────
+-- p_facts: { "premium_amount": { "was": 2100, "now": 2400 }, … }, only what changed. Null:
+-- the covers or one of these have changed since. save_policy_record does the rest.
+create function private.save_policy_cover(p_policy uuid, p_seen timestamptz, p_terms jsonb, p_facts jsonb) returns timestamptz
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  on_file jsonb;
+begin
+  if exists (select 1 from jsonb_object_keys(p_facts) k where k <> all (array['effective_date', 'renewal_date', 'premium_amount', 'premium_period'])) then
+    raise exception 'not a field that can be changed here' using errcode = '22023';
+  end if;
+  select to_jsonb(p) into on_file
+  from public.policies p
+  join public.assets a on a.id = p.asset_id
+  join public.entities e on e.id = a.entity_id
+  where p.id = p_policy and private.broker_for(e.owner)
+  for update of p;
+  if not found then raise exception 'not a policy of this brokerage' using errcode = '42501'; end if;
+  if exists (select 1 from jsonb_each(p_facts) c where on_file -> c.key is distinct from c.value -> 'was') then return null; end if;
+  return private.save_policy_record(p_policy, p_seen, p_terms, (p_facts #>> '{effective_date,now}')::date, (p_facts #>> '{renewal_date,now}')::date,
+    (p_facts #>> '{premium_amount,now}')::numeric, p_facts #>> '{premium_period,now}');
+end
+$$;
+
 -- What the app calls. `private` is not an exposed schema; these only pass through.
+create function public.save_policy_cover(p_policy uuid, p_seen timestamptz, p_terms jsonb, p_facts jsonb) returns timestamptz
+language sql security invoker set search_path = ''
+as $$ select private.save_policy_cover(p_policy, p_seen, p_terms, p_facts) $$;
 create function public.add_client_record(p_client uuid, p_id uuid, p_entity jsonb, p_asset jsonb, p_policy jsonb) returns jsonb
 language sql security invoker set search_path = ''
 as $$ select private.add_client_record(p_client, p_id, p_entity, p_asset, p_policy) $$;
@@ -276,6 +306,10 @@ revoke all on function private.add_client_record(uuid, uuid, jsonb, jsonb, jsonb
 revoke all on function private.change_policy(uuid, jsonb) from public, anon;
 revoke all on function public.add_client_record(uuid, uuid, jsonb, jsonb, jsonb) from public, anon;
 revoke all on function public.change_policy(uuid, jsonb) from public, anon;
+revoke all on function private.save_policy_cover(uuid, timestamptz, jsonb, jsonb) from public, anon;
+revoke all on function public.save_policy_cover(uuid, timestamptz, jsonb, jsonb) from public, anon;
+grant execute on function private.save_policy_cover(uuid, timestamptz, jsonb, jsonb) to authenticated;
+grant execute on function public.save_policy_cover(uuid, timestamptz, jsonb, jsonb) to authenticated;
 grant execute on function private.add_client_record(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
 grant execute on function private.change_policy(uuid, jsonb) to authenticated;
 grant execute on function public.add_client_record(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
@@ -287,7 +321,8 @@ commit;
 -- tests/desk_records.sql, on a local copy of the schema.
 --
 -- ── Inverse ──────────────────────────────────────────────────────────────────
---   drop function public.change_policy(uuid, jsonb), public.add_client_record(uuid, uuid, jsonb, jsonb, jsonb),
+--   drop function public.save_policy_cover(uuid, timestamptz, jsonb, jsonb), private.save_policy_cover(uuid, timestamptz, jsonb, jsonb),
+--     public.change_policy(uuid, jsonb), public.add_client_record(uuid, uuid, jsonb, jsonb, jsonb),
 --     private.change_policy(uuid, jsonb), private.add_client_record(uuid, uuid, jsonb, jsonb, jsonb),
 --     private.policy_problem(public.policies), public.add_client(uuid, text, text), public.may_add_clients(),
 --     public.rename_client(uuid, text), private.rename_client(uuid, text),

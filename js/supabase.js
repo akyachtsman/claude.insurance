@@ -586,10 +586,15 @@ async function saveSeen(fn, args) {
   return data ? { ok: true, stamp: data } : { ok: false, stale: true };
 }
 // `facts`: { effective, renewal, premium, period }, null for each that did not change.
+// Each is sent with the value it replaces, since Edit policy changes them too.
 export async function savePolicyRecord(policy, terms, facts) {
-  const res = await saveSeen("save_policy_record", {
+  const changed = [
+    ["effective_date", policy.effectiveDate, facts.effective], ["renewal_date", policy.renewalDate, facts.renewal],
+    ["premium_amount", policy.premiumAmount, facts.premium], ["premium_period", policy.premiumPeriod, facts.period],
+  ].filter(([, , now]) => now !== null);
+  const res = await saveSeen("save_policy_cover", {
     p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
-    p_effective: facts.effective, p_renewal: facts.renewal, p_premium: facts.premium, p_period: facts.period,
+    p_facts: Object.fromEntries(changed.map(([column, was, now]) => [column, { was: was ?? null, now }])),
   });
   if (res.ok) invalidate();
   return res;

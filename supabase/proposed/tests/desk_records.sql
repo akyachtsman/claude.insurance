@@ -46,6 +46,9 @@ create function pg_temp.add(id int, entity text, asset text, policy text, client
     '50000000-0000-0000-0000-00000000000' || id, quote_nullable(entity), quote_nullable(asset), quote_nullable(policy)) $$;
 create function pg_temp.edit(changes text) returns text language sql as $$
   select format('select public.change_policy(%L, %L)', '50000000-0000-0000-0000-000000000001', changes) $$;
+create function pg_temp.cover(seen text, facts text) returns text language sql as $$
+  select format('select public.save_policy_cover(%L, %s, %L, %L) is not null', '50000000-0000-0000-0000-000000000001', seen,
+    '{"home.flood": {"has": false, "value": ""}}', facts) $$;
 
 \t on
 begin;
@@ -90,6 +93,15 @@ select pg_temp.check_as('c', 'a change over one not seen is refused', pg_temp.ed
 select pg_temp.check_as('c', 'refused: ' || c, pg_temp.edit(c), '22023') from unnest(array[
   '{"interests": {"was": [], "now": [["Loan", "1"]]}}', '{"asset_id": {"was": "40000000-0000-0000-0000-000000000001", "now": "40000000-0000-0000-0000-000000000002"}}',
   '{"status": {"was": "cancelled", "now": "maybe"}}', '{"carrier": {"was": "Gulf Mutual Ins", "now": ""}}', '{"renewal_date": {"was": "2027-05-01", "now": "2026-01-01"}}']) c;
+
+-- ── Record cover, opened before those corrections ──
+select pg_temp.check_as(w, 'nobody else records its cover: ' || w, pg_temp.cover('null', '{}'), '42501') from unnest(array['a', 'b', 'd', 'e', 'f', '0', '9', '8']) w;
+select pg_temp.check_as('c', 'a premium corrected since is not overwritten', pg_temp.cover('null', '{"premium_amount": {"was": 2400, "now": 2200}}'), 'false');
+select pg_temp.check_as('c', 'and no cover was saved', $$select terms_checked_at is null from public.desk_policies where id::text like '5%1'$$, 'true');
+select pg_temp.check_as('c', 'only the dates and the premium', pg_temp.cover('null', '{"carrier": {"was": "Gulf Mutual Ins", "now": "X"}}'), '22023');
+select pg_temp.check_as('c', 'the premium on file, it is saved', pg_temp.cover('null', '{"premium_amount": {"was": 2500.5, "now": 2600}}'), 'true');
+select pg_temp.check_as('a', 'with the cover', $$select premium_amount || ' ' || terms::text || ' ' || effective_date from public.policies where id::text like '5%1'$$, '2600 {"home.flood": {"has": false, "value": ""}} 2026-05-01');
+select pg_temp.check_as('c', 'covers saved since are not overwritten', pg_temp.cover('null', '{}'), 'false');
 
 -- ── Clients ──
 select pg_temp.check_as(w, 'may add clients: ' || w || ' ' || r, 'select public.may_add_clients()', r) from (values ('c', 'true'), ('a', 'false'), ('d', 'false'), ('9', 'false'), ('8', 'false'), ('f', 'false'), ('0', '42501')) v (w, r);
