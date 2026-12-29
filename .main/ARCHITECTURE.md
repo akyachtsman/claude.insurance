@@ -19,7 +19,7 @@
     from the Coverage review), `#/keep/assets` (all assets),
     `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/review` (Coverage review), `#/keep/updates` (insurance updates), `#/keep/messages` (messages from the broker), `#/keep/account`, `#/keep/security`.
   - `#/keep/login/broker` is the same sign-in with the broker card; `profiles.role`, not the page used,
-    decides what opens. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
+    decides what opens, and that card signs a client's login straight out again, saying so. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
     route goes through the route guard, which sends an unauthenticated visitor to login.
   - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/packet/:assetId` (`?cover=&to=<underwriter id>`), `/pipeline`, `/leads`, `/lead/:id`, `/placements`, `/placement/:id`, `/underwriters`,
     `/underwriter/:id` (`/edit`, and `/underwriter/new`), `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id` (`/edit`, and `/client/new`),

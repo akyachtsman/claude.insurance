@@ -3,7 +3,7 @@
 // first address that needs it. `alive()` is false once a newer dispatch has begun.
 
 import {
-  renderKeepLogin, renderKeepLanding, renderKeepInsurance, renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity,
+  renderKeepLogin, notABroker, renderKeepLanding, renderKeepInsurance, renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity,
   renderKeepAsset, renderKeepAddAsset, renderKeepAddEntity, renderKeepPolicy, renderKeepAssets,
   renderKeepRequest, renderKeepRequests,
   renderKeepUnread, renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
@@ -40,7 +40,7 @@ import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
 import { checkSavedCards } from "./keep/views/saved-cards.js";
-import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
+import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, signOut, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
 import { redirect, route } from "./main.js";
 
 // A login change, in this tab or another, dispatches the current route again: the route
@@ -198,7 +198,7 @@ export async function dispatchDesk(rest, params, alive) {
   await ensureData(session.user);
   if (!alive()) return;
   checkSavedCards();
-  if (!isStaff()) return redirect("#/keep");
+  if (!isStaff()) return notABroker() ? signOut() : redirect("#/keep");
   const { role } = getUser();
   if (!mayOpen(role, sub)) return redirect(deskHome(role));
 
