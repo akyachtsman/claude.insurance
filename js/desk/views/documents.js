@@ -94,7 +94,7 @@ function addDialog(asset, opener) {
         // The same asset open again may show the upload as unfinished.
         if (location.hash === `#/desk/asset/${asset.id}` && !document.querySelector("dialog[open]")) go(location.hash);
         if (res.ok) window.House.toast(`${name.value.trim()} was added. The client can download it now.`);
-        else window.House.notice({ title: `${name.value.trim()} was not added`, body: res.error });
+        else window.House.notice({ title: `${name.value.trim()} ${res.unsure ? "may not have been added" : "was not added"}`, body: res.error });
       }
       return res.ok ? "" : res.error;
     },

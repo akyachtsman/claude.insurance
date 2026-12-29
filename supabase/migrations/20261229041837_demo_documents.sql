@@ -2,6 +2,12 @@
 -- on file and download them, but not add, finish or remove one. The same rule as for its
 -- clients and policies (20261229023915_desk_records.sql, private.adding_brokerage()).
 --
+-- APPLIED 2026-12-28 (PT) as version 20261229041837, with the owner's approval (begin and
+-- commit left out: the connector adds them). Read back: 7 table and 6 file policies, the
+-- four below as written; the security advisor shows nothing new. Through the live API the
+-- demo broker lists the nine documents and downloads one; adding is refused (42501), a
+-- change touches no row, and an upload is refused.
+--
 -- Four restrictive policies, which narrow what is there: two on the table, and two on the
 -- bucket for rows that login started or removed before this. Nothing existing changes, and
 -- there is no DROP.
@@ -22,8 +28,4 @@ create policy "policy_files_delete_not_from_demo" on storage.objects as restrict
 commit;
 
 -- Checks: supabase/proposed/tests/demo_documents.sql, policy_documents.sql and
--- who_reaches_what.sql on a local copy of the schema. After applying, on the live database:
---   select policyname from pg_policies where tablename = 'policy_documents';           -- 7
---   select policyname from pg_policies where policyname like 'policy\_files%';         -- 6
---   as the demo broker: an insert is refused (42501), an update of removed_at changes no
---   row, and the documents on file still list and download.
+-- who_reaches_what.sql on a local copy of the schema.
