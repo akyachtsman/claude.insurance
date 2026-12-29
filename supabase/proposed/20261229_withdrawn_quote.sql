@@ -14,7 +14,9 @@
 --   - 'withdrawn' covers every way out, so a decline is not told apart, and the reason,
 --     the note and the underwriter are never returned.
 --   - Not once another quote of the placement is bound: that is the news then.
---   - For 30 days from when it was taken back. A newer choice ends it sooner.
+--   - For 30 days from when it was taken back, by its stage or by the placement closing,
+--     whichever came first. Moving it on to another such stage (Quoted, later Declined)
+--     counts anew, and the desk says so. A newer choice ends it sooner.
 -- choose_quote() refuses it as it does today, since only 'offered' can be chosen.
 --
 -- Replaces the body of one function. Its columns, its owner, who may call it, the view
@@ -60,7 +62,7 @@ as $$
   ) c
   join public.placement_lines l on l.id = c.line_id
   where (l.stage <> 'offered' or p.closed_at is not null)
-    and greatest(l.stage_at, p.closed_at) > now() - interval '30 days'
+    and case when l.stage = 'offered' then p.closed_at else least(l.stage_at, p.closed_at) end > now() - interval '30 days'
     and not exists (select 1 from public.placement_lines b where b.placement_id = p.id and b.stage in ('bound', 'issued'))
 $$;
 

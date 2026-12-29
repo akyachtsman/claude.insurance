@@ -12220,6 +12220,16 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   await dialog.getByLabel('Stage').selectOption('offered');
   await expect(dialog.getByText('The client sees this quote')).toBeVisible();
   await page.keyboard.press('Escape');
+  // Taken back already: moving it on says so again, since their page then does.
+  const pick = tables.placement_lines.find((l) => l.id === 'bo');
+  pick.stage = 'quoted';
+  await page.reload();
+  await page.getByRole('button', { name: 'Update Bo' }).click({ timeout: 15_000 });
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByLabel('Stage').selectOption('declined');
+  await expect(dialog.getByText('The client chose this quote')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  pick.stage = 'offered';
   // The chosen one has ended: it is the client's turn again.
   const ended = tables.placement_lines.find((l) => l.id === 'bo');
   ended.valid_until = dayOffset(-1);

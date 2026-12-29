@@ -211,9 +211,9 @@ async function updateLine({ line, placement, opener }) {
   const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting.length === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting.length} still waiting as not taken` })]);
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
   const seen = el("p", { class: "card-sub" });
-  const theirPick = line.stage === "offered" && placement.choice?.lineId === line.id;
+  const theirPick = placement.choice?.lineId === line.id;
   const show = () => {
-    const stage = f.stage.value, takenBack = theirPick && canStillChoose(placement) && stage !== "offered" && !isBound({ stage });
+    const stage = f.stage.value, takenBack = theirPick && canStillChoose(placement) && stage !== line.stage && stage !== "offered" && !isBound({ stage });
     seen.hidden = !canSee(placement) || !(takenBack || stage === "offered");
     seen.textContent = takenBack ? `The client chose this quote. ${TOLD}`
       : "The client sees this quote in their account, as you save it.";
