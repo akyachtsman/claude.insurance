@@ -9683,6 +9683,11 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
   await page.goto('./#/desk/asset/home1');
   await expect(line('ID card, Pat')).toHaveCount(1);
+  // After a removal, here one with no clear answer, the list from before it is not shown.
+  await line('ID card, Pat').getByRole('button', { name: 'Remove ID card, Pat' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(card).toContainText("couldn't be loaded");
+  await expect(line('ID card, Pat')).toHaveCount(0);
 
   // A database with nowhere to keep them yet: the page has no such part.
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };

@@ -292,16 +292,12 @@ let cachedAt = 0;
 // Moves on every invalidation, a login change included; `ensureData` compares it so that a
 // load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
-// The records on file changed: the next `ensureData` reads them again. Until then the ones
+// The records on file changed, or may have (a save with no answer): the next `ensureData` reads them again. Until then the ones
 // held stay, because another page may be loading and about to draw from them.
 let stale = false;
 export function invalidate() { stale = true; cacheGen += 1; }
 // The records held are someone else's now: a login change, or another person's records opened.
 function forget() { cache = null; invalidate(); }
-// A save went without an answer, or was refused as stale: the rows stay on screen, and the
-// next page reads them again.
-let expiries = 0;
-function expire() { cachedAt = 0; expiries += 1; }
 
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
@@ -309,19 +305,18 @@ export async function ensureData(user) {
   // Dates are kept as days from the day they were read, so a tab left open
   // overnight reads them again.
   if (cache && !stale && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
-  const gen = cacheGen, login = loginEpoch, seen = expiries;
+  const gen = cacheGen, login = loginEpoch;
   const tree = await loadTree(user);
   // Not cached if the login changed or something was saved while this was read: the cache
   // would hold another person's records, or old ones. After a save this page still needs
   // them, so they are read again; after a login change they are the next person's to load.
   if (cacheGen !== gen) return loginEpoch === login ? ensureData(user) : tree;
-  store(tree, seen);
+  store(tree);
   return cache;
 }
 // Where the documents alone could not be read, the ones already here stay, if nothing was
-// saved since and they are known for every policy, and the next page asks again. So it does
-// when a save went wrong while this was read (`seen`: the expiries when the reading began).
-function store(tree, seen) {
+// saved since and they are known for every policy, and the next page asks again.
+function store(tree) {
   const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies));
   const had = new Map(cache && !stale && !cache.failed && cache.documents === "ok" ? policies(cache).map((p) => [p.id, p.documents]) : []);
   const kept = tree.documents === "failed" && had.size > 0 && policies(tree).every((p) => had.has(p.id));
@@ -331,7 +326,7 @@ function store(tree, seen) {
   }
   cache = tree;
   stale = false;
-  cachedAt = kept || seen !== expiries ? 0 : Date.now();
+  cachedAt = kept ? 0 : Date.now();
 }
 
 // After a save, before the next page: what was saved stays saved when this fails, so the
@@ -346,11 +341,12 @@ export async function rereadData() {
 // again" must read it again.
 export async function refreshData(maxAge = 60_000) {
   if (!cache || (!stale && !cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
-  const gen = cacheGen, seen = expiries;
+  const gen = cacheGen, login = loginEpoch;
   let tree;
   try { tree = await loadTree(); } catch { return { ok: false }; }
+  if (cacheGen !== gen && loginEpoch === login) return refreshData(maxAge); // as in ensureData
   if (tree.failed || cacheGen !== gen) return { ok: !tree.failed };
-  store(tree, seen);
+  store(tree);
   return { ok: true };
 }
 
@@ -666,7 +662,7 @@ export async function savePolicyRecord(policy, terms, facts) {
     p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
     p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(sent.map(([column, was, now]) => [column, { was: was ?? null, now: now ?? was ?? null }])) },
   });
-  if (res.ok) invalidate(); else expire();
+  invalidate();
   return res;
 }
 // One policy PDF, as base64, read by Claude for the Record cover form. Nothing is kept.
@@ -711,12 +707,11 @@ const notSaved = ({ code }) => ({ ok: false, refused: code === "42501", invalid:
 // same form twice adds it once. → { ok, asset, policy } | { ok: true, again } | { ok: false, refused, invalid }
 export async function addClientRecord({ id, clientId, entity = null, asset, policy = null }) {
   const { data, error } = await supabase.rpc("add_client_record", { p_client: clientId, p_id: id, p_entity: entity, p_asset: asset, p_policy: policy });
+  invalidate();
   if (error && error.code !== "23505") {
     console.warn("addClientRecord failed —", error.message);
-    expire();
     return notSaved(error);
   }
-  invalidate();
   return error ? { ok: true, again: true } : { ok: true, ...data };
 }
 // The last change of a policy's number, or null. The desk sees only its last four
@@ -1153,8 +1148,7 @@ export function documentsState() { return cache ? cache.documents : "failed"; }
 
 // The row comes first because the database picks where the file goes, and the client
 // sees neither until the last step says the file is there. A failure on the way takes
-// back what was started. `epoch` as in sendMessage. An upload can outlast its page, so the
-// records are marked old, not emptied under whatever page is open by then.
+// back what was started. `epoch` as in sendMessage.
 export async function addDocument({ policyId, kind, name, type, file, epoch }) {
   const changed = async () => loginChanged((await supabase.auth.getUser()).data.user, epoch);
   if (await changed()) return { ok: false, error: LOGIN_CHANGED };
@@ -1167,10 +1161,10 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
   const doc = adaptDocument(row);
   const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank
   const filed = up.error ? up : await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single();
-  if (!filed.error) { expire(); return { ok: true }; }
+  if (!filed.error) { invalidate(); return { ok: true }; }
   console.warn("addDocument upload failed —", filed.error.message);
   const back = await takeBack(doc);
-  expire();
+  invalidate();
   if (back.ok) return { ok: false, error: "That file could not be sent. Please try again." };
   return { ok: false, unsure: true, error: "The connection dropped, so this file may have been saved. Close this and check the list before you try again." };
 }
@@ -1180,7 +1174,7 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
 // already removed.
 export async function removeDocument(doc) {
   const res = await takeBack(doc);
-  expire(); // even with no answer it may have gone through
+  invalidate(); // even with no answer it may have gone through
   return res;
 }
 async function takeBack(doc) {
