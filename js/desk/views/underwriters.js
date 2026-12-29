@@ -12,6 +12,7 @@ import {
   findUnderwriter, marketName, networkInfo, traitsFor, valueRange,
 } from "../logic/markets.js";
 import { TERRITORY, approvalIn, approvals, inPanel, outside, panelName } from "../logic/territory.js";
+import { assetState } from "../../keep/logic/coverage-details.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
 import { dataTable, deskPage, emptyState, facts, linked, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
@@ -134,11 +135,11 @@ export async function renderUnderwriter(id, alive) {
   ]);
 }
 
-// What the client has already answered about the asset.
+// What the client has already answered about the asset, or else what its address says.
 function known(asset) {
   if (!asset) return { state: "", traits: [] };
   const { values, traits } = answersOf(asset);
-  return { state: values.state, traits };
+  return { state: values.state || assetState(asset), traits };
 }
 
 export async function renderFinder(params, alive) {

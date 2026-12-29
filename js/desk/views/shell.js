@@ -131,11 +131,11 @@ export const finishAt = (href) => ((previousRoute() || "").split("?")[0] === hre
 // ← back to the desk page the person came from, else to the page's own list.
 function backControl({ href, label }) {
   const prev = previousRoute();
-  const [, root, sub = ""] = (prev || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
+  const [, root, sub = "", deeper] = (prev || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
   const from = root === "desk" && prev !== location.hash ? prev : null;
   const to = from || href;
-  // A list is named; another detail page is just "Back".
-  const known = from ? DESK_NAV.find((n) => n.key === sub) : null;
+  // A list is named; another detail page, such as "#/desk/outreach/draft", is just "Back".
+  const known = from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null;
   const link = el("a", { class: "link-action d-back", attrs: { href: to } }, [
     el("span", { attrs: { "aria-hidden": "true" }, text: "←" }),
     el("span", { text: from ? (known ? known.label : "Back") : label }),

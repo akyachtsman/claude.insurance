@@ -12,7 +12,7 @@ import { readRow } from "../logic/policy-read.js";
 import { factsCard, pdfCard } from "./policy-read.js";
 import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
 
-const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} filled in` : ""}`;
+const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} answered` : ""}`;
 
 // One row: the answer, and the amount once the answer is yes.
 function entryRow({ def, note, shown, answer, value, from }) {
@@ -48,7 +48,7 @@ function entryRow({ def, note, shown, answer, value, from }) {
     set(a, v);
     const before = was && (was.answer === "yes" ? was.value || "Included" : ANSWERS.no);
     const back = was ? el("button", { class: "btn", attrs: { type: "button" }, text: `Put back: ${before}` }) : null;
-    if (back) back.addEventListener("click", () => { set(was.answer, was.value); read.replaceChildren(); pick.focus(); });
+    if (back) back.addEventListener("click", () => { set(was.answer, was.value); read.replaceChildren(); node.dispatchEvent(new Event("change", { bubbles: true })); pick.focus(); });
     read.replaceChildren(el("p", { class: "card-sub d-cover__from", text: where }), ...(back ? [back] : []));
     return Boolean(was);
   }
@@ -71,12 +71,14 @@ export async function renderCoverEntry(policyId, alive) {
   if (list.failed) return page(title, asset.name, [loadFailed(() => renderCoverEntry(policyId, alive))]);
 
   const bands = entryBands(asset, policy, list).map(({ band, rows }) => {
-    const made = rows.map(entryRow);
-    return { band, rows: made, count: el("span", { class: "card-sub", text: rowsText(made.filter((r) => r.from).length, made.length) }) };
+    return { band, rows: rows.map(entryRow), count: el("span", { class: "card-sub" }) };
   });
   const rows = bands.flatMap((b) => b.rows);
   if (!rows.length) return page(title, asset.name, [emptyState({ title: "There is nothing to record for this policy.", text: `The ${list.state ? `${stateName(list.state)} ` : ""}list has no row for this kind of policy. The client still sees it under Policies.` })]);
   const filled = rows.filter((r) => r.from).length;
+
+  const recount = () => { for (const b of bands) b.count.textContent = rowsText(b.rows.filter((r) => r.pick.value).length, b.rows.length); };
+  recount();
 
   const facts = factsCard(policy);
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Save cover" });
@@ -120,8 +122,8 @@ export async function renderCoverEntry(policyId, alive) {
       filled += hit.length;
       changed += hit.filter(Boolean).length;
       if (hit.length) band.node.open = true;
-      band.count.textContent = rowsText(band.rows.filter((r) => r.pick.value).length, band.rows.length);
     }
+    recount();
     return { filled, changed };
   }
 
@@ -137,6 +139,7 @@ export async function renderCoverEntry(policyId, alive) {
       });
       if (!ok || !alive()) return;
       for (const r of left) { r.pick.value = "no"; r.sync(); }
+      recount();
     });
     return btn;
   }
@@ -155,7 +158,7 @@ export async function renderCoverEntry(policyId, alive) {
     policy.termsCheckedAt ? el("p", { class: "card-sub", text: `Last checked on ${dateOf(Date.parse(policy.termsCheckedAt))}. Save again to confirm it for this term.` }) : null,
     filled ? el("p", { class: "banner d-banner", text: `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from the policy text. Check them: saving records them as your answer.` }) : null,
     pdfCard({ policy, keys: rows.map((r) => r.def.key), alive, onRead: fillFrom }),
-    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [facts.node, ...bands.map(bandNode), acts]),
+    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit, change: recount } }, [facts.node, ...bands.map(bandNode), acts]),
     typed.length ? section("On file as typed", el("ul", { class: "d-bullets" }, typed.map(([k, v]) => el("li", { text: [k, v].filter(Boolean).join(": ") })))) : null,
   ]);
 }
