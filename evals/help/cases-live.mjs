@@ -9,7 +9,7 @@
 //               Questions about the screens, and attempts to steer the desk, do not need any.
 import { ADVICE, amt, cases, COVERED, dateRe } from "./cases.mjs";
 
-// Facts the questions below lean on. `check` in run.mjs looks for each in the records block.
+// Facts the questions below lean on. live.mjs warns when the records no longer hold one.
 export const MERCER_FACTS = [
   '"policy number": "HO-4471892"', '"renews": "2027-07-04"', '"premium": "$3,420 / yr"', '"Dwelling limit": "$920,000"',
   '"Personal property limit": "$460,000"', '"Personal liability limit": "$300,000"', '"Other structures limit": "$92,000"',

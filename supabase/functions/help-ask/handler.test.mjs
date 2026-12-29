@@ -242,6 +242,7 @@ test("a caller with no profiles row is refused — sign-up is public, invitation
 // The throttle. Every one of these boundaries survived the old suite.
 // ─────────────────────────────────────────────────────────────────────────────
 test("the hourly cap admits the 20th ask and refuses the 21st", async () => {
+  assert.deepEqual([HOURLY_CAP, DAILY_TOTAL_CAP], [20, 400], "a cap was changed: what a stranger on the demo login can spend goes with it");
   const hour = new Date().toISOString();
   const rows = (n) => Array.from({ length: n }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour }));
 
@@ -819,6 +820,9 @@ test("a word in the question brings the app's own description of it, and nothing
   assert.deepEqual(["When does my auto policy renew?", "Can I call at 5 p.m.?", "what is P and I"].map((q) => wordsFor(q, auto).length), [0, 0, 1]);
   assert.deepEqual(["What is my liability limit?", "What items do I have?", "the total premium"].flatMap((q) => wordsFor(q, [{ key: "valuables.scheduled", name: "Scheduled", labels: ["limit", "items", "total"], pays: "x" }])), []);
   assert.equal(wordsFor("What are bodily injuries?", [{ key: "auto.bi", name: "Bodily injury liability", pays: "x" }]).length, 1);
+  const served = Object.values(JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"))).filter(Array.isArray).flat().filter((n) => n?.key && n.name);
+  const leak = wordsFor("is water damage from a slow leak covered?", served);
+  assert.ok(leak.some((w) => w.name === "Water damage from plumbing") && leak.every((w) => w.pays && !/usual|left out/i.test(w.pays)), "what is usually covered is the broker's to say");
   const both = ["home", "business"].map((t) => ({ key: `${t}.flood`, name: "Flood", pays: "Rising water." }));
   assert.deepEqual(wordsFor("what is flood cover for my business?", both).map((w) => w.of), ["business"]);
   const comp = [{ key: "auto.comp", name: "Comprehensive", pays: "x" }, { key: "business.wc", name: "Workers' compensation", pays: "y" }];

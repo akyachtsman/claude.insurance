@@ -30,6 +30,7 @@ export function costOf(model, usage) {
 export const LEDGER = process.env.INS_EVAL_LEDGER || "/mnt/project-files/evals/ledger.jsonl";
 // Where the tests stop for good, over every run in the ledger.
 export const CEILING = Number(process.env.INS_EVAL_CEILING || 30);
+if (!(CEILING > 0 && CEILING < Infinity)) throw new Error("INS_EVAL_CEILING must be a number of dollars, such as 5");
 
 export function spentSoFar() {
   if (!existsSync(LEDGER)) return 0;

@@ -604,6 +604,10 @@ const wordsIn = (v: string) => {
       : workers && /^work(?:ers?|m[ae]ns?)?$/.test(w) ? "worker"
       : w.length < 4 || COMMON.includes(w) ? w : w.replace(/ies$/, "y").replace(/([^s])s$/, "$1")))];
 };
+// "Slow leaks are usually left out" is a word on what is covered, which is the broker's to
+// give, so only the sentences that say what the word means are sent.
+const RULE = /\b(?:usual|usually|often|typically|normally|generally|most policies|sometimes|rarely)\b/i;
+const meaning = (pays: string) => pays.split(/(?<=[.!?])\s+/).filter((s) => !RULE.test(s)).join(" ");
 export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
   const seen = new Set<string>();
   const named = (text: string) => {
@@ -614,7 +618,7 @@ export function wordsFor(question: string, names: CoverName[], before = ""): Cov
     };
     // "My auto deductible" brings the car's row before the home's.
     const about = (n: CoverName) => Number([n.key.split(".")[0], ...(n.key.startsWith("auto.") ? ["car"] : n.key.startsWith("home.") ? ["house", "condo"] : [])].some((w) => asked.has(w)));
-    return names.filter((n) => n.pays)
+    return names.filter((n) => n.pays && meaning(n.pays))
       .map((n) => ({ n, match: Math.max(...[n.name, ...(n.labels ?? [])].map(share)) }))
       .filter(({ match }) => match >= 0.5)
       .sort((a, b) => b.match - a.match || about(b.n) - about(a.n));
@@ -625,7 +629,7 @@ export function wordsFor(question: string, names: CoverName[], before = ""): Cov
       return seen.has(said) ? false : Boolean(seen.add(said));
     })
     .slice(0, WORDS_MAX)
-    .map(({ n }) => ({ name: n.name, of: n.key.split(".")[0], pays: n.pays! }));
+    .map(({ n }) => ({ name: n.name, of: n.key.split(".")[0], pays: meaning(n.pays!) }));
 }
 
 const dollars = (n: number) =>
