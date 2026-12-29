@@ -1,6 +1,7 @@
 // keep/logic/alerts.js — National Weather Service warnings: which of them matter for
 // property cover, which assets they cover, and what each means for the client. Pure
 // (alerts.test.mjs); js/weather.js does the asking.
+import { awaitingRenewal } from "./analysis.js";
 import { eventsFor, stormDeductible, whatIf } from "./what-if.js";
 
 // The events watched, by what they threaten. Advisories and statements are left out:
@@ -89,11 +90,13 @@ const usd = (n) => `$${n.toLocaleString("en-US")}`;
 const deductibleText = (d) => (/\$/.test(d.text) || d.amount == null ? d.text : d.amount === 0 ? "None" : `${usd(d.amount)} (${d.text})`);
 const NO_FLOOD = "No flood policy on file. Home policies don't pay for flooding, and a new federal flood policy usually takes 30 days to start.";
 const line = (label, text, ok = true) => ({ label, text, ok });
+// A policy past its date that renews by itself counts as cover, and says it is not confirmed.
+const unconfirmed = (policy) => (awaitingRenewal(policy) ? ", renewal not confirmed" : "");
 
 function hurricaneLine(asset, entity) {
   const { policy, ended, refused, deductible } = stormDeductible(asset, entity);
   const label = "Hurricane deductible";
-  if (policy) return line(label, deductible ? deductibleText(deductible) : "Not on file.", Boolean(deductible));
+  if (policy) return line(label, (deductible ? deductibleText(deductible) : "Not on file") + unconfirmed(policy), Boolean(deductible));
   if (refused || ended) return line("Wind cover", ended ? `The ${ended.line} policy is no longer in force.` : `The ${refused.line} policy leaves wind out.`, false);
   return line("Wind cover", "No policy on file covers wind.", false);
 }
@@ -104,7 +107,7 @@ function coverLine(id, label, asset, entity, none) {
   const { policy, ended, limitText, deductible } = whatIf({ asset, entity, event, loss: null });
   if (!policy) return line(label, ended ? `The ${ended.line} policy is no longer in force.` : none, false);
   const d = deductible ? `, ${deductibleText(deductible)} deductible` : "";
-  return line(label, `${limitText || "Amount not on file"}${d}`);
+  return line(label, `${limitText || "Amount not on file"}${d}${unconfirmed(policy)}`);
 }
 
 // What the policies on file say about it, in words for the client and the broker alike:

@@ -1,9 +1,9 @@
 // keep/views/relmap-view.js — the Relationships-map rendering subsystem for the Keep.
 // Turns the ownership graph (getMapData) into an interactive, pannable/zoomable
 // Sugiyama-style diagram, plus the toolbar that drives its view options. The
-// layout math lives in keep/relmap.js; this module owns the DOM/SVG rendering
-// and the map's view state. Extracted from views/keep.js.
-// Public interface: relationshipMap() + relToolbar(drawMap, host).
+// layout math lives in logic/relmap.js; this module owns the DOM/SVG rendering and the
+// map's view state.
+// Public interface: relationshipMap() + relToolbar(drawMap, host, action).
 import { el } from "../../dom.js";
 import { s } from "../../svg.js";
 import { icon } from "../../icons.js";
@@ -18,7 +18,7 @@ function svgText(str, attrs) { const t = s("text", attrs); t.textContent = str; 
 
 
 // Inline-SVG relationship graph, built live from the entity_relationships table.
-// Owners sit above what they own (top-down layered layout — see keep/relmap.js
+// Owners sit above what they own (top-down layered layout — see logic/relmap.js
 // orchestrate); each owned entity shows its ownership split as a cap-table bar.
 // The map is ownership-only — control-only links (trustee/manager) are not shown.
 // Nodes for entities you manage are keyboard-focusable and open their detail.
@@ -61,15 +61,9 @@ function markFor(n) {
   if (!e || (relView.mark === "gaps" && !rules)) return null;
   return relView.mark === "gaps" ? gapMark(e, rules) : renewalMark(e, new Date());
 }
-// DB entity node → REL_STYLE key. Personal ("me") renders like the other
-// individuals — white with a blue outline — distinguished by its "You" subtitle;
-// nonprofit businesses (green) split from for-profit businesses by subtype.
-// Node geometry and layout spacing. The map lays out top-down by ownership depth
-// (owners above what they own) — see keep/relmap.js orchestrate — and sizes the
-// canvas to the busiest row and the depth of the deepest chain, so boxes never
-// pack tighter than one node + gap.
-// REL_NODE_W/H and REL_HGAP/VGAP live in logic/relmap.js with the routing math
-// that consumes them; re-exported here so the renderer keeps one name for each.
+// Layout spacing. The map lays out top-down by ownership depth (logic/relmap.js
+// orchestrate) and sizes the canvas to the busiest row and the deepest chain, so boxes
+// never pack tighter than one node + gap.
 const REL_PAD = 34;
 const REL_DUMMY_W = 16;   // routing-waypoint slot width on the cross axis
 // Below this on-screen box width the map stops shrinking and pans instead.
@@ -84,11 +78,8 @@ const REL_ZOOM_MIN = 0.3, REL_ZOOM_MAX = 2.4, REL_ZOOM_STEP = 1.25;
 function relLayout() {
   const data = getMapData();
   const nodes = data.nodes.map((n) => ({ ...n, sk: relStyleKey(n) }));
-  // Ownership-only map: only ownership edges are drawn and drive the cap-tables.
-  // Number.isFinite, matching capTablesByEntity exactly. `NaN != null` is true,
-  // so a non-numeric stake used to be DRAWN as an ownership edge; now that the
-  // cap table rejects NaN, keeping it here would draw an edge with no cap-table
-  // entry behind it. These two predicates must stay identical.
+  // Only ownership edges are drawn. The same test as capTablesByEntity's, so that no edge is
+  // drawn without a cap-table entry behind it.
   const edges = data.edges.filter((e) => Number.isFinite(parsePct(e.stake)));
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const horiz = relView.orient === "horizontal";
@@ -152,14 +143,7 @@ function relLayout() {
   // the dummy to the target's column makes the edge run straight down its own column,
   // clear of the boxes it passes. Real nodes stay put, so the layout doesn't shift.
   const dummyTarget = {};
-  // Built from the EDGE OBJECTS, never by parsing the key. This previously did
-  // `key.slice(key.indexOf(">") + 1)`, which assumed the key was exactly
-  // "from>to". Once the key gained the edge index to keep two relationships
-  // between one pair apart ("from>to>0"), that parse returned "to>0" — so
-  // `cross[dummyTarget[id]]` was undefined and the nudge below evaluated to NaN,
-  // propagating through every dummy position, the canvas offset and ultimately
-  // every rendered node coordinate, for ANY relationship spanning more than one
-  // band. Reading e.to directly cannot break again when the key format changes.
+  // From the edges themselves, not by parsing a key whose format can change.
   edges.forEach((e, i) => {
     (edgePath[edgeKey(e, i)] || []).forEach((d) => { dummyTarget[d] = e.to; });
   });

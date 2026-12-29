@@ -1,7 +1,6 @@
 // keep/views/assets.js — the Assets domain of the Keep portal.
 // The all-assets table, the asset detail page (with its value & depreciation
-// schedule), and the add-asset picker flow. Extracted from views/keep.js; hangs
-// in the shared chrome from shell.js. Public: renderKeepAssets / renderKeepAsset
+// schedule), and the add-asset picker flow. Hangs in the shared chrome from shell.js. Public: renderKeepAssets / renderKeepAsset
 // / renderKeepAddAsset.
 import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";

@@ -1,7 +1,6 @@
 // views/keep.js — "The Keep" authenticated portal (Direction C).
-// Renders login, dashboard (entities + nested assets), entity detail, add-asset,
-// and the asset coverage-analysis page. Reads/writes live Supabase data (loaded
-// by the route guard in main.js); RLS scopes everything to the signed-in client.
+// Renders login, the home page, policies, documents, account, security and add-entity.
+// Data is live (loaded by the route guard in main.js); RLS scopes it to the signed-in client.
 
 import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
@@ -89,18 +88,9 @@ export function renderKeepLogin(audience) {
     error,
     as.demoNote ? el("p", { class: "k-ameta" }, [el("b", { text: "Demo login: " }), el("span", { text: as.demoNote })]) : null,
     el("p", { class: "k-ameta" }, [el("a", { attrs: { href: "#/keep/reset" }, text: "Forgot your password?" })]),
-    // "private to you" dropped: feature 003 sends a digest of the signed-in
-    // client's records to Anthropic when they use the Help desk, so an absolute
-    // privacy claim on the way in is one the product no longer keeps. The Security
-    // page carries the detail; this is pre-auth, so it cannot link there.
-    // "invite-only" is TRUE as of 2026-10-14: `GET /auth/v1/settings` returns
-    // `disable_signup: true` with `external.email: true` and
-    // `anonymous_users: false`. It was left here deliberately while that was
-    // still aspirational (sign-up measured ON 2026-10-06, the CONFIG being the
-    // thing that was wrong rather than this wording), and the config has since
-    // been changed to match. ⚠️ The gate is a project SETTING, not schema — no
-    // migration, policy or CI check here can see it, so nothing in this repo
-    // goes red if it is switched back on. CLAUDE.md carries the re-check.
+    // No "private to you" here: the Help desk sends a digest of the client's records to
+    // Anthropic, and the Security page is where that is explained. "Invite-only" rests on a
+    // project setting (`disable_signup`), which nothing in this repo can check.
     el("p", { class: "k-secure" }, [icon("lock", { size: 16 }), el("span", { text: "Encrypted · invite-only access" })]),
   ]);
   form.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
@@ -281,10 +271,7 @@ export function renderKeepInsurance(params) {
     { label: "Documents", cell: (r) => docCell(r.policy, r.asset, r.entity) },
   ];
 
-  // Summary stats across the whole table. The renewal counters live in
-  // logic/policies.js so the unknown-date case is unit-tested: an undated
-  // policy counts as neither active nor needing attention, and is surfaced
-  // under its own label rather than guessed into one of them.
+  // Summary stats across the whole table.
   const counts = renewalCounts(rows.map((r) => r.policy));
   const { active, attention } = counts;
   const premiums = rows.map((r) => annualPremium(r.policy)).filter((n) => n != null);
@@ -292,9 +279,7 @@ export function renderKeepInsurance(params) {
   const insuredEntities = new Set(rows.map((r) => r.entity.id)).size;
 
   const view = page("insurance", [
-    // THE COMMONEST CREDITED DESTINATION — three of the corpus's fifteen topics
-    // route here (`insurance`, `policy`, `request`) and it had no back control at
-    // all, so following a credit to check an answer was one-way.
+    // Three of the Help desk's topics credit this page.
     originBackRow(),
     el("div", { class: "k-reqhead" }, [
       el("div", {}, [
@@ -308,10 +293,6 @@ export function renderKeepInsurance(params) {
     ]),
     el("div", { class: "k-astats" }, [
       statTile("Policies", String(rows.length), `across ${insuredEntities} ${insuredEntities === 1 ? "entity" : "entities"}`),
-      // ⚠️ `inForceNote` rather than an inline `${undated} undated`. That literal
-      // reported a CANCELLED policy with a perfectly good renewal date as having
-      // no date on file, because the first version of this change folded every
-      // not-in-force kind into `undated`. One false summary for another.
       statTile("Active", String(active), inForceNote(counts)),
       statTile("Needs attention", String(attention), attention ? "expiring or lapsed" : "all current"),
       statTile("Annual premium", premiums.length ? (money(premiumTotal) || "$0") : "—", "total on file"),
@@ -473,10 +454,7 @@ export function renderKeepAccount() {
     el("h1", { class: "k-h1", text: "Account" }),
     el("p", { class: "k-sub", text: "Your profile and notification settings." }),
     detailGroup("user", "Profile", [
-      // Role came from a literal, so a broker or underwriter signing in saw
-      // "Role: Client". It is on the profile and already read elsewhere in this
-      // file. "Member since" was a literal too; dropped rather than fabricated,
-      // since profiles exposes no created_at the client can read.
+      // No "Member since": profiles exposes no created_at the client can read.
       defList([["Name", user.name], ["Email", user.email],
           ...(user.isClient ? [["Role", roleLabel(user.role)]] : []), ["Broker", BROKER_NAME]]),
     ]),
@@ -490,16 +468,10 @@ export function renderKeepAccount() {
 const SECURITY_CARDS = [
   { ic: "lock", t: "Encrypted in transit", b: "Everything you view and send travels over an encrypted HTTPS/TLS connection — never in the clear." },
   { ic: "shield", t: "Encrypted at rest", b: "Your records are stored in a database that is encrypted on disk, so the underlying files are unreadable if ever accessed." },
-  // ⚠️ This card said "only you — and your licensed broker — can ever read your
-  // entities, assets and policies". Feature 003 made that false: the Help desk
-  // sends a digest of the asking client's own records to an AI provider to ground
-  // its answer. Stating it is not optional — the Keep's security page is where a
-  // client goes to find out exactly this, and the help corpus quotes it back.
+  // Both cards must name everyone who can receive a client's records: the Help desk sends a
+  // digest to an AI provider, and the help corpus quotes this page back.
   { ic: "user", t: "Private to you", b: "Row-level security means only you, your licensed broker and anyone you name under People who can view can read your entities, assets and policies. No one else can." },
-    // ⚠️ "Nothing else in the Keep sends your records anywhere" was in this card
-  // for one commit and was not true: sending an enhancement request emails its
-  // subject, message and policy/asset context to the broker through an email
-  // provider. A privacy card that overstates is worse than one that says less.
+    // An enhancement request also leaves the app, as an email to the broker.
   { ic: "spark", t: "The Help desk uses AI", b: "When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records are sent to our AI provider (Anthropic) to answer it. No other client's records are ever included." },
   { ic: "doc", t: "Policy documents and AI", b: "Your broker can have the same provider read a policy document, to fill in what your policy covers. Your broker checks every answer before it is saved. The document is not kept here, and the provider deletes it within 30 days. (Requests leave by email: one you send is emailed to your broker and to you, and as it moves on you get short emails that name it.)" },
   { ic: "home", t: "Addresses you add", b: "When you add an address to a property, we look it up with three US government services: the Census Bureau, FEMA and the National Weather Service. They get the address or its place on the map, never your name. After that, storm warnings are checked by state, so the address is not sent again unless the weather zones it is in need a fresh look." },

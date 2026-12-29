@@ -59,9 +59,11 @@ test("a home in a hurricane warning sees its deductible, and what is missing", (
   assert.equal(lines({ policies: set("wind-marina", { deductibles: [["Hurricane", "2%"]] }) })[0].text, "$18,400 (2%)");
   assert.deepEqual(lines({})[0], { label: "Wind cover", text: "The Windstorm policy is no longer in force.", ok: false });
   assert.deepEqual(lines({ policies: asset.policies.slice(0, 2) })[0], { label: "Wind cover", text: "The Homeowners (HO-3) policy leaves wind out.", ok: false });
+  assert.equal(lines({ policies: set("wind-marina", { renewalInDays: -5, autoRenew: true }) })[0].text, "2% ($18,400), renewal not confirmed");
+  assert.equal(lines({ policies: set("flood-marina", { renewalInDays: -5, autoRenew: true }) })[1].text, "$250,000, $2,000 deductible, renewal not confirmed");
   // Only a general deductible on file: it is not called the hurricane one.
   const home = [{ ...asset.policies[0], endorsements: [] }];
-  assert.deepEqual(lines({ policies: home })[0], { label: "Hurricane deductible", text: "Not on file.", ok: false });
+  assert.deepEqual(lines({ policies: home })[0], { label: "Hurricane deductible", text: "Not on file", ok: false });
   assert.match(lines({ policies: home })[1].text, /^No flood policy on file/);
   assert.equal(lines({ policies: set("flood-marina", { deductibles: [["Flood", "10% of loss"]] }) })[1].text, "$250,000, 10% of loss deductible");
   assert.deepEqual(lines({ policies: [] }).map((l) => l.ok), [false, false]);
