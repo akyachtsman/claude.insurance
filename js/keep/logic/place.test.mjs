@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { floodFrom, floodText, keepKnown, placeOf, takesAddress, withPlace, zoneOf } from "./place.js";
+import { floodFrom, floodText, keepKnown, placeOf, takesAddress, withPlace, withUnit, zoneOf } from "./place.js";
 import { analyzeAsset } from "./analysis.js";
 import { answersOf, attrsWith } from "./underwriting.js";
 import { SETTINGS } from "../../test-settings.mjs";
@@ -14,6 +14,15 @@ test("a place is read back only when it has an address and a point", () => {
   assert.equal(placeOf({}), null);
   const odd = placeOf({ attrs: { uw: { place: { ...PLACE, state: "ZZ", zones: ["forecast/FLZ069", "x", 4], flood: { zone: "AE", risk: "dire" } } } } });
   assert.deepEqual([odd.state, odd.zones, odd.flood], ["", ["forecast/FLZ069"], null]);
+});
+
+test("the unit the client typed is put back on the building's address", () => {
+  const found = "400 S Pointe Dr, Miami Beach, FL 33139", unit = (typed) => withUnit(found, typed);
+  assert.equal(unit("400 s pointe dr apt 4b, miami beach fl"), "400 S Pointe Dr Apt 4B, Miami Beach, FL 33139");
+  assert.equal(unit("400 S Pointe Dr #1204 Miami Beach"), "400 S Pointe Dr #1204, Miami Beach, FL 33139");
+  assert.equal(unit("400 S Pointe Dr, Unit PH2, Miami Beach"), "400 S Pointe Dr Unit PH2, Miami Beach, FL 33139");
+  for (const typed of ["400 s pointe dr miami beach fl", "400 Unity Way", "400 Suite Life Rd"]) assert.equal(unit(typed), found);
+  assert.equal(withUnit("1 Test Way Unit 3, Naples, FL", "1 test way unit 3"), "1 Test Way Unit 3, Naples, FL");
 });
 
 test("a car has no fixed address", () => {
@@ -33,6 +42,7 @@ test("the flood zone is the riskiest at the point, and says when a high-risk one
   assert.deepEqual(floodFrom([X], [X, AE]), { zone: "X", risk: "near" });
   assert.deepEqual(floodFrom([{ ...X, ZONE_SUBTY: "0.2 PCT ANNUAL CHANCE FLOOD HAZARD" }], []), { zone: "X", risk: "moderate" });
   assert.deepEqual(floodFrom([{ FLD_ZONE: "D", SFHA_TF: "F" }], []), { zone: "D", risk: "unknown" });
+  assert.equal(floodFrom([X, { FLD_ZONE: "D", SFHA_TF: "F" }], []).risk, "unknown", "part not studied is not low risk");
   assert.deepEqual(floodFrom([], []), { zone: "", risk: "unmapped" });
   assert.equal(floodText({ zone: "AE", risk: "high" }), "Flood zone AE, high risk");
   assert.equal(floodText({ zone: "X", risk: "near" }), "Flood zone X, next to a high-risk zone");
@@ -61,13 +71,13 @@ test("the same address looked up again loses nothing a service could not say thi
   assert.deepEqual(keepKnown(now, PLACE), now);
   assert.deepEqual(keepKnown({ ...now, flood: null }, PLACE), { ...now, flood: PLACE.flood });
   assert.deepEqual(keepKnown({ ...now, zones: [] }, PLACE), { ...now, zones: PLACE.zones, at: PLACE.at }, "old zones keep their date");
-  const other = { ...now, address: "2 Test Way", flood: null, zones: [] };
+  const other = { ...now, address: "2 Test Way", lat: 26.2, flood: null, zones: [] };
   assert.deepEqual(keepKnown(other, PLACE), other, "another address takes nothing from the last one");
   assert.deepEqual(keepKnown(other, null), other);
   // The client has said otherwise since, and the map has not changed its answer.
   const said = { ...withPlace({}, PLACE), floodZone: false };
   assert.equal(withPlace(said, { ...PLACE, at: "2027-01-05" }).floodZone, false);
-  assert.equal(withPlace(said, { ...PLACE, address: "2 Test Way" }).floodZone, true);
+  assert.equal(withPlace(said, { ...PLACE, address: "2 Test Way", lat: 26.2 }).floodZone, true);
 });
 
 test("a home in a high-risk zone with no flood policy is a gap", () => {

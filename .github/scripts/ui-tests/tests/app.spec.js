@@ -9127,7 +9127,7 @@ test('S100: an address on a home finds its flood zone, shows the missing flood c
   tables.policies = tables.policies.filter((p) => p.id !== 'p2');
   tables.assets[0].attrs = { uw: { built: 1990 } };
   await routeTables(page, tables);
-  const one = { address: '1 TEST WAY, NAPLES, FL, 34102', state: 'FL', lat: 26.14, lng: -81.79 }, two = { ...one, address: '1 TEST WAY N, NAPLES, FL, 34102' };
+  const one = { address: '1 TEST WAY, NAPLES, FL, 34102', state: 'FL', lat: 26.14, lng: -81.79 }, two = { ...one, address: '1 TEST WAY N, NAPLES, FL, 34102', lat: 26.15 };
   const state = { matches: [], flood: [AE] };
   const asked = await routeWeather(page, state);
 
@@ -9153,7 +9153,7 @@ test('S100: an address on a home finds its flood zone, shows the missing flood c
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(box).toContainText('Flood zone AE, high risk');
   await expect(box).toContainText(two.address);
-  expect(tables.assets[0].attrs).toEqual({ floodZone: true, uw: { built: 1990, state: 'FL', place: { ...placeRow(two.address), at: expect.any(String) } } });
+  expect(tables.assets[0].attrs).toEqual({ floodZone: true, uw: { built: 1990, state: 'FL', place: { ...placeRow(two.address, { lat: 26.15 }), at: expect.any(String) } } });
   await expect(page.locator('.k-notice', { hasText: 'missing' })).toContainText('Flood');
   expect(asked.filter((a) => a.find)).toEqual([{ find: { address: '1 test way' } }, { find: { address: '1 test way' } }]);
   expect(await fitProblems(box)).toEqual([]);
@@ -9172,9 +9172,10 @@ test('S100: an address on a home finds its flood zone, shows the missing flood c
   state.down = true;
   state.matches = [one];
   await box.getByRole('button', { name: 'Edit address' }).click();
-  await field.fill('1 test way, naples');
+  await field.fill('1 test way apt 4b, naples');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(box).toContainText('Flood zone not checked', { timeout: 15_000 });
+  await expect(box).toContainText('1 TEST WAY Apt 4B, NAPLES');
   expect('floodZone' in tables.assets[0].attrs).toBe(false);
   // Emptied, it is removed.
   await box.getByRole('button', { name: 'Edit address' }).click();

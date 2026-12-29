@@ -43,6 +43,7 @@ test("one line an event, warnings first, and no watch beside its own warning", (
   const central = feature("Flood Warning", { id: "central", ends: "2026-12-31T22:00:00-06:00" }), eastern = feature("Flood Warning", { id: "eastern", ends: "2026-12-31T22:30:00-05:00" });
   assert.equal(alertsAt(read(central, eastern), NAPLES)[0].id, "central");
   assert.deepEqual(alertsAt(read(feature("Red Flag Warning"), feature("Fire Weather Watch")), NAPLES).map((a) => a.event), ["Red Flag Warning"]);
+  assert.equal(alertsAt(read(feature("Tropical Storm Warning"), feature("Extreme Wind Warning")), NAPLES)[0].event, "Extreme Wind Warning");
   assert.ok(endOrder("") > endOrder("2026-12-31T22:00:00-06:00"), "no end yet is the last to end");
 });
 

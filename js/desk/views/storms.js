@@ -29,14 +29,14 @@ export async function renderStorms(alive) {
   const rows = getEntities().filter((e) => byId.has(e.owner))
     .flatMap((entity) => entity.assets.filter(takesAddress).map((asset) => ({ asset, entity, client: byId.get(entity.owner), place: placeOf(asset) })));
   const placed = rows.filter((r) => r.place), without = rows.filter((r) => !r.place);
-  const at = Date.now(), watch = await stormWatch(placed.map((r) => r.asset));
+  const watch = await stormWatch(placed.map((r) => r.asset));
   if (!alive()) return;
 
   const parts = [];
   if (!watch.ok) parts.push(emptyState({ title: "The National Weather Service could not be reached.", text: "This does not mean there are no warnings.", action: { label: "Try again", onClick: retry } }));
   else {
     const groups = byEvent(placed, watch.hits);
-    parts.push(...groups.map((g) => eventSection({ ...g, at }, retry)));
+    parts.push(...groups.map((g) => eventSection({ ...g, at: watch.at }, retry)));
     if (watch.unchecked) parts.push(el("p", { class: "banner d-banner", text: `${watch.unchecked} propert${watch.unchecked === 1 ? "y" : "ies"} could not be fully checked. Open this page again in a few minutes.` }));
     else if (!groups.length && placed.length) parts.push(emptyState({ title: "No warnings over any client property.", text: `${placed.length} propert${placed.length === 1 ? "y" : "ies"} checked just now.` }));
   }
@@ -67,8 +67,11 @@ function eventSection(group, retry) {
       { label: "Client", sort: (r) => r.client.name, cell: (r) => r.client.name },
       { label: "Until", sort: (r) => endOrder(r.hit.ends), cell: (r) => untilText(r.hit.ends) || "No end yet" },
       { label: "Flood zone", sort: (r) => floodText(r.place.flood), cell: (r) => floodText(r.place.flood).replace(/^Flood zone /, "") },
-      { label: "Their policies", cell: (r) => el("div", {}, costLines(group.kind, r.asset, r.entity).map((l) =>
-        el("div", { class: l.ok ? "" : "d-storm__missing" }, [el("b", { text: `${l.label}: ` }), el("span", { text: l.text })]))) },
+      { label: "Their policies", cell: (r) => {
+        const lines = costLines(group.kind, r.asset, r.entity);
+        return lines.length ? el("div", {}, lines.map((l) =>
+          el("div", { class: l.ok ? "" : "d-storm__missing" }, [el("b", { text: `${l.label}: ` }), el("span", { text: l.text })]))) : "See its page: only homes are summed up here";
+      } },
     ], group.rows, group.event),
   ]);
   box.classList.add("d-storm");

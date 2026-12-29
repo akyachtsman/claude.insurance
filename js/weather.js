@@ -53,10 +53,11 @@ const FRESH = 5 * 60000;
 let last = { key: "", at: 0, alerts: null };
 async function alertsIn(states) {
   const key = states.join(",");
-  if (last.key === key && last.alerts && Date.now() - last.at < FRESH) return last.alerts;
+  // One that has run out may have been replaced, so it is asked again, not just dropped.
+  if (last.key === key && last.alerts && Date.now() - last.at < FRESH && last.alerts.every((a) => a.over > Date.now())) return last;
   const alerts = readAlerts(await ask(`${NWS}/alerts/active?area=${key}&event=${encodeURIComponent(EVENTS_WATCHED.join(","))}`));
   if (alerts) last = { key, at: Date.now(), alerts };
-  return alerts;
+  return alerts ? last : null;
 }
 
 // The service redraws its zones about twice a year, so old ones are read again, for this
@@ -74,23 +75,23 @@ async function zonesFor(place) {
   return { zones: reread.get(key) || place.zones, known: reread.has(key) };
 }
 
-// → { ok, hits: Map(asset id → its alerts), unchecked }. `ok` is false when the warnings
+// → { ok, hits: Map(asset id → its alerts), unchecked, at (when they were read) }. `ok` is false when the warnings
 // could not be read, which is never the same as there being none. `unchecked` counts the
 // addresses whose zones are missing or too old, so that no hit there is not an all clear.
 export async function stormWatch(assets) {
   const placed = assets.map((asset) => ({ asset, place: placeOf(asset) })).filter((x) => x.place && x.place.state);
   const hits = new Map();
-  if (!placed.length) return { ok: true, hits, unchecked: 0 };
-  const alerts = await alertsIn([...new Set(placed.map((x) => x.place.state))].sort());
-  if (!alerts) return { ok: false, hits, unchecked: placed.length };
+  if (!placed.length) return { ok: true, hits, unchecked: 0, at: Date.now() };
+  const read = await alertsIn([...new Set(placed.map((x) => x.place.state))].sort());
+  if (!read) return { ok: false, hits, unchecked: placed.length, at: Date.now() };
   let unchecked = 0;
   for (let i = 0; i < placed.length; i += AT_ONCE) {
     await Promise.all(placed.slice(i, i + AT_ONCE).map(async ({ asset, place }) => {
       const { zones, known } = await zonesFor(place);
       if (!known) unchecked += 1;
-      const found = alertsAt(alerts, { ...place, zones });
+      const found = alertsAt(read.alerts, { ...place, zones });
       if (found.length) hits.set(asset.id, found);
     }));
   }
-  return { ok: true, hits, unchecked };
+  return { ok: true, hits, unchecked, at: read.at };
 }

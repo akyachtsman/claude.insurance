@@ -14,7 +14,7 @@ export const takesAddress = (asset) => PLACE_TYPES.includes(asset.type);
 const ZONE = /^(forecast|county|fire)\/[A-Z]{2}[CZ]\d{3}$/;
 // One state the Weather Service does not know fails the question for every client in it.
 const LISTED = US_STATES.map(([code]) => code), STATES = new Set([...LISTED, "PR", "VI", "GU", "AS", "MP"]);
-const RISKS = ["high", "near", "moderate", "low", "unknown", "unmapped"];
+const RISKS = ["high", "near", "moderate", "unknown", "low", "unmapped"];
 
 // The asset's place, or null for none or one that does not read as one.
 export function placeOf(asset) {
@@ -61,9 +61,20 @@ export function floodText(flood) {
 // or at moderate risk, it stays unanswered, and flood cover is still suggested.
 const floodAnswer = (flood) => ({ high: true, low: false }[flood && flood.risk]);
 
+// The Census Bureau finds the building and drops the unit, so the typed one is put back:
+// ("400 S Pointe Dr, Miami Beach, FL 33139", "400 s pointe dr apt 4b") → "400 S Pointe Dr Apt 4B, Miami …"
+const UNIT = /(?:\b(unit|apt|apartment|suite|ste)\b\.?|#)\s*#?\s*([a-z]{0,2}\d[\w-]*|ph|[a-z])(?![\w'])/i;
+export function withUnit(address, typed) {
+  const [, kind, number] = String(typed).match(UNIT) || [];
+  if (!number || UNIT.test(address)) return address;
+  const [street, ...rest] = address.split(", ");
+  return [`${street} ${kind ? `${kind[0].toUpperCase()}${kind.slice(1).toLowerCase()} ` : "#"}${number.toUpperCase()}`, ...rest].join(", ");
+}
+
+const samePoint = (a, b) => a.lat === b.lat && a.lng === b.lng;
 // The same address looked up again: what a service could not say this time stays as it was.
 export function keepKnown(found, before) {
-  if (!before || before.address !== found.address) return found;
+  if (!before || !samePoint(before, found)) return found;
   return { ...found, flood: found.flood || before.flood, ...(found.zones.length ? {} : { zones: before.zones, at: before.at }) };
 }
 
@@ -80,7 +91,7 @@ export function withPlace(attrs, place) {
   else if (place && place.state) delete uw.state;
   const now = floodAnswer(place && place.flood);
   // The map says what it said before, so an answer the client has changed since stands.
-  if (place && old && old.address === place.address && now === before) return next;
+  if (place && old && samePoint(old, place) && now === before) return next;
   if (now !== undefined) next.floodZone = now;
   else if (before !== undefined && next.floodZone === before) delete next.floodZone;
   return next;

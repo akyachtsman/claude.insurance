@@ -34,6 +34,19 @@ test("fresh zones ask for the state's warnings and nothing about the address", a
   assert.match(asked[0], /alerts\/active\?area=FL&/);
 });
 
+test("a warning that has run out is asked about again, not shown from memory", async () => {
+  const soon = warning("FLZ069"), place = { state: "SC" };
+  soon.features[0].properties.ends = new Date(Date.now() + 60).toISOString();
+  service(soon, null);
+  const first = await stormWatch([home("a", 26.1, place)]);
+  assert.equal(first.hits.size, 1);
+  const asked = service(warning("FLZ070"), null);
+  assert.equal((await stormWatch([home("a", 26.1, place)])).at, first.at, "kept, with the time it was read");
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal((await stormWatch([home("a", 26.1, place)])).hits.size, 0);
+  assert.equal(asked.length, 1);
+});
+
 test("no answer about warnings is not an all clear", async () => {
   service(null, null);
   assert.equal((await stormWatch([home("a", 26.1, { state: "AL" })])).ok, false);

@@ -8,7 +8,7 @@ import { eventsFor, stormDeductible, whatIf } from "./what-if.js";
 // The events watched, by what they threaten. Advisories and statements are left out:
 // they are frequent, and nobody has to act on their cover because of one.
 const KINDS = {
-  hurricane: ["Hurricane Warning", "Hurricane Watch", "Tropical Storm Warning", "Tropical Storm Watch", "Storm Surge Warning", "Storm Surge Watch", "Extreme Wind Warning"],
+  hurricane: ["Extreme Wind Warning", "Hurricane Warning", "Hurricane Watch", "Tropical Storm Warning", "Tropical Storm Watch", "Storm Surge Warning", "Storm Surge Watch"],
   flood: ["Flood Warning", "Flood Watch", "Flash Flood Warning", "Flash Flood Watch", "Coastal Flood Warning", "Coastal Flood Watch"],
   fire: ["Fire Warning", "Red Flag Warning", "Fire Weather Watch"],
 };
@@ -30,8 +30,9 @@ export function untilText(ends) {
 // End times carry the local offset, so they are ordered as moments; no end yet comes last.
 export const endOrder = (ends) => (ends ? new Date(ends).toISOString() : "9999");
 
-// The service's answer → the alerts in force: { id, event, kind, level, zones, shape, ends }.
-// One with no end of its own stays until the notice expires; `ends` is then "".
+// The service's answer → the alerts in force: { id, event, kind, level, zones, shape, ends, over }.
+// One with no end of its own stays until the notice expires; `ends` is then "",
+// and `over` is that moment, in milliseconds.
 export function readAlerts(json, now = Date.now()) {
   if (!json || !Array.isArray(json.features)) return null;
   return json.features.flatMap(({ geometry, properties: p }) => {
@@ -42,7 +43,7 @@ export function readAlerts(json, now = Date.now()) {
       id: String(p.id || ""), event: p.event, kind: KIND_OF.get(p.event), level: /Watch$/.test(p.event) ? "watch" : "warning",
       zones: (p.affectedZones || []).map((z) => String(z).split("/").slice(-2).join("/")),
       shape: geometry && /^(Multi)?Polygon$/.test(geometry.type) ? (geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates) : null,
-      ends: Date.parse(p.ends) ? p.ends : "",
+      ends: Date.parse(p.ends) ? p.ends : "", over: Number.isFinite(over) ? over : Infinity,
     }];
   });
 }
@@ -157,7 +158,7 @@ export function stormMessage({ event, kind }, now = new Date()) {
     body: ["Hello {first_name},", `The National Weather Service has issued ${/^[AEIOU]/.test(event) ? "an" : "a"} ${event} that covers:\n{items}`,
       `What to do:\n${stepsFor(kind).map((s) => `- ${s}`).join("\n")}`,
       ...(kind === "hurricane" ? [LOCKED] : []),
-      "Open the property in your account to see what your policies say about this. Reply here if you need me.",
+      "Open the property in your account to see the warning as it stands now. Reply here if you need me.",
       "{broker}"].join("\n\n"),
   };
 }

@@ -38,7 +38,7 @@ export function homeStorms() {
     const all = inside.flatMap((a) => hits.get(a.id)), events = [...new Set(all.map((h) => h.event))];
     return [noticePanel(all.some((h) => h.level === "warning") ? "out" : "gap",
       `${events.length === 1 ? events[0] : "Weather warnings"} for ${inside.length === 1 ? inside[0].name : `${inside.length} of your properties`}`,
-      "From the National Weather Service. Open the property to see what to do and what your policies say.",
+      "From the National Weather Service. Open the property to see what to do.",
       inside.map((a) => el("a", { class: "k-att k-storm__row", attrs: { href: `#/keep/asset/${a.id}` } }, [
         el("span", { class: "k-att__ic" }, [icon(assetMeta(a.type).icon, { size: 20 })]),
         el("span", { class: "k-att__main" }, [
