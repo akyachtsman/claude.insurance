@@ -140,9 +140,11 @@ export function isReplaced(ended, own, around) {
   const key = (p) => policyPresentation(p).key;
   const name = (p) => String(p.line || "").trim().toLowerCase();
   const proves = (p, rule) => rule.keys.includes(key(p)) && shows(p, rule);
-  // Two policies whose renewals are both unconfirmed do not replace each other.
+  // A policy that may have renewed is replaced only by one surely in force today:
+  // not by one that has yet to start, nor by another whose renewal is unconfirmed.
   const unsure = awaitingRenewal(ended);
-  const standing = (pool) => pool.filter((p) => p !== ended && ((inForce(p) && !(unsure && awaitingRenewal(p))) || policyKind(p) === "pending"));
+  const stands = (p) => (unsure ? inForce(p) && !awaitingRenewal(p) : inForce(p) || policyKind(p) === "pending");
+  const standing = (pool) => pool.filter((p) => p !== ended && stands(p));
   const rules = Object.values(PROOF).filter((r) => r.line && proves(ended, r));
   if (rules.length) {
     return rules.every((r) => standing(r.wide ? [...own, ...around] : own).some((p) => proves(p, r)));

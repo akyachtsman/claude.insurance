@@ -236,4 +236,6 @@ test("a policy that renews by itself has ended once another took over, and two u
   assert.deepEqual(read(auto("old", -5), auto("new", 360)), ["ended", "in force"]);
   assert.deepEqual(read(auto("a", -5), auto("b", -2)), ["confirm", "confirm"]);
   assert.deepEqual(read(auto("a", -5), auto("home", 200, { line: "Homeowners" })), ["confirm", "in force"]);
+  assert.equal(read(auto("old", -5), auto("next", 375, { effectiveInDays: 10 }))[0], "confirm", "the next policy has not started");
+  assert.equal(read(auto("old", -5), auto("next", 365, { effectiveInDays: 0 }))[0], "ended", "it starts today");
 });
