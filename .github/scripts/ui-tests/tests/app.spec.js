@@ -8169,7 +8169,9 @@ test('S71: one message goes to every client picked, each with their own words', 
   // matches, and put back when it no longer does.
   tables.outreach_messages.push({ ...tables.outreach_messages[0], id: 'm-old', owner: KEEP_USERS.a.uid, campaign: 'special', subject: 'What the storm means for you', created_at: new Date().toISOString() });
   await page.goto('./#/desk/outreach');
+  await expect(deskH1(page), 'left on the old page, which would take the typing').not.toHaveText('Write to all clients');
   await page.goto('./#/desk/outreach/write');
+  await expect(deskH1(page)).toHaveText('Write to all clients');
   await page.getByLabel('Message', { exact: true }).first().selectOption('special');
   await expect(page.getByRole('button', { name: 'Send to 2 clients' })).toBeVisible();
   await page.getByLabel('Subject').fill('What the storm means for you');
