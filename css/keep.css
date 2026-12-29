@@ -519,17 +519,14 @@ a.k-pcard:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); col
 .k-covt .lbl b { color: var(--color-text-secondary); font: 700 var(--font-xs) var(--font-sans); margin-right: 8px; }
 .k-covt .amt { font: 700 var(--font-base) var(--font-display); text-align: right; }
 .k-covt .amt small { display: block; font: 700 var(--font-xs) var(--font-sans); color: var(--color-warning); }
-.k-doclink { display: inline-flex; align-items: center; gap: 7px; font: 700 var(--font-sm) var(--font-sans); color: var(--color-info); border: 1.5px solid var(--color-accent-light); border-radius: var(--radius-md); padding: 8px 13px; margin: 0 8px 8px 0; }
-/* Document row: the document chip/link + its download button */
-.k-docrow { display: inline-flex; align-items: center; gap: 4px; margin: 0 8px 8px 0; }
-.k-docrow .k-doclink { margin: 0; }
-.k-doclist { display: flex; flex-wrap: wrap; }
+.k-doclist .btn { max-width: 100%; }
+.k-doclist .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Documents column: one Download control per row → a menu of the policy's docs. */
 .k-dd { position: relative; display: inline-block; }
 .k-dd .btn { white-space: nowrap; }
 .k-dd__caret { display: inline-flex; transition: transform .15s; }
 .k-dd.is-open .k-dd__caret { transform: rotate(180deg); }
-.k-dd__menu { position: fixed; display: none; z-index: 200; min-width: 220px; max-width: 340px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-xl); padding: 6px; }
+.k-dd__menu { position: fixed; display: none; z-index: 200; min-width: 220px; max-width: 340px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-xl); padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
 .k-dd.is-open .k-dd__menu { display: block; }
 .k-dd__item { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; min-height: var(--size-target-min); padding: 8px 10px; border: 0; background: none; border-radius: var(--radius-md); font: 700 var(--font-sm) var(--font-sans); color: var(--color-info); cursor: pointer; }
 .k-dd__item:hover { background: var(--color-accent-light); }
@@ -537,6 +534,9 @@ a.k-pcard:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); col
 .k-dd__item .icon:first-child { flex: none; color: var(--color-text-secondary); }
 .k-dd__item .icon:last-child { flex: none; color: var(--color-info); }
 .k-note { font: 400 var(--font-sm) var(--font-sans); color: var(--color-text-secondary); margin-top: 10px; }
+.k-chev { transition: transform .15s ease; }
+.is-open > .k-chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .k-chev { transition: none; } }
 .k-note b { color: var(--color-text-primary); font-weight: 800; }
 
 /* ── Landing (home) ─────────────────────────────────────────────────────────── */

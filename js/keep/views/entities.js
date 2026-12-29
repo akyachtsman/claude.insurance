@@ -179,7 +179,7 @@ function enableCardDrag(grid, saveRoot) {
     dragEl = tile;
     e.dataTransfer.effectAllowed = "move";
     try { e.dataTransfer.setData("text/plain", tile.dataset.id); } catch (_) { /* Safari */ }
-    requestAnimationFrame(() => tile.classList.add("k-etile--drag"));
+    requestAnimationFrame(() => { if (dragEl === tile) tile.classList.add("k-etile--drag"); }); // a fast drop comes first
   });
   grid.addEventListener("dragover", (e) => {
     if (!dragEl) return;
@@ -282,6 +282,7 @@ export function renderKeepEntities() {
     ...entitiesHead("map"),
     tools,
     host,
+    ownersKnown() ? null : el("p", { class: "k-relcaption", attrs: { role: "status" }, text: "The owners couldn't be loaded, so no lines are drawn. Please reload the page." }),
     el("p", { class: "k-relcaption", text: "Each arrow points from an owner to what it owns; the bar on an entity shows its ownership split, coloured by owner type (blue people, red businesses, grey trusts). Use the controls above to re-orient, regroup, focus on one entity, declutter, or mark each entity's coverage gaps or next renewal. Drag anywhere to move the map; tap an entity you manage to open it." }),
   ]);
   mount(view);

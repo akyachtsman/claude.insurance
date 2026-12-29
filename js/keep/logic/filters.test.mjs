@@ -41,9 +41,10 @@ test("assets filter by type and by having a policy; an orphan matches no entity"
   const list = [
     { entity: ent("e1", "Me"), asset: { type: "home", policies: [{}] } },
     { entity: null, asset: { type: "auto", policies: [] } },
+    { entity: null, asset: { type: "boat", policies: [pol({ status: "cancelled" }), pol({ effectiveInDays: 10 })] } },
   ];
   const f = assetFilters(list, (a) => a.type);
-  assert.equal(keep(f, { cover: "no" }, list), 1);
+  assert.equal(keep(f, { cover: "no" }, list), 2, "one cancelled or not started is not in force");
   assert.equal(keep(f, { cover: "yes", type: "home" }, list), 1);
   assert.equal(keep(f, { entity: "e1" }, list), 1);
   assert.deepEqual(f[0].options, [["e1", "Me"]]);

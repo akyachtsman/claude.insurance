@@ -80,7 +80,7 @@ function helpTierCard() {
       // Haiku while the row says Opus.
       current = previous;
       paint();
-      status.textContent = `Could not switch tier — ${res.error || "the write was refused."} The stored tier is unchanged.`;
+      status.textContent = `Could not switch tier — ${res.error || "it was not saved."} The stored tier is unchanged.`;
       return;
     }
     current = res.model;
@@ -95,7 +95,7 @@ function helpTierCard() {
     if (!res.ok) {
       // Honest, and deliberately leaves every option unchecked: a broker who
       // cannot read the tier must not be shown a guess as the current state.
-      status.textContent = `Could not read the current tier — ${res.error || "the read was refused."} Nothing has been changed.`;
+      status.textContent = `Could not read the current tier — ${res.error || "the read failed."} Nothing has been changed.`;
       return;
     }
     if (!res.model) {

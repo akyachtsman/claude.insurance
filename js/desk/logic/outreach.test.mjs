@@ -214,3 +214,20 @@ test("the table of campaigns matches the library", () => {
   const rows = [...block.matchAll(/\('([^']+)', '([^']+)'\)/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(rows, library.campaigns.map((m) => [m.id, m.kind]));
 });
+
+test("the list runs open, sent, asked, settled, and worst first inside each", () => {
+  const shop = (id, over = {}) => ({ ...car("$50K / $100K"), id, name: id, ...over });
+  const entities = [entity("c1", shop("Zed"), shop("Bare", { policies: [] })), entity("c2", shop("Able"), shop("Bike"))];
+  for (const e of entities) for (const a of e.assets) a.policies = a.policies.map((p) => ({ ...p, id: `${p.id}-${a.id}` }));
+  const at = (jobs) => jobs.map((j) => [j.asset.name, j.group, j.state]);
+  const open = jobsWith(entities);
+  assert.deepEqual(at(open), [["Bare", "missing", "open"], ["Zed", "fix", "open"], ["Able", "fix", "open"], ["Bike", "fix", "open"]]);
+  const zed = open[1], able = open[2], bare = open[0];
+  const row = settleRows(bare, "dismissed", "sold")[0];
+  const settled = settleRows(bare, "dismissed", "sold").map((r) => ({ finding: r.finding, assetId: r.asset_id, decision: r.decision, at: now - DAY }));
+  assert.equal(row.reason, "sold");
+  assert.deepEqual(at(jobsWith(entities, { messages: [wrote(zed), wrote(able, { at: now - 30 * DAY })], decisions: settled })),
+    [["Able", "fix", "open"], ["Bike", "fix", "open"], ["Zed", "fix", "sent"], ["Bare", "missing", "settled"]]);
+  const twice = jobsWith(entities, { messages: [wrote(zed, { at: now - 2 * DAY }), wrote(zed), wrote(zed, { at: now - 9 * DAY })] });
+  assert.equal(twice.find((j) => j.asset.id === "Zed").sent.at, now - DAY, "the latest message is the one shown");
+});

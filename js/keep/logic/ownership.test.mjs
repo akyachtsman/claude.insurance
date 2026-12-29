@@ -89,3 +89,10 @@ test("an edit stores only what changed", () => {
     remove: ["2"],
   });
 });
+
+test("stakes that add up to 100% are accepted whatever the arithmetic leaves over", () => {
+  const rows = (...pcts) => pcts.map((pct, i) => ({ ownerId: `o${i}`, pct: String(pct) }));
+  assert.equal(validateOwnership(rows(1.37, 67.01, 31.62)).ok, true);
+  assert.equal(totalStake(rows(1.37, 67.01, 31.62)), 100, "the total shown while typing");
+  assert.equal(validateOwnership(rows(50, 50.01)).ok, false);
+});

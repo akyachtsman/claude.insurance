@@ -6,7 +6,7 @@ import { icon } from "../../icons.js";
 import { authEpoch, chooseQuote, loadQuotes } from "../../supabase.js";
 import { daysFromToday, isoDay } from "../logic/days.js";
 import { canChoose, compareRows, lowestOf, premiumOf, setNotice, toChoose, yearlyNote } from "../logic/quotes.js";
-import { BROKER_NAME, backLink, dateFromDays, ilink, noticePanel, page, renderGuard } from "./shell.js";
+import { BROKER_NAME, backLink, dateFromDays, failedBox, ilink, noticePanel, page, renderGuard, saved } from "./shell.js";
 
 const hrefOf = (set) => `#/keep/quotes/${encodeURIComponent(set.id)}`;
 const dayOf = (iso) => dateFromDays(daysFromToday(iso));
@@ -70,9 +70,7 @@ function choice(set, q, redraw) {
     const res = await chooseQuote(q);
     if (authEpoch() !== epoch) return;
     if (res.ok || res.stale) {
-      window.House.toast(res.ok ? `You chose ${q.company}.` : "This quote has changed or is no longer offered. Showing the latest.", { error: !res.ok });
-      await redraw();
-      return;
+      return redraw(res.ok ? `You chose ${q.company}.` : "This quote has changed or is no longer offered. Showing the latest.", !res.ok);
     }
     done();
     window.House.toast("That wasn't saved. Check your connection and try again.", { error: true });
@@ -97,14 +95,20 @@ export async function renderKeepQuotes(id) {
   if (!current()) return;
   const shown = id ? sets.filter((s) => s.id === id) : sets;
   const alone = id && shown.length === 1 ? shown[0] : null;
-  const empty = !ok ? "Your quotes couldn't be loaded. Please reload the page."
-    : shown.length ? "" : id ? `These quotes are no longer open. Ask ${BROKER_NAME} if you expected to see them.` : `No quotes yet. When ${BROKER_NAME} has some for you to compare, they appear here.`;
+  const epoch = authEpoch();
+  const redraw = (text, error) => {
+    if (!current()) return saved(current, epoch, "", text); // they have gone on: said there, and their page stays
+    window.House.toast(text, { error });
+    return renderKeepQuotes(id);
+  };
+  const empty = !ok || shown.length ? "" : id ? `These quotes are no longer open. Ask ${BROKER_NAME} if you expected to see them.` : `No quotes yet. When ${BROKER_NAME} has some for you to compare, they appear here.`;
   mount(page("assets", [
     alone ? backLink(`#/keep/asset/${encodeURIComponent(alone.assetId)}`, alone.assetName) : backLink("#/keep", "home"),
     el("h1", { class: "k-h1", text: alone ? `${alone.cover} quotes` : "Quotes" }),
     el("p", { class: "k-sub", text: alone ? `For ${alone.assetName}, gathered by ${BROKER_NAME}.` : `What insurers offered, gathered by ${BROKER_NAME}.` }),
+    ok ? null : failedBox("Your quotes", () => renderKeepQuotes(id)),
     empty ? el("div", { class: "k-empty", text: empty }) : null,
-    ...shown.map((s) => setSection(s, () => current() && renderKeepQuotes(id), Boolean(alone))),
+    ...shown.map((s) => setSection(s, redraw, Boolean(alone))),
   ]));
 }
 

@@ -40,3 +40,29 @@ test("a record with policies under it cannot be deleted by the client", () => {
   assert.equal(entityDeletion({ kind: "personal", name: "Me", assets: [] }).ok, false);
   assert.match(entityDeletion({ kind: "trust", name: "T", assets: [{}, {}] }).also, /2 assets/);
 });
+
+test("a refused edit is never also a saved one, and says which field", () => {
+  const asset = (over) => assetPatch({ name: "Home", value: "", entityId: "e1", ...over });
+  for (const [over, field] of [[{ name: " " }, "name"], [{ value: "lots" }, "value"], [{ value: "-1" }, "value"], [{ entityId: "" }, "entity"]]) {
+    const r = asset(over);
+    assert.deepEqual([r.ok, r.field, r.patch], [false, field, undefined]);
+  }
+  const mine = { kind: "personal", name: "Me" };
+  assert.deepEqual([entityPatch(mine, { name: "" }).ok, entityPatch(mine, { name: "" }).field], [false, "name"]);
+  assert.deepEqual(entityPatch(mine, { name: " Ana " }), { ok: true, patch: { name: "Ana" } });
+  const owned = entityPatch({ kind: "business", subtype: "LLC", owned: true }, { name: "X", typeLabel: "Spouse" });
+  assert.deepEqual([owned.ok, owned.field], [false, "type"]);
+});
+
+test("a record with policies says how many it would take with it", () => {
+  const asset = (n) => ({ name: "Van", policies: Array(n).fill({}) });
+  assert.equal(assetDeletion(asset(1)).why, "Van has 1 policy on file, and deleting it would delete that record too. Ask your broker to remove the policy first.");
+  assert.equal(assetDeletion(asset(2)).why, "Van has 2 policies on file, and deleting it would delete those records too. Ask your broker to remove the policies first.");
+  assert.deepEqual(assetDeletion({ name: "Van" }), { ok: true });
+  const entity = (...assets) => ({ kind: "business", name: "Cafe", assets });
+  assert.match(entityDeletion(entity(asset(1), asset(0))).why, /1 policy on file, and deleting it would delete that record too\. .* remove the policy first/);
+  assert.match(entityDeletion(entity(asset(1), asset(2))).why, /3 policies on file, and deleting it would delete those records too\. .* remove the policies first/);
+  assert.deepEqual(entityDeletion(entity()), { ok: true, also: "Its ownership links go with it. " });
+  assert.equal(entityDeletion(entity(asset(0))).also, "Its 1 asset and its ownership links go with it. ");
+  assert.equal(entityDeletion(entity(asset(0), asset(0))).also, "Its 2 assets and its ownership links go with it. ");
+});
