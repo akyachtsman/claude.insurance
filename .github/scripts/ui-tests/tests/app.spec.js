@@ -7090,6 +7090,12 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   expect(uploads).toHaveLength(0);
   expect(writes).toHaveLength(0);
 
+  // A browser may make the file's object anew whenever it is asked for, as Safari's seems to
+  // now and then (seen once in CI): here, every time.
+  await page.locator('#msg-file').evaluate((input) => {
+    const { get } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files');
+    Object.defineProperty(input, 'files', { get() { return [...get.call(this)].map((f) => new File([f], f.name, { type: f.type })); } });
+  });
   await page.locator('#msg-file').setInputFiles({ name: 'Kitchen floor.png', mimeType: 'image/png', buffer: Buffer.from('x') });
   await page.getByLabel('Write a message').fill('Here it is.');
   // The message fails after its file went up: nothing is lost, what is being sent
