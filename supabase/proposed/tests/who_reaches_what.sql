@@ -201,6 +201,19 @@ create function pg_temp.ins(t text, cols text, vals text) returns text language 
   select format('with x as (insert into %s (%s) values (%s) returning 1) select count(*) from x', t, cols, vals) $$;
 create temp table tries (n serial, who text, label text, q text, want text);
 insert into tries (who, label, q, want) values
+  ('f', 'viewer files a request', pg_temp.ins('public.enhancement_requests','subject,message',$$'s','m'$$), 'E42501'),
+  ('9', 'stranger files a request', pg_temp.ins('public.enhancement_requests','subject,message',$$'s','m'$$), 'E42501'),
+  ('c', 'broker files a request', pg_temp.ins('public.enhancement_requests','subject,message',$$'s','m'$$), 'E42501'),
+  ('d', 'underwriter files a request', pg_temp.ins('public.enhancement_requests','subject,message',$$'s','m'$$), 'E42501'),
+  ('a', 'client A files a general request', pg_temp.ins('public.enhancement_requests','subject,message',$$'s','m'$$), '1'),
+  ('a', 'client A request naming own asset, entity and policy', pg_temp.ins('public.enhancement_requests','subject,message,asset_id,entity_id,policy_id',$$'s','m','40000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-00000000000a','50000000-0000-0000-0000-00000000000a'$$), '1'),
+  ('a', 'client A request naming B''s asset', pg_temp.ins('public.enhancement_requests','subject,message,asset_id',$$'s','m','40000000-0000-0000-0000-00000000000b'$$), 'E42501'),
+  ('a', 'client A request naming B''s entity', pg_temp.ins('public.enhancement_requests','subject,message,entity_id',$$'s','m','30000000-0000-0000-0000-00000000000b'$$), 'E42501'),
+  ('a', 'client A request naming B''s policy', pg_temp.ins('public.enhancement_requests','subject,message,policy_id',$$'s','m','50000000-0000-0000-0000-00000000000b'$$), 'E42501'),
+  ('a', 'client A links two own entities', pg_temp.ins('public.entity_relationships','owner,from_entity,to_entity,role',$$'00000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-0000000000a2','30000000-0000-0000-0000-00000000000a','trustee'$$), '1'),
+  ('a', 'client A links own entity to B''s', pg_temp.ins('public.entity_relationships','owner,from_entity,to_entity,role',$$'00000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-00000000000b','owner'$$), 'E42501'),
+  ('a', 'client A links B''s entity to own', pg_temp.ins('public.entity_relationships','owner,from_entity,to_entity,role',$$'00000000-0000-0000-0000-00000000000a','30000000-0000-0000-0000-00000000000b','30000000-0000-0000-0000-00000000000a','owner'$$), 'E42501'),
+  ('a', 'client A moves a link to B''s entity', $$with x as (update public.entity_relationships set to_entity = '30000000-0000-0000-0000-00000000000b' returning 1) select count(*) from x$$, 'E42501'),
   ('a', 'client A request for owner B', pg_temp.ins('public.enhancement_requests','subject,message,owner',$$'s','m','00000000-0000-0000-0000-00000000000b'$$), 'E42501'),
   ('a', 'client A request already approved', pg_temp.ins('public.enhancement_requests','subject,message,status',$$'s','m','approved'$$), 'E42501'),
   ('a', 'client A asset under B''s entity', pg_temp.ins('public.assets','entity_id,type,name',$$'30000000-0000-0000-0000-00000000000b','home','x'$$), 'E42501'),

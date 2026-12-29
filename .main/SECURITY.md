@@ -54,6 +54,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   a save over a version not read, and log each change in `coverage_log`, which only that brokerage's brokers read.
   `terms` refuses seven digits in a row, so no account or loan number goes in it.
   There is still no lead-reading UI: brokers get leads via Supabase and email.
+- **Requests and ownership links** (`20261229015340_requests_by_clients_only.sql`): only a client files a request, and a
+  request or a link names only that client's own asset, entity or policy.
 - **Outreach:** a broker may insert an `outreach_messages` row only for a client of their own brokerage who
   has not opted out of that kind (`private.outreach_allowed`; the kind comes from `outreach_campaigns`, never
   from the page). The client may update only `read_at`. `outreach_decisions` is append-only for everyone.
