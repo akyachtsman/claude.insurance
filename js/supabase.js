@@ -821,7 +821,7 @@ export function ownersKnown() { return Boolean(cache && !cache.linksFailed); }
 // or something was saved since?
 export async function loadOwners() {
   if (stale || !ownersKnown()) await rereadData();
-  return !stale && ownersKnown();
+  return !stale && ownersKnown() && !cache.failed;
 }
 export function getRelationships() { return cache ? cache.relationships : []; }
 

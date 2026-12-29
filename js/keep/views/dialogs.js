@@ -60,10 +60,12 @@ export function formDialog({ title, intro, body, submit, save, opener }) {
 
 const OFFLINE = "That wasn't saved. Check your connection and try again.";
 
-// Redraw the page the person is on with what is now stored.
-async function refresh(hash = location.hash) {
+// Redraw the page the person is on with what is now stored, or go to `hash`, unless they
+// have gone to another page while it was read.
+export async function refresh(hash = location.hash) {
+  const from = location.hash;
   await rereadData();
-  go(hash);
+  if (location.hash === from) go(hash);
 }
 
 async function editAsset(asset, entity, opener) {

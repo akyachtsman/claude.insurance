@@ -6263,7 +6263,11 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   await expect(dialog.locator('.k-error')).not.toBeEmpty();
   await expect(rows).toHaveCount(1);
   await expect(rows.first().getByLabel('Stake %')).toHaveValue('50');
+  // Cancelled now, the page shows it too.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(owners).toContainText('Owner · 50%');
   refused = false;
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
   await rows.first().getByLabel('Stake %').fill('60');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
