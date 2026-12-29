@@ -16,6 +16,7 @@ import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/pol
 import { foldTerms, termById } from "./keep/logic/terms.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
+import { clearCards } from "./keep/card-store.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { quoteSets } from "./keep/logic/quotes.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
@@ -175,6 +176,8 @@ export async function signIn(email, password) {
 export async function signOut() {
   // 'local': this browser only. The default, 'global', ends the person's session on every
   // device, and on the shared demo account everybody else's.
+  // The ID cards kept on this device go first: the request below can hang on a weak signal.
+  clearCards().catch(() => {});
   await supabase.auth.signOut({ scope: "local" });
   setupFlag.clear();
   announceLogin(null);
@@ -1221,6 +1224,13 @@ export async function fileLink(path, name, bucket = FILE_BUCKET) {
   if (error) { console.warn("fileLink failed —", error.message); return null; }
   // Not the client library's `download` option: it encodes the name twice, so a comma saves as "%2C".
   return `${data.signedUrl}&download=${encodeURIComponent(name)}`;
+}
+
+// A stored file's bytes, or null.
+export async function downloadStored(path, bucket) {
+  const { data, error } = await supabase.storage.from(bucket).download(path);
+  if (error) { console.warn("downloadStored failed —", error.message); return null; }
+  return data.arrayBuffer();
 }
 
 // ── Policy documents (policy_documents, the policy-files bucket) ─────────────
