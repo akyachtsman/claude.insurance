@@ -76,8 +76,8 @@ test("cover in force comes first; an ended policy says so and a replaced one is 
   ] }) }, dayText);
   assert.deepEqual(parts[2].policies.map((p) => [p.title.split(",")[0], p.rows[0][1]]),
     [["Renewing", "Due to have renewed, not confirmed"], ["Home", "Renewal date not on file"], ["Wind", "Cover not started"], ["Flood", "Cancelled"]]);
-  const terms = buildPacket({ ...base, asset: asset({ policies: [policy({ renewalInDays: -90 }), policy(), policy({ line: "Wind", status: "cancelled", premiumAmount: 7777 })] }) }, dayText).parts[2].policies;
-  assert.deepEqual(terms.map((p) => p.rows[0][1]), ["In force", "Cancelled"], "last year's term is not a lapse");
+  const terms = buildPacket({ ...base, asset: asset({ policies: [policy({ renewalInDays: -90 }), policy({ renewalInDays: null }), policy({ line: "Wind", status: "cancelled", premiumAmount: 7777 })] }) }, dayText).parts[2].policies;
+  assert.deepEqual(terms.map((p) => p.rows[0][1]), ["Renewal date not on file", "Cancelled"], "last year's term is not a lapse");
   assert.ok(!JSON.stringify(terms).includes("7,777"), "a premium nobody pays now");
   assert.equal(buildPacket({ ...base, asset: asset({ policies: [] }) }, dayText).parts[2].text, "No policy on file.");
 });
@@ -98,6 +98,10 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   const lakeAsks = askedFor({ asset: lake, missing: toFind({ asset: lake, settings: {} }) }, dayText);
   assert.deepEqual(lakeAsks.split("\n").filter((l) => /flood/i.test(l)), ["Flood (NFIP), ended day -9"], "said once");
   assert.equal(from([policy(), policy({ renewalInDays: -9 })]), "Homeowners", "it was renewed");
+  assert.equal(from([policy({ renewalInDays: null }), policy({ renewalInDays: -9 })]), "Homeowners", "its successor only lacks a date");
+  assert.equal(from([policy({ autoRenew: true, renewalInDays: -3 }), policy({ effectiveInDays: 2 })]), "", "its successor is bound");
+  const undated = asset({ policies: [policy({ renewalInDays: null })] });
+  assert.ok(!toFind({ asset: undated, settings: {} }).some((m) => /dwelling/i.test(m.title)), "on file, only the date is missing");
   assert.equal(from([policy({ renewalInDays: -90 })]), "", "ended long ago");
   const umbrella = (over) => policy({ line: "Umbrella", ...over });
   const elsewhere = { assets: [{ policies: [umbrella({ effectiveInDays: 25, renewalInDays: 390 })] }] };
@@ -136,6 +140,7 @@ test("the email is addressed and keeps its line breaks; without a good address t
   assert.equal(url.pathname, "sam@example.com");
   assert.equal(url.searchParams.get("subject"), "Submission: Lake house");
   assert.match(url.searchParams.get("body"), /asking for:\r\n\r\n- Flood, \$250,000\r\n- Homeowners\r\n/);
+  assert.ok(packetEmail({ ...base, asked: "Flood, high limit\n".repeat(55) }).length < 1000, "a long list stays on the PDF");
   assert.equal(packetEmail({ ...base, to: null }), null);
   assert.equal(packetEmail({ ...base, to: { ...base.to, underwriter: { name: "X", email: "a@b.co?bcc=x@y.co" } } }), null);
 });

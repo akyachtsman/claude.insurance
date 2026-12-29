@@ -22,6 +22,13 @@ const linesOf = (text) => String(text || "").split("\n").map((l) => l.trim()).fi
 const isChange = (r) => !r.kind || r.kind === "change" || !Object.hasOwn(REQUEST_KINDS, r.kind);
 const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
 
+// Has another policy taken over from this one, or is one bound to? One whose renewal date
+// is not on file counts: the record lacks the date, not the cover.
+const followed = (p, own, around) => {
+  const others = (pool) => pool.filter((o) => o !== p).map((o) => (policyKind(o) === null ? { ...o, renewalInDays: RENEWAL_WINDOW } : o));
+  return isReplaced({ ...p, autoRenew: false }, others(own), others(around));
+};
+
 // What to start the "Asking for" box with, one a line: the cover that is missing, what is
 // about to renew and what ran out lately. With none, the asset is being taken to market
 // as it stands. A policy whose successor is on file, bound or running, is not asked for. A
@@ -32,8 +39,8 @@ export function askedFor({ asset, entity, missing = [] }, dayText) {
   const waiting = (p) => policyKind(p) === "pending";
   const ranOut = (p) => hasEnded(p) && (policyKind(p) === "exp" || /laps|expir|renewed/i.test(p.status))
     && p.renewalInDays != null && p.renewalInDays <= 0 && p.renewalInDays > -RENEWAL_WINDOW;
-  const current = own.filter((p) => (carries(p) && !isReplaced(p, own.filter(waiting), around.filter(waiting)))
-    || (ranOut(p) && !isReplaced(p, own, around)));
+  const current = own.filter((p) => (carries(p) && !followed(p, own.filter(waiting), around.filter(waiting)))
+    || (ranOut(p) && !followed(p, own, around)));
   const when = (p) => (awaitingRenewal(p) ? "was due to renew" : !ranOut(p) ? "renews" : p.renewalInDays === 0 ? "ends" : "ended");
   const due = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW);
   // A gap left by one of these is that same cover.
@@ -41,11 +48,13 @@ export function askedFor({ asset, entity, missing = [] }, dayText) {
   return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
 }
 
-// The cover an asset lacks, less any already bound and only waiting to start: its title,
-// and the policy that carried it if one ended.
+// The cover an asset lacks, less any already bound and only waiting to start, or on a policy
+// whose status or renewal date is all the record lacks: its title, and the policy that
+// carried it if one ended.
 export function toFind({ asset, entity, settings }) {
   const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
-  return [...mustHave, ...recommended].filter((c) => c.status === "gap" && c.basis !== "pending").map(({ title, policy }) => ({ title, policy }));
+  const onFile = (c) => c.basis === "pending" || (c.basis === "unclear" && ["nostatus", null].includes(policyKind(c.policy)));
+  return [...mustHave, ...recommended].filter((c) => c.status === "gap" && !onFile(c)).map(({ title, policy }) => ({ title, policy }));
 }
 export const openAsks = (requests) => requests.filter((r) => isPending(r.status) && isChange(r));
 
@@ -87,7 +96,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
   const owner = entity && entity.kind !== "personal" ? entity.name : "";
   // An ended policy that another in force took over from is history, not a lapse.
   const own = listed(asset), running = own.filter(carries), around = entityPolicies(entity).filter(carries);
-  const policies = own.filter((p) => !hasEnded(p) || !isReplaced(p, running, around)).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
+  const policies = own.filter((p) => !hasEnded(p) || !followed(p, running, around)).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
   const items = linesOf(asked), words = String(note || "").trim();
   return {
     title: asset.name,
@@ -124,7 +133,8 @@ export function packetText(packet) {
 export function packetEmail({ asset, to, asked, broker }) {
   const link = to && mailLink(to.underwriter.email);
   if (!link) return null;
-  const asks = linesOf(asked);
+  // Some mail programs cut a link off at about 2,000 characters. A long list stays on the PDF.
+  const all = linesOf(asked), asks = encodeURIComponent(all.join("\n")).length > 1000 ? [] : all;
   const body = [
     "Hello,",
     `Our submission for ${asset.name} is attached.${asks.length ? " We are asking for:" : ""}`,
