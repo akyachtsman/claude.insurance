@@ -7078,7 +7078,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         const facts = Object.entries(body.p_facts);
         if ((policy.terms_checked_at || null) !== body.p_seen || facts.some(([k, c]) => (policy[k] ?? null) !== c.was)) return answer(null);
         Object.assign(policy, { terms: body.p_terms, terms_checked_at: stamp });
-        for (const [k, c] of facts) policy[k] = c.now;
+        for (const [k, c] of facts) if ('now' in c) policy[k] = c.now;
       } else {
         const list = (tables.checklists ||= []);
         const at = list.findIndex((r) => r.state === body.p_state);
@@ -8750,7 +8750,7 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   expect(sent).toEqual([{ fn: 'save_policy_cover', body: {
     p_policy: 'p1', p_seen: null,
-    p_facts: { effective_date: { was: '2020-01-05', now: '2099-01-05' }, renewal_date: { was: '2099-01-05', now: '2100-01-05' }, premium_amount: { was: 2100, now: 2400 }, premium_period: { was: 'yr', now: 'yr' } },
+    p_facts: { line: { was: 'Homeowners' }, carrier: { was: 'Example Mutual' }, effective_date: { was: '2020-01-05', now: '2099-01-05' }, renewal_date: { was: '2099-01-05', now: '2100-01-05' }, premium_amount: { was: 2100, now: 2400 }, premium_period: { was: 'yr', now: 'yr' } },
     p_terms: { 'home.dwelling': { has: true, value: '$650,000' }, 'home.flood': { has: false, value: '' }, 'home.water_backup': { has: true, value: '$10,000' } },
   } }]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);

@@ -99,7 +99,8 @@ select pg_temp.check_as(w, 'nobody else records its cover: ' || w, pg_temp.cover
 select pg_temp.check_as('c', 'a premium corrected since is not overwritten', pg_temp.cover('null', '{"premium_amount": {"was": 2400, "now": 2200}}'), 'false');
 select pg_temp.check_as('c', 'and no cover was saved', $$select terms_checked_at is null from public.desk_policies where id::text like '5%1'$$, 'true');
 select pg_temp.check_as('c', 'only the dates and the premium', pg_temp.cover('null', '{"carrier": {"was": "Gulf Mutual Ins", "now": "X"}}'), '22023');
-select pg_temp.check_as('c', 'the premium on file, it is saved', pg_temp.cover('null', '{"premium_amount": {"was": 2500.5, "now": 2600}}'), 'true');
+select pg_temp.check_as('c', 'nor covers typed for another insurer', pg_temp.cover('null', '{"carrier": {"was": "Gulf Mutual"}}'), 'false');
+select pg_temp.check_as('c', 'the premium on file, it is saved', pg_temp.cover('null', '{"line": {"was": "Homeowners (HO-3)"}, "carrier": {"was": "Gulf Mutual Ins"}, "premium_amount": {"was": 2500.5, "now": 2600}}'), 'true');
 select pg_temp.check_as('a', 'with the cover', $$select premium_amount || ' ' || terms::text || ' ' || effective_date from public.policies where id::text like '5%1'$$, '2600 {"home.flood": {"has": false, "value": ""}} 2026-05-01');
 select pg_temp.check_as('c', 'covers saved since are not overwritten', pg_temp.cover('null', '{}'), 'false');
 

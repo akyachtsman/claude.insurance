@@ -46,6 +46,7 @@ test("each mistake is named beside its field", () => {
 
 test("an edit sends only what changed, with what it replaces", () => {
   assert.deepEqual(policyChanges(again, onFile).changes, {}, "opening and saving changes nothing");
+  assert.deepEqual(policyChanges({ ...again, status: "Active " }, { ...onFile, status: "Active " }).changes, {});
   // A premium on file without its period keeps none until the broker picks one.
   const noPeriod = { ...onFile, premiumPeriod: null };
   assert.deepEqual(policyChanges({ ...again, period: "" }, noPeriod).changes, {});

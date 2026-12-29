@@ -267,15 +267,17 @@ end
 $$;
 
 -- ── 6. Record cover, beside corrections ──────────────────────────────────────
--- p_facts: { "premium_amount": { "was": 2100, "now": 2400 }, … }, only what changed. Null:
--- the covers or one of these have changed since. save_policy_record does the rest.
+-- p_facts: { "premium_amount": { "was": 2100, "now": 2400 }, … }, only what changed, and
+-- `line` and `carrier` with their "was" alone: the covers typed in belong to that policy.
+-- Null: the covers or one of these have changed since. save_policy_record does the rest.
 create function private.save_policy_cover(p_policy uuid, p_seen timestamptz, p_terms jsonb, p_facts jsonb) returns timestamptz
 language plpgsql security definer set search_path = ''
 as $$
 declare
   on_file jsonb;
 begin
-  if exists (select 1 from jsonb_object_keys(p_facts) k where k <> all (array['effective_date', 'renewal_date', 'premium_amount', 'premium_period'])) then
+  if exists (select 1 from jsonb_object_keys(p_facts) k where k <> all (array['effective_date', 'renewal_date', 'premium_amount', 'premium_period', 'line', 'carrier'])
+    or (k in ('line', 'carrier') and p_facts -> k ? 'now')) then
     raise exception 'not a field that can be changed here' using errcode = '22023';
   end if;
   select to_jsonb(p) into on_file

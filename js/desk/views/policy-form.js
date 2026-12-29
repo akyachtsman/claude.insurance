@@ -3,7 +3,7 @@
 // owner when they are new; and correct one on file (#/desk/policy/:id). What the policy
 // covers comes after, on Record cover (cover-entry.js).
 import { el } from "../../dom.js";
-import { go, replaceRoute } from "../../main.js";
+import { go, previousRoute, replaceRoute } from "../../main.js";
 import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
@@ -90,7 +90,8 @@ function shut(access, save) {
     : access.ok ? "This is the shared demo login, so it cannot add or change policies. Sign in with your own broker login to save."
       : "We could not check whether you may save here. Reload the page to try again." });
 }
-const leaveTo = (href) => { replaceRoute(href); go(href); }; // Back skips the finished form
+// Back skips the finished form.
+const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
 
 async function loadForm(maxAge) {
   const [access, { ok, clients }, saved, tree] = await Promise.all([mayAddClients(), loadClients(), loadDirectory(), refreshData(maxAge)]);
@@ -210,7 +211,7 @@ export async function renderEditPolicy(policyId, alive) {
   const found = findPolicy(policyId);
   const home = found ? `#/desk/asset/${found.asset.id}` : "#/desk";
   const page = (title, children, sub = "") => deskPage({ active: "", title, sub, back: { href: home, label: found ? found.asset.name : "Coverage" } }, children);
-  if (!d.ok || !last.ok) return page("Edit policy", [loadFailed(() => renderEditPolicy(policyId, alive))]);
+  if (!d.ok || (found && !last.ok)) return page("Edit policy", [loadFailed(() => renderEditPolicy(policyId, alive))]);
   if (!found) return page("Policy not found", [emptyState({ title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
   const { policy, asset, entity } = found;
   const { save, acts, say } = savingParts("Save changes", home);
