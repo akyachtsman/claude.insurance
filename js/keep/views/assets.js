@@ -3,21 +3,25 @@
 // schedule), and the add-asset picker flow. Hangs in the shared chrome from shell.js. Public: renderKeepAssets / renderKeepAsset
 // / renderKeepAddAsset.
 import { el, mount } from "../../dom.js";
-import { go } from "../../main.js";
+import { go, redirect } from "../../main.js";
 import { icon } from "../../icons.js";
 import { assetMeta } from "../logic/asset-meta.js";
-import { analyzeAsset, entityPolicies } from "../logic/analysis.js";
+import { ASSET_GROUPS } from "../logic/asset-kinds.js";
+import { analyzeAsset, entityPolicies, insured } from "../logic/analysis.js";
 import { inForceNote, renewalCounts } from "../logic/policies.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
-import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadEnhancementRequests, viewing } from "../../supabase.js";
+import { authEpoch, fetchRules, findAsset, addAsset, rereadData, getAllAssets, getEntities, loadRequests, viewing } from "../../supabase.js";
 import { assetFilters } from "../logic/filters.js";
 import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
 import { coverageDropdown, loadCoverageList } from "./coverage-details.js";
+import { ASKED_UNKNOWN } from "./outreach-view.js";
 import { canAskWhatIf } from "./what-if-view.js";
-import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
+import { placeLine } from "./place.js";
+import { assetStorms } from "./storm-view.js";
+import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, saved, tellIfLeft } from "./shell.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
 function assetBrowser(columns, rows, params) {
@@ -60,7 +64,7 @@ export function renderKeepAssets(params) {
   // Summary stats across the whole table.
   const totalValue = rows.reduce((s, r) => s + (r.asset.value || 0), 0);
   const counts = renewalCounts(rows.flatMap((r) => r.asset.policies || []));
-  const uninsured = rows.filter((r) => !(r.asset.policies || []).length).length;
+  const uninsured = rows.filter((r) => !insured(r.asset)).length;
   const insuredEntities = new Set(rows.filter((r) => r.entity).map((r) => r.entity.id)).size;
 
   const view = page("assets", [
@@ -78,7 +82,7 @@ export function renderKeepAssets(params) {
       statTile("Assets", String(rows.length), `across ${insuredEntities} ${insuredEntities === 1 ? "entity" : "entities"}`),
       statTile("Total value", money(totalValue) || "$0", "insured value on file"),
       statTile("Active policies", String(counts.active), inForceNote(counts)),
-      statTile("Uninsured", String(uninsured), uninsured ? "no policy yet" : "all covered"),
+      statTile("Uninsured", String(uninsured), uninsured ? "no policy in force" : "each has a policy"),
     ]),
     rows.length
       ? assetBrowser(columns, rows, params)
@@ -122,10 +126,10 @@ function depreciationSection(asset) {
 
 export async function renderKeepAsset(id) {
   const found = findAsset(id);
-  if (!found) return renderKeepAssets(new URLSearchParams()); // unknown asset → the assets list, not entities
+  if (!found) return redirect("#/keep/assets"); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
   const current = renderGuard();
-  const [settings, requests, list] = await Promise.all([fetchRules(), loadEnhancementRequests(), loadCoverageList(asset)]);
+  const [settings, { ok, requests }, list] = await Promise.all([fetchRules(), loadRequests(), loadCoverageList(asset)]);
   if (!current()) return;
   const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
   // What is wrong is the Coverage review's answer for this asset, so the two pages
@@ -165,6 +169,7 @@ export async function renderKeepAsset(id) {
               ...asset.facts.map((f) => el("span", { text: f })),
               asset.value ? el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })]) : null,
             ]),
+            placeLine(asset),
           ]),
         ]),
         coverage && coverage.control,
@@ -173,6 +178,8 @@ export async function renderKeepAsset(id) {
       coverage && coverage.list,
     ]),
   ];
+
+  sections.push(assetStorms(asset, entity));
 
   // What is wrong comes before the records that show it.
   if (missing.length || fixes.length) {
@@ -183,6 +190,7 @@ export async function renderKeepAsset(id) {
     ].filter(Boolean).join(" and ");
     sections.push(noticePanel(bare ? "out" : "gap", bare ? "This asset is not insured" : said,
       viewing() ? `${BROKER_NAME} can say what's available and what it costs.` : `Ask here and ${BROKER_NAME} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
+    if (!ok) sections.push(el("p", { class: "k-note", attrs: { role: "status" }, text: ASKED_UNKNOWN }));
   } else if (review.analyzed) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
   }
@@ -190,9 +198,10 @@ export async function renderKeepAsset(id) {
   sections.push(el("div", { class: "k-two" }, [
     el("div", {}, [
       policiesSection(asset),
-      canAskWhatIf(asset) ? el("p", { class: "k-wilink" }, [
-        el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }),
-      ]) : null,
+      el("p", { class: "k-headacts k-wilink" }, [
+        canAskWhatIf(asset) ? el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }) : null,
+        el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/changed?asset=${asset.id}` }, text: "Something changed" }),
+      ]),
     ]),
     el("div", {}, [
       rest.length ? detailSection("Coverage check", "What is in place, and what is worth asking about", [
@@ -241,65 +250,6 @@ function coverPreview(type, settings) {
   return { node, update };
 }
 
-// Asset choices grouped by section. `type` is the underlying category that
-// drives icon + coverage analysis (home/auto/watercraft/valuables/commercial-*/
-// other); `label` is the specific kind stored on the asset and shown in lists.
-const ASSET_GROUPS = [
-  { title: "Property", items: [
-    { type: "home", label: "Home", sub: "Single-family you own & live in", icon: "home" },
-    { type: "home", label: "Condo", sub: "Condominium unit", icon: "home" },
-    { type: "home", label: "Townhouse", sub: "Attached home you own", icon: "home" },
-    { type: "home", label: "Rental property", sub: "You rent it to others", icon: "commercial-property" },
-    { type: "home", label: "Vacation / second home", sub: "A home you don't live in full-time", icon: "home" },
-    { type: "home", label: "Mobile / manufactured home", sub: "Manufactured housing", icon: "home" },
-    { type: "other", label: "Land / vacant lot", sub: "Undeveloped land you own", icon: "shield" },
-    { type: "commercial-space", label: "Commercial property", sub: "Office, retail or space you own", icon: "commercial-property" },
-  ] },
-  { title: "Vehicles", items: [
-    { type: "auto", label: "Car, truck or SUV", sub: "Personal vehicle", icon: "auto" },
-    { type: "auto", label: "Motorcycle", sub: "Motorcycle or scooter", icon: "auto" },
-    { type: "auto", label: "RV / motorhome", sub: "Recreational vehicle", icon: "auto" },
-    { type: "auto", label: "ATV / off-road", sub: "ATV, UTV or dirt bike", icon: "auto" },
-    { type: "watercraft", label: "Boat / watercraft", sub: "Boat, yacht or jet ski", icon: "boat" },
-    { type: "commercial-auto", label: "Commercial vehicle", sub: "Van or truck used for business", icon: "commercial-auto" },
-  ] },
-  { title: "Valuables & belongings", items: [
-    { type: "valuables", label: "Jewelry & watches", sub: "Rings, watches, fine jewelry", icon: "gem" },
-    { type: "valuables", label: "Fine art", sub: "Paintings, sculpture", icon: "gem" },
-    { type: "valuables", label: "Collectibles", sub: "Wine, coins, memorabilia", icon: "gem" },
-    { type: "valuables", label: "Firearms", sub: "Guns & related equipment", icon: "gem" },
-    { type: "valuables", label: "Electronics & equipment", sub: "High-value gear", icon: "gem" },
-    { type: "commercial-space", label: "Commercial equipment", sub: "Tools, machinery, inventory", icon: "briefcase" },
-  ] },
-  { title: "Business", folded: true, items: [
-    { type: "business", label: "Restaurant", sub: "Full-service or fast casual", icon: "briefcase" },
-    { type: "business", label: "Café / coffee shop", sub: "Coffee, bakery, quick-serve", icon: "briefcase" },
-    { type: "business", label: "Bar / nightclub", sub: "Tavern, brewery, lounge", icon: "briefcase" },
-    { type: "business", label: "Hotel / hospitality", sub: "Hotel, motel, B&B", icon: "briefcase" },
-    { type: "business", label: "Retail store", sub: "Shop, boutique, showroom", icon: "briefcase" },
-    { type: "business", label: "Grocery / convenience", sub: "Market, deli, convenience", icon: "briefcase" },
-    { type: "business", label: "E-commerce / online", sub: "Online store or marketplace", icon: "briefcase" },
-    { type: "business", label: "Salon / spa / barber", sub: "Beauty & personal care", icon: "briefcase" },
-    { type: "business", label: "Gym / fitness", sub: "Studio, gym, wellness", icon: "briefcase" },
-    { type: "business", label: "Auto service", sub: "Repair, body, detailing", icon: "briefcase" },
-    { type: "business", label: "Medical / dental practice", sub: "Clinic, dental, therapy", icon: "briefcase" },
-    { type: "business", label: "Professional services", sub: "Law, accounting, consulting", icon: "briefcase" },
-    { type: "business", label: "Real estate / property mgmt", sub: "Brokerage, landlord, PM", icon: "briefcase" },
-    { type: "business", label: "Construction / contractor", sub: "GC, remodeler, developer", icon: "briefcase" },
-    { type: "business", label: "Trades", sub: "Electrical, plumbing, HVAC", icon: "briefcase" },
-    { type: "business", label: "Manufacturing", sub: "Production or fabrication", icon: "briefcase" },
-    { type: "business", label: "Warehouse / distribution", sub: "Storage, wholesale, 3PL", icon: "briefcase" },
-    { type: "business", label: "Transportation / logistics", sub: "Trucking, delivery, rideshare", icon: "briefcase" },
-    { type: "business", label: "Farm / agriculture", sub: "Farm, ranch, vineyard", icon: "briefcase" },
-    { type: "business", label: "Childcare / education", sub: "Daycare, school, tutoring", icon: "briefcase" },
-    { type: "business", label: "Nonprofit / charity", sub: "Charitable or member org", icon: "briefcase" },
-    { type: "business", label: "Other business", sub: "Any other operating business", icon: "briefcase" },
-  ] },
-  { title: "Other", items: [
-    { type: "other", label: "Other asset", sub: "Anything else of value", icon: "shield" },
-  ] },
-];
-
 // Progress header with a working Back control (onBack is a callback).
 function kProgress(stepNum, totalSteps, onBack) {
   const back = el("button", { class: "link-action", attrs: { type: "button" } }, [icon("arrow-right", { size: 18, class: "icon-flip" }), el("span", { text: "Back" })]);
@@ -318,7 +268,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
   // rendered EMPTY and submitting showed "Choose which entity this belongs to."
   // for a control that offered no choice — an error the user could not act on.
   // A freshly invited client with no entities yet lands here from the Add menu.
-  if (!entities.length) { go("#/keep/add-entity"); return; }
+  if (!entities.length) { redirect("#/keep/add-entity"); return; }
   const current = renderGuard();
   const settings = await fetchRules();
   if (!current()) return;
@@ -413,18 +363,21 @@ export async function renderKeepAddAsset(preselectEntityId) {
       const name = nameInput.value.trim();
       if (!name) { error.textContent = "Give this asset a name."; return; }
       if (!entSelect.value) { error.textContent = "Choose which entity this belongs to."; return; }
+      const guard = renderGuard(), epoch = authEpoch();
+      const here = () => guard() && submit.isConnected; // or they stepped back to the types
       const done = setButtonBusy(submit, "Adding…");
       const res = await addAsset({
         entityId: entSelect.value, type: state.type, name,
         meta: state.label, value: valueInput.value ? Number(valueInput.value) : null,
       });
       if (!res.ok) {
-        error.textContent = res.error || "Could not add the asset.";
+        error.textContent = res.error || "Could not add the asset. Please try again.";
+        tellIfLeft(here, epoch, `${name} was not added. Please try again.`);
         done();
         return;
       }
-      await ensureData();
-      go(`#/keep/asset/${res.id}`);
+      await rereadData();
+      saved(here, epoch, `#/keep/asset/${res.id}`, `${name} was added.`);
     }
 
     const form = el("form", {}, [

@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/policies.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { policyKind, renewalBand, renewalCounts, inForceNote, policyType, annualPremium, policyPresentation, formatPremium, statusIsAffirmative, statusIsEnded, statusText, policyRows } from "./policies.js";
+import { policyKind, policyStatusLabel, renewalBand, renewalCounts, inForceNote, policyType, annualPremium, policyPresentation, formatPremium, statusIsAffirmative, statusIsEnded, statusText, policyRows } from "./policies.js";
 
 // A policy that is in force apart from whatever the test overrides. policyKind
 // takes the POLICY now, not a number, so every case has to name the status it
@@ -331,4 +331,32 @@ test("policyRows flattens entity -> asset -> policy, in order, and tolerates gap
   ]);
   assert.deepEqual(policyRows(null), []);
   assert.deepEqual(policyRows([]), []);
+});
+
+test("each reminder band ends on the day it names", () => {
+  const bands = [[-1, "lapsed"], [0, "urgent"], [3, "urgent"], [4, "week"], [7, "week"], [8, "soon"], [30, "soon"], [31, "upcoming"], [60, "upcoming"], [61, null], [null, null]];
+  assert.deepEqual(bands.map(([d]) => renewalBand(d)), bands.map(([, b]) => b));
+});
+
+test("a printed status tells due today from lapsed, and cover that starts tomorrow from cover that starts today", () => {
+  const label = (over) => policyStatusLabel({ status: "active", renewalInDays: 90, ...over });
+  assert.equal(label({ renewalInDays: 0 }), "Due today");
+  assert.equal(label({ renewalInDays: -1 }), "Lapsed");
+  assert.equal(label({ renewalInDays: 30 }), "Expiring soon");
+  assert.equal(label({ renewalInDays: 31 }), "Active");
+  assert.equal(label({ effectiveInDays: 1 }), "Cover not started");
+  assert.equal(label({ effectiveInDays: 0 }), "Active");
+  assert.equal(label({ status: "non-renewed" }), "Non-renewed");
+});
+
+test("the in-force note names each count that is not zero, and only those", () => {
+  assert.equal(inForceNote({ attention: 1, pending: 2, unclear: 3, undated: 4 }), "in force · 1 needs attention · 2 not started · 3 unclear · 4 undated");
+  assert.equal(inForceNote({ attention: 2 }), "in force · 2 need attention");
+  assert.equal(inForceNote({}), "in force");
+});
+
+test("a premium that is not an amount is no premium", () => {
+  for (const premium of [undefined, "on request", "...", NaN]) assert.equal(annualPremium({ premium }), null, String(premium));
+  assert.equal(annualPremium(null), null);
+  assert.equal(annualPremium({ premium: 99.6 }), 100);
 });
