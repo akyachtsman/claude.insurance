@@ -29,12 +29,12 @@ const startsSoon = (p) => policyKind(p) === "pending" && p.effectiveInDays <= RE
 // A policy whose status or renewal date is not on file is read as running: the record lacks
 // the word or the date, not the cover. The date given is past what counts as renewing.
 const LATER = RENEWAL_WINDOW + 1;
-const asRunning = (p) => ([null, "nostatus"].includes(policyKind(p)) ? { ...p, status: "active", renewalInDays: p.renewalInDays ?? LATER } : p);
+const asRunning = (p) => ([null, "nostatus"].includes(policyKind(p)) ? { ...p, status: "active", renewalInDays: p.renewalInDays ?? LATER, undated: p.renewalInDays == null } : p);
 const runs = (p) => carries(asRunning(p));
 
 // Has another policy taken over from this one, or is one bound to?
 const followed = (p, own, around) => {
-  const others = (pool) => pool.filter((o) => o !== p).map(asRunning);
+  const others = (pool) => pool.filter((o) => o !== p && !(o.id && o.id === p.id)).map(asRunning);
   return isReplaced({ ...p, autoRenew: false }, others(own), others(around));
 };
 // Would `later`, had it not ended, carry what `p` did? An older term of the same cover.
@@ -49,7 +49,7 @@ export function askedFor({ asset, entity, missing = [] }, dayText) {
   const own = listed(asset).map(asRunning), around = entityPolicies(entity).map(asRunning);
   // The next term of `p` starts about when `p` renews. One that starts long before or after,
   // or nobody knows when, may be a second policy beside it: both are asked for.
-  const next = (p) => (o) => p.renewalInDays != null && o.effectiveInDays != null && Math.abs(o.effectiveInDays - p.renewalInDays) < RENEWAL_WINDOW;
+  const next = (p) => (o) => p.renewalInDays != null && !p.undated && o.effectiveInDays != null && Math.abs(o.effectiveInDays - p.renewalInDays) < RENEWAL_WINDOW;
   const covers = (o) => policyKind(o) !== "pending" || startsSoon(o);
   const ranOut = (p) => hasEnded(p) && (policyKind(p) === "exp" || /laps|expir|renewed/i.test(p.status))
     && (p.renewalInDays == null || p.renewalInDays > -RENEWAL_WINDOW);

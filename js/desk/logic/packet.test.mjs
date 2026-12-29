@@ -118,6 +118,9 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
     const renewed = asset({ attrs: {}, value: 1, policies: [{ ...held, renewalInDays: -9 }, { ...held, ...thin }] });
     assert.ok(!/dwelling|personal|ended/i.test(askedFor({ asset: renewed, missing: toFind({ asset: renewed, settings: {} }) }, dayText)), JSON.stringify(thin));
   }
+  assert.equal(from([policy({ renewalInDays: null }), policy({ effectiveInDays: 90, renewalInDays: 455 })]), "Homeowners", "nobody knows when it renews, so nothing is its next term");
+  const short = asset({ policies: [policy({ line: "Umbrella", id: "u", status: null, effectiveInDays: -10, renewalInDays: 20 })] });
+  assert.equal(askedFor({ asset: short, entity: { assets: [short] } }, dayText), "Umbrella, renews day 20", "not its own successor");
   assert.equal(from([policy({ status: null, renewalInDays: 10 })]), "Homeowners, renews day 10", "no status on file");
   const twice = asset({ attrs: { floodZone: true }, policies: [policy(), policy({ line: "Flood (NFIP)", renewalInDays: -374 }), policy({ line: "Flood (NFIP)", renewalInDays: -9 })] });
   assert.deepEqual(askedFor({ asset: twice, missing: toFind({ asset: twice, settings: {} }) }, dayText).split("\n").filter((l) => /flood/i.test(l)), ["Flood (NFIP), ended day -9"], "two ended terms");
