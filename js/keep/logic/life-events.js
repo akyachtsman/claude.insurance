@@ -55,7 +55,8 @@ const buildingPolicy = (asset) => (asset.policies || []).find((p) => {
 
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
-const onFile = (name) => `${name} is on file already and is not added again.`;
+// `like`: what is on file under that name. "Yes, the same" means the newest, so say so.
+const onFile = (name, like) => `${name}${like.length > 1 ? `, the newest of the ${like.length} with that name,` : ""} is on file already and is not added again.`;
 // A name can be on file and still mean someone or something new, so the form asks.
 // `likes(ctx, v)`: what an event finds under the name typed, oldest first.
 const THIS = "Yes", ANOTHER = "No, add another";
@@ -103,7 +104,7 @@ const car = {
     const loan = v.paid === "Financed" || v.paid === "Leased";
     return {
       says: `I ${got} a car.`,
-      changes: [there ? onFile(there.name) : `${v.name} is added to ${owner.name}.`],
+      changes: [there ? onFile(there.name, sameCars(ctx, v)) : `${v.name} is added to ${owner.name}.`],
       writes: [there ? null : { do: "asset", entityId: owner.id, type: work ? "commercial-auto" : "auto", name: v.name, meta: work ? "Commercial vehicle" : "Car, truck or SUV",
         value: v.value === "" ? null : v.value, facts: loan ? [v.paid] : [], attrs: Object.keys(uw).length ? { uw } : {} }],
       subject: `${got === "leased" ? "Leased" : "Bought"} a car: ${v.name}`,
@@ -200,7 +201,7 @@ const driver = {
     const policy = row && livePolicy(row.asset, ["auto"]);
     return {
       says: `${name} ${v.license === "Driver's license" ? "started driving" : "is learning to drive"}.`,
-      changes: [known ? (isNew(v) ? onFile(name) : null) : `${name} is added to your entities as a person.`],
+      changes: [known ? (isNew(v) ? onFile(name, samePeople(ctx, v)) : null) : `${name} is added to your entities as a person.`],
       writes: [known ? null : { do: "entity", kind: "person", name, typeLabel: v.relation }],
       subject: `New driver: ${name}`,
       asks: [
@@ -291,7 +292,7 @@ const company = {
       // The broker reads the share that is on file once this is done, whatever was typed.
       said: { share: (stake ? parsePct(stake.stake) : full ? null : v.share) || "" },
       changes: [
-        there ? onFile(there.name) : `${v.name} is added to your entities${me ? `, owned by ${me.name}${by}` : ""}.`,
+        there ? onFile(there.name, sameFirms(ctx, v)) : `${v.name} is added to your entities${me ? `, owned by ${me.name}${by}` : ""}.`,
         there && !owned ? `${me.name} is added as its owner${by}.` : null,
         stake && share && parsePct(stake.stake) !== v.share ? `Your share on file${stake.stake ? `, ${stake.stake},` : ""} stays as it is. Change it under Edit owners on ${there.name}'s page.` : null,
         full ? `Your share is not added: other owners on file hold ${held}% already. Change it under Edit owners on ${there.name}'s page.` : null,

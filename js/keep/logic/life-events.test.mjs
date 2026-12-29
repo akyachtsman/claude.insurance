@@ -100,6 +100,10 @@ test("two of one name are told apart in a list, and the request reads as before"
   assert.match(two, /It replaces Tesla, number 2 of the 2 on file with that name\./);
   cars.entities[0].assets.push(asset("new", "auto", "Tesla"));
   assert.equal(tell("car", { ...typed, same: "Yes", replaces: "c2" }, cars).request.message, two);
+  // "Yes, the same" is the newest one, and the page says so.
+  const again = tell("car", { ...typed, same: "Yes" }, cars);
+  assert.equal(again.request.assetId, "new");
+  assert.deepEqual(again.changes, ["Tesla, the newest of the 3 with that name, is on file already and is not added again."]);
 });
 
 test("a person or a company whose name is on file is asked about, and can be another one", () => {
