@@ -190,6 +190,18 @@ button.k-year__tile[aria-pressed="true"] { border-color: var(--color-accent); ba
 .k-shop__check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
 .k-shop__acts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 
+/* ── Something changed (views/changed-view.js) ───────────────────────────── */
+.k-choice--link { text-decoration: none; }
+.k-chg__form { min-width: 0; margin: 0; padding: 0; border: 0; }
+.k-chg__jobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-4); }
+.k-chg__wide, .k-chg__jobs .label { grid-column: 1 / -1; }
+.k-chg__sent { padding: var(--space-4); background: var(--color-accent-light); border-radius: var(--radius-md); font: 400 var(--font-sm)/1.5 var(--font-sans); overflow-wrap: anywhere; }
+.k-chg__sent h2 { margin: 0 0 var(--space-1); font: 700 var(--font-base) var(--font-display); }
+.k-chg__sent ul { margin: 0; padding-left: var(--space-5); }
+.k-chg__sent ul + h2, .k-chg__sent p + h2 { margin-top: var(--space-4); }
+.k-chg__sent p { margin: 0; white-space: pre-line; }
+@media (max-width: 620px) { .k-chg__jobs { grid-template-columns: minmax(0, 1fr); } }
+
 /* ── Messages from the broker (views/messages-view.js) ────────────────────── */
 .k-msg__t { font: 700 var(--font-base) var(--font-display); }
 .k-upd .k-msg__body { white-space: pre-line; margin-bottom: var(--space-4); }

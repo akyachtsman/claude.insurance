@@ -41,7 +41,7 @@ export function entityPatch(entity, { name, typeLabel, industry }) {
 export function assetDeletion(asset) {
   const n = (asset.policies || []).length;
   return n ? { ok: false, why: `${asset.name} has ${count(n, "policy", "policies")} on file, and deleting it would delete ${n === 1 ? "that record" : "those records"} too. Ask your broker to remove the ${n === 1 ? "policy" : "policies"} first.` }
-    : { ok: true, also: asset.type === "home" ? "Its home inventory, if you made one, goes with it. " : "" };
+    : { ok: true, ...(asset.type === "home" && { also: "Its home inventory, if you made one, goes with it. " }) };
 }
 
 export function entityDeletion(entity) {

@@ -15,8 +15,9 @@ import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { downloadName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityAvatarIcon } from "../logic/entity-display.js";
+import { isDemoAddress } from "../logic/auth-link.js";
 import { viewerMayOpen } from "../logic/sharing.js";
-import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
+import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, recordsFailed, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -385,6 +386,7 @@ function searchBox() {
       rows.push(el("div", { class: "k-search__lbl list-head", text: "Actions" }));
       actions.forEach((a) => rows.push(resultRow(a, "Action", { option: true })));
     }
+    if (recordsFailed()) rows.unshift(el("div", { class: "k-search__lbl", text: "Your records couldn't be loaded" }));
     panel.replaceChildren(...rows);
   }
 
@@ -414,7 +416,7 @@ function searchBox() {
 // Landing "command" box: free-text intent → suggested actions (and records),
 // with default suggestion chips when empty. Drives the "what would you like to
 // accomplish today?" prompt.
-const LANDING_SUGGESTIONS = ["request-enhancement", "audit", "documents", "add-entity"];
+const LANDING_SUGGESTIONS = ["something-changed", "request-enhancement", "audit", "documents", "add-entity"];
 function landingCommand() {
   const input = el("input", { class: "k-cmd__in", attrs: { type: "text", placeholder: "Try “add an entity”, “audit my policies”, “download a document”…", "aria-label": "What would you like to do?", autocomplete: "off" } });
   const goBtn = el("button", { class: "k-cmd__go", attrs: { type: "button", "aria-label": "Go" } }, [icon("arrow-right", { size: 20 })]);
@@ -494,7 +496,8 @@ function notifMenu() {
     [icon("bell", { size: 20 }), items.length ? el("span", { class: "k-dot" }) : null]);
   const panel = el("div", { class: "k-menu k-notif" }, [
     el("div", { class: "k-notif__title", text: `Notifications${items.length ? ` · ${items.length}` : ""}` }),
-    ...(items.length
+    recordsFailed() ? el("div", { class: "k-notif__empty", text: "Your records couldn't be loaded, so renewals can't be checked." }) : null,
+    ...(items.length || recordsFailed()
       ? items.map((n) => el("a", { class: "k-notif__item", attrs: { href: n.href } }, [
           el("span", { class: `k-notif__dot k-notif__dot--${n.kind}` }, [icon(n.icon || "alert", { size: 16 })]),
           el("div", {}, [el("div", { class: "k-notif__txt", text: n.text }), el("div", { class: "k-notif__sub", text: n.sub })]),
@@ -553,7 +556,7 @@ const KEEP_NAV = [
 function navMenu(active) {
   const trigger = el("button", { class: "k-iconbtn k-navmenu", attrs: { type: "button", "aria-label": "Portal menu" } }, [icon("menu", { size: 20 })]);
   const panel = el("nav", { class: "k-menu", attrs: { "aria-label": "Portal" } },
-    KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
+    KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: navAttrs(n, active) }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
   // `.k-menu` is right-aligned, for the menus at the bar's right edge. This one hangs off
   // the left, so it needs its own modifier to stay on the screen.
   const wrap = popover(trigger, panel);
@@ -561,11 +564,14 @@ function navMenu(active) {
   return wrap;
 }
 
+// The lit tab, for a screen reader: this page itself, or the section it belongs to.
+const navAttrs = (n, active) => ({ href: n.href, ...(n.key === active ? { "aria-current": location.hash.split("?")[0] === n.href ? "page" : "true" } : {}) });
+
 function appBar(active) {
-  const link = (n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [el("span", { text: n.label })]);
+  const link = (n) => el("a", { class: n.key === active ? "on" : "", attrs: navAttrs(n, active) }, [el("span", { text: n.label })]);
   return el("header", { class: "k-bar" }, [
     el("div", { class: "k-bar__in" }, [
-      el("a", { class: "k-brand", attrs: { href: "#/keep", "aria-label": "The Keep — home" } }, [
+      el("a", { class: "k-brand", attrs: { href: "#/keep", "aria-label": "Harborline The Keep — home" } }, [
         icon("shield", { size: 26, class: "k-mark" }),
         el("span", { class: "k-brand__name", text: "Harborline" }),
         el("span", { class: "k-tag", text: "The Keep" }),
@@ -614,7 +620,7 @@ function page(active, contentChildren, opts = {}) {
   // list would land offset by the bar's own position. So it hangs from the
   // page instead, beside the bar, and goes with the page on the next route.
   const list = bar.querySelector(".k-search__panel");
-  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [ribbon(), bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
+  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [isDemoAddress(getUser()?.email) ? ribbon() : null, bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
 }
 
 // For a view that awaits before it mounts: call at the start, then mount only if
@@ -625,6 +631,28 @@ function renderGuard() {
   const mine = ++renders, hash = location.hash, epoch = authEpoch();
   return () => mine === renders && location.hash === hash && authEpoch() === epoch;
 }
+
+// How a save ended, for a client who has left the form's page by then. `here` is the
+// form's renderGuard and `epoch` its login: the next person is told nothing.
+export function tellIfLeft(here, epoch, text) {
+  if (!here() && authEpoch() === epoch) window.House.toast(text);
+}
+// The save went through: on to `href`, or, for a client who has left, say so and draw the
+// list they are on again, which may have been read before it. Not while they type there or
+// have a dialog open, which a new drawing closes.
+export function saved(here, epoch, href, text) {
+  if (here()) return go(href);
+  tellIfLeft(here, epoch, text);
+  const busy = document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea, select");
+  const lists = isTab(location.hash) || ["entity", "requests"].includes(keepSubRoute(location.hash));
+  if (authEpoch() === epoch && lists && !busy) go(location.hash);
+}
+
+// In place of a list that could not be read, which is never shown as an empty one.
+export const failedBox = (what, retry) => el("div", { class: "k-empty" }, [
+  el("p", { text: `${what} couldn't be loaded. Check your connection and try again.` }),
+  el("button", { class: "btn", attrs: { type: "button" }, on: { click: retry }, text: "Try again" }),
+]);
 
 // Friendly labels for the Keep's static routes (dynamic entity/asset routes
 // fall through to a plain "Back").
@@ -677,6 +705,7 @@ const BACK_ELIGIBLE = {
   request: false,        // ⚠️ single-use form; returning duplicates a request
   requests: true,        // the LIST is an ordinary page — not the form
   shop: false,           // ⚠️ single-use form
+  changed: false,        // ⚠️ single-use form
   "add-asset": false,    // ⚠️ single-use form
   "add-entity": false,   // ⚠️ single-use form
   documents: true,
@@ -927,7 +956,7 @@ function sortableTable(columns, rows, opts = {}) {
   const state = { idx: opts.defaultIdx != null ? opts.defaultIdx : Math.max(0, firstSortable), dir: opts.defaultDir || 1 };
 
   const ths = columns.map((c, i) => {
-    if (!c.get) return el("th", { text: c.label });
+    if (!c.get) return el("th", {}, [el("span", { class: c.label ? "" : "visually-hidden", text: c.label || c.name || "" })]);
     const caret = el("span", { class: "k-th__caret" });
     const btn = el("button", { class: "th-sort", attrs: { type: "button", title: `Sort by ${c.label}` } }, [el("span", { text: c.label }), caret]);
     const th = el("th", {}, [btn]);
@@ -1012,7 +1041,7 @@ function requestStepper(status, kind) {
 
 export {
   BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
-  money, saveFile, openFile, documentButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
+  money, saveFile, openFile, documentButton, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,

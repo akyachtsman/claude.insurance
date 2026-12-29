@@ -70,6 +70,7 @@ export async function renderLead(id, alive) {
     });
     return btn;
   });
+  if (!lead.clientId && !lead.sample) buttons.push(el("a", { class: "btn btn-primary", attrs: { href: `#/desk/client/new?lead=${lead.id}` } }, [el("span", { text: "Invite as client" })]));
   const covers = leadCovers(lead, coverage);
   const answers = leadAnswers(lead, questionnaire);
   deskPage({ ...frame, title: lead.name, actions: buttons }, [

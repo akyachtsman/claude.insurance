@@ -5243,10 +5243,12 @@ test('S33: the Relationships map lets a finger scroll and zoom the page', async 
   // scenario's subject. Recorded as an open finding in the PR rather than
   // fixed here. Any other error, or this one on Chromium, still fails.
   const RO_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
-  await seedKeepSession(page, 'a');
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, { ...browseTables(u.uid), entity_relationships: [] });
   await page.goto('./#/keep/entities');
   const map = page.locator('.k-relmap').first();
   await expect(map, 'the Relationships map did not mount').toBeVisible({ timeout: 15_000 });
+  await expect(map.getByRole('link', { name: /^Open Coastal Cafe/ }), 'a company with no owner on file is left off the map').toBeVisible();
   const chain = await map.evaluate((el) => {
     const out = [];
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
@@ -5258,6 +5260,11 @@ test('S33: the Relationships map lets a finger scroll and zoom the page', async 
   expect(blocking, `touch-action stops a finger scrolling the page: ${JSON.stringify(blocking)}`).toEqual([]);
   const noZoom = chain.filter(({ ta }) => ta !== 'auto' && ta !== 'manipulation' && !ta.includes('pinch-zoom'));
   expect(noZoom, `touch-action stops a pinch zooming the page: ${JSON.stringify(noZoom)}`).toEqual([]);
+  // With the owners unread, the map has no lines, and says why.
+  await page.route(/\/rest\/v1\/entity_relationships/, (route) => (route.request().method() === 'OPTIONS' ? route.fallback()
+    : route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) })));
+  await page.reload();
+  await expect(page.locator('#app')).toContainText("The owners couldn't be loaded, so no lines are drawn.", { timeout: 15_000 });
   const errors = browserName === 'webkit' ? pageErrors.filter((m) => m !== RO_LOOP) : pageErrors;
   expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
 });
@@ -6060,6 +6067,129 @@ test('S95: files are kept until a deploy, a newer deploy is picked up once, and 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 96 — Getting around with a keyboard and a screen reader (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S96)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness, browserName }) => {
+  renderWitness();
+  const pageErrors = [];
+  // The map's ResizeObserver raises this on every load in WebKit, before this scenario (see S33).
+  const known = (m) => browserName === 'webkit' && m === 'ResizeObserver loop completed with undelivered notifications.';
+  const watch = (p) => p.on('pageerror', (e) => { if (!known(e.message)) pageErrors.push(e.message); });
+  const focused = (p) => p.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : e.id || e.className; });
+  // "Skip to content" moves to the page's own content, past the menu, and nowhere else.
+  const skips = async (p, hash, heading, content) => {
+    await p.goto('about:blank');
+    await p.goto(`./${hash}`);
+    const h1 = p.locator('#app h1').first();
+    await expect(h1).toHaveText(heading, { timeout: 15_000 });
+    expect(await focused(p), `${hash} takes focus on a first load, past the skip link`).toBe('BODY');
+    const skip = p.locator('.skip-link');
+    await skip.focus();
+    await expect(skip).toBeInViewport();
+    await p.keyboard.press('Enter');
+    await expect(p).toHaveURL((url) => url.hash === hash);
+    await expect(h1, `the skip link left ${hash}`).toHaveText(heading);
+    expect(await focused(p), `the skip link on ${hash}`).toContain(content);
+    await p.keyboard.press('Tab');
+    expect(await p.evaluate(() => {
+      const e = document.activeElement, r = e.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return e.contains(top) || Boolean(top?.contains(e)) || `${top?.className} covers ${e.className || e.tagName}`;
+    }), `the first control after the skip link on ${hash}`).toBe(true);
+  };
+
+  watch(page);
+  await skips(page, '#/residential', 'Residential coverage', 'app');
+  await expect(page).toHaveTitle('Residential coverage — Harborline Insurance');
+  const outline = (node) => node.evaluate((e) => { const s = getComputedStyle(e); return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor }; });
+  await page.keyboard.press('Shift');   // the last thing used is the keyboard
+  const onBlue = page.locator('.band--deep a').first();
+  await onBlue.focus();
+  expect((await outline(onBlue)).color, 'the blue band hides an outline of its own colour').toBe('rgb(255, 255, 255)');
+  // Focus in the sticky header leaves the page where it was being read.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => window.scrollTo(0, 700));
+  const at = await page.evaluate(() => window.scrollY);
+  expect(at, 'the page is too short to scroll').toBeGreaterThan(300);
+  for (const control of await page.locator('.site-header :is(a, summary):visible').all()) await control.focus();
+  // Within a line: a card settling above moves the page a few pixels by itself.
+  expect(Math.abs(await page.evaluate(() => window.scrollY) - at), 'the header scrolls the page away').toBeLessThan(40);
+  // An address that only sends on to another is still a first load.
+  await page.goto('about:blank');
+  await page.goto('./#/hub');
+  await expect(page).toHaveTitle('Residential coverage — Harborline Insurance', { timeout: 15_000 });
+  expect(await focused(page), 'a redirect takes focus on a first load').toBe('BODY');
+  // The questionnaire's heading is its question, which changes under one address.
+  await page.goto('./#/qualify');
+  await expect(page).toHaveTitle('Find coverage — Harborline Insurance');
+  // Each answer draws the next question, and the pressed button goes with the old one.
+  await page.locator('.choices button').first().press('Enter');
+  await expect(page.locator('.qualify__q')).not.toHaveText('Who are we protecting?');
+  expect(await focused(page), 'an answer sends the keyboard back to the top').toBe('app');
+
+  const keep = await context.newPage();
+  watch(keep);
+  const u = await seedKeepSession(keep, 'a');
+  await routeTables(keep, browseTables(u.uid));
+  await skips(keep, '#/keep/insurance', 'Policies', 'k-wrap');
+  await expect(keep).toHaveTitle('Policies — The Keep');
+  const lit = keep.locator('.k-nav [aria-current]');
+  await expect(lit).toHaveText('Policies');
+  await expect(lit).toHaveAttribute('aria-current', 'page');
+  // A page long enough to scroll: its first control must not end up under the sticky bar.
+  await keep.emulateMedia({ reducedMotion: 'reduce' });   // the scroll is over when the key is
+  await keep.setViewportSize({ width: keep.viewportSize().width, height: 500 });
+  await skips(keep, '#/keep/policy/p1', /Homeowners/, 'k-wrap');
+  // A record's page is named for its kind: the name goes into the browser's history.
+  await expect(keep).toHaveTitle('Policy — The Keep');
+  await expect(lit).toHaveAttribute('aria-current', 'true');
+  await keep.goto('./#/keep/insurance');
+  await expect(keep.locator('#app h1')).toHaveText('Policies');
+  expect(await focused(keep), 'a new page keeps focus on the last one').toContain('k-wrap');
+  // A page that redraws itself, as when a message arrives, keeps that focus.
+  await keep.evaluate(async () => {
+    const { mount } = await import(new URL('js/dom.js', document.baseURI).href);
+    const again = document.querySelector('#app > *').cloneNode(true);
+    again.querySelector('.k-wrap').removeAttribute('tabindex');
+    mount(again);
+  });
+  expect(await focused(keep), 'a redraw drops focus').toContain('k-wrap');
+
+  // A keyboard's focus is a solid outline, on the map's switches too.
+  await keep.goto('./#/keep/entities');
+  for (const control of ['.k-segj__b.is-on', '.k-relzoom__b', '.k-brand']) {
+    const node = keep.locator(control).first();
+    await expect(node).toBeVisible();
+    await keep.keyboard.press('Shift');   // the last thing used is the keyboard
+    await node.focus();
+    const ring = await outline(node);
+    expect(ring.style, control).toBe('solid');
+    expect(ring.width, control).toBeGreaterThanOrEqual(2);
+    expect(ring.color, `${control}: a see-through outline cannot be seen`).toBe('rgb(47, 106, 246)');
+  }
+  // A card outlined for its state gives way to the focus outline.
+  await keep.goto('./#/keep/asset/a1');
+  const card = keep.locator('a.k-pcard').first();
+  await expect(card).toBeVisible();
+  for (const state of ['exp', 'lapsed']) {
+    await card.evaluate((e, s) => { e.classList.remove('exp', 'lapsed'); e.classList.add(s); }, state);
+    await keep.keyboard.press('Shift');
+    await card.focus();
+    expect((await outline(card)).color, `a focused ${state} policy card`).toBe('rgb(47, 106, 246)');
+  }
+  await keep.goto('./#/keep/entities');
+  // As one picture, the map would hide its links from a screen reader.
+  await expect(keep.getByRole('group', { name: 'Ownership map of your entities' }).getByRole('link', { name: 'Open Me.' })).toHaveCount(1);
+
+  const desk = await context.newPage();
+  watch(desk);
+  await seedDesk(desk);
+  await skips(desk, '#/desk/clients', 'Clients', 'd-main');
+  await expect(desk).toHaveTitle('Clients — Broker desk');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 58 — Policies and assets can be filtered, and Back keeps it (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S58)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -6250,6 +6380,24 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   await expect(rows.first().getByLabel('Stake %')).toHaveValue('60');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(writes).toHaveLength(sent);
+  // A save that fails part-way shows what is stored, so saving again adds nothing twice.
+  let refused = true;
+  await page.route(/\/rest\/v1\/entity_relationships/, (route) => (refused && route.request().method() === 'POST' ? route.abort() : route.fallback()));
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
+  await rows.first().getByLabel('Stake %').fill('50');
+  await dialog.getByRole('button', { name: 'Add owner' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).not.toBeEmpty();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByLabel('Stake %')).toHaveValue('50');
+  // Cancelled now, the page shows it too.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(owners).toContainText('Owner · 50%');
+  refused = false;
+  await owners.getByRole('button', { name: 'Edit owners' }).click();
+  await rows.first().getByLabel('Stake %').fill('60');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
   await page.goto('./#/keep/entities');
 
   // The marks, on the box and in its name for a screen reader.
@@ -7435,7 +7583,11 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       status: 404, headers: { ...CORS, 'content-type': 'application/json' },
       body: JSON.stringify({ code: 'PGRST205', message: `Could not find the table 'public.${name}' in the schema cache` }),
     });
-    if (table === 'desk_clients') return shared ? answer(DESK_CLIENTS) : missing(table);
+    if (table === 'desk_clients') return shared ? answer(tables.clients || DESK_CLIENTS) : missing(table);
+    if (table === 'desk_client_logins') {
+      const id = (req.url().match(/id=eq\.([\w-]+)/) || [])[1];
+      return tables.logins ? answer(tables.logins.find((r) => r.id === id) || null) : missing(table);
+    }
     if (['outreach_messages', 'outreach_decisions'].includes(table)) {
       const list = (tables[table] ||= []);
       if (req.method() === 'GET') return answer(list);
@@ -7465,6 +7617,10 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
     // page read: null is "someone else has saved since".
     if (table === 'coverage_checklists') return answer(tables.checklists || []);
     if (table === 'coverage_log') return answer(tables.coverage_log || []);
+    if (table === 'leads') {
+      const [, one] = req.url().match(/[?&]id=eq\.([\w-]+)/) || [];
+      return answer((tables.leads || []).filter((l) => !one || l.id === one));
+    }
     if (table === 'rpc') {
       const fn = req.url().split('/rpc/')[1], body = JSON.parse(req.postData() || '{}');
       if (fn === 'may_add_clients') {
@@ -7472,6 +7628,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       }
       sent.push({ fn, body });
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+      if (fn === 'rename_client') { tables.clients.find((c) => c.id === body.p_client).full_name = body.p_name; return route.fulfill({ status: 204, headers: CORS }); }
       const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
       if (fn === 'add_client_record') {
         const { p_client: owner, p_entity: e, p_asset: a, p_policy: p } = body;
@@ -8019,7 +8176,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   const pages = { '': 0, '/pipeline': 0, '/leads': 0, '/lead/l-new': 1, '/lead/nope': 1, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
     '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
     '/asset/home1': 1, '/placements': 0, '/placement/pl1': 1, '/placement/nope': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1,
-    '/policy/new': 1, '/policy/new?asset=home1': 1, [`/policy/new?client=${KEEP_USERS.a.uid}`]: 1, '/policy/new?asset=nope': 1, '/policy/p1': 1, '/policy/nope': 1 };
+    '/client/new': 1, [`/client/${KEEP_USERS.a.uid}/edit`]: 1, '/client/nope/edit': 1, '/policy/new': 1, '/policy/new?asset=home1': 1, [`/policy/new?client=${KEEP_USERS.a.uid}`]: 1, '/policy/new?asset=nope': 1, '/policy/p1': 1, '/policy/nope': 1, '/packet/home1': 1, '/packet/nope': 1 };
   const problems = [];
   const target = await minTarget(page);
   for (const [path, backs] of Object.entries(pages)) {
@@ -9442,6 +9599,119 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 150 — A broker adds a client and sends the invitation (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S150)
+// Who may be added is the server's job, proved in client-invite/handler.test.mjs and
+// supabase/proposed/tests/desk_records.sql. This checks the screens over its answers.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S150: a broker adds a client, sends the invitation, and corrects the address until they sign in', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const ID = '33333333-3333-4333-8333-333333333333';
+  const tables = { entities: [], assets: [], policies: [], enhancement_requests: [], clients: [], logins: [] };
+  const sent = await seedDesk(page, 'k', { tables });
+  const calls = [];
+  let reply = { ok: false, reason: 'taken' };
+  await page.route(/\/functions\/v1\/client-invite/, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS, body: 'ok' });
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    if (reply.ok && !body.clientId) {
+      tables.clients.push({ id: ID, full_name: body.name });
+      tables.logins.push({ id: ID, email: body.email, invited_at: null, joined: false });
+      tables.entities.push({ id: 'me1', owner: ID, kind: 'personal', name: body.name });
+    } else if (reply.ok) Object.assign(tables.logins[0], { invited_at: '2026-12-20T20:00:00Z', ...(body.email ? { email: body.email } : {}) });
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(reply) });
+  });
+  const form = page.locator('.d-editform'), add = page.getByRole('button', { name: 'Add client' });
+  const signIn = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Sign-in' }) });
+
+  // An empty desk says how to start.
+  await page.goto('./#/desk');
+  await expect(page.locator('.empty-state')).toContainText('No clients yet.', { timeout: 15_000 });
+  await page.goto('./#/desk/clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  await expect(deskH1(page)).toHaveText('New client');
+
+  // Mistakes send nothing; an address in use is said beside the address.
+  await add.click();
+  await expect(form).toContainText("Type the client's name.");
+  await expect(form).toContainText('Type their full email address');
+  expect(calls).toHaveLength(0);
+  await page.getByLabel("Client's name").fill('Dana Example');
+  await page.getByLabel('Email', { exact: true }).fill('Dana@Example.com');
+  await add.click();
+  await expect(form).toContainText('This address already belongs to a client or to someone on your team.');
+
+  // Added, but the email did not go: the client is there, and their page can send it.
+  reply = { ok: true, clientId: ID, invited: false, unsent: 'not_sent' };
+  await add.click();
+  await expect(deskH1(page)).toHaveText('Dana Example', { timeout: 15_000 });
+  expect(calls.at(-1)).toEqual({ name: 'Dana Example', email: 'dana@example.com', invite: true });
+  await expect(signIn).toContainText('Not invited yet');
+  reply = { ok: true, clientId: ID, invited: true, unsent: '' };
+  await signIn.getByRole('button', { name: 'Send the invitation' }).click();
+  await expect(signIn).toContainText('Invited Dec 20, 2026, not signed in yet');
+  await expect(signIn.getByRole('button', { name: 'Send it again' })).toBeVisible();
+  expect(calls.at(-1)).toEqual({ clientId: ID });
+
+  // The new client can be given a policy at once: their own entity is there.
+  await page.getByRole('link', { name: 'Add a policy' }).click();
+  await expect(page.getByLabel('Who owns it')).toHaveValue('me1', { timeout: 15_000 });
+
+  // The name and the address are corrected together, and a new invitation goes.
+  await page.goto(`./#/desk/client/${ID}`);
+  await page.getByRole('link', { name: 'Edit client' }).click();
+  await expect(deskH1(page)).toHaveText('Edit Dana Example', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('Nothing has changed yet.');
+  await page.getByLabel("Client's name").fill('Dana Q. Example');
+  await page.getByLabel('Email', { exact: true }).fill('dana.q@example.com');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
+  await expect(signIn).toContainText('dana.q@example.com');
+  expect(sent).toEqual([{ fn: 'rename_client', body: { p_client: ID, p_name: 'Dana Q. Example' } }]);
+  expect(calls.at(-1)).toEqual({ clientId: ID, email: 'dana.q@example.com' });
+
+  // Once they have signed in, the address is theirs to change.
+  tables.logins[0].joined = true;
+  await page.goto(`./#/desk/client/${ID}/edit`);
+  await expect(page.getByLabel('Email', { exact: true })).not.toBeEditable({ timeout: 15_000 });
+  await page.goto(`./#/desk/client/${ID}`);
+  await expect(signIn).toContainText('Has signed in', { timeout: 15_000 });
+  await expect(signIn.getByRole('button')).toHaveCount(0);
+
+  // From a lead: filled in from it, and what they told the website follows them.
+  const LEAD = { id: 'l1', created_at: '2026-12-20T18:00:00Z', domain: 'residential', profile: {}, needs: [], contact_name: 'Kai Example', contact_email: 'kai@example.com', contact_phone: null, sample: false, status: 'new', client_id: null };
+  tables.leads = [LEAD];
+  await page.goto('./#/desk/client/new?lead=gone');
+  await expect(page.locator('.empty-state')).toContainText('This lead is not on file.', { timeout: 15_000 });
+  await page.goto('./#/desk/lead/l1');
+  await page.getByRole('link', { name: 'Invite as client' }).click();
+  await expect(page.getByLabel("Client's name")).toHaveValue('Kai Example', { timeout: 15_000 });
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue('kai@example.com');
+  // A first try went through and its answer was lost: this one opens the client it made.
+  reply = { ok: false, reason: 'already', clientId: ID };
+  await add.click();
+  await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
+  expect(sent.at(-1)).toEqual({ fn: 'lead_invited', body: { p_lead: 'l1', p_client: ID } });
+  // A lead who is a client already opens as one.
+  LEAD.client_id = ID;
+  await page.goto('./#/desk/client/new?lead=l1');
+  await expect(page).toHaveURL(new RegExp(`#/desk/client/${ID}$`), { timeout: 15_000 });
+  await expect(signIn).toBeVisible({ timeout: 15_000 });
+
+  // The shared demo login says so before anything is typed.
+  tables.mayAdd = false;
+  await page.goto('./#/desk/client/new');
+  await expect(page.locator('.d-banner')).toContainText('shared demo login', { timeout: 15_000 });
+  await expect(add).toBeDisabled();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // POLICY DOCUMENTS (S110–S111, offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios
 // Who can read a row or a file is the database's job, proved in
@@ -9667,6 +9937,11 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
   await page.goto('./#/desk/asset/home1');
   await expect(line('ID card, Pat')).toHaveCount(1);
+  // After a removal, here one with no clear answer, the list from before it is not shown.
+  await line('ID card, Pat').getByRole('button', { name: 'Remove ID card, Pat' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(card).toContainText("couldn't be loaded");
+  await expect(line('ID card, Pat')).toHaveCount(0);
 
   // A database with nowhere to keep them yet: the page has no such part.
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
@@ -9859,7 +10134,7 @@ test('S86: someone a client named reads every record and can change nothing', as
   const pages = { 'insurance': '.k-ptable', 'summary': '.k-sched__sheet', 'what-if': '.k-wi', 'list': '.k-enttable', 'grid': '.k-etile', 'entities': '.k-relsvg',
     'entity/e2': 'h1:text-is("Coastal Cafe")', 'assets': '.k-atable', 'asset/a1': 'h1:text-is("Harbour House")', 'asset/a3': 'h1:text-is("Van")',
     'policy/p1': 'h1:text-is("Homeowners (HO-3)")', 'policy/p2': 'h1:text-is("Flood (NFIP)")', 'review': '.k-rev' };
-  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'add-asset', 'add-entity', 'help', 'documents', 'inventory'];
+  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'changed', 'add-asset', 'add-entity', 'help', 'documents', 'inventory'];
   // An allow-list: a new button on these pages is a decision about viewers, not an oversight.
   const HARMLESS = /^(coverage possibilities.*|clear filters|add( renewal)? to calendar|download spreadsheet|print or save as pdf|vertical|horizontal|ownership|by type|fit to screen|zoom (in|out)|how we check|sign out)$/i;
   for (const [route, shown] of Object.entries(pages)) {
@@ -10669,8 +10944,676 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 130 — A client lists what is in a home (offline)
+// SCENARIO 130 — Something changed (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S130)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S130: telling the Keep what changed updates the records and sends the broker one request', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(150_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), entity_relationships: [], enhancement_requests: [] };
+  tables.assets.forEach((a) => Object.assign(a, { attrs: {}, facts: [], meta: a.type === 'home' ? 'Home · Naples, FL' : '' }));
+  tables.assets.push({ ...tables.assets.find((a) => a.id === 'a1'), id: 'a9', name: 'Lake House' });
+  const writes = await routeTables(page, tables, { enhancement_requests: { status: 'requested', kind: 'change' } });
+  await page.route(/\/functions\/v1\//, (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' }));
+  let down = '';
+  await page.route(REST_RE, (route) => (down && route.request().method() !== 'GET' && route.request().url().includes(`/${down}`) && route.request().method() !== 'OPTIONS'
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  // WebKit calls a request that a reload cuts off a page error, so reload once none is open.
+  let open = 0;
+  page.on('request', () => { open += 1; });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, () => { open -= 1; });
+  const reload = async () => { await expect.poll(() => open, { timeout: 3_000 }).toBeLessThanOrEqual(0).catch(() => {}); open = 0; await page.reload(); };
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const send = page.getByRole('button', { name: 'Update and send to my broker' });
+  const sent = page.locator('.k-chg__sent');
+  const told = () => writes.map((w) => `${w.method} ${w.table}`);
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // From the home page to a car. A wrong answer is said beside its field and sends nothing.
+  await page.goto('./#/keep');
+  await page.locator('.k-cmd__chips').getByRole('link', { name: 'Something changed' }).click();
+  await expect(page.locator('.k-choice--link')).toHaveCount(5, { timeout: 15_000 });
+  await fits();
+  await page.getByRole('link', { name: /I bought a car/ }).click();
+  await expect(sent).toContainText('Answer the questions above');
+  await send.click();
+  await expect(page.locator('.field').filter({ has: field('Year, make and model') })).toContainText('Say which car it is.');
+  await expect(field('Year, make and model')).toBeFocused();
+  expect(writes).toHaveLength(0);
+  await fits();
+  await field('Year, make and model').fill('2026 Honda CR-V');
+  await field('How it is paid for').selectOption('Financed');
+  await field('State it is kept in').selectOption('CA');
+  await expect(sent).toContainText('2026 Honda CR-V is added to Me.');
+  await expect(sent).toContainText('Quote gap cover too.');
+
+  // The car is saved but the request fails: the next press sees the car on file, and sends
+  // the request without adding it again.
+  down = 'enhancement_requests';
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(sent).toContainText('2026 Honda CR-V is on file already and is not added again.');
+  down = '';
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  await expect(page.locator('.k-reqcard')).toContainText('Bought a car: 2026 Honda CR-V');
+  expect(told()).toEqual(['POST assets', 'POST enhancement_requests']);
+  const cars = () => tables.assets.filter((a) => a.name === '2026 Honda CR-V').length;
+  expect(writes[0].body).toMatchObject({ entity_id: 'e1', type: 'auto', name: '2026 Honda CR-V', facts: ['Financed'], attrs: { uw: { state: 'CA', year: 2026 } } });
+  expect(writes[1].body).toMatchObject({ owner: u.uid, asset_id: tables.assets.at(-1).id, entity_id: 'e1', policy_id: null });
+
+  // Another car just like it: the form asks, and a request that fails adds it only once.
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('2026 Honda CR-V');
+  await send.click();
+  const which = field('A car with this name is on file. Is it the same car?');
+  await expect(page.locator('.field').filter({ has: which })).toContainText('Say whether it is the same.');
+  await which.selectOption('No, add another');
+  down = 'enhancement_requests';
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(which).toHaveValue('Yes');
+  down = '';
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(cars()).toBe(2);
+
+  // A home, from its own page: it is chosen already, and becomes a rental.
+  writes.length = 0;
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('h1')).toHaveText('Harbour House'); // My requests has the same link
+  await page.getByRole('link', { name: 'Something changed' }).click();
+  await page.getByRole('link', { name: /renting out a home/ }).click();
+  await expect(field('Which home')).toHaveValue('a1');
+  await reload();
+  await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep/changed?asset=a1', { timeout: 15_000 });
+  await field('What you rent out').selectOption('The whole home');
+  await field('Who stays there').selectOption('A tenant on a lease');
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['PATCH assets', 'POST enhancement_requests']);
+  expect(writes[0].body).toEqual({ meta: 'Rental property · Naples, FL' });
+  expect(writes[1].body).toMatchObject({ policy_id: 'p1', asset_id: 'a1' });
+
+  // Work: the questions follow the answers.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/renovation?asset=a1');
+  await expect(field('Year the new roof went on')).toBeHidden();
+  await field('Where the work stands').selectOption('Finished');
+  await field('New roof').check();
+  await expect(field('Year the new roof went on')).toBeVisible();
+  await field('What the property is worth now (US dollars)').fill('950,000');
+  await fits();
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['PATCH assets', 'PATCH assets', 'POST enhancement_requests']);
+  expect(tables.assets[0]).toMatchObject({ value: 950000, attrs: { uw: { roof: Number(dayOffset(0).slice(0, 4)) } } });
+
+  // A company: the second save fails, the person leaves and even reloads. Telling it again
+  // saves only what is missing.
+  writes.length = 0;
+  const found = async (name) => {
+    await page.goto('./#/keep/changed/company');
+    await field('Company name').fill(name);
+    await field('Type').selectOption('LLC');
+    await field('What it does').selectOption('Trades');
+    await field('Employees').fill('3');
+  };
+  await page.goto('./#/keep/changed/company');
+  await expect(field('Employees')).toBeHidden();
+  await found('Bright Wiring LLC');
+  down = 'entity_relationships';
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Not everything was saved');
+  await page.goto('./#/keep');
+  await reload();
+  await expect(page.locator('.k-cmd__chips')).toBeVisible({ timeout: 15_000 });
+  await found('Bright Wiring LLC');
+  await field('A company with this name is on file. Is it the same company?').selectOption('Yes');
+  await expect(sent).toContainText('Bright Wiring LLC is on file already and is not added again.');
+  await expect(sent).toContainText('Me is added as its owner (100%).');
+  await fits();
+  down = '';
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['POST entities', 'POST entity_relationships', 'POST assets', 'POST enhancement_requests']);
+  const firm = tables.entities.at(-1).id;
+  expect(writes[1].body).toMatchObject({ from_entity: 'e1', to_entity: firm, stake: '100%' });
+  expect(writes[2].body).toMatchObject({ entity_id: firm, type: 'business', attrs: { employees: 3 } });
+  expect(writes[3].body).toMatchObject({ entity_id: firm, asset_id: tables.assets.at(-1).id });
+
+  // A driver who is not on file yet, and then is.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/driver');
+  await expect(field('Who is driving')).toHaveCount(0);
+  await field('Their name').fill('Ana');
+  await field('What they have').selectOption("Learner's permit");
+  await field('Anything else your broker should know').fill('She starts in May.');
+  down = 'enhancement_requests';
+  await send.click();
+  // Now somebody is on file, so the form asks who; what was typed stays.
+  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(field('Who is driving')).toHaveValue('new');
+  await expect(field('Their name')).toHaveValue('Ana');
+  await expect(field('Anything else your broker should know')).toHaveValue('She starts in May.');
+  await expect(sent).toContainText('Ana is on file already and is not added again.');
+  down = '';
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['POST entities', 'POST enhancement_requests']);
+  await page.goto('./#/keep/changed/driver');
+  await field('Who is driving').selectOption({ label: 'Ana' });
+  await expect(field('Their name')).toBeHidden();
+  await field('What they have').selectOption("Driver's license");
+  await expect(sent).toContainText('Nothing changes. Your broker is told.');
+
+  // Every answer is lost although each save landed, the request too. However often it is
+  // pressed, there is one of each.
+  const landing = async (route) => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
+    const table = new URL(req.url()).pathname.split('/').pop();
+    tables[table].push({ id: `lost-${table}`, created_at: new Date().toISOString(), status: 'requested', kind: 'change', ...JSON.parse(req.postData()) });
+    return route.abort();
+  };
+  await page.route(REST_RE, landing);
+  const count = () => ['entities', 'entity_relationships', 'assets', 'enhancement_requests'].map((t) => tables[t].length);
+  const before = count();
+  await found('Lost Signal LLC');
+  for (const said of ['Not everything was saved', 'Not everything was saved', 'Not everything was saved', 'was not sent']) {
+    await send.click();
+    await expect(page.locator('.k-shop')).toContainText(said);
+    await expect(send).toBeEnabled();
+  }
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(count()).toEqual(before.map((n) => n + 1));
+  await page.unroute(REST_RE, landing);
+
+  // Reading stops working after the car is saved, twice, so the page cannot read the records
+  // again either: the third press still finishes it, with one car and one request.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('Volvo 240');
+  let gone = false, cuts = 2;
+  const cutting = async (route) => {
+    if (cuts && route.request().url().includes('/enhancement_requests')) { cuts -= 1; gone = true; }
+    return gone && route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback();
+  };
+  await page.route(REST_RE, cutting);
+  for (let i = 0; i < 2; i += 1) {
+    await send.click();
+    await expect(page.locator('.k-shop')).toContainText('was not sent');
+    await expect(send).toBeEnabled();
+    gone = false;
+  }
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['POST assets', 'POST enhancement_requests']);
+  await page.unroute(REST_RE, cutting);
+
+  // Leaving while a save is on its way does not bring the person back, and says when the
+  // rest failed.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('BMW 2002');
+  down = 'enhancement_requests';
+  let letGo;
+  const held = new Promise((r) => { letGo = r; });
+  const hold = async (route) => { if (route.request().method() === 'POST') await held; await route.fallback(); };
+  await page.route(/\/rest\/v1\/assets/, hold);
+  await send.click();
+  await expect(field('Year, make and model')).toBeDisabled();
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets');
+  letGo();
+  await expect(page.locator('.toast.err')).toContainText('Fill in Something changed again to finish it');
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  expect(writes.map((w) => [w.table, w.body.attrs])).toEqual([['assets', {}]]);
+  down = '';
+
+  // Leaving between two saves, on a slow connection: the page asked for opens although a
+  // save lands while it reads the records, and it stays when the request is in.
+  await page.evaluate(() => document.querySelector('.toast').remove()); // it covers the button on a phone
+  await found('Slow Signal LLC');
+  let slowly = true;
+  await page.route(REST_RE, async (route) => { if (slowly) await new Promise((r) => { setTimeout(r, 300); }); return route.fallback(); });
+  const asked = page.waitForRequest((q) => q.method() === 'POST' && q.url().includes('/entity_relationships'));
+  await send.click();
+  await asked;
+  await page.goto('./#/keep/insurance');
+  await expect(page.locator('h1')).toHaveText('Policies', { timeout: 15_000 });
+  await expect(page.locator('.toast')).toContainText('Your records are updated and your broker has your request.', { timeout: 15_000 });
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/#\/keep\/insurance$/);
+  await expect(page.locator('h1')).toHaveText('Policies');
+  slowly = false;
+
+  // A home deleted since the form was opened is not written to: the question is asked again.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/renovation?asset=a1');
+  await field('Where the work stands').selectOption('Finished');
+  await field('Swimming pool').check();
+  await field('Solar panels').check();
+  const at = tables.assets.findIndex((a) => a.id === 'a1');
+  const home = tables.assets.splice(at, 1)[0];
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Your records have changed');
+  await expect(page.locator('.field').filter({ has: field('Which property') })).toContainText('Choose the property.');
+  await expect(field('Solar panels')).toBeChecked();
+  expect(writes).toHaveLength(0);
+  tables.assets.splice(at, 0, home);
+
+  // The same person signs in again in another tab while the first save is on its way. The
+  // run stops, and telling it again sends only what is left.
+  let landed;
+  const slow = new Promise((r) => { landed = r; });
+  await page.route(/\/rest\/v1\/entities/, async (route) => { if (route.request().method() === 'POST') await slow; await route.fallback(); });
+  const ben = async (told = false) => {
+    await page.goto('./#/keep');
+    await page.goto('./#/keep/changed/driver');
+    await field('Who is driving').selectOption('new');
+    await field('Their name').fill('Ben');
+    if (told) await field('Someone with this name is on file. Is it the same person?').selectOption('Yes');
+    await field('What they have').selectOption("Driver's license");
+    await send.click();
+  };
+  await ben();
+  await expect(field('Their name')).toBeDisabled();
+  const other = await context.newPage();
+  await seedKeepSession(other, 'a');
+  await other.goto('./#/keep/account');
+  await other.getByRole('button', { name: /sign out/i }).first().click();
+  await other.locator('.k-authcard input[type=text]').fill('user');
+  await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
+  await other.getByRole('button', { name: /log in/i }).click();
+  await expect(other.locator('.k-authcard')).toHaveCount(0);
+  await expect(field('Their name')).toBeEnabled({ timeout: 15_000 });
+  await other.close();
+  landed();
+  await expect.poll(() => tables.entities.filter((e) => e.name === 'Ben').length).toBe(1);
+  await reload();
+  await ben(true);
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['POST entities', 'POST enhancement_requests']);
+
+  // Home, opened just before the form and still reading, is not drawn over it. The browser
+  // tells of a new address a moment late; here Home begins in that moment.
+  const gate = () => { let lift; const until = new Promise((r) => { lift = r; }); return { lift, until }; };
+  const records = gate(), requests = gate();
+  const late = async (route) => {
+    if (route.request().method() === 'GET') await (route.request().url().includes('/enhancement_requests') ? requests : records).until;
+    await route.fallback();
+  };
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets');
+  await page.route(/\/rest\/v1\/(entities|enhancement_requests)/, late);
+  const reading = page.waitForRequest((q) => q.url().includes('/rest/v1/entities'));
+  await page.evaluate(async () => { (await import('./js/supabase.js')).invalidate(); location.hash = '#/keep'; });
+  await reading;
+  const homeReads = page.waitForRequest((q) => q.url().includes('/rest/v1/enhancement_requests'));
+  await page.evaluate(() => history.replaceState(null, '', '#/keep/changed/company'));
+  records.lift();
+  await homeReads;
+  await page.evaluate(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+  await field('Company name').fill('Still Here LLC');
+  const homeRead = page.waitForResponse((r) => r.url().includes('/rest/v1/enhancement_requests'));
+  requests.lift();
+  await homeRead;
+  await page.waitForTimeout(500);
+  await expect(field('Company name')).toHaveValue('Still Here LLC');
+  await page.unroute(/\/rest\/v1\/(entities|enhancement_requests)/, late);
+
+  // Records that could not be read are not "nothing on file".
+  await page.route(/\/rest\/v1\/assets/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  await page.goto('./#/keep/changed/rental');
+  await reload();
+  await expect(page.locator('.k-empty')).toContainText("couldn't be loaded", { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIOS 89 and 91 — A list that can't be read, and a page left before it loaded (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S89, S91)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S89: requests that cannot be read are never shown as none, and an owner that was not saved is said', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, { ...browseTables(u.uid), enhancement_requests: [requestRow(u.uid)], request_messages: [], entity_relationships: [] });
+  await routeRealtime(page);
+  let down = true;
+  let noEntity = true;
+  await page.route(/\/rest\/v1\/entities/, (route) => (noEntity && route.request().method() === 'POST' ? route.abort() : route.fallback()));
+  await page.route(/\/rest\/v1\/(enhancement_requests|entity_relationships)/, (route) => (down && (/enhancement_requests/.test(route.request().url()) || route.request().method() === 'POST')
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) }) : route.fallback()));
+  const main = page.locator('#app');
+
+  await page.goto('./#/keep/requests');
+  await expect(main).toContainText("Your requests couldn't be loaded.", { timeout: 15_000 });
+  await expect(main).not.toContainText('No requests yet');
+  await page.goto('./#/keep/conversation/q1');
+  await expect(main).toContainText("This request couldn't be loaded.");
+  await expect(main).not.toContainText('Request not found');
+  await page.goto('./#/keep/review');
+  await expect(main).toContainText('What you have already asked your broker couldn\'t be loaded');
+  await page.goto('./#/keep');
+  await expect(main).toContainText("Your requests couldn't be loaded. Reload the page");
+  await expect(main).not.toContainText('No requests in progress');
+
+  // A save the network drops is said in plain words. An entity whose owner is refused
+  // is added, and the client is told.
+  await page.goto('./#/keep/add-entity');
+  await page.getByLabel(/name/i).first().fill('Harlow Holdings');
+  await page.locator('form select').first().selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Add entity' }).click();
+  await expect(page.locator('form [role="alert"]')).toHaveText('Could not add the entity. Please try again.');
+  noEntity = false;
+  await page.getByRole('button', { name: 'Add entity' }).click();
+  const told = page.getByRole('dialog');
+  await expect(told).toContainText('Harlow Holdings is added, but not its owners');
+  await told.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await expect(page.locator('h1')).toHaveText('Harlow Holdings');
+  // Leaving with that message open keeps the page the client went to.
+  await page.goto('./#/keep/add-entity');
+  await page.getByLabel(/name/i).first().fill('Harlow Two');
+  await page.locator('form select').first().selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Add entity' }).click();
+  await expect(told).toContainText('Harlow Two is added, but not its owners');
+  await page.evaluate(() => { location.hash = '#/keep/documents'; });
+  await expect(told).toHaveCount(0);
+  await expect(page.locator('h1')).toHaveText('Documents');
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 800); }));
+  await expect(page).toHaveURL(/#\/keep\/documents$/);
+
+  // A link to a policy that is gone shows the list, and its Back goes to the page before.
+  await page.goto('./#/keep/account');
+  await expect(page.locator('h1')).toHaveText('Account');
+  await page.evaluate(() => { location.hash = '#/keep/policy/gone'; });
+  await expect(page).toHaveURL(/#\/keep\/insurance$/);
+  await page.locator('#app .k-back').first().click();
+  await expect(page).toHaveURL(/#\/keep\/account$/);
+
+  // An asset that takes long to save does not pull back a client who has left.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/rest\/v1\/assets/, async (route) => { if (route.request().method() === 'POST') await held; await route.fallback(); });
+  await page.goto('./#/keep/add-asset');
+  await page.locator('#app .k-choice').first().click();
+  await page.getByLabel('Name').fill('Late House');
+  await page.getByLabel('Belongs to').selectOption({ index: 1 });
+  const sent = page.waitForRequest((r) => /rest\/v1\/assets/.test(r.url()) && r.method() === 'POST');
+  await page.getByRole('button', { name: /^Add / }).last().click();
+  await sent;
+  // Home is still reading its requests when the save lands, and draws all the same.
+  let show;
+  const reading = new Promise((resolve) => { show = resolve; });
+  await page.route(/\/rest\/v1\/enhancement_requests/, async (route) => { await reading; await route.fallback(); });
+  const asked = page.waitForRequest(/rest\/v1\/enhancement_requests/);
+  await page.evaluate(() => { location.hash = '#/keep'; });
+  await asked;
+  let reread;
+  const rereading = new Promise((resolve) => { reread = resolve; });
+  await page.route(/\/rest\/v1\/entities/, async (route) => { await rereading; await route.fallback(); });
+  const again = page.waitForRequest(/rest\/v1\/entities/);
+  release();
+  await again; // saved, and the records are being read again
+  show();
+  await expect(main).toContainText('At a glance');
+  reread();
+  await expect(page.getByText('Late House was added.')).toBeVisible();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 800); }));
+  await expect(page).toHaveURL(/#\/keep$/);
+  await expect(main).toContainText('At a glance');
+
+  // A client who has gone to the list the new asset belongs in sees it there.
+  let done;
+  const slow = new Promise((resolve) => { done = resolve; });
+  await page.route(/\/rest\/v1\/assets/, async (route) => { if (route.request().method() === 'POST') await slow; await route.fallback(); });
+  await page.goto('./#/keep/add-asset');
+  await page.locator('#app .k-choice').first().click();
+  await page.getByLabel('Name').fill('Second Late House');
+  await page.getByLabel('Belongs to').selectOption({ index: 1 });
+  const second = page.waitForRequest((r) => /rest\/v1\/assets/.test(r.url()) && r.method() === 'POST');
+  await page.getByRole('button', { name: /^Add / }).last().click();
+  await second;
+  await page.evaluate(() => { location.hash = '#/keep/assets'; });
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText(/Assets/);
+  await expect(main).not.toContainText('Second Late House');
+  done();
+  await expect(main).toContainText('Second Late House');
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+
+  // A dead link opened from the list costs no extra Back.
+  await page.evaluate(() => { location.hash = '#/keep/asset/gone'; });
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText(/Assets/);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/#\/keep\/assets$/);
+  // Landed on by Forward, it is put behind them: Forward goes on from it.
+  await page.goForward();
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await page.goForward();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 500); }));
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+
+  // A save that ends behind an open dialog leaves the dialog alone.
+  let finish;
+  const third = new Promise((resolve) => { finish = resolve; });
+  await page.route(/\/rest\/v1\/assets/, async (route) => { if (route.request().method() === 'POST') await third; await route.fallback(); });
+  await page.goto('./#/keep/add-asset');
+  await page.locator('#app .k-choice').first().click();
+  await page.getByLabel('Name').fill('Third Late House');
+  await page.getByLabel('Belongs to').selectOption({ index: 1 });
+  const thirdSent = page.waitForRequest((r) => /rest\/v1\/assets/.test(r.url()) && r.method() === 'POST');
+  await page.getByRole('button', { name: /^Add / }).last().click();
+  await thirdSent;
+  await page.evaluate(() => { location.hash = '#/keep/entity/e2'; });
+  await page.getByRole('button', { name: 'Edit owners' }).click();
+  await told.getByRole('button', { name: 'Cancel' }).focus();
+  finish();
+  await expect(page.getByText('Third Late House was added.')).toBeVisible();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 500); }));
+  await expect(told.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await told.getByRole('button', { name: 'Cancel' }).click();
+
+  // Records that can't be read: no page says there are none, or that one is gone.
+  let lost = true;
+  await page.route(/\/rest\/v1\/policies/, (route) => (lost ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) }) : route.fallback()));
+  await page.goto('./#/keep/insurance');
+  await page.reload();
+  await expect(main).toContainText("Your records couldn't be loaded.", { timeout: 15_000 });
+  for (const at of ['assets', 'add-asset', 'documents', 'policy/gone', 'asset/a1', 'request/p1']) {
+    await page.goto(`./#/keep/${at}`);
+    await expect(main, at).toContainText("Your records couldn't be loaded.");
+    await expect(page, at).toHaveURL(new RegExp(`#/keep/${at}$`));
+  }
+  await page.goto('./#/keep/request?message=Am+I+covered'); // about no record, so it can be sent
+  await expect(main.locator('textarea')).toHaveValue('Am I covered');
+  await page.goto('./#/keep');
+  await expect(main).toContainText("Your records couldn't be loaded, so your cover can't be checked.");
+  await expect(main).not.toContainText('At a glance');
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  await expect(page.locator('.k-notif')).toContainText("renewals can't be checked");
+  await page.goto('./#/keep/requests');
+  await expect(main).toContainText("Your policies couldn't be loaded, so a claim");
+  lost = false;
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets');
+
+  // Try again reads them.
+  await page.goto('./#/keep/requests');
+  await expect(main).toContainText("Your requests couldn't be loaded.");
+  down = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.k-reqcard')).toHaveCount(1);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S91: a public page that finishes loading late does not cover the one the visitor went to', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/content\/coverage\.json/, async (route) => { await held; await route.continue(); });
+  await page.goto('./#/coverage/home');
+  await page.evaluate(() => { location.hash = '#/qualify'; });
+  await expect(page.locator('.choices .choice').first()).toBeVisible({ timeout: 15_000 });
+  const loaded = page.waitForResponse(/content\/coverage\.json/);
+  release();
+  await loaded;
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 300); }));
+  await expect(page.locator('.cov-hero')).toHaveCount(0);
+  await expect(page.locator('.choices .choice').first()).toBeVisible();
+
+  // Leaving while the answers are being put together: nothing pulls the visitor back.
+  const pick = (label) => page.locator('.choice', { hasText: label }).first().click();
+  await pick('For my household');
+  for (const a of ['I rent it', 'Under $250K', 'None', 'No', 'No, low risk', 'Yes']) await pick(a);
+  await expect(page.locator('.assembling')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/residential'; });
+  await expect(page.locator('h1')).toHaveText('Residential coverage');
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 1200); }));
+  await expect(page).toHaveURL(/#\/residential$/);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 120 — a submission packet for one asset (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S120)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S120: a broker builds a submission packet, and only what an underwriter should see is on it', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.addInitScript(() => {
+    window.copied = []; window.printed = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.copied.push(t); } } });
+    window.print = () => { window.printed.push(document.title); window.dispatchEvent(new Event('afterprint')); };
+  });
+  const tables = deskTables();
+  Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: { uw: { built: 1998, traits: ['coastal'], place: placeRow('1 TEST WAY, NAPLES, FL, 34102') } } });
+  Object.assign(tables.policies[0], { number: '…4471', premium_amount: 3420, premium_period: 'yr', coverages: [{ label: 'Dwelling', limit: '$920,000' }], deductibles: [['All-peril', '$5,000']] });
+  tables.enhancement_requests.push({ id: 'r-home', owner: KEEP_USERS.a.uid, asset_id: 'home1', subject: 'Raise it, money is tight', message: 'Private words.', status: 'requested', created_at: `${dayOffset(-1)}T00:00:00Z` });
+  tables.desk_companies = [{ id: 'c1', name: 'Gulf Example', kind: 'insurer', market: 'surplus', network: 'none', states: ['FL'], updated_at: 'x' }];
+  tables.desk_underwriters = [{ id: 'u1', company_id: 'c1', name: 'Dana Example', email: 'dana@example.com', submit: 'Email only', needs: ['Wind inspection'], writes: ['home'], updated_at: 'x' }, { id: 'u2', company_id: 'c1', name: 'Lou Example', writes: ['home'], needs: [], updated_at: 'x' }];
+  const at = '2026-12-20T00:00:00Z';
+  tables.placements = [{ id: 'pl1', owner: KEEP_USERS.a.uid, asset_id: 'home1', asset_name: 'Lake house', request_id: null, cover: 'Wind & hail', note: '', created_at: at, closed_at: null, updated_at: 'x' }];
+  tables.placement_lines = [['l1', 'u1', 'Dana Example', 'ready'], ['l2', 'gone', 'Lee Example', 'declined']].map(([id, underwriter_id, underwriter_name, stage]) =>
+    ({ id, placement_id: 'pl1', underwriter_id, underwriter_name, company_name: 'Gulf Example', market: 'surplus', stage, stage_at: at, limits: '', deductible: '', leaves_out: '', reason: '', note: '', updated_at: 'x' }));
+  const sent = await seedDesk(page, 'k', { tables });
+  await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'Half uploaded', { filed_at: null })], new Set(['p1/d1.pdf']));
+
+  await page.goto('./#/desk/asset/home1');
+  await page.getByRole('link', { name: 'Submission packet' }).click();
+  await expect(deskH1(page)).toHaveText('Submission packet');
+  const sheet = page.locator('.d-packet');
+  for (const text of ['Submission: Lake house', 'Avery Harlow', 'Year built', '1998', 'Near the coast', 'Homeowners, Larkfield Mutual', 'In force', 'Dwelling: $920,000', 'All-peril: $5,000', '$3,420 / yr', '1 TEST WAY, NAPLES, FL, 34102', 'Flood zone AE, high risk']) {
+    await expect(sheet).toContainText(text);
+  }
+  await expect(sheet).toContainText(/Homeowners, renews \w+ \d+, \d{4}/);
+  await expect(page.locator('.d-packet__ask')).toContainText('Year the roof was last replaced');
+  await expect(page.locator('.d-packet__ask').getByRole('link', { name: 'Raise it, money is tight' })).toHaveAttribute('href', '#/desk/request/r-home');
+  await expect(sheet, 'the client\'s own words are on it').not.toContainText('money is tight');
+  // Only a file that is there is offered to attach, and never on the packet.
+  await expect(page.locator('.d-packet__ask').getByRole('button', { name: 'Download Declarations page' })).toBeVisible();
+  await expect(page.locator('.d-page')).not.toContainText('Half uploaded');
+  await expect(sheet).not.toContainText('Declarations page');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+  const email = page.getByRole('link', { name: 'Write the email' });
+  await expect(email, 'no email with nobody to send it to').toBeHidden();
+
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Dana Example, Gulf Example (not approved)' });
+  await expect(sheet).toContainText('For Dana Example, Gulf Example');
+  await expect(page.locator('.d-packet__ask')).toContainText('Wind inspection');
+  await page.getByLabel('Asking for').fill('Flood, <b>$250,000</b>');
+  await page.getByLabel('Note to the underwriter').fill('New roof in 2024.');
+  await page.getByLabel('Cover to start').fill('2027-02-01');
+  await expect(sheet.getByRole('listitem').first()).toHaveText('Flood, <b>$250,000</b>');
+  await expect(sheet).toContainText('Feb 1, 2027');
+  const href = new URL(await email.getAttribute('href'));
+  expect([href.protocol, href.pathname, href.searchParams.get('subject')]).toEqual(['mailto:', 'dana@example.com', 'Submission: Lake house']);
+  expect(href.searchParams.get('body')).toContain('- Flood, <b>$250,000</b>');
+
+  await page.getByLabel('Name the client').uncheck();
+  await page.getByLabel('Show current premiums').uncheck();
+  await page.getByRole('button', { name: 'Copy as text' }).click();
+  await expect(page.locator('.d-page > [role="status"]')).toContainText('Copied');
+  const [copied] = await page.evaluate(() => window.copied);
+  expect(copied).toContain('ASKING FOR\n- Flood, <b>$250,000</b>\nCover to start: Feb 1, 2027\n\nNew roof in 2024.');
+  // What stays in the brokerage: asked of the page and of the copy.
+  for (const text of [copied, await sheet.innerText()]) {
+    for (const kept of ['Harlow', '3,420', '4471', 'Private words', 'money is tight', 'Not approved', 'Wind inspection']) expect(text, kept).not.toContain(kept);
+  }
+
+  await page.getByRole('button', { name: 'Print or save as PDF' }).click();
+  expect(await page.evaluate(() => window.printed)).toEqual(['Submission, Lake house']);
+  expect(await page.title(), 'the page keeps the PDF\'s name').not.toContain('Submission, Lake house');
+  await page.emulateMedia({ media: 'print' });
+  await expect(sheet).toBeVisible();
+  for (const gone of ['.d-side', '.d-top', '.d-head', '.d-packet__ask', '.d-back']) await expect(page.locator(gone), `${gone} is printed`).toBeHidden();
+  await page.emulateMedia({ media: null });
+
+  // What was typed is still there after a look at the asset.
+  await page.locator('.d-back').click();
+  await expect(deskH1(page)).toHaveText('Lake house');
+  await page.getByRole('link', { name: 'Submission packet' }).click();
+  await expect(page.getByLabel('Note to the underwriter')).toHaveValue('New roof in 2024.');
+  await expect(sheet).toContainText('For Dana Example');
+
+  // Opened for one cover and one underwriter, as other pages link to it.
+  await page.goto('./#/desk/packet/home1?cover=Windstorm&to=u1');
+  await expect(page.getByLabel('Asking for')).toHaveValue('Windstorm');
+  await expect(sheet).toContainText('For Dana Example, Gulf Example');
+
+  // Which is how a placement's line and the finder do.
+  await page.goto('./#/desk/placement/pl1');
+  await expect(page.getByRole('link', { name: 'Submission packet for Lee Example' }), 'nothing to send who declined').toHaveCount(0);
+  await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
+  await expect(page.getByLabel('Asking for')).toHaveValue('Wind & hail');
+  await expect(sheet).toContainText('For Dana Example, Gulf Example');
+  // Somebody else is chosen: the draft stays, Back returns to them, and the line's own link
+  // still opens on its underwriter, with the latest of the draft.
+  const choose = (label) => page.getByLabel('Underwriter', { exact: true }).selectOption({ label });
+  await page.getByLabel('Note to the underwriter').fill('First words.');
+  await page.getByLabel('Name the client').uncheck();
+  await choose('Lou Example, Gulf Example (not approved)');
+  await expect(sheet).toContainText('For Lou Example, Gulf Example');
+  await expect(sheet).toContainText('First words.');
+  await page.getByRole('link', { name: 'Raise it, money is tight' }).click();
+  await expect(page.locator('.d-packet')).toHaveCount(0);
+  await page.goBack();
+  await expect(sheet).toContainText('For Lou Example, Gulf Example');
+  await expect(sheet).not.toContainText('Avery Harlow');
+  await page.getByLabel('Note to the underwriter').fill('Better words.');
+  await page.locator('.d-back').click();
+  await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
+  await expect(sheet).toContainText('For Dana Example, Gulf Example');
+  await expect(sheet).toContainText('Better words.');
+  await expect(sheet).not.toContainText('Avery Harlow');
+  await page.goto('./#/desk/finder?asset=home1');
+  await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
+  await expect(page.getByLabel('Asking for')).toHaveValue('Wind & hail');
+  expect(sent, 'something was saved or sent').toEqual([]);
+
+  const under = await context.newPage();
+  await seedDesk(under, 'w');
+  await under.goto('./#/desk/packet/home1');
+  await expect(under).toHaveURL(/#\/desk\/pipeline$/, { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 160 — A client lists what is in a home (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S160)
 // ─────────────────────────────────────────────────────────────────────────────
 function inventoryTables(uid) {
   const tables = browseTables(uid);
@@ -10710,7 +11653,7 @@ async function routeInventoryStorage(page) {
   return store;
 }
 
-test('S130: a client lists what is in a home, with photos, against the contents limit', async ({ page, renderWitness }) => {
+test('S160: a client lists what is in a home, with photos, against the contents limit', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -10869,7 +11812,7 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S130b: the list prints by room for a claim, and goes with its home', async ({ page, renderWitness, browserName }) => {
+test('S160b: the list prints by room for a claim, and goes with its home', async ({ page, renderWitness, browserName }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
