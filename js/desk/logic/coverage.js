@@ -49,7 +49,8 @@ export function coverageRow({ asset, entity, client, requests = [], placements =
   const { days, ended } = renewal(asset.policies || []);
   const work = openWork(asset, entity, requests);
   const placement = furthest(placements.filter((p) => p.assetId === asset.id));
-  // Where the underwriters are says more than the client's request only while it is out with them.
+  // Once something was sent, what the underwriters said speaks for the asset, "Declined by
+  // all" included, until the policy is issued. Before and after that the client's request does.
   const out = placement && placement.lines.some((l) => l.sentOn) && !isDone(placement);
   const insurers = [...new Set((asset.policies || []).filter(carries).map((p) => p.carrier).filter(Boolean))];
   const row = {

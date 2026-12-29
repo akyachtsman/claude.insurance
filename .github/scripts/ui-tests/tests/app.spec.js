@@ -9188,7 +9188,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await field('Deductible').fill('2% hurricane');
   await save.click();
   await expect(line('Una Reed')).toContainText(/Quoted.*\$4,200 \/ yr.*\$1,850,000 dwelling.*2% hurricane/, { timeout: 15_000 });
-  expect(Object.keys(sent.at(-1).body)).not.toContain('reason');
+  expect(sent.at(-1).body.reason, 'a quote carries no old refusal').toBe('');
   await expect(line('Una Reed').getByRole('button', { name: 'Remove' }), 'one that was sent stays').toHaveCount(0);
 
   // Wants details, then a decline: the decline has its own day.

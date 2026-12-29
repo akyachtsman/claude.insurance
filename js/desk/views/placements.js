@@ -13,7 +13,7 @@ import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { writingIn } from "../logic/territory.js";
 import {
-  LIMITS, STAGES, WAITING, agoText, asks, candidates, coverError, hasAnswer, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf,
+  LIMITS, STAGES, WAITING, agoText, asks, candidates, coverError, hasAnswer, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, sameAnswer, stageChoices, stageOf,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -182,11 +182,11 @@ async function updateLine({ line, placement, opener }) {
     // Asked once, on the way in: a bound line edited later must not end what was left open.
     othersRow.hidden = !(waiting && !isBound(line) && isBound({ stage: f.stage.value }));
   };
-  // A quote or a refusal after Wants details is a new answer, so its day starts from today.
+  // A new answer's day starts from today.
   let dated = false;
   f.answeredOn.addEventListener("input", () => { dated = true; });
   f.stage.addEventListener("change", () => {
-    if (!dated) f.answeredOn.value = line.answeredOn && (line.stage !== "details" || f.stage.value === "details") ? line.answeredOn : today();
+    if (!dated) f.answeredOn.value = line.answeredOn && sameAnswer(line.stage, f.stage.value) ? line.answeredOn : today();
     show();
   });
   show();

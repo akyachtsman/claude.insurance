@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  STAGES, WAITING, agoText, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText,
+  STAGES, WAITING, agoText, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText, sameAnswer,
   stageChoices, stageOf, suggestCover, tally, tallyText,
 } from "./placements.js";
 
@@ -71,7 +71,7 @@ test("back to Sent is a fresh ask, and Wants details keeps the quote", () => {
   const again = lineRow({ stage: "sent", sentOn: "2026-12-20" }, quoted, TODAY);
   assert.deepEqual(again.row, { stage: "sent", note: "", answered_on: null, premium: null, limits: "", deductible: "", leaves_out: "", valid_until: null, reason: "", sent_on: "2026-12-20" });
   const asked = lineRow({ stage: "details", sentOn: "2026-12-10", answeredOn: "2026-12-14" }, quoted, TODAY);
-  assert.deepEqual(asked.row, { stage: "details", note: "", sent_on: "2026-12-10", answered_on: "2026-12-14" });
+  assert.deepEqual(asked.row, { stage: "details", note: "", reason: "", sent_on: "2026-12-10", answered_on: "2026-12-14" });
 });
 
 test("a line that was sent cannot go back, and one never sent cannot be 'not taken'", () => {
@@ -80,6 +80,11 @@ test("a line that was sent cannot go back, and one never sent cannot be 'not tak
   assert.ok(!stageChoices(line("a", "ready")).includes("not_taken"));
   assert.equal(lineRow({ stage: "ready" }, line("a", "sent"), TODAY).field, "stage");
   assert.ok(WAITING.every((k) => asks(k).includes("sentOn")));
+});
+
+test("a quote keeps its day through to the policy; a question and a refusal have their own", () => {
+  assert.ok(sameAnswer("quoted", "issued") && sameAnswer("declined", "declined"));
+  for (const [a, b] of [["quoted", "declined"], ["details", "quoted"], ["declined", "quoted"], ["sent", "quoted"]]) assert.ok(!sameAnswer(a, b), `${a} ${b}`);
 });
 
 test("each mistake is named beside its field", () => {
@@ -97,7 +102,7 @@ test("each mistake is named beside its field", () => {
 
 test("a save carries only what its stage asks", () => {
   const { row: r } = lineRow({ stage: "quoted", sentOn: "2026-12-10", answeredOn: "", premium: "$4,200.50", period: "yr", limits: " $1M ", deductible: "", leavesOut: "Flood", validUntil: "2027-01-15", reason: "ignored", note: "n" }, line("a", "sent"), TODAY);
-  assert.deepEqual(r, { stage: "quoted", note: "n", sent_on: "2026-12-10", answered_on: null, premium: 4200.5, premium_period: "yr", limits: "$1M", deductible: "", leaves_out: "Flood", valid_until: "2027-01-15" });
+  assert.deepEqual(r, { stage: "quoted", note: "n", reason: "", sent_on: "2026-12-10", answered_on: null, premium: 4200.5, premium_period: "yr", limits: "$1M", deductible: "", leaves_out: "Flood", valid_until: "2027-01-15" });
   assert.deepEqual(lineRow({ stage: "ready", note: "" }, line("a", "ready"), TODAY).row, { stage: "ready", note: "" });
 });
 

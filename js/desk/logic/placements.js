@@ -94,6 +94,9 @@ export function agoText(at, now = Date.now()) {
 export function stageChoices(line) {
   return KEYS.filter((k) => (line.sentOn ? k !== "ready" : k !== "not_taken"));
 }
+// Whether two stages rest on the same answer from the underwriter: a quote carries on to
+// the policy, and a question or a refusal is an answer of its own, with its own day.
+export const sameAnswer = (a, b) => a === b || (PRICED.includes(a) && PRICED.includes(b));
 // What the form asks at a stage.
 export function asks(stage) {
   if (stage === "ready") return [];
@@ -112,7 +115,7 @@ const COLUMN = { sentOn: "sent_on", answeredOn: "answered_on", limits: "limits",
 export function lineRow(form, line, today) {
   const wrong = (field, error) => ({ ok: false, field, error });
   if (!stageChoices(line).includes(form.stage)) return wrong("stage", "Choose a stage.");
-  const row = { stage: form.stage, note: String(form.note || "").trim(), ...(form.stage === "sent" ? NO_ANSWER : {}) };
+  const row = { stage: form.stage, note: String(form.note || "").trim(), ...(form.stage === "sent" ? NO_ANSWER : form.stage === "ready" || ENDED.includes(form.stage) ? {} : { reason: "" }) };
   for (const key of asks(form.stage)) {
     if (key === "premium") {
       const { value, error } = money(form.premium);
