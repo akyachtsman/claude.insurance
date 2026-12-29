@@ -177,7 +177,7 @@ A session asks the owner for the reading and never claims the setting from this 
    `insert into auth.users`: NULL `confirmation_token`, `recovery_token`, `email_change_token_new`
    or `email_change` make GoTrue answer HTTP 500 "Database error querying schema".
 2. Create the `profiles` row with the right `role` as `postgres` (dashboard SQL editor). Nothing
-   else creates it; without it the Keep works and the Help desk refuses every question. Set
+   else creates it; without it the Keep opens, but filing a request and every Help desk question are refused. Set
    `brokerage_id` too, for clients and staff: without it the person sees nothing of a brokerage and no staff member sees them. Never
    place a real client in the demo brokerage: its staff logins are published.
 3. Before the first real client: rotate the broker and underwriter passwords out of the repo, or

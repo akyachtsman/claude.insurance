@@ -7,6 +7,7 @@
 -- 7     a client of "Elsewhere"    e  that broker, 5 that underwriter
 -- f     a person client A named    9  an account with no profile
 -- 1     a client of "Ours" and 3, a broker there, who both use two-step sign-in
+begin;
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000a', 'a@clients.test'), ('00000000-0000-0000-0000-00000000000b', 'b@clients.test'),
   ('00000000-0000-0000-0000-00000000000c', 'broker@ours.test'), ('00000000-0000-0000-0000-00000000000d', 'under@ours.test'),
@@ -198,7 +199,7 @@ insert into may_read values ('policy_documents', 'broker 1, broker 2 1, broker G
 \endif
 select pg_temp.verdict('who reads ' || rel, g.seen, w.want) from (
 select rel, coalesce(string_agg(label || ' ' || n || case whose when '0' then '' when 'E42501' then ', whose unread' else ', NOT THEIRS ' || whose end,
-         ', ' order by label) filter (where n !~ '^E' and n <> '0'), 'nobody') as seen
+         ', ' order by label) filter (where n not in ('0', 'E42501')), 'nobody') as seen
 from (select rel, label, pg_temp.try_as(who, aal, format('select count(*) from (select 1 from %s limit 5) x', full_name)) as n,
              pg_temp.try_as(who, aal, format('select count(*) from %s x where x::text ~ %L', full_name, others)) as whose
         from rels cross join people) s
@@ -378,3 +379,4 @@ insert into tries (who, label, q, want) values
   ('c', 'broker sees loan number or full policy number', $$select count(*) from public.desk_policies p where to_jsonb(p)::text ~ '99887766|123456789|11223344'$$, '0'),
   ('f', 'viewer sees underwriting answers', $$select count(*) from public.shared_assets a where to_jsonb(a)::text ~ 'claims'$$, '0');
 select pg_temp.verdict(label, pg_temp.try_as(who, 'aal1', q), want) from tries order by n;
+rollback;

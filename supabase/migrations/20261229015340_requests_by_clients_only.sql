@@ -3,7 +3,8 @@
 -- owner's approval.
 --
 -- The subqueries read as the caller, under the tables' own policies. Nothing the app
--- does today is refused: every form that files a request or saves an owner is a client's.
+-- does today is refused: every form that files a request or saves an owner is a client's. An
+-- account with no `profiles` row can no longer file one; live had none that owns a record.
 alter policy er_insert_own on public.enhancement_requests
   with check (
     owner = (select auth.uid()) and status = 'requested'
