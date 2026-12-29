@@ -3,7 +3,7 @@
 // requests list (lifecycle: requested → broker review → underwriting →
 // approved/declined). Hangs in the shared chrome from shell.js. Public: renderKeepPolicy / renderKeepRequest / renderKeepRequests.
 import { el, mount } from "../../dom.js";
-import { go } from "../../main.js";
+import { redirect } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
 import { isCarriedOver, isPastTerm, policyKind, policyStatusLabel, formatPremium, renews } from "../logic/policies.js";
@@ -12,10 +12,10 @@ import { askAbout, coverageDetails, isListed } from "../logic/coverage-details.j
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { isNextTerm } from "../logic/terms.js";
 import { MESSAGE_MAX, SUBJECT_MAX, validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
-import { authEpoch, documentsState, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement, viewing } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { authEpoch, documentsState, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadRequestMessages, loadRequests, notifyEnhancement, viewing } from "../../supabase.js";
+import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel, saved, tellIfLeft } from "./shell.js";
 import { loadCoverageList } from "./coverage-details.js";
-import { claimAndProofButtons, keepLive } from "./conversation.js";
+import { claimAndProofButtons, keepLive, newestOnly } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
 import { comparisonGroup, earlierTerms, loadComparer, termNotices } from "./terms.js";
 import { explainPolicyQuestion } from "../logic/help.js";
@@ -30,7 +30,7 @@ export async function renderKeepPolicy(id) {
   const found = findPolicy(id);
   // Unknown policy id (a stale or shared link, or a policy the broker removed)
   // → the policies list.
-  if (!found) return go("#/keep/insurance");
+  if (!found) return redirect("#/keep/insurance");
   const { entity, asset, policy } = found;
   const past = isPastTerm(policy), coming = policy.next;
   let compare = null;
@@ -182,6 +182,7 @@ export async function renderKeepRequest(policyId, params) {
   const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
 
   async function create() {
+    const here = renderGuard();
     error.textContent = "";
     const subject = subjectInput.value.trim();
     const message = messageInput.value.trim();
@@ -192,13 +193,13 @@ export async function renderKeepRequest(policyId, params) {
     if (authEpoch() !== epoch) return;
     if (!res.ok) {
       error.textContent = res.error || "Could not send your request. Please try again.";
+      tellIfLeft(here, epoch, "Your request was not sent. Please try again.");
       done();
       return;
     }
     // Best-effort email to broker + client; the request is already saved.
     await notifyEnhancement(res.id, "requested");
-    if (authEpoch() !== epoch) return;
-    go("#/keep/requests");
+    saved(here, epoch, "#/keep/requests", "Sent to your broker.");
   }
 
   const form = el("form", {}, [
@@ -232,10 +233,12 @@ export async function renderKeepRequest(policyId, params) {
 // them from the Broker desk's pipeline (js/desk/views/pipeline.js).
 export async function renderKeepRequests() {
   const current = renderGuard();
-  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadRequestMessages()]);
+  const read = () => Promise.all([loadRequests(), loadRequestMessages()]);
+  let [{ ok, requests }, messages] = await read();
   if (!current()) return;
   const replies = (r) => {
-    const n = (messages || []).filter((m) => m.requestId === r.id).length;
+    if (!messages) return "Open the messages";
+    const n = messages.filter((m) => m.requestId === r.id).length;
     return n ? `${n} ${n === 1 ? "message" : "messages"}` : "Write a message";
   };
 
@@ -256,6 +259,12 @@ export async function renderKeepRequests() {
     ]);
   }
 
+  const list = el("div");
+  const draw = () => list.replaceChildren(!ok ? failedBox("Your requests", renderKeepRequests)
+    : requests.length ? el("div", { class: "k-reqlist" }, requests.map(card))
+      : el("div", { class: "k-empty", text: "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change." }));
+  draw();
+
   const view = page("requests", [
     backLink("#/keep", "home"),
     el("div", { class: "k-reqhead" }, [
@@ -266,11 +275,16 @@ export async function renderKeepRequests() {
       el("a", { class: "btn btn-primary", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
     ]),
     el("div", { class: "k-headacts k-reqacts" }, claimAndProofButtons()),
-    requests.length
-      ? el("div", { class: "k-reqlist" }, requests.map(card))
-      : el("div", { class: "k-empty", text: "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change." }),
+    list,
   ], { read: true });
   mount(view);
-  keepLive(renderKeepRequests);
+  // Only the list is drawn again, so the page stays where it was scrolled to, and a
+  // reading that fails leaves what is on screen.
+  keepLive(newestOnly(read, ([got, said]) => {
+    if (!current() || !got.ok) return;
+    ({ ok, requests } = got);
+    messages = said || messages;
+    draw();
+  }));
 }
 

@@ -5,7 +5,7 @@ import { el, labelled } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
-import { ensureData, loadChecklists, saveAssetAttrs, viewing } from "../../supabase.js";
+import { rereadData, loadChecklists, saveAssetAttrs, viewing } from "../../supabase.js";
 import { entityPolicies, hasEnded } from "../logic/analysis.js";
 import { isCarriedOver } from "../logic/policies.js";
 import { PANEL_STATES, assetState, attrsInState, bandTitle, coverageDetails, isListed, listOf, plainPanel, shownPanel } from "../logic/coverage-details.js";
@@ -123,7 +123,7 @@ function stateQuestion(asset) {
     if (!pick.value) { window.House.message(pick, "Choose a state from the list.", { after: line }); pick.focus(); return; }
     const done = window.House.busy(save, "Saving…");
     const res = await saveAssetAttrs(asset.id, (attrs) => attrsInState(attrs, pick.value));
-    if (res.ok) await ensureData();
+    if (res.ok) await rereadData();
     if (!current()) return;
     if (res.ok) { go(location.hash); return; }
     done();

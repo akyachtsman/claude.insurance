@@ -5,10 +5,9 @@
 
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { go } from "../../main.js";
 import {
-  addEnhancementRequest, authEpoch, getEntities, getUser,
-  loadEnhancementRequests, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests, viewing,
+  addEnhancementRequest, authEpoch, getEntities, getUser, recordsFailed,
+  loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
   CONTEXT_MAX, FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
@@ -16,7 +15,7 @@ import {
 import { policyRows } from "../logic/policies.js";
 import { termOn } from "../logic/terms.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { backLink, formError, openFile, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
+import { backLink, failedBox, formError, openFile, page, renderGuard, requestStepper, saved, setButtonBusy, tellIfLeft } from "./shell.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -46,8 +45,12 @@ export function newestOnly(read, draw) {
 
 export async function renderKeepConversation(id) {
   const current = renderGuard();
-  const [requests, first] = await Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]);
+  const [{ ok, requests }, first] = await Promise.all([loadRequests(), loadRequestMessages(id)]);
   if (!current()) return;
+  if (!ok) {
+    mount(page("requests", [backLink("#/keep/requests", "my requests"), el("h1", { class: "k-h1", text: "Request" }), failedBox("This request", () => renderKeepConversation(id))], { read: true }));
+    return;
+  }
   let request = requests.find((r) => r.id === id);
   if (!request) {
     mount(page("requests", [backLink("#/keep/requests", "my requests"), el("h1", { class: "k-h1", text: "Request not found" })], { read: true }));
@@ -55,7 +58,7 @@ export async function renderKeepConversation(id) {
   }
 
   const head = el("div");
-  const refresh = newestOnly(() => Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]), ([rs, ms]) => {
+  const refresh = newestOnly(() => Promise.all([loadRequests(), loadRequestMessages(id)]), ([{ requests: rs }, ms]) => {
     if (!current()) return;
     request = rs.find((r) => r.id === id) || request;
     head.replaceChildren(summary(request));
@@ -68,15 +71,17 @@ export async function renderKeepConversation(id) {
 }
 
 // The messages on a request, oldest first, and the box to write the next one.
-// `draw` shows a newer list and leaves what is being typed alone.
+// `draw` shows a newer list and leaves what is being typed alone; one that could not be
+// read leaves the messages already here.
 export function messageThread(request, messages, onSent) {
   const list = el("ol", { class: "k-msgs", attrs: { "aria-label": "Messages" } });
   const said = el("p", { class: "visually-hidden", attrs: { role: "status" } });
-  let shown = 0;
+  let shown = 0, read = null;
   function draw(rows) {
-    const entries = [{ mine: getUser()?.role === "client", role: "client", body: request.message, at: null }, ...(rows || [])];
+    if (rows) read = rows;
+    const entries = [{ mine: getUser()?.role === "client", role: "client", body: request.message, at: null }, ...(read || [])];
     list.replaceChildren(...entries.map(bubble));
-    if (rows === null) list.append(el("li", { class: "k-msgs__note", text: "The replies couldn't be loaded. Reload the page to try again." }));
+    if (!rows) list.append(el("li", { class: "k-msgs__note", text: `${read ? "Newer messages" : "The replies"} couldn't be loaded. Reload the page to try again.` }));
     const last = entries[entries.length - 1];
     if (shown && entries.length > shown && !last.mine) said.textContent = `New message from the ${last.role}`;
     shown = entries.length;
@@ -182,11 +187,15 @@ function policySelect(policyId) {
 async function startRequest(built, policyId, epoch, day) {
   if (!built.ok) return built.error;
   const row = policies().find((r) => r.policy.id === policyId);
+  const from = location.hash, here = () => location.hash === from && authEpoch() === epoch;
   const res = await addEnhancementRequest({ ...built.request, policyId: row && day ? termOn(row.policy, day).id : policyId, assetId: row?.asset.id, entityId: row?.entity.id,
     context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, CONTEXT_MAX) : null, epoch });
-  if (!res.ok) return "Your request couldn't be sent. Please try again.";
+  if (!res.ok) {
+    tellIfLeft(here, epoch, "Your request was not sent. Please try again.");
+    return "Your request couldn't be sent. Please try again.";
+  }
   await notifyEnhancement(res.id, "requested");
-  if (authEpoch() === epoch) go(`#/keep/conversation/${res.id}`);
+  saved(here, epoch, `#/keep/conversation/${res.id}`, "Sent to your broker.");
   return "";
 }
 const lineOf = (policyId) => policies().find((r) => r.policy.id === policyId)?.policy.line;
@@ -222,7 +231,9 @@ export function openCertificate(policyId, opener) {
 
 // The buttons for both, for the policy page and the list of requests.
 export function claimAndProofButtons(policyId) {
-  if (viewing() || getUser()?.role !== "client" || !policies().length) return [];
+  if (viewing() || getUser()?.role !== "client") return [];
+  if (recordsFailed()) return [el("p", { class: "k-note", text: "Your policies couldn't be loaded, so a claim or a proof of insurance can't be started here. Reload the page to try again." })];
+  if (!policies().length) return [];
   const button = (text, open) => {
     const b = el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text });
     b.addEventListener("click", () => open(policyId, b));

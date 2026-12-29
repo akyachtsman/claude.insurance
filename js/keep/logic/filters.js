@@ -3,6 +3,7 @@
 // (`#/keep/insurance?status=lapsed`), so a filtered list can be linked to and
 // "Back to policies" returns to it.
 
+import { insured } from "./analysis.js";
 import { policyKind, renews } from "./policies.js";
 
 const is = (...kinds) => (policy) => kinds.includes(policyKind(policy));
@@ -39,14 +40,14 @@ export function policyFilters(rows) {
 }
 
 export function assetFilters(rows, typeLabel) {
-  const covered = (r) => (r.asset.policies || []).length > 0;
+  const covered = (r) => insured(r.asset); // as the Uninsured tile counts them
   return [
     entityFilter(rows),
     { key: "type", label: "Type", all: "All types",
       options: unique(rows.map((r) => [r.asset.type, typeLabel(r.asset)])),
       test: (r, v) => r.asset.type === v },
     { key: "cover", label: "Policies", all: "With or without",
-      options: [["yes", "Has a policy"], ["no", "No policy"]].filter(([v]) => rows.some((r) => covered(r) === (v === "yes"))),
+      options: [["yes", "Policy in force, or not clear"], ["no", "No policy in force"]].filter(([v]) => rows.some((r) => covered(r) === (v === "yes"))),
       test: (r, v) => covered(r) === (v === "yes") },
   ];
 }

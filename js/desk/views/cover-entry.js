@@ -4,7 +4,7 @@
 // (policy-read.js); either way the broker's Save is what records it.
 import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { ensureData, findPolicy, refreshData, renewPolicy, savePolicyRecord } from "../../supabase.js";
+import { ensureData, findPolicy, refreshData, renewPolicy, rereadData, savePolicyRecord } from "../../supabase.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { isCarriedOver, policyStatusLabel } from "../../keep/logic/policies.js";
 import { bandTitle, officialName } from "../../keep/logic/coverage-details.js";
@@ -122,7 +122,7 @@ export async function renderCoverEntry(policyId, alive) {
         : row ? problem(saved) : "That was not saved. Check your connection and try again.");
       return;
     }
-    await ensureData().catch(() => null); // it is saved, whether or not the page can be read again
+    await rereadData();
     if (!alive()) return;
     if (saved.again) {
       window.House.toast("An earlier try was saved, perhaps without your last changes. Check it here.");
