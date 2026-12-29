@@ -9314,6 +9314,8 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   const pick = (name, body) => page.locator('#policy-pdf').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(body) });
   const read = card.getByRole('button', { name: 'Read this PDF' });
 
+  await page.goto('./#/desk/settings');
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
   await page.goto('./#/desk/cover/p1');
   await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
   await expect(card).toContainText('Anthropic, which deletes it within 30 days');
@@ -9432,6 +9434,8 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
     p_facts: { line: { was: 'Homeowners' }, carrier: { was: 'Example Mutual' }, effective_date: { was: '2020-01-05', now: '2099-01-05' }, renewal_date: { was: '2099-01-05', now: '2100-01-05' }, premium_amount: { was: 2100, now: 2400 }, premium_period: { was: 'yr', now: 'yr' } },
     p_terms: { 'home.dwelling': { has: true, value: '$650,000' }, 'home.flood': { has: false, value: '' }, 'home.water_backup': { has: true, value: '$10,000' } },
   } }]);
+  await page.goBack(); // past the saved form, to where it was opened from
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
