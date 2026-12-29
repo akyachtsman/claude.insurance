@@ -14,12 +14,14 @@ export function parsePct(v) {
   return Number.isFinite(n) ? n : NaN;
 }
 
-// Sum of the valid numeric stakes (blanks/invalid count as 0).
+// Sum of the valid numeric stakes (blanks/invalid count as 0), without what the
+// arithmetic leaves over: 1.37 + 67.01 + 31.62 is a hair above 100.
 export function totalStake(rows) {
-  return rows.reduce((t, r) => {
+  const sum = rows.reduce((t, r) => {
     const n = parsePct(r.pct);
     return t + (Number.isFinite(n) ? n : 0);
   }, 0);
+  return Math.round(sum * 1e6) / 1e6;
 }
 
 // Validate the ownership rows before saving. Ownership is optional (no rows is

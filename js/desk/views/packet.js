@@ -6,8 +6,10 @@ import { fetchRules, findAsset, getUser, loadClients, loadDirectory, loadRequest
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { requestsFor } from "../logic/coverage.js";
 import { directoryRows, networkInfo } from "../logic/markets.js";
-import { PACKET_LIMITS, askedFor, buildPacket, openAsks, packetEmail, packetText, toFind, unanswered } from "../logic/packet.js";
+import { PACKET_LIMITS, askedFor, buildPacket, openAsks, packetEmail, packetText, filesOn, toFind, unanswered } from "../logic/packet.js";
+import { documentButton } from "../../keep/views/shell.js";
 import { approvalIn } from "../logic/territory.js";
+import { underwriterOptions } from "./placements.js";
 import { BROKERAGE, copyText, dateOf, dayText, deskPage, emptyState, facts, linked, loadFailed, pill, section, viewState } from "./shell.js";
 
 const lines = (v) => (Array.isArray(v) ? el("div", {}, v.map((t) => el("div", { text: t }))) : v);
@@ -109,8 +111,7 @@ export async function renderPacket(id, params, alive) {
     box.addEventListener("change", () => { st[key] = box.checked; draw(); });
     return el("label", { class: "d-check" }, [box, el("span", { text: label })]);
   };
-  const pick = el("select", { attrs: { id: "d-packet-to" } }, [el("option", { attrs: { value: "" }, text: "Nobody in particular" }),
-    ...people.map(({ underwriter: u, company: c }) => el("option", { attrs: { value: u.id }, text: u.name === c.name ? u.name : `${u.name}, ${c.name}` }))]);
+  const pick = el("select", { attrs: { id: "d-packet-to" } }, underwriterOptions({ asset, directory, blank: "Nobody in particular" }));
   // A list that did not load says nothing about who is still on it.
   if (directory.ok && !who()) st.to = "";
   pick.value = who() ? st.to : "";
@@ -122,6 +123,7 @@ export async function renderPacket(id, params, alive) {
   copy.addEventListener("click", async () => {
     status.textContent = (await copyText(packetText(packet()))) ? "Copied. Paste it into your email." : "Your browser did not allow copying. Print it or save it as a PDF.";
   });
+  const files = filesOn(asset);
   const gaps = unanswered(asset);
   const asks = openAsks(requestsFor(asset, entity, requests));
 
@@ -138,10 +140,13 @@ export async function renderPacket(id, params, alive) {
           field("Cover to start", input("input", "start", st.start, { type: "date", max: "9999-12-31" })),
           field("Note to the underwriter", input("textarea", "note", st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) })),
           el("div", {}, [check("named", "Name the client"), check("premiums", "Show current premiums"),
-            el("p", { class: "card-sub", text: "The asset's name and details go as they are on file. Leaving the client's name off does not take it out of those." })]),
+            el("p", { class: "card-sub", text: "The asset's name, address and details go as they are on file. Leaving the client's name off does not take it out of those." })]),
         ])),
         asks.length ? section("The client asked for", el("ul", { class: "d-bullets" }, asks.map((r) => el("li", {}, [el("a", { attrs: { href: `#/desk/request/${r.id}` }, text: r.subject })]))), { sub: "In their own words, so not copied into the packet." }) : null,
         about,
+        files.length ? section("Documents on file", el("ul", { class: "d-list d-docs" }, files.map(({ doc, line }) => el("li", {}, [
+          el("div", {}, [el("b", { text: doc.name }), el("span", { class: "card-sub", text: line })]), documentButton(doc),
+        ]))), { sub: "Download the ones to attach. They show policy numbers, and may name a lender." }) : null,
         gaps.length ? section("Not on file", el("ul", { class: "d-bullets" }, gaps.map((g) => el("li", { text: g }))), { sub: "Underwriters ask for these. Ask the client, or say so in the note." }) : null,
       ]),
       sheet,

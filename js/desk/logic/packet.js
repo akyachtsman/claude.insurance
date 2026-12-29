@@ -10,6 +10,7 @@ import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, isReplaced } f
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { formatPremium, policyKind, policyStatusLabel, renews } from "../../keep/logic/policies.js";
 import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
+import { floodText, placeOf } from "../../keep/logic/place.js";
 import { limitLines } from "../../keep/logic/schedule.js";
 import { answerRows, answersOf, fieldsFor } from "../../keep/logic/underwriting.js";
 import { RENEWAL_WINDOW, carries } from "./coverage.js";
@@ -69,6 +70,8 @@ export function toFind({ asset, entity, settings }) {
   return [...mustHave, ...recommended].filter((c) => c.status === "gap" && !(c.basis === "pending" && startsSoon(c.policy)))
     .map(({ title, policy }) => ({ title, policy }));
 }
+// Files on this asset's policies that are really there, for the broker to attach.
+export const filesOn = (asset) => (asset.policies || []).flatMap((p) => (p.documents || []).filter((d) => d.filed).map((doc) => ({ doc, line: p.line })));
 export const openAsks = (requests) => requests.filter((r) => isPending(r.status) && isChange(r));
 
 // The questions underwriters ask about this kind of asset that nobody has answered.
@@ -110,6 +113,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
   // An ended policy that another in force took over from is history, not a lapse.
   const own = listed(asset), running = own.filter(carries), around = entityPolicies(entity).filter(carries);
   const policies = own.filter((p) => !hasEnded(p) || !followed(p, running, around)).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
+  const place = placeOf(asset);
   const items = linesOf(asked), words = String(note || "").trim();
   return {
     title: asset.name,
@@ -120,7 +124,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
       { title: "About the asset", rows: [
         ...(named ? [["Client", client && client.named && client.name], ["Owned by", owner]] : []),
         ["Industry", entity && entity.industry],
-        ["Type", assetMeta(asset.type).label], ["Kind", asset.meta], ["Estimated value", dollars(asset.value)],
+        ["Type", assetMeta(asset.type).label], ["Kind", asset.meta], ["Address", place && place.address], ["FEMA map", place && place.flood && floodText(place.flood)], ["Estimated value", dollars(asset.value)],
         ...answerRows(asset),
         ["On file", (asset.facts || []).map(String)],
       ].filter(([, v]) => (Array.isArray(v) ? v.length : v)) },

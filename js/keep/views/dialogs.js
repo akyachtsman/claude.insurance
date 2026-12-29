@@ -4,7 +4,7 @@
 
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
-import { ensureData, getEntities, getOwners, loadOwners, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
+import { rereadData, getEntities, getOwners, loadOwners, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
 import { NAME_MAX, assetPatch, entityPatch, assetDeletion, entityDeletion } from "../logic/record-edit.js";
 
@@ -24,7 +24,7 @@ export function dialogField(label, control, { required = false } = {}) {
 
 // A dialog around a form. `save` does the work and resolves to "" when it is
 // done, or to what went wrong, which stays on screen with the typing kept.
-export function formDialog({ title, intro, body, submit, save, opener }) {
+export function formDialog({ title, intro, body, submit, busy = "Saving…", save, opener }) {
   const error = el("p", { class: "k-error", attrs: { role: "alert" } });
   const act = el("button", { class: "btn btn-primary", text: submit, attrs: { type: "submit" } });
   const close = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Close", title: "Close", "data-dialog-close": "" } }, [window.House.icon("x")]);
@@ -45,7 +45,7 @@ export function formDialog({ title, intro, body, submit, save, opener }) {
     if (act.disabled) return;
     error.textContent = "";
     act.disabled = true;
-    act.textContent = "Saving…";
+    act.textContent = busy;
     window.House.dialog.setBusy(box, true);
     const problem = await save();
     window.House.dialog.setBusy(box, false);
@@ -60,10 +60,12 @@ export function formDialog({ title, intro, body, submit, save, opener }) {
 
 const OFFLINE = "That wasn't saved. Check your connection and try again.";
 
-// Redraw the page the person is on with what is now stored.
-async function refresh(hash = location.hash) {
-  await ensureData();
-  go(hash);
+// Redraw the page the person is on with what is now stored, or go to `hash`, unless they
+// have gone to another page while it was read.
+export async function refresh(hash = location.hash) {
+  const from = location.hash;
+  await rereadData();
+  if (location.hash === from) go(hash);
 }
 
 async function editAsset(asset, entity, opener) {

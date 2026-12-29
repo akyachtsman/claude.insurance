@@ -3,10 +3,11 @@
 // The answers are saved on the asset (logic/underwriting.js), so the broker's
 // asset page and market finder start from them.
 import { el, labelled, mount } from "../../dom.js";
-import { go } from "../../main.js";
+import { go, redirect } from "../../main.js";
 import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhancement, saveAssetAttrs } from "../../supabase.js";
 import { CONTEXT_MAX } from "../logic/requests.js";
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
+import { placeOf } from "../logic/place.js";
 import { backLink, cic, page, renderGuard } from "./shell.js";
 
 // One tab of this browser at a time runs `fn`, so two tabs sent together cannot
@@ -15,19 +16,20 @@ const oneTab = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn
 
 const PLACEHOLDER = { year: "1998", number: "1,200" };
 
-function control(f, value) {
+function control(f, value, hint) {
   const id = `shop-${f.key}`;
   const options = f.kind === "state" ? US_STATES : f.kind === "choice" ? f.options.map((o) => [o, o]) : null;
   const input = options
     ? el("select", { class: "input", attrs: { id } }, [["", "Not sure"], ...options].map(([v, t]) => el("option", { attrs: { value: v }, text: t })))
     : el("input", { class: "input", attrs: { id, type: "text", inputmode: "numeric", placeholder: PLACEHOLDER[f.kind], autocomplete: "off" } });
   input.value = value;
-  return { key: f.key, input, node: labelled(f.label, input) };
+  if (hint) input.setAttribute("aria-describedby", `${id}-hint`);
+  return { key: f.key, input, node: labelled(f.label, input, hint ? el("span", { class: "k-place__note", attrs: { id: `${id}-hint` }, text: hint }) : null) };
 }
 
 export async function renderKeepShop(id) {
   const found = findAsset(id);
-  if (!found) return go("#/keep/assets");
+  if (!found) return redirect("#/keep/assets");
   const { asset, entity } = found;
   const current = renderGuard();
   // A login change redraws the page; what this one was doing then stops, so the
@@ -41,7 +43,9 @@ export async function renderKeepShop(id) {
   // What the form held at the last save; a field that differs from it was edited.
   let before = answersOf(asset);
   const { values, traits } = before;
-  const controls = fieldsFor(asset.type).map((f) => control(f, values[f.key]));
+  // The map's answer, until the client says otherwise.
+  const place = placeOf(asset), mapped = place && place.flood && { high: "Yes", low: "No" }[place.flood.risk] === values.floodZone;
+  const controls = fieldsFor(asset.type).map((f) => control(f, values[f.key], f.key === "floodZone" && mapped ? "From FEMA's flood map" : ""));
   const boxes = traitsFor(asset.type).map((k) => {
     const box = el("input", { class: "checkbox", attrs: { type: "checkbox", value: k } });
     box.checked = traits.includes(k);
@@ -77,10 +81,11 @@ export async function renderKeepShop(id) {
   }
 
   save.addEventListener("click", async () => {
+    const here = renderGuard();
     const done = window.House.busy(save, "Saving…");
     const saved = await keep();
     if (!sameLogin()) return;
-    if (saved) { window.House.toast("Details saved."); go(`#/keep/asset/${id}`); } else done();
+    if (saved) { window.House.toast("Details saved."); if (here()) go(`#/keep/asset/${id}`); } else done();
   });
 
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [
@@ -92,6 +97,7 @@ export async function renderKeepShop(id) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!send) { save.click(); return; }
+    const here = renderGuard();
     const done = window.House.busy(send, "Sending…");
     const saved = await keep();
     if (!sameLogin()) return;
@@ -104,7 +110,7 @@ export async function renderKeepShop(id) {
       return addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, CONTEXT_MAX), epoch });
     });
     if (!sameLogin()) return;
-    if (res.already) { window.House.toast("Your broker already has this request."); go("#/keep/requests"); return; }
+    if (res.already) { window.House.toast("Your broker already has this request."); if (here()) go("#/keep/requests"); return; }
     if (!res.ok) {
       done();
       window.House.message(send, "Your details are saved, but the request was not sent. Try again.", { after: buttons });
@@ -113,7 +119,7 @@ export async function renderKeepShop(id) {
     await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
     if (!sameLogin()) return;
     window.House.toast("Sent to your broker.");
-    go("#/keep/requests");
+    if (here()) go("#/keep/requests");
   });
 
   const view = page("list", [

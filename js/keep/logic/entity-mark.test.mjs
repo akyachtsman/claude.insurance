@@ -21,3 +21,13 @@ test("the renewal mark leads with what lapsed, then the soonest date", () => {
   assert.deepEqual(renewalMark(ent(pol(null)), today), { text: "No renewal date", tone: "none" });
   assert.deepEqual(renewalMark(ent(), today), { text: "No policies", tone: "none" });
 });
+
+test("the marks say one gap, none, and thirty days as they are", () => {
+  const car = (held) => ({ assets: [{ type: "auto", held, policies: [] }] });
+  assert.deepEqual(gapMark(car(["auto-liability"]), {}), { text: "1 coverage gap", tone: "bad" });
+  assert.deepEqual(gapMark(car([]), {}), { text: "2 coverage gaps", tone: "bad" });
+  assert.deepEqual(gapMark(car(["auto-liability", "auto-physical"]), {}), { text: "No gaps found", tone: "ok" });
+  assert.deepEqual(gapMark({ assets: [] }, {}), { text: "No assets", tone: "none" });
+  assert.equal(renewalMark(ent(pol(30)), today).tone, "warn");
+  assert.equal(renewalMark(ent(pol(31)), today).tone, "ok");
+});

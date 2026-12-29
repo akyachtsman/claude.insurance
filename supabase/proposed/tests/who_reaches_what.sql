@@ -168,6 +168,7 @@ insert into may_read values
   ('brokerages', 'broker 1, broker 2 1, broker G 1, client A 1, client B 1, client G 1, client M 1, underwriter 1, underwriter G 1'),
   ('coverage_checklists', 'broker 1, broker 2 1, broker G 1, client A 1, client B 1, client G 1, client M 1, underwriter 1, underwriter G 1'),
   ('coverage_log', 'broker 1, broker 2 1, broker G 1'),
+  ('desk_client_logins', 'broker 3, broker 2 3, broker G 1'),
   ('desk_clients', 'broker 3, broker 2 3, broker G 1, underwriter 1, underwriter G 1'),
   ('desk_companies', 'broker 1, broker 2 1, broker G 1'),
   ('desk_policies', 'broker 3, broker 2 3, broker G 1'),

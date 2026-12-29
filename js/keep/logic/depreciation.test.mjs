@@ -53,3 +53,9 @@ test("every configured type has a positive life and a salvage fraction in [0,1)"
     assert.ok(cfg.salvage >= 0 && cfg.salvage < 1, `${type} salvage in [0,1)`);
   }
 });
+
+test("value falls by the same amount each year", () => {
+  const { schedule } = depreciationFor({ type: "auto", value: 40000 });
+  assert.deepEqual(schedule.map((r) => r.acv), [40000, 36600, 33200, 29800, 26400, 23000, 19600, 16200, 12800, 9400, 6000]);
+  assert.deepEqual(depreciationMilestones(depreciationFor({ type: "commercial-auto", value: 8000 })).map((r) => r.year), [0, 1, 2, 3, 5, 8]);
+});

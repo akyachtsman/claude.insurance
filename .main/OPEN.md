@@ -20,7 +20,6 @@ One line each: what is wrong, where, what decides it.
 - **`max_tokens: 8192` vs the 60s timeout** is reasoned, not measured. Decides: `where: "provider"` timeouts in the logs; fix is streaming.
 
 ## Defects and follow-ups
-- **A failed Keep read renders an empty Keep and caches it:** `loadTree` (`js/supabase.js`) only `console.warn`s and `ensureData` caches the empty tree until the next `invalidate()`. Decides: product decision on the error state (whole portal, per section, retry).
 - **Help desk credit lines bypass the canonical-label modules:** `help-view.js` renders the wire's `name — label: value` (`Me — type: personal`, `type: auto`, `$900000`, `2027-03-12`, `$2400 / yr`) instead of `entity-display.js`/`ASSET_META`/`money`/`shortDay`/`formatPremium`; the entity subtype is never sent. Fix needs a separate client-facing projection beside the model-facing facts (prompt, wire, disclosure and tests change together).
 - **Menu panel below the fold:** at chrome scale 56/54 the panel's top is below a 300px viewport, so `max-height` cannot help. Fix: anchor the panel to the viewport (S30 names it in its precondition).
 - **WebKit `ResizeObserver loop completed with undelivered notifications.`** on the Relationships map, every load (allowed by S33, S60 and S86).

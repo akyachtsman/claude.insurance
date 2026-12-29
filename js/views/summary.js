@@ -14,11 +14,12 @@ import { getProfile, isSubmitted, markSubmitted, hasProfile } from "../store.js"
 import { getCoverage, getQuestionnaire, findTopic } from "../content.js";
 import { sectionHead, ctaLink, eyebrow } from "../components/ui.js";
 
-export async function renderSummary() {
+export async function renderSummary(alive) {
   if (!hasProfile()) return renderEmpty();
 
   const profile = getProfile();
   const [settings, coverage, questionnaire] = await Promise.all([fetchRules(), getCoverage(), getQuestionnaire()]);
+  if (!alive()) return;
   const needs = computeNeeds(profile, settings);
 
   const essential = needs.filter((n) => n.priority === "high");

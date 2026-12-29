@@ -55,11 +55,11 @@ update public.profiles set reminder_schedule = default, reminder_email = false w
 select pg_temp.is('reminders turned off', pg_temp.due(14), null);
 update public.profiles set reminder_email = true where id = '00000000-0000-0000-0000-00000000000a';
 
-select pg_temp.pol(1, 'a', 30);
-select pg_temp.pol(2, 'a', 14);
-select pg_temp.pol(3, 'a', 40);
-select pg_temp.pol(4, 'b', 7);
-select pg_temp.pol(5, 'c', 7);
+select pg_temp.pol(1, 'a', 30) \g /dev/null
+select pg_temp.pol(2, 'a', 14) \g /dev/null
+select pg_temp.pol(3, 'a', 40) \g /dev/null
+select pg_temp.pol(4, 'b', 7) \g /dev/null
+select pg_temp.pol(5, 'c', 7) \g /dev/null
 set local role service_role;
 select pg_temp.is('clients only, nearest renewal first', string_agg(right(x::text, 1), ','), 'b,a') from public.renewal_reminder_clients() x;
 select pg_temp.is('one client''s policies, together', string_agg(line || '@' || days_left, ','), 'L2@14,L1@30') from public.claim_renewal_reminders('00000000-0000-0000-0000-00000000000a');
