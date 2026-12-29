@@ -779,9 +779,11 @@ export async function setHelpModel(model) {
 // passes the new row's `id`: here, in addRelationship and in addAsset, a row that is
 // already there is then a save that worked.
 const landed = (error, id) => Boolean(id) && error.code === "23505";
-export async function addEntity({ id, kind, name, typeLabel, industry }) {
+// `epoch`, when given: refuse any other login than the one the form was drawn for.
+export async function addEntity({ id, kind, name, typeLabel, industry, epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
+  if (epoch !== undefined && loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   // Don't store a free-text identity ("You · personal", "Company") — all labels
   // derive from `kind` + `subtype` via entity-display. `subtype` is the one
   // specific-type column; `label` is left null (display-only, always derived).

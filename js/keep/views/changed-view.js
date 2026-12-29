@@ -6,8 +6,7 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, getUser, loadRequests, notifyEnhancement, onAuthChange, recordsFailed, saveAssetAttrs, updateAsset } from "../../supabase.js";
 import { isoDay } from "../logic/days.js";
-import { LIFE_EVENTS, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, settle } from "../logic/life-events.js";
-import { isPending } from "../logic/requests.js";
+import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, settle } from "../logic/life-events.js";
 import { ASSET_GROUPS } from "./assets.js";
 import { backLink, noticePanel, page } from "./shell.js";
 import { control, oneTab } from "./shop-view.js";
@@ -16,29 +15,29 @@ const BUSINESS_KINDS = ASSET_GROUPS.flatMap((g) => g.items).filter((i) => i.type
 
 const STEPS = {
   asset: (w) => addAsset(w),
-  entity: (w) => addEntity(w),
+  entity: (w, uid, epoch) => addEntity({ ...w, epoch }),
   owner: (w, uid) => addRelationship({ id: w.id, owner: uid, fromEntity: w.from, toEntity: w.to, stake: w.stake }),
   update: (w) => updateAsset(w.assetId, w.patch),
   answers: (w) => saveAssetAttrs(w.assetId, (attrs) => ({ ...attrs, uw: { ...((attrs || {}).uw || {}), ...w.uw } })),
 };
 
-// The update being sent: { uid, saves, plan }, kept for this tab from the press of the button
+// The update being sent: { uid, saves, plan }, kept in this browser from the press of the button
 // until its request is in. Whether a save landed can't always be known (a reload, a lost
 // answer), so every step can be done twice with the same result: see `carryOut`.
 const KEPT_KEY = "keep.changed";
 const kept = {
   get() {
-    let work = this.held || null;
-    try { work = JSON.parse(sessionStorage.getItem(KEPT_KEY)) || work; } catch { /* private mode: only a reload is affected */ }
+    let work = this.held;
+    try { work = JSON.parse(localStorage.getItem(KEPT_KEY)) || work; } catch { /* private mode */ }
     return work && work.uid === getUser()?.id ? work : null;
   },
   // Not once its person has signed out or someone else has signed in.
   set(work) {
     if (signedIn !== undefined && signedIn !== work.uid) return;
-    this.held = work;
-    try { sessionStorage.setItem(KEPT_KEY, JSON.stringify(work)); } catch { /* private mode */ }
+    // `held` only where nothing can be stored: another tab may finish what is stored.
+    try { localStorage.setItem(KEPT_KEY, JSON.stringify(work)); } catch { this.held = work; }
   },
-  clear() { this.held = null; try { sessionStorage.removeItem(KEPT_KEY); } catch { /* private mode */ } },
+  clear() { this.held = null; try { localStorage.removeItem(KEPT_KEY); } catch { /* private mode */ } },
 };
 // Who a login change left signed in: undefined until there is one, null for nobody.
 let signedIn;
@@ -56,9 +55,11 @@ let saving = null;
 async function carryOut(work, epoch) {
   const { uid, plan } = work;
   const sameLogin = () => authEpoch() === epoch;
+  if (!sameLogin()) return "";
+  kept.set(work);
   while (plan.writes.length) {
     const step = plan.writes[0];
-    const res = await STEPS[step.do](step, uid);
+    const res = await STEPS[step.do](step, uid, epoch);
     if (res.ok) {
       plan.writes.shift();
       kept.set(work);
@@ -68,7 +69,7 @@ async function carryOut(work, epoch) {
   }
   const { ok, requests } = await loadRequests();
   if (!sameLogin()) return "";
-  const there = requests.find((r) => isPending(r.status) && r.subject === plan.request.subject && r.message === plan.request.message);
+  const there = alreadySent(requests, plan.request);
   const res = there ? { ok: true, id: there.id } : ok ? await addEnhancementRequest({ ...plan.request, epoch }) : { ok: false };
   if (res.ok) kept.clear();
   if (!sameLogin()) return "";
@@ -83,7 +84,6 @@ async function press(work, epoch, send) {
   window.House.busy(send, "Sending…");
   let problem;
   saving = work.uid;
-  kept.set(work);
   try { problem = await oneTab("keep.changed", () => carryOut(work, epoch)); } finally { saving = null; }
   const reopen = () => { if (location.hash.startsWith("#/keep/changed")) go(location.hash); };
   // A login change stops the run: the page drawn for the new login says what is left.

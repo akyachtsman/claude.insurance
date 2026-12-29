@@ -16,7 +16,7 @@ import { longDay, usd } from "./format.js";
 import { parsePct } from "./ownership.js";
 import { policyPresentation } from "./policies.js";
 import { NAME_MAX, parseMoney } from "./record-edit.js";
-import { CONTEXT_MAX, MESSAGE_MAX, SUBJECT_MAX } from "./requests.js";
+import { CONTEXT_MAX, MESSAGE_MAX, SUBJECT_MAX, isPending } from "./requests.js";
 import { fieldsFor, readField, stateName } from "./underwriting.js";
 
 const asked = (type, key) => fieldsFor(type).find((f) => f.key === key);
@@ -35,6 +35,8 @@ const HOME_POLICY = ["home", "dwelling", "condo"];
 
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
+const isCar = (asset) => asset.type === "auto" || asset.type === "commercial-auto";
+
 // ── Bought a car ────────────────────────────────────────────────────────────
 const car = {
   id: "car", icon: "auto", label: "I bought a car", hint: "New or used, bought or leased",
@@ -42,7 +44,7 @@ const car = {
   why: "A car policy usually covers a car you have just bought for only a short time, sometimes a few days, before it has to be added.",
   needs: (ctx) => (ctx.entities.length ? null : { text: "A car needs an owner on file first.", href: "#/keep/add-entity", label: "Add entity" }),
   questions: (ctx) => {
-    const cars = allAssets(ctx).filter((r) => r.asset.type === "auto" || r.asset.type === "commercial-auto");
+    const cars = allAssets(ctx).filter((r) => isCar(r.asset));
     const me = account(ctx);
     return [
       { key: "name", label: "Year, make and model", kind: "text", placeholder: "2026 Honda CR-V", required: "Say which car it is." },
@@ -56,7 +58,7 @@ const car = {
   },
   taken: (ctx, v) => {
     const owner = ctx.entities.find((e) => e.id === v.owner);
-    return owner && (owner.assets || []).some((a) => same(a.name, v.name)) ? { name: `${owner.name} already has a car with this name on file.` } : null;
+    return owner && (owner.assets || []).some((a) => isCar(a) && same(a.name, v.name)) ? { name: `${owner.name} already has a car with this name on file.` } : null;
   },
   plan: (ctx, v) => {
     const owner = ctx.entities.find((e) => e.id === v.owner);
@@ -358,3 +360,7 @@ export function settle(plan, ids) {
     request: { ...plan.request, assetId: plan.request.assetId || adds("asset"), entityId: plan.request.entityId || adds("entity") },
   };
 }
+
+// The open request that already says this about the same records, or undefined.
+export const alreadySent = (requests, request) => requests.find((r) => isPending(r.status)
+  && ["subject", "message", "policyId", "assetId", "entityId"].every((k) => r[k] === request[k]));

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { homeForm } from "./coverage-details.js";
 import { validateRequest } from "./requests.js";
-import { LIFE_EVENTS, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers, settle } from "./life-events.js";
+import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers, settle } from "./life-events.js";
 
 const live = (id, line, carrier) => ({ id, line, carrier, status: "active", effectiveInDays: -100, renewalInDays: 200, coverages: [], endorsements: [], interests: [] });
 const asset = (id, type, name, over = {}) => ({ id, type, name, meta: "", value: null, facts: [], attrs: {}, held: [], policies: [], ...over });
@@ -45,6 +45,19 @@ test("a new car goes under its owner with its state, year and loan, and names th
   for (const words of ["December 20, 2026", "$38,000", "Florida", "Quote gap cover", "It replaces Tesla (Personal auto, Geico)", "Two keys."]) assert.ok(p.request.message.includes(words), words);
   assert.equal(p.request.entityId, "me");
   assert.equal(validateRequest(p.request).ok, true);
+});
+
+test("a request is there already only when it is open and about the same records", () => {
+  const { request } = tell("rental", { asset: "h1", part: "The whole home", stays: "Both" });
+  const there = { id: "r1", status: "requested", ...request };
+  assert.equal(alreadySent([there], request), there);
+  for (const other of [{ status: "approved" }, { assetId: "h9" }, { entityId: "biz" }, { policyId: null }, { message: "" }]) assert.equal(alreadySent([{ ...there, ...other }], request), undefined);
+});
+
+test("only another car with the same name is in the way of a new one", () => {
+  const ctx = CTX();
+  ctx.entities[0].assets.push(asset("v1", "valuables", "Vintage Vespa"));
+  assert.ok(tell("car", { name: "Vintage Vespa", owner: "me", date: "2026-12-20" }, ctx).writes);
 });
 
 test("a car a company owns is a commercial vehicle, and a paid one needs no lender", () => {

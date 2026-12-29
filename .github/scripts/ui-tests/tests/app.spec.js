@@ -9279,7 +9279,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
     const req = route.request(), table = new URL(req.url()).pathname.split('/').pop();
     if (!lost || req.method() !== 'POST') return route.fallback();
     const body = JSON.parse(req.postData());
-    if (!tables[table].some((r) => r.id === body.id)) tables[table].push({ id: `lost-${table}`, created_at: new Date().toISOString(), status: 'requested', kind: 'change', ...body });
+    if (!body.id || !tables[table].some((r) => r.id === body.id)) tables[table].push({ id: `lost-${table}`, created_at: new Date().toISOString(), status: 'requested', kind: 'change', ...body });
     return route.abort();
   };
   await page.route(REST_RE, landing);
