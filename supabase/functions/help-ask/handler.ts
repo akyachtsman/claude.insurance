@@ -536,19 +536,26 @@ const alike = (name: string) => clipField(name).replace(/\s+/g, " ").trim().toLo
 const short = (text: string, max: number) => text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
 export function ownNames<T extends { id?: string }>(rows: T[], build: (row: T, tag: string) => string, tags: ((row: T) => string)[] = []): string[] {
   const names = rows.map((r) => build(r, ""));
-  // Again until none are alike: a new name can be the very one another record was given.
-  for (let turn = 1; turn < 10; turn++) {
+  const shared = () => {
     const groups = new Map<string, number[]>();
     names.forEach((n, i) => groups.set(alike(n), [...(groups.get(alike(n)) ?? []), i]));
-    const shared = [...groups.values()].filter((at) => at.length > 1);
-    if (!shared.length) break;
-    for (const at of shared) {
-      at.sort((i, j) => String(rows[i].id ?? "").localeCompare(String(rows[j].id ?? "")) || i - j);
-      const counted = at.map((i, n) => build(rows[i], `, ${n + 1} of ${at.length} with this name${turn > 2 ? ` (${turn})` : ""}`));
-      const best = (turn > 1 ? [] : tags).map((tag) => at.map((i) => build(rows[i], tag(rows[i]))))
-        .find((all) => new Set(all.map(alike)).size === at.length) ?? counted;
-      at.forEach((i, n) => { names[i] = best[n]; });
-    }
+    return [...groups.values()].filter((at) => at.length > 1);
+  };
+  for (const at of shared()) {
+    const best = tags.map((tag) => at.map((i) => build(rows[i], tag(rows[i])))).find((all) => new Set(all.map(alike)).size === at.length);
+    if (best) at.forEach((i, n) => { names[i] = best[n]; });
+  }
+  // Each counted name is checked against every name already settled, so none is given twice.
+  const left = shared(), counting = new Set(left.flat());
+  const taken = new Set(names.filter((_, i) => !counting.has(i)).map(alike));
+  for (const at of left) {
+    at.sort((i, j) => String(rows[i].id ?? "").localeCompare(String(rows[j].id ?? "")) || i - j);
+    at.forEach((i, n) => {
+      const count = `, ${n + 1} of ${at.length} with this name`;
+      names[i] = build(rows[i], count);
+      for (let more = 2; taken.has(alike(names[i])); more++) names[i] = build(rows[i], `${count} (${more})`);
+      taken.add(alike(names[i]));
+    });
   }
   return names;
 }
@@ -580,7 +587,8 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
 // the words typed, so nothing a client writes becomes part of one. One word shared with a
 // longer name is not naming it: "my home policy" is not "Home business".
 const WORDS_MAX = 8;
-const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit"];
+const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit",
+  "what", "when", "where", "which", "who", "why", "how", "does", "did", "are", "was", "has", "have", "can", "will", "any", "is", "do", "am", "my", "me", "we", "it", "a", "an", "i", "of", "to", "on", "in"];
 const wordsIn = (v: string) => v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !COMMON.includes(w)).map((w) => w === "comp" ? "compensation" : w.length > 3 ? w.replace(/s$/, "") : w);
 export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
   const seen = new Set<string>();
@@ -591,10 +599,12 @@ export function wordsFor(question: string, names: CoverName[], before = ""): Cov
       // "no fault" is named by both its words, not by "fault".
       return hits > 1 || all.every((w) => asked.has(w)) ? hits / (own.length || Infinity) : 0;
     };
+    // "My auto deductible" brings the car's row before the home's.
+    const about = (n: CoverName) => Number([n.key.split(".")[0], ...(n.key.startsWith("auto.") ? ["car"] : n.key.startsWith("home.") ? ["house", "condo"] : [])].some((w) => asked.has(w)));
     return names.filter((n) => n.pays)
       .map((n) => ({ n, match: Math.max(...[n.name, ...(n.labels ?? [])].map(share)) }))
       .filter(({ match }) => match >= 0.5)
-      .sort((a, b) => b.match - a.match);
+      .sort((a, b) => b.match - a.match || about(b.n) - about(a.n));
   };
   return [...named(question), ...named(before)]
     .filter(({ n }) => {
