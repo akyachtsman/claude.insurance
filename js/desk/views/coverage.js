@@ -42,6 +42,8 @@ const coverPill = ({ status }) => pill(status.gaps > 0 && status.label !== "Not 
 
 const newClient = () => el("a", { class: "btn btn-primary", attrs: { href: "#/desk/client/new" } }, [el("span", { text: "New client" })]);
 
+// The owner's name, unless it is the client themselves, whose name stands beside it.
+const ownName = ({ client, entity }) => (entity && !(client && client.name === entity.name) ? entity.name : "");
 function queueCards(requests) {
   const { open } = pipelineColumns(requests);
   return el("div", { class: "grid" }, open.map((c) => el("a", { class: "card d-stat", attrs: { href: "#/desk/pipeline" } }, [
@@ -98,7 +100,7 @@ export async function renderCoverage(params, alive) {
 function boardTable(rows, { withClient = true } = {}) {
   return dataTable([
     { label: "Asset", sort: (r) => r.asset.name, cell: (r) => el("div", {}, [rowLink(`#/desk/asset/${r.asset.id}`, r.asset.name), el("div", { class: "card-sub", text: assetMeta(r.asset.type).label })]) },
-    ...(withClient ? [{ label: "Client", sort: (r) => (r.client ? r.client.name : ""), cell: (r) => el("div", {}, [el("div", { text: r.client ? r.client.name : "" }), r.entity ? el("div", { class: "card-sub", text: r.entity.name }) : null]) }] : []),
+    ...(withClient ? [{ label: "Client", sort: (r) => (r.client ? r.client.name : ""), cell: (r) => el("div", {}, [el("div", { text: r.client ? r.client.name : "" }), ownName(r) ? el("div", { class: "card-sub", text: ownName(r) }) : null]) }] : []),
     { label: "Cover", sort: (r) => r.urgency, cell: (r) => el("div", {}, [coverPill(r), r.missing.length ? el("div", { class: "card-sub", text: r.missing.join(", ") }) : null]) },
     { label: "Insurer", sort: (r) => r.insurers.join(", "), cell: (r) => r.insurers.join(", ") || "None" },
     { label: "Renews", sort: (r) => r.renewsInDays, cell: (r) => el("div", {}, [el("div", { text: renewText(r.renewsInDays) || "No date" }), r.ended ? pill(`${r.ended} ended`, "pill-expired") : null]) },
@@ -131,7 +133,7 @@ export async function renderAssetFile(id, alive) {
 
   deskPage({
     active: "", title: asset.name, back,
-    sub: [client && client.name, entity && entity.name, assetMeta(asset.type).label].filter(Boolean).join(" · "),
+    sub: [client && client.name, ownName(row), assetMeta(asset.type).label].filter(Boolean).join(" · "),
     actions: [
       role === "broker" ? addPolicy(`asset=${asset.id}`) : null,
       el("a", { class: "btn", attrs: { href: `#/desk/packet/${asset.id}` }, text: "Submission packet" }),
