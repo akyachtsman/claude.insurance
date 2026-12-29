@@ -15,7 +15,7 @@ if [ -z "${PGHOST:-}" ]; then
   bin=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)
   [ -x "$bin/initdb" ] || { echo "No Postgres here: install it, or set PGHOST"; exit 2; }
   scratch=env; [ "$(id -u)" = 0 ] && { chown postgres "$work"; scratch="runuser -u postgres --"; }
-  export PGHOST=127.0.0.1 PGPORT=${PGPORT:-5599}
+  export PGHOST=127.0.0.1 PGPORT=${PGPORT:-5599} PGUSER=postgres
   $scratch "$bin/initdb" -D "$work/data" -U postgres -A trust >/dev/null &&
     $scratch "$bin/pg_ctl" -w -D "$work/data" -l "$work/data/log" \
       -o "-p $PGPORT -c listen_addresses=127.0.0.1 -k $work" start >/dev/null || { echo "The scratch server did not start"; exit 2; }
@@ -48,7 +48,7 @@ for t in "$root"/proposed/tests/*.sql; do
   # any other it says it needs ("Needs migrations/<version>_<name>.sql") that is still a proposal too.
   for p in "$root"/proposed/*_"$name".sql; do
     [ -e "$p" ] || continue
-    for need in $(grep -oE 'Needs migrations/[0-9]+_[a-z_]+\.sql' "$p" | sed -E 's/.*[0-9]_(.*)\.sql/\1/'); do
+    for need in $(grep -oE 'Needs migrations/[0-9]+_[a-z0-9_]+\.sql' "$p" | sed -E 's#.*/[0-9]+_(.*)\.sql#\1#'); do
       ls "$root"/migrations/*_"$need".sql >/dev/null 2>&1 && continue
       for q in "$root"/proposed/*_"$need".sql; do apply keep_run "$q"; done
     done
