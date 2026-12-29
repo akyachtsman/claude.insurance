@@ -97,6 +97,25 @@ insert into public.leads (domain, contact_name, contact_email) values ('resident
 insert into public.rule_settings (id, settings) values (1, '{}') on conflict do nothing;
 insert into public.help_settings (id) values (true) on conflict do nothing;
 
+-- Live, but their files reach migrations/ in later pull requests: checked wherever they are built.
+select to_regclass('public.placements') is not null as has_placements,
+       to_regclass('public.policy_documents') is not null as has_documents \gset
+\if :has_placements
+insert into public.placements (id, brokerage_id, asset_id, cover) values
+  ('80000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-00000000000a', 'Flood'),
+  ('80000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', '40000000-0000-0000-0000-000000000007', 'Flood');
+insert into public.placement_lines (brokerage_id, placement_id, underwriter_id) values
+  ('20000000-0000-0000-0000-000000000001', '80000000-0000-0000-0000-000000000001', '61000000-0000-0000-0000-000000000001'),
+  ('20000000-0000-0000-0000-000000000002', '80000000-0000-0000-0000-000000000002', '61000000-0000-0000-0000-000000000002');
+\endif
+\if :has_documents
+alter table public.policy_documents disable trigger user;
+insert into public.policy_documents (policy_id, owner, kind, name, file_type, file_path, filed_at) values
+  ('50000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a', 'policy', 'Policy A', 'application/pdf', 'a/1.pdf', now()),
+  ('50000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000007', 'policy', 'Draft G', 'application/pdf', 'g/1.pdf', null);
+alter table public.policy_documents enable trigger user;
+\endif
+
 create temp table people (label text, who text, aal text);
 insert into people values
   ('visitor','0','aal1'), ('client A','a','aal1'), ('client B','b','aal1'), ('client G','7','aal1'),
@@ -165,6 +184,12 @@ insert into may_read values
   ('shared_policies', 'viewer 1'),
   ('shared_relationships', 'viewer 1'),
   ('storage.objects', 'broker 2, broker 2 2, broker G 1, client A 2, client G 1, underwriter 1, underwriter G 1');
+\if :has_placements
+insert into may_read values ('placements', 'broker 1, broker 2 1, broker G 1'), ('placement_lines', 'broker 1, broker 2 1, broker G 1');
+\endif
+\if :has_documents
+insert into may_read values ('policy_documents', 'broker 1, broker 2 1, broker G 1, client A 1');
+\endif
 select pg_temp.verdict('who reads ' || rel, g.seen, w.want) from (
 select rel, coalesce(string_agg(label || ' ' || n, ', ' order by label) filter (where n !~ '^E' and n <> '0'), 'nobody') as seen
 from (select rel, label, pg_temp.try_as(who, aal, format('select count(*) from (select 1 from %s limit 5) x', full_name)) as n
@@ -182,6 +207,14 @@ insert into may_change values
   ('help_settings', 'model: broker, broker 2, broker G'),
   ('outreach_messages', 'read_at: client A, client G'),
   ('profiles', 'outreach_offers outreach_reviews outreach_updates reminder_email reminder_schedule: broker, broker 2, broker G, client A, client B, client G, client M, underwriter, underwriter G');
+\if :has_placements
+insert into may_change values
+  ('placements', 'DELETE closed_at cover note: broker, broker 2, broker G'),
+  ('placement_lines', 'DELETE answered_on deductible leaves_out limits note premium premium_period reason sent_on stage valid_until: broker, broker 2, broker G');
+\endif
+\if :has_documents
+insert into may_change values ('policy_documents', 'filed_at removed_at: broker, broker 2, broker G');
+\endif
 select pg_temp.verdict('who changes ' || rel, coalesce(g.changed, 'nobody'), coalesce(w.want, 'nobody')) from rels left join (
 select rel, string_agg(cols || ': ' || names, ' / ' order by cols) as changed from (
   select rel, cols, string_agg(label, ', ' order by label) as names from (
