@@ -4,7 +4,7 @@
 // (policy-read.js); either way the broker's Save is what records it.
 import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { ensureData, findPolicy, savePolicyRecord } from "../../supabase.js";
+import { ensureData, findPolicy, refreshData, savePolicyRecord } from "../../supabase.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { bandTitle, officialName } from "../../keep/logic/coverage-details.js";
 import { stateName } from "../../keep/logic/underwriting.js";
@@ -57,12 +57,15 @@ function entryRow({ def, note, shown, answer, value, from }) {
 }
 
 export async function renderCoverEntry(policyId, alive) {
+  // Saving is refused when the dates or the premium changed, so start from what is on file now.
+  const { ok } = await refreshData(0);
   await ensureData();
   if (!alive()) return;
   const found = findPolicy(policyId);
   const home = found ? `#/desk/asset/${found.asset.id}` : "#/desk";
   const back = { href: home, label: found ? found.asset.name : "Coverage" };
   const page = (title, sub, children) => deskPage({ active: "", title, sub, back }, children);
+  if (!ok) return page("Record cover", "", [loadFailed(() => renderCoverEntry(policyId, alive))]);
   if (!found) return page("Policy not found", "", [emptyState({ title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
   const { policy, asset } = found;
   const list = await loadCoverageList(asset, { all: true });
@@ -103,7 +106,7 @@ export async function renderCoverEntry(policyId, alive) {
     if (!alive()) return;
     if (!saved.ok) {
       done();
-      say(saved.stale ? "Another broker has saved this policy's cover since you opened the page. Nothing was saved. Reload to see their version."
+      say(saved.stale ? "This policy has been changed since you opened the page. Nothing was saved. Reload to see the latest."
         : "That was not saved. Check your connection and try again.");
       return;
     }

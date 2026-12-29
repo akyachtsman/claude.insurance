@@ -2,7 +2,6 @@
 // No DOM, no globals: takes data in, returns ranked results. Unit-tested
 // (js/keep/logic/search.test.mjs). Powers both the top-nav search box and the
 // "what would you like to accomplish?" command input on the landing page.
-import { docName } from "./docfile.js";
 
 // Action catalogue — the "intelligent" command box maps free text to one of
 // these. `keywords` are the phrases we match against; `href` is where it goes.
@@ -21,6 +20,8 @@ export const KEEP_ACTIONS = [
     keywords: ["document", "documents", "download", "download document", "policy document", "declarations", "dec page", "find document", "paperwork", "files", "id card"] },
   { id: "what-if", label: "What if this happened?", hint: "See what your policies would pay for a loss", href: "#/keep/what-if", icon: "umbrella",
     keywords: ["what if", "fire", "flood", "hurricane", "storm", "crash", "accident", "theft", "stolen", "lawsuit", "sued", "am i covered", "covered", "deductible", "loss", "disaster"] },
+  { id: "address", label: "Add a property's address", hint: "For its flood zone and storm warnings", href: "#/keep/assets", icon: "home",
+    keywords: ["address", "flood zone", "storm warning", "hurricane warning", "weather", "fema"] },
   { id: "inventory", label: "List what is in your home", hint: "Belongings by room, with photos and receipts", href: "#/keep/inventory", icon: "home",
     keywords: ["inventory", "home inventory", "belongings", "contents", "possessions", "furniture", "photos", "receipts", "serial number", "list my things"] },
   { id: "summary", label: "Print a summary of insurance", hint: "Every policy on one page, or as a spreadsheet", href: "#/keep/summary", icon: "clipboard",
@@ -93,10 +94,7 @@ export function searchRecords(query, entities, limit = 8) {
       for (const p of a.policies || []) {
         const pScore = Math.max(scoreText(p.line, q), scoreText(p.carrier, q), scoreText(p.number, q));
         push("policy", p.line, `${a.name}${p.carrier ? ` · ${p.carrier}` : ""}`, `#/keep/policy/${p.id}`, "shield", pScore);
-        for (const d of p.documents || []) {
-          const dn = docName(d);
-          push("document", dn, `${p.line} · document`, `#/keep/policy/${p.id}`, "doc", scoreText(dn, q));
-        }
+        for (const d of p.documents || []) push("document", d.name, `${p.line} · document`, `#/keep/policy/${p.id}`, "doc", scoreText(d.name, q));
       }
     }
   }

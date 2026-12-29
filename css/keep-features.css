@@ -320,3 +320,23 @@ button.k-inv__thumb { cursor: pointer; }
 @media print {
   .k-inv__shots { break-before: avoid; }
 }
+
+/* ── Address, flood zone and storm warnings (views/place.js, storm-view.js) ── */
+.k-place { display: grid; gap: var(--space-2); }
+.k-place__note { margin: 0; color: var(--color-text-secondary); font: 400 var(--font-sm) var(--font-sans); }
+.k-place__pick { margin: 0; padding: 0; border: 0; min-width: 0; }
+.k-place__pick legend { padding: 0; }
+.k-place__opt { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-target-min); cursor: pointer; }
+.k-ahero .k-facts + .k-facts { align-items: center; gap: 0 var(--space-4); margin-top: 0; }
+.k-place__edit { min-height: var(--size-target-min); padding: 0; border: 0; background: none; color: var(--color-info); font: 600 var(--font-sm) var(--font-sans); cursor: pointer; }
+.k-place__edit:hover { text-decoration: underline; }
+.k-place__risk { color: var(--color-danger); font-weight: 700; }
+.k-storm { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-3) var(--space-6); margin-top: var(--space-3); font: 400 var(--font-sm)/1.45 var(--font-sans); }
+.k-storm ul { margin: 0; padding-left: var(--space-5); }
+.k-storm li + li, .k-storm p { margin-top: var(--space-1); }
+.k-storm dl { margin: 0; display: grid; gap: var(--space-1); }
+.k-storm dt { color: var(--color-text-secondary); }
+.k-storm dd { margin: 0; font-weight: 700; }
+.k-storm dd.is-missing { color: var(--color-danger); }
+.k-storm__row { margin-top: var(--space-2); }
+.k-storm__off { margin: 0 0 var(--space-3); color: var(--color-text-secondary); font: 400 var(--font-sm) var(--font-sans); }

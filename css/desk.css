@@ -112,6 +112,21 @@ body.in-desk .site-footer { display: none; }
 .d-req__msg { margin: var(--space-2) 0; white-space: pre-line; }
 .d-req__acts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 
+/* The pipeline's two views, drawn as the house segmented control but links. */
+.d-views { display: inline-flex; border: 1px solid var(--color-border-input); border-radius: var(--radius-md); padding: 2px; gap: 2px; }
+.d-views a { display: inline-flex; align-items: center; min-height: var(--size-target-min); padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--color-text-primary); font: 600 var(--font-sm) var(--font-sans); text-decoration: none; }
+.d-views a[aria-current="page"] { background: var(--color-info-bg); color: var(--color-info); box-shadow: inset 0 0 0 2px var(--color-info); }
+.d-views a:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+/* One placement: where it stands, its lines, and adding another. */
+.d-stageline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.d-stageline > div { display: flex; align-items: center; gap: var(--space-2); }
+.d-addline { display: flex; align-items: flex-end; gap: var(--space-2); max-width: 560px; }
+.d-addline .field { flex: 1; min-width: 0; }
+.d-nowrap { white-space: nowrap; }
+.d-typed { white-space: pre-line; }
+.d-formgrid.d-quote { gap: var(--space-3) var(--space-4); }
+.d-quote:not(:has(> .field:not([hidden]))) { display: none; }
+
 /* Market finder: the questions beside the answers. */
 .d-finder { display: grid; gap: var(--space-6); grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); align-items: start; }
 @media (max-width: 899px) { .d-finder { grid-template-columns: minmax(0, 1fr); } }
@@ -120,11 +135,15 @@ body.in-desk .site-footer { display: none; }
 .d-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
 .d-editform { display: flex; flex-direction: column; gap: var(--space-4); max-width: 800px; }
 .d-formgrid { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.d-formgrid--tight { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.d-formgrid__after { margin-top: var(--space-3); }
 .d-checks { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: var(--space-2); }
 .d-formacts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .d-formacts .btn-danger { margin-left: auto; }
 @media (max-width: 620px) {
   .d-formgrid, .d-checks { grid-template-columns: minmax(0, 1fr); }
+  .d-formgrid--tight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .d-formgrid--tight > :not(.d-half) { grid-column: 1 / -1; }
   .d-formacts .btn { flex: 1 1 100%; margin-left: 0; }
 }
 .d-matches { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-3); }
@@ -194,3 +213,18 @@ body.in-desk .site-footer { display: none; }
 .d-ticks label { flex: 1; min-width: 0; min-height: var(--size-target-min); cursor: pointer; }
 .d-ticks code { margin-left: var(--space-2); color: var(--color-text-secondary); font-size: var(--font-sm); overflow-wrap: anywhere; }
 .d-ticks .card-sub { display: block; }
+
+/* ── Documents on an asset (documents.js) ─────────────────────────────────── */
+.d-docs { margin-bottom: var(--space-3); }
+.d-docs li { align-items: center; padding: var(--space-2) 0; }
+.d-docs li > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.d-docs__acts { display: flex; flex: none; gap: var(--space-2); }
+
+/* Storm watch: one card for each warning, its message button beside the name. */
+.d-storm__h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.d-storm__h h2 { margin: 0; font-size: var(--font-lg); }
+.d-storm__h .btn { margin-left: auto; }
+.d-storm__missing { color: var(--color-danger); }
+.d-storm__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); background: var(--color-warning-bg); color: var(--color-warning); }
+.d-page > div:empty { display: none; }
+.d-frame .d-storm .table td:last-child { min-width: 260px; }

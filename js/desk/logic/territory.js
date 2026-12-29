@@ -43,6 +43,11 @@ export function approvalIn(company, code) {
   return { ...company, network, since, partner };
 }
 
+// The directory's companies that write in one state, each with its approval there.
+export function writingIn(directory, code) {
+  return { ...directory, companies: directory.companies.filter((c) => (c.states || []).includes(code)).map((c) => approvalIn(c, code)) };
+}
+
 // Every answer worth showing on the company's own page: one for each panel it is
 // in, and the general one for its other states. Just the general one, unnamed,
 // while no state has its own.
