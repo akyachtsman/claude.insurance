@@ -718,7 +718,14 @@ export async function addClientRecord({ id, clientId, entity = null, asset, poli
   invalidate();
   return error ? { ok: true, again: true } : { ok: true, ...data };
 }
-// `changes`: { column: { was, now } }. `stale`: one of them has changed since.
+// The last change of a policy's number, or null. The desk sees only its last four
+// characters, which two numbers can share, so a new number is saved over this one only.
+export async function loadNumberSeen(policyId) {
+  const { data, error } = await supabase.from("coverage_log").select("id").eq("policy_id", policyId).eq("key", "policy.number").order("id", { ascending: false }).limit(1);
+  if (error) console.warn("loadNumberSeen failed —", error.message);
+  return { ok: !error, seen: data && data[0] ? data[0].id : null };
+}
+// `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
 export async function changePolicy(id, changes) {
   const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
   if (error) { console.warn("changePolicy failed —", error.message); return { ok: false, refused: error.code === "42501" }; }

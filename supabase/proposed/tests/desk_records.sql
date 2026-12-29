@@ -84,6 +84,8 @@ select pg_temp.check_as(w, 'nobody else corrects it: ' || w, pg_temp.edit('{"car
 select pg_temp.check_as('c', 'the broker does', pg_temp.edit('{"carrier": {"was": "Gulf Mutual", "now": " Gulf Mutual Ins "}, "number": {"was": "…6789", "now": "HO-555554321"}, "premium_amount": {"was": 2400, "now": 2500.5}, "status": {"was": "active", "now": "cancelled"}, "form": {"was": null, "now": "HO-3"}}'), 'true');
 select pg_temp.check_as('a', 'the client sees it', $$select concat_ws(' ', carrier, number, premium_amount, status, form, line, effective_date) from public.policies where id::text like '%1'$$, 'Gulf Mutual Ins HO-555554321 2500.5 cancelled HO-3 Homeowners (HO-3) 2026-05-01');
 select pg_temp.check_as('c', 'the log has no whole number', $$select string_agg(concat_ws(' ', key, was, became), ', ' order by key) from public.coverage_log where key in ('policy.number', 'policy.carrier')$$, 'policy.carrier "Gulf Mutual" "Gulf Mutual Ins", policy.number "…6789" "…4321"');
+select pg_temp.check_as('c', 'nor over a number not seen, though both end alike', pg_temp.edit('{"number": {"was": "…4321", "now": "FL-777774321"}}'), 'false');
+select pg_temp.check_as('c', 'the change seen, it is saved', pg_temp.edit(format('{"number": {"was": "…4321", "seen": %s, "now": "FL-777774321"}}', (select max(id) from public.coverage_log where key = 'policy.number'))), 'true');
 select pg_temp.check_as('c', 'a change over one not seen is refused', pg_temp.edit('{"carrier": {"was": "Gulf Mutual", "now": "Y"}}'), 'false');
 select pg_temp.check_as('c', 'refused: ' || c, pg_temp.edit(c), '22023') from unnest(array[
   '{"interests": {"was": [], "now": [["Loan", "1"]]}}', '{"asset_id": {"was": "40000000-0000-0000-0000-000000000001", "now": "40000000-0000-0000-0000-000000000002"}}',

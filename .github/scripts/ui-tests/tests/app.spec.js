@@ -6959,6 +6959,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
     // The two saves about cover, which the database takes only from the version the
     // page read: null is "someone else has saved since".
     if (table === 'coverage_checklists') return answer(tables.checklists || []);
+    if (table === 'coverage_log') return answer(tables.coverage_log || []);
     if (table === 'rpc') {
       const fn = req.url().split('/rpc/')[1], body = JSON.parse(req.postData() || '{}');
       if (fn === 'may_add_clients') {
@@ -6979,7 +6980,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       }
       if (fn === 'change_policy') {
         const policy = tables.policies.find((x) => x.id === body.p_policy), changes = Object.entries(body.p_changes);
-        if (changes.some(([k, c]) => (policy[k] ?? null) !== c.was)) return answer(false);
+        if (changes.some(([k, c]) => (policy[k] ?? null) !== c.was || (k === 'number' && c.seen !== ((tables.coverage_log || [])[0]?.id ?? null)))) return answer(false);
         for (const [k, c] of changes) policy[k] = c.now;
         return answer(true);
       }
@@ -8759,6 +8760,15 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   expect(sent.at(-1)).toEqual({ fn: 'change_policy', body: { p_policy: 'p1', p_changes: { carrier: { was: 'Larkfield Mutual', now: 'Example Casualty' }, status: { was: 'active', now: 'cancelled' } } } });
+  // Two numbers can end alike, so a new one also names the last change it was typed over.
+  tables.coverage_log = [{ id: 7, policy_id: 'p1', key: 'policy.number' }];
+  await page.goto('./#/desk/policy/p1');
+  await expect(deskH1(page)).toHaveText('Edit policy', { timeout: 15_000 });
+  await field('Policy number').fill('FL-777776789');
+  tables.coverage_log = [{ id: 8, policy_id: 'p1', key: 'policy.number' }];
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('Someone changed this policy since you opened the page. Nothing was saved.');
+  expect(sent.at(-1).body.p_changes).toEqual({ number: { was: '…6789', now: 'FL-777776789', seen: 7 } });
 
   // The shared demo login, and a database without the change, say so and cannot save.
   for (const [mayAdd, words] of [[false, 'shared demo login'], ['missing', 'not turned on yet']]) {

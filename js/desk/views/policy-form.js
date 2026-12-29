@@ -4,7 +4,7 @@
 // covers comes after, on Record cover (cover-entry.js).
 import { el } from "../../dom.js";
 import { go, replaceRoute } from "../../main.js";
-import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, mayAddClients, refreshData } from "../../supabase.js";
+import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
 import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "../logic/policy-form.js";
@@ -188,13 +188,13 @@ export async function renderNewPolicy(params, alive) {
 }
 
 export async function renderEditPolicy(policyId, alive) {
-  const d = await loadForm();
+  const [d, last] = await Promise.all([loadForm(), loadNumberSeen(policyId)]);
   if (!alive()) return;
   const found = findPolicy(policyId);
   const home = found ? `#/desk/asset/${found.asset.id}` : "#/desk";
   const page = (title, children, sub = "") => deskPage({ active: "", title, sub, back: { href: home, label: found ? found.asset.name : "Coverage" } }, children);
   if (!found) return page("Policy not found", [emptyState({ title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
-  if (!d.ok) return page("Edit policy", [loadFailed(() => renderEditPolicy(policyId, alive))]);
+  if (!d.ok || !last.ok) return page("Edit policy", [loadFailed(() => renderEditPolicy(policyId, alive))]);
   const { policy, asset, entity } = found;
   const { save, acts, say } = savingParts("Save changes", home);
   const form = policyFields({
@@ -211,6 +211,7 @@ export async function renderEditPolicy(policyId, alive) {
     const typed = form.typed(), res = policyChanges(typed, policy);
     if (!clean([[form.f, res]])) return;
     if (!Object.keys(res.changes).length) { say("Nothing has changed yet."); return; }
+    if (res.changes.number) res.changes.number.seen = last.seen;
     if (res.changes.effective_date && (!(await mayReplaceTerm(typed.effective, policy, save)) || !alive())) return;
     const done = window.House.busy(save, "Saving…");
     const saved = await changePolicy(policyId, res.changes);

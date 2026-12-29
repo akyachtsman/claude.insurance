@@ -212,7 +212,8 @@ $$;
 
 -- ── 5. Correcting a policy ───────────────────────────────────────────────────
 -- p_changes: { "carrier": { "was": "Old", "now": "New" }, … }. `was` for the number is
--- what the desk shows of it. False: somebody has changed one of these since.
+-- what the desk shows of it, and `seen` is the log's last change of that number (null:
+-- none), since two numbers can end alike. False: somebody has changed one of these since.
 create function private.change_policy(p_policy uuid, p_changes jsonb) returns boolean
 language plpgsql security definer set search_path = ''
 as $$
@@ -239,6 +240,8 @@ begin
 
   shown := to_jsonb(old) || jsonb_build_object('number', case when char_length(old.number) > 4 then '…' || right(old.number, 4) end);
   if exists (select 1 from jsonb_each(p_changes) c where shown -> c.key is distinct from c.value -> 'was') then return false; end if;
+  if p_changes ? 'number' and (select max(l.id) from public.coverage_log l where l.policy_id = p_policy and l.key = 'policy.number')
+    is distinct from (p_changes #>> '{number,seen}')::bigint then return false; end if;
 
   p := jsonb_populate_record(old, coalesce((select jsonb_object_agg(c.key,
     case when jsonb_typeof(c.value -> 'now') = 'string' then coalesce(to_jsonb(nullif(btrim(c.value ->> 'now'), '')), 'null') else c.value -> 'now' end)
