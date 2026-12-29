@@ -32,11 +32,9 @@ const CONFIG = {
 
 // An invite, reset or sign-in email opens the app with its tokens in the hash,
 // where the router would read them as an unknown route and show the home page.
-// They are taken out here, before main.js runs, and out of the history with them.
+// They are taken out here, before main.js reads a route, and out of the history with them.
 const emailed = parseAuthLink(location.hash);
 if (emailed) history.replaceState(null, "", emailed.kind === "signin" ? "#/keep" : "#/keep/set-password");
-// A link opened in a tab that already holds the app only changes the hash: load again, so it is taken out as above.
-window.addEventListener("hashchange", () => { if (parseAuthLink(location.hash)) location.reload(); });
 
 // Keep client — carries the signed-in session (persisted) for authenticated
 // reads/writes. `detectSessionInUrl` is off because the line above does that job.

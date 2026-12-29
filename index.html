@@ -36,7 +36,8 @@
       // The browser may keep this page itself for ten minutes, and with it the last
       // deploy's stamp. Ask once, and start again if a newer one is out. Never with an
       // emailed link's tokens in the address, nor once someone may be typing.
-      window.HARBORLINE_EMAILED = /[#&?/](access_token|error|error_code)=/.test(location.hash);
+      window.HARBORLINE_LINK = /[#&?/](access_token|error|error_code)=/;
+      window.HARBORLINE_EMAILED = window.HARBORLINE_LINK.test(location.hash);
       if (!window.HARBORLINE_EMAILED) {
         fetch(location.pathname, { cache: "no-cache" }).then(function (r) {
           var live = Date.parse(r.headers.get("last-modified"));

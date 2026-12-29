@@ -5849,6 +5849,16 @@ test('S180: an emailed link never signs anyone in to a demo login, or over anoth
   await page.reload();
   await expect(page.locator('.k-authcard h1')).toHaveText('Open the link in your email');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+
+  // A link opened in a tab on the public site, before the signed-in half has arrived.
+  let held = true;
+  await page.route(/\/js\/supabase\.js/, (route) => (held ? undefined : route.fallback()));
+  await page.goto('about:blank');
+  await page.goto('./#/');
+  await expect(page.locator('h1')).toContainText('Understand your coverage');
+  held = false;
+  await page.evaluate(() => { location.hash = '#error=access_denied&error_code=otp_expired'; });
+  await expect(page.locator('h1')).toHaveText('This link has expired');
 });
 
 test('S181: signing out leaves nothing on the device, with the session run out and no connection', async ({ page, renderWitness }) => {
@@ -8225,6 +8235,9 @@ test('S78: each step and each broker message asks for an email to the client, an
   await fresh.getByRole('button', { name: 'Decline' }).click();
   await dialog.getByRole('button', { name: 'Decline' }).click();
   await expect.poll(() => asked.at(-1)).toEqual({ requestId: 'r-new', event: 'declined' });
+
+  // The board is read again after a move, and has to be drawn before the next step changes what it reads.
+  await expect(fresh.getByRole('button')).toHaveCount(0);
 
   // Someone else moved it first: this click changed nothing, so it announces nothing.
   tables.enhancement_requests.at(-1).status = 'underwriting';

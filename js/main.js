@@ -195,6 +195,7 @@ document.addEventListener("click", (e) => {
 const start = () => (window.HARBORLINE_EMAILED
   ? loadPortal().then(route, (err) => { console.error("portal download:", err); if (!dispatchGen) mountFailure(); })
   : route().then(() => { setTimeout(() => loadPortal().catch((err) => console.warn("portal download:", err)), 500); }));
-window.addEventListener("hashchange", route);
+// Such a link opened in a tab that already holds the app only changes the hash: load again.
+window.addEventListener("hashchange", () => (window.HARBORLINE_LINK.test(location.hash) ? location.reload() : route()));
 window.addEventListener("DOMContentLoaded", start);
 if (document.readyState !== "loading") start();
