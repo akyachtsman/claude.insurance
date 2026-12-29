@@ -26,14 +26,14 @@ export const refusalText = (reason) => word(REFUSED, reason, "That did not go th
 
 // The client is on file either way; this says what became of the email.
 const UNSENT = {
-  has_login: "They already have a working login here, so no invitation was sent.",
+  has_login: "They already have a working login here, so no invitation was sent. They sign in with this address.",
   too_many: "The invitation was not sent: too many emails went out in the last hour. Send it later from their page.",
   not_asked: "No invitation has been sent. You can send it from their page.",
 };
 export const sentText = ({ invited, unsent }) => (invited ? "Invitation sent. If it does not arrive, it may be in their spam folder."
   : word(UNSENT, unsent, "The invitation could not be sent. Try again from their page."));
 
-// `login`: { invitedAt, joined }, or null when it could not be read.
+// `login`: { invitedAt, joined }, or null when there is none.
 export function signInStatus(login, dateOf) {
   if (!login) return null;
   if (login.joined) return { text: "Has signed in", cls: "pill-success", send: "" };

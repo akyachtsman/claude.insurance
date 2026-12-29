@@ -233,6 +233,7 @@ function viewersSection({ ok, available, grants }) {
 
 // Whether the client has signed in, and their invitation until they have.
 function signInSection(client, login, redraw) {
+  if (login && login.failed) return section("Sign-in", el("p", { text: "This could not be loaded. Reload the page to try again." }));
   const now = signInStatus(login, dateOf);
   if (!now) return null;
   const send = now.send ? el("button", { class: "btn", attrs: { type: "button" }, text: now.send }) : null;

@@ -562,8 +562,6 @@ export async function loadLeads(id) {
     })),
   };
 }
-// One lead for the new-client form, or null.
-export async function loadLead(id) { return (await loadLeads(id)).leads[0] || null; }
 
 // `from` is the status on the person's screen, as in advanceRequest.
 export async function setLeadStatus(id, status, from) {
@@ -677,10 +675,10 @@ export async function inviteClient(body) {
   else invalidate(); // a new client comes with an entity of their own
   return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
 }
-// → { email, invitedAt, joined }, or null when it cannot be read or there is none
+// → { email, invitedAt, joined }, null when there is none, or { failed: true }
 export async function loadClientLogin(id) {
   const { data, error } = await supabase.from("desk_client_logins").select("email, invited_at, joined").eq("id", id).maybeSingle();
-  if (error && !notShared(error)) console.warn("loadClientLogin failed —", error.message);
+  if (error && !notShared(error)) { console.warn("loadClientLogin failed —", error.message); return { failed: true }; }
   return data ? { email: data.email, invitedAt: data.invited_at, joined: data.joined } : null;
 }
 export async function renameClient(id, name) {

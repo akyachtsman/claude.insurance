@@ -2,7 +2,7 @@
 // from that lead), which can send them the invitation; and correct one's name, or their
 // address until they have signed in (#/desk/client/:id/edit).
 import { el } from "../../dom.js";
-import { inviteClient, leadInvited, loadClientLogin, loadClients, loadLead, mayAddClients, renameClient } from "../../supabase.js";
+import { inviteClient, leadInvited, loadClientLogin, loadClients, loadLeads, mayAddClients, renameClient } from "../../supabase.js";
 import { EMAIL_MAX, NAME_MAX, clientRow, refusalText, sentText } from "../logic/client-form.js";
 import { clean, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
@@ -16,8 +16,12 @@ const grid = (f) => el("div", { class: "d-formgrid" }, Object.values(f).map((x) 
 const told = (res) => window.House.toast(sentText(res), { error: !res.invited && res.unsent !== "not_asked" });
 
 export async function renderNewClient(params, alive) {
-  const [access, lead] = await Promise.all([mayAddClients(), params.get("lead") ? loadLead(params.get("lead")) : null]);
+  const from = params.get("lead");
+  const [access, { ok, leads: [lead] }] = await Promise.all([mayAddClients(), from ? loadLeads(from) : { ok: true, leads: [] }]);
   if (!alive()) return;
+  const page = (children) => deskPage({ active: "clients", title: "New client", back: { href: LIST, label: "Clients" } }, children);
+  if (!ok) return page([loadFailed(() => renderNewClient(params, alive))]);
+  if (from && !lead) return page([emptyState({ title: "This lead is not on file.", text: "It may not be one you can see." })]);
   if (lead && lead.clientId) return leaveTo(`#/desk/client/${lead.clientId}`); // already a client
   const f = fields(lead ? { name: lead.name, email: lead.email } : {}, "They sign in with this address.");
   const { save, acts, say } = savingParts("Add client", LIST);
@@ -32,20 +36,23 @@ export async function renderNewClient(params, alive) {
     const done = window.House.busy(save, "Saving…");
     const made = await inviteClient({ ...res.row, invite: invite.checked });
     if (!alive()) return;
-    if (!made.ok) {
+    const already = made.reason === "already";
+    if (!made.ok && !already) {
       done();
       if (made.reason === "taken") clean([[f, { errors: { email: refusalText("taken") } }]]);
       else say(refusalText(made.reason));
       return;
     }
-    // What they told the questionnaire they have goes on their record.
-    const linked = lead ? await leadInvited(lead.id, made.clientId) : null;
+    // What they told the questionnaire they have goes on their record, for good: on one
+    // that was there before only when the address is the lead's own.
+    const same = lead && res.row.email === (lead.email || "").toLowerCase();
+    const linked = lead && (!already || same) ? await leadInvited(lead.id, made.clientId) : null;
     if (!alive()) return;
-    told(made);
-    if (linked && !linked.ok) window.House.toast("The client was added, but the lead could not be linked to them.", { error: true });
+    if (already) window.House.toast("This address is already one of your clients. This is their page."); else told(made);
+    if (linked && !linked.ok) window.House.toast("The lead could not be linked to this client. Open the lead and try again.", { error: true });
     leaveTo(`#/desk/client/${made.clientId}`);
   }
-  deskPage({ active: "clients", title: "New client", back: { href: LIST, label: "Clients" } }, [
+  page([
     lockedNote(access, save),
     form(submit, [grid(f), el("label", { class: "d-check d-formgrid__after" }, [invite, el("span", { text: "Email them an invitation to sign in now" })])], acts),
   ]);
@@ -56,7 +63,7 @@ export async function renderEditClient(id, alive) {
   if (!alive()) return;
   const client = d.clients.find((c) => c.id === id), home = client ? `#/desk/client/${id}` : LIST;
   const page = (title, children) => deskPage({ active: "clients", title, back: { href: home, label: client ? client.name : "Clients" } }, children);
-  if (!d.ok) return page("Edit client", [loadFailed(() => renderEditClient(id, alive))]);
+  if (!d.ok || (login && login.failed)) return page("Edit client", [loadFailed(() => renderEditClient(id, alive))]);
   if (!client) return page("Client not found", [emptyState({ title: "This client is not on your list." })]);
   const was = { name: client.named ? client.name : "", email: login ? login.email : "" };
   const open = Boolean(login) && !login.joined;
@@ -69,7 +76,7 @@ export async function renderEditClient(id, alive) {
     e.preventDefault();
     say("");
     const res = clientRow(typedIn(f));
-    if (!open) delete res.errors.email;
+    if (!open || res.row.email === was.email.toLowerCase()) delete res.errors.email;
     if (!clean([[f, res]])) return;
     const renamed = res.row.name !== was.name, moved = open && res.row.email !== was.email.toLowerCase();
     if (!renamed && !moved) { say("Nothing has changed yet."); return; }

@@ -7,7 +7,7 @@ import { clientRow, NAME_MAX as FORM_NAME_MAX, refusalText, sentText, signInStat
 const STAFF = "22222222-2222-4222-8222-222222222222", CLIENT = "33333333-3333-4333-8333-333333333333", RETURN = "https://app.test/";
 const EXISTS = { code: "email_exists", status: 422 };
 
-function setup({ may = true, login, added = { id: CLIENT }, fail = {} } = {}) {
+function setup({ may = true, login, mine = null, added = { id: CLIENT }, fail = {} } = {}) {
   const calls = [];
   const auth = (name) => async (...args) => { calls.push([name, ...args]); return { data: {}, error: fail[name] || null }; };
   return { calls, deps: {
@@ -15,7 +15,7 @@ function setup({ may = true, login, added = { id: CLIENT }, fail = {} } = {}) {
     userClient: async (authz) => ({ data: { user: authz === "Bearer broker" ? { id: STAFF } : null } }),
     userDb: (authz) => ({
       rpc: async (fn) => { assert.deepEqual([authz, fn], ["Bearer broker", "may_add_clients"]); return { data: may, error: fail.may || null }; },
-      from: (view) => { assert.equal(view, "desk_client_logins"); return { select: () => ({ eq: (c, id) => { assert.deepEqual([c, id], ["id", CLIENT]); return { maybeSingle: async () => ({ data: login ?? null, error: null }) }; } }) }; },
+      from: (view) => { assert.equal(view, "desk_client_logins"); return { select: () => ({ eq: (c, id) => { assert.deepEqual([c, id], c === "email" ? ["email", "dana@example.com"] : ["id", CLIENT]); return { maybeSingle: async () => ({ data: (c === "email" ? mine : login) ?? null, error: null }) }; } }) }; },
     }),
     admin: {
       rpc: async (fn, args) => { calls.push([fn, args]); return { data: added, error: fail.add_client || null }; },
@@ -64,6 +64,9 @@ test("an address with a login is added when it is free, and refused when it is s
   const theirs = await run({ fail: { create: EXISTS }, added: null }, dana);
   assert.equal(theirs.out.reason, "taken");
   assert.deepEqual(names(theirs.calls), ["create", "add_client"], "no email to someone else's address");
+  // Sent twice because the first answer was lost: the client it made is named.
+  const again = await run({ fail: { create: EXISTS }, added: null, mine: { id: CLIENT } }, dana);
+  assert.deepEqual([again.out, names(again.calls)], [{ ok: false, reason: "already", clientId: CLIENT }, ["create", "add_client"]]);
 });
 
 test("a failure stops there, and an email that did not go is said", async () => {

@@ -7052,7 +7052,10 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
     // page read: null is "someone else has saved since".
     if (table === 'coverage_checklists') return answer(tables.checklists || []);
     if (table === 'coverage_log') return answer(tables.coverage_log || []);
-    if (table === 'leads') return answer(tables.leads || []);
+    if (table === 'leads') {
+      const [, one] = req.url().match(/[?&]id=eq\.([\w-]+)/) || [];
+      return answer((tables.leads || []).filter((l) => !one || l.id === one));
+    }
     if (table === 'rpc') {
       const fn = req.url().split('/rpc/')[1], body = JSON.parse(req.postData() || '{}');
       if (fn === 'may_add_clients') {
@@ -8998,7 +9001,7 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 91 — A broker adds a client and sends the invitation (offline)
+// SCENARIO 140 — A broker adds a client and sends the invitation (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S140)
 // Who may be added is the server's job, proved in client-invite/handler.test.mjs and
 // supabase/proposed/tests/desk_records.sql. This checks the screens over its answers.
@@ -9085,11 +9088,16 @@ test('S140: a broker adds a client, sends the invitation, and corrects the addre
   // From a lead: filled in from it, and what they told the website follows them.
   const LEAD = { id: 'l1', created_at: '2026-12-20T18:00:00Z', domain: 'residential', profile: {}, needs: [], contact_name: 'Kai Example', contact_email: 'kai@example.com', contact_phone: null, sample: false, status: 'new', client_id: null };
   tables.leads = [LEAD];
-  await page.goto('./#/desk/client/new?lead=l1');
+  await page.goto('./#/desk/client/new?lead=gone');
+  await expect(page.locator('.empty-state')).toContainText('This lead is not on file.', { timeout: 15_000 });
+  await page.goto('./#/desk/lead/l1');
+  await page.getByRole('link', { name: 'Invite as client' }).click();
   await expect(page.getByLabel("Client's name")).toHaveValue('Kai Example', { timeout: 15_000 });
   await expect(page.getByLabel('Email', { exact: true })).toHaveValue('kai@example.com');
+  // A first try went through and its answer was lost: this one opens the client it made.
+  reply = { ok: false, reason: 'already', clientId: ID };
   await add.click();
-  await expect(deskH1(page)).not.toHaveText('New client', { timeout: 15_000 });
+  await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
   expect(sent.at(-1)).toEqual({ fn: 'lead_invited', body: { p_lead: 'l1', p_client: ID } });
   // A lead who is a client already opens as one.
   LEAD.client_id = ID;

@@ -85,7 +85,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (made.error && !taken(made.error)) { log("login", made.error); return refuse("unavailable"); }
     const { data, error } = await admin.rpc("add_client", { p_broker: staff, p_email: email, p_name: name });
     if (error) { log("add_client", error); return refuse("unavailable"); }
-    if (!data) return refuse("taken");
+    if (!data) {
+      // Already this broker's client, as after a try whose answer was lost: which one.
+      const { data: mine } = await db.from("desk_client_logins").select("id").eq("email", email).maybeSingle();
+      return mine ? json({ ok: false, reason: "already", clientId: mine.id }) : refuse("taken");
+    }
     const unsent = body.invite ? await invite(email) : "not_asked";
     return json({ ok: true, clientId: data.id, invited: !unsent, unsent });
   }
