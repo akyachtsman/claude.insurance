@@ -51,9 +51,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   change the demo brokerage's list, so no real person goes in it.
   A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
   `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
-  `change_policy`: what a policy says about itself, never its loan number or documents. `renew_policy`: the next term of a policy, as a
-  new row that carries the lender over; the term on file is not changed. The last three refuse a brokerage marked
-  `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step, refuse
+  `change_policy`: what a policy says about itself, never its loan number or documents. `rename_client`: the client's
+  name, not logged. `renew_policy`: the next term of a policy, as a new row that carries the lender over; the term on
+  file is not changed. The last four refuse a brokerage marked `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step, refuse
   a save over a version not read, and log each change to a policy or the checklist in `coverage_log`, which only that
   brokerage's brokers read. A new asset or entity with no policy is not logged.
   `desk_client_logins` shows a broker the sign-in address of their own brokerage's clients, whether each was invited and
@@ -130,7 +130,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   number (secret); `policies.number` is borderline, treated as secret. Only the owning client reads
   either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; read as *Leads* above says), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). `public` holds two views,
   `desk_clients` and `desk_policies`, both `security_invoker`; the definer functions that read `policies` are `private.desk_policy_rows()`, without `interests` and with
-  the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker; `help-ask` sends `number`, not `interests`.
+  the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker, and `private.policy_links()` (`id` and `renews` only), for that broker and the people the client names; `help-ask` sends `number`, not `interests`.
   Check 3 (column grant / definer reader) is **not applied, accepted**: only the client reads the
   table, and a column revoke would break `loadTree`'s `select("*")`. A person the client names reads
   `private.shared_policy_rows()`, which leaves both out as staff's does. **Revisit trigger:** any
