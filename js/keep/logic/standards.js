@@ -336,7 +336,8 @@ export function requestFor(item, findingId) {
   const { asset } = item;
   const f = findingId ? item.findings.find((x) => x.id === findingId) : null;
   if (!f) return { subject: `Review cover for ${asset.name}`.slice(0, SUBJECT_MAX), message: "", context: asset.name.slice(0, CONTEXT_MAX), policyId: null };
-  const ask = f.group === "missing" ? "I'd like to add this cover."
+  const ask = f.basis === "pending" ? "Can I be covered until then?"
+    : f.group === "missing" ? "I'd like to add this cover."
     : f.group === "fix" ? "Please help me put this right."
       : "I'd like to know whether this makes sense for me, and what it would cost.";
   return {

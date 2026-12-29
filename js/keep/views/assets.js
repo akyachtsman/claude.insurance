@@ -146,7 +146,7 @@ export async function renderKeepAsset(id) {
   const covers = [...mustHave.map((c) => ({ ...c, tier: "Must have" })), ...recommended.map((c) => ({ ...c, tier: "Recommended" }))];
   const findingRow = (f) => {
     const cover = covers.find((c) => c.id === f.id);
-    const label = f.group === "missing" ? "Request this cover" : "Ask my broker";
+    const label = f.group === "missing" && f.basis !== "pending" ? "Request this cover" : "Ask my broker";
     return coverRow(cover ? cover.icon : "alert", f.title, cover ? `${cover.tier}. ${f.why}` : f.why,
       askedAbout(review, f.id, open)
         ? el("a", { class: "btn", attrs: { href: "#/keep/requests" } }, [icon("check", { size: 16 }), el("span", { text: "Asked · see request" })])

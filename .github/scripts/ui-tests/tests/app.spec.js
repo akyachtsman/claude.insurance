@@ -13330,3 +13330,17 @@ test('S183: facts that are not on file are left out or said, never shown as null
   await expect(page.locator('.k-stat', { hasText: 'Total asset value' })).toHaveText(/^\$0/, { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+test('S183b: a cover the renewal on file adds is named with its start, not asked for as if nobody had arranged it', async ({ page, renderWitness }) => {
+  renderWitness();
+  const [, now, next] = termRows();
+  now.coverages = [{ label: 'Dwelling', limit: '$650,000' }];
+  next.coverages = [...now.coverages, { label: 'Personal liability', limit: '$300,000' }];
+  await seedKeepSession(page, 'a', { policies: [{ ...now, renews: null }, next] });
+  await page.goto('./#/keep/asset/a1');
+  const row = page.locator('.k-notice .k-crow', { has: page.getByRole('heading', { name: 'Personal liability', exact: true }) });
+  await expect(row).toContainText('policy that covers this starts in 20 days', { timeout: 15_000 });
+  await expect(page.locator('.k-notice .k-crow', { hasText: 'Personal property' }).getByRole('link')).toHaveText('Request this cover');
+  await row.getByRole('link', { name: /^Ask my broker/ }).click();
+  await expect(page.locator('textarea')).toHaveValue(/starts in 20 days[\s\S]*Can I be covered until then\?/);
+});
