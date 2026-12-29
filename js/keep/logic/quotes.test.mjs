@@ -45,6 +45,7 @@ test("the lowest price is marked only when there is one", () => {
   assert.equal(lowestOf(one(row("A")).quotes), null);
   assert.equal(lowestOf(one(row("A"), row("B")).quotes), null);
   assert.equal(lowestOf(one(row("A"), row("B", { premium: 1 })).quotes).company, "B");
+  assert.equal(lowestOf(one(row("A", { premium: 99.99, premium_period: "mo" }), row("B", { premium: 1199.88 })).quotes), null, "the same for a year");
   const past = one(row("A"), row("B", { premium: 1, valid_until: "2026-12-01" }), row("C", { premium: 9000 })).quotes;
   assert.deepEqual([past.map((q) => q.company), lowestOf(past).company], [["A", "C", "B"], "A"], "one past its date is last, and not the lowest");
 });
