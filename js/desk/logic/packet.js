@@ -1,12 +1,12 @@
 // desk/logic/packet.js — what goes to an underwriter about one asset: what is being
-// asked for, the asset's facts, the client's answers and the cover in place. The page,
+// asked for, the asset's facts, the client's answers and the policies on file. The page,
 // the paper and the copied text are all drawn from the one packet built here.
 // Pure (packet.test.mjs).
 //
 // It leaves the brokerage, so only what is named here goes in: never a policy number,
 // what we think of the insurer, our advice on a limit, or the client's own words.
 import { assetMeta } from "../../keep/logic/asset-meta.js";
-import { awaitingRenewal } from "../../keep/logic/analysis.js";
+import { analyzeAsset, awaitingRenewal, entityPolicies } from "../../keep/logic/analysis.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { formatPremium, policyKind, policyStatusLabel } from "../../keep/logic/policies.js";
 import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
@@ -32,6 +32,11 @@ export function askedFor({ asset, missing = [] }, dayText) {
     .map((p) => `${p.line}, ${awaitingRenewal(p) ? "was due to renew" : "renews"} ${dayText(p.renewalInDays)}`);
   const lines = [...missing, ...renewing];
   return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
+}
+// Titles of the cover an asset lacks, less any already bound and only waiting to start.
+export function toFind({ asset, entity, settings }) {
+  const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
+  return [...mustHave, ...recommended].filter((c) => c.status === "gap" && c.basis !== "pending").map((c) => c.title);
 }
 export const openAsks = (requests) => requests.filter((r) => isPending(r.status) && isChange(r));
 
@@ -72,12 +77,13 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
   // The client's own first entity is called "Me": their name says it.
   const owner = entity && entity.kind !== "personal" ? entity.name : "";
   const policies = listed(asset).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
+  const items = linesOf(asked), words = String(note || "").trim();
   return {
     title: asset.name,
     to: to ? [to.underwriter.name, to.company.name].filter((v, i, all) => v && all.indexOf(v) === i).join(", ") : "",
     byline: `Prepared ${prepared} by ${[broker.name, broker.firm, broker.email].filter(Boolean).join(", ")}`,
     parts: [
-      { title: "Asking for", items: linesOf(asked), rows: start ? [["Cover to start", start]] : [], text: String(note || "").trim() },
+      ...(items.length || start || words ? [{ title: "Asking for", items, rows: start ? [["Cover to start", start]] : [], text: words }] : []),
       { title: "About the asset", rows: [
         ...(named ? [["Client", client && client.named && client.name], ["Owned by", owner]] : []),
         ["Industry", entity && entity.industry],
@@ -85,7 +91,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
         ...answerRows(asset),
         ["On file", (asset.facts || []).map(String)],
       ].filter(([, v]) => (Array.isArray(v) ? v.length : v)) },
-      { title: "Cover in place", policies, text: policies.length ? "" : "No policy on file." },
+      { title: "Policies on file", policies, text: policies.length ? "" : "No policy on file." },
     ],
   };
 }

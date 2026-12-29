@@ -4,9 +4,9 @@
 import { el } from "../../dom.js";
 import { fetchRules, findAsset, getUser, loadClients, loadDirectory, loadRequests, refreshData } from "../../supabase.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
-import { coverageRow, requestsFor } from "../logic/coverage.js";
+import { requestsFor } from "../logic/coverage.js";
 import { directoryRows, networkInfo } from "../logic/markets.js";
-import { PACKET_LIMITS, askedFor, buildPacket, openAsks, packetEmail, packetText, unanswered } from "../logic/packet.js";
+import { PACKET_LIMITS, askedFor, buildPacket, openAsks, packetEmail, packetText, toFind, unanswered } from "../logic/packet.js";
 import { approvalIn } from "../logic/territory.js";
 import { BROKERAGE, copyText, dateOf, dayText, deskPage, emptyState, facts, linked, loadFailed, pill, section, viewState } from "./shell.js";
 
@@ -49,8 +49,7 @@ export async function renderPacket(id, params, alive) {
   }
   const { asset, entity } = found;
   const client = clients.find((c) => c.id === entity.owner) || null;
-  const { missing } = coverageRow({ asset, entity, client, settings });
-  const suggested = params.get("cover") || askedFor({ asset, missing }, dayText);
+  const suggested = params.get("cover") || askedFor({ asset, missing: toFind({ asset, entity, settings }) }, dayText);
   const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, assetState(asset)) }));
   // `asked` stays null until the broker writes their own, so a gap closed since is not
   // still asked for.
@@ -106,8 +105,9 @@ export async function renderPacket(id, params, alive) {
   };
   const pick = el("select", { attrs: { id: "d-packet-to" } }, [el("option", { attrs: { value: "" }, text: "Nobody in particular" }),
     ...people.map(({ underwriter: u, company: c }) => el("option", { attrs: { value: u.id }, text: u.name === c.name ? u.name : `${u.name}, ${c.name}` }))]);
-  if (!who()) st.to = "";
-  pick.value = st.to;
+  // A list that did not load says nothing about who is still on it.
+  if (directory.ok && !who()) st.to = "";
+  pick.value = who() ? st.to : "";
   pick.addEventListener("change", () => { st.to = pick.value; drawAbout(); draw(); });
 
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Print or save as PDF" });
@@ -131,7 +131,8 @@ export async function renderPacket(id, params, alive) {
           field("Asking for", input("textarea", "asked", askedNow(), { rows: "4", maxlength: String(PACKET_LIMITS.asked) }), "One cover a line, with the limit you want."),
           field("Cover to start", input("input", "start", st.start, { type: "date" })),
           field("Note to the underwriter", input("textarea", "note", st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) })),
-          el("div", {}, [check("named", "Name the client"), check("premiums", "Show current premiums")]),
+          el("div", {}, [check("named", "Name the client"), check("premiums", "Show current premiums"),
+            el("p", { class: "card-sub", text: "The asset's name and details go as they are on file. Leaving the client's name off does not take it out of those." })]),
         ])),
         asks.length ? section("The client asked for", el("ul", { class: "d-bullets" }, asks.map((r) => el("li", {}, [el("a", { attrs: { href: `#/desk/request/${r.id}` }, text: r.subject })]))), { sub: "In their own words, so not copied into the packet." }) : null,
         about,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { askedFor, buildPacket, openAsks, packetEmail, packetText, unanswered } from "./packet.js";
+import { askedFor, buildPacket, openAsks, packetEmail, packetText, toFind, unanswered } from "./packet.js";
 
 const dayText = (d) => (d == null ? "" : `day ${d}`);
 const policy = (over = {}) => ({ line: "Homeowners", carrier: "Larkfield Mutual", number: "…1892", namedInsured: "Avery & Sam Harlow", status: "active", effectiveInDays: -100, renewalInDays: 265, premiumAmount: 3420, premiumPeriod: "yr",
@@ -12,7 +12,7 @@ const base = { asset: asset(), entity: { kind: "business", name: "Harlow Rentals
   asked: " Flood, $250,000 \n\nHomeowners", start: "Jan 5, 2027", note: "New roof.\nQuote both.", named: true, premiums: true, broker: { name: "Rosa", firm: "Harborline", email: "rosa@example.com" }, prepared: "Dec 28, 2026" };
 const textOf = (over) => packetText(buildPacket({ ...base, ...over }, dayText));
 
-test("the packet says what is asked for, the asset, the answers and the cover in place", () => {
+test("the packet says what is asked for, the asset, the answers and the policies on file", () => {
   assert.equal(textOf(), `Submission: Lake house
 For Sam Castellan, Larkfield
 Prepared Dec 28, 2026 by Rosa, Harborline, rosa@example.com
@@ -38,7 +38,7 @@ Also: Near the coast
 On file:
 - Built 1998
 
-COVER IN PLACE
+POLICIES ON FILE
 
 Homeowners, Larkfield Mutual
 Status: In force
@@ -86,6 +86,19 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   assert.equal(from([policy()]), "Homeowners");
   assert.equal(from([policy({ renewalInDays: null })]), "Homeowners", "active with no renewal date on file");
   assert.equal(from([policy({ status: "cancelled", renewalInDays: 5 })]), "", "an ended policy is not renewing");
+});
+
+test("cover bound but not started yet is not asked for again", () => {
+  const find = (policies) => { const a = asset({ policies }); return toFind({ asset: a, entity: { assets: [a] }, settings: {} }).filter((t) => /flood/i.test(t)); };
+  assert.equal(find([policy()]).length, 1);
+  assert.deepEqual(find([policy(), policy({ line: "Flood", effectiveInDays: 5 })]), []);
+  assert.equal(find([policy(), policy({ line: "Flood", status: "cancelled" })]).length, 1);
+});
+
+test("with nothing asked for there is no empty heading", () => {
+  const titles = (over) => buildPacket({ ...base, asked: " \n", start: "", note: " ", ...over }, dayText).parts.map((p) => p.title);
+  assert.deepEqual(titles(), ["About the asset", "Policies on file"]);
+  assert.equal(titles({ note: "New roof." })[0], "Asking for");
 });
 
 test("the broker is shown the client's open requests to change cover, and nothing else", () => {
