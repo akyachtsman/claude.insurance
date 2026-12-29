@@ -5,8 +5,9 @@ For `cmd refresh repo` (only on the user's own ask: claude.directives `.main/COM
 
 ## CI
 - `qa.yml` calls `shared-qa.yml@v1` ("qa / Static Checks", "qa / UI Tests (local server)") and
-  waits on two project jobs: `project-guards` (asset manifest, undefined-call, Keep back-route
-  guards) and `unit-tests` (`node --test` over the `*.test.mjs` files + `html-validate` with
+  waits on three project jobs: `project-guards` (asset manifest, undefined-call, Keep back-route
+  guards), `database-checks` ([TESTING.md](TESTING.md), "Database checks") and `unit-tests`
+  (`node --test` over the `*.test.mjs` files + `html-validate` with
   `npm_config_legacy_peer_deps: 'true'`). It passes `contrast-script:
   .github/scripts/check-contrast.js` (tokens are `styles/tokens.css`, the default),
   `advisory-run: false`, `ui-timeout-minutes: 120` (the fleet floor; raise, never lower).
@@ -30,6 +31,7 @@ For `cmd refresh repo` (only on the user's own ask: claude.directives `.main/COM
 | `renderWitness` on S5 onward | Upstream's rule: every scenario requests `renderWitness` and calls it first. |
 | S9 keeps its own auth assertions | It asserts the form was prefilled and reads the password back before overwriting; the generic verifier fills destructively. |
 | `qa.yml`'s `unit-tests` job | No upstream equivalent: a deterministic blocking gate needing no browser or backend (#202). |
+| `qa.yml`'s `database-checks` job | No upstream equivalent: who may read and change what, on a throwaway Postgres 17 (#355). |
 | S31, S32, S34 fail on an unfinished fit check (`{ timeout: 10_000 }`) | Stricter than upstream's DISMISS, which records a budget note: an unfinished fit check has not shown the list fits. |
 | `cron-notify.yml` absent | Deliberate. The one scheduled job, `renewal-reminders.yml`, only starts an Edge Function. The kit sends email from the runner, which would put the mailbox password and a database key in GitHub. |
 

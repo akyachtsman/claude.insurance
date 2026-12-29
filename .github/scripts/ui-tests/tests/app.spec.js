@@ -6231,6 +6231,8 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   await expect(dialog).toHaveCount(0);
   expect(writes.at(-1)).toMatchObject({ method: 'DELETE', table: 'entity_relationships', rows: 1 });
   expect(tables.entity_relationships.map((r) => [r.from_entity, r.to_entity, r.stake])).toEqual([['e1', 'e2', '60%'], ['e2', 'e3', '100%']]);
+  // The records are read again after the save. Leaving during that cuts the reads off, which WebKit reports as a page error.
+  await expect(page.getByRole('link', { name: 'Open Coastal Cafe. Owned by Me 60%.' })).toBeVisible();
 
   // With the links unread nobody is shown as an owner, so nothing can be saved over them.
   let unread = true;
@@ -6411,6 +6413,420 @@ test('S55: a policy starts a question, a follow-up carries the earlier turn, and
   await page.locator('.k-help__ask').click();
   await expect(answer).toHaveText('A fresh answer.');
   expect(bodies[2].history, 'the cleared conversation was still sent').toBeUndefined();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 140 — Adding an entity and saying who owns it (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S140)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S140: an entity is added with its owners, and a mistake or a refusal adds nothing', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  tables.entity_relationships = [];
+  const writes = await routeTables(page, tables);
+  const form = page.locator('#app form');
+  const error = form.locator('.k-error');
+  const send = form.getByRole('button', { name: 'Add entity' });
+  const stakes = form.getByLabel('Stake %');
+
+  await page.goto('./#/keep/add-entity');
+  await expect(page.locator('h1')).toHaveText('Add a business entity');
+  await send.click();
+  await expect(error).toHaveText('Give this entity a name.');
+
+  // It starts as wholly the client's own. A second owner is somebody not listed yet.
+  await form.getByLabel('Name').fill('  Marina Holdings  ');
+  await expect(form.getByLabel('Owner', { exact: true })).toHaveValue('e1');
+  await expect(stakes).toHaveValue('100');
+  await form.getByRole('button', { name: 'Add owner' }).click();
+  await expect(form.getByLabel('Owner', { exact: true }).nth(1)).toHaveValue('e2');
+  await stakes.nth(1).fill('40');
+  await expect(form.locator('.k-own__total')).toHaveText('Total stake: 140%');
+  await send.click();
+  await expect(error).toHaveText("Total stake is 140% — it can't exceed 100%.");
+  expect(writes, 'a mistake reached the database').toHaveLength(0);
+
+  // The database refuses once: the page says so, and the form can be sent again.
+  await stakes.nth(0).fill('60');
+  await form.getByLabel('Type').selectOption('S Corporation');
+  let refuse = true;
+  await page.route(/\/rest\/v1\/entities/, (route) => (refuse && route.request().method() === 'POST'
+    ? route.fulfill({ status: 403, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '42501', message: 'refused' }) })
+    : route.fallback()));
+  await send.click();
+  await expect(error).not.toBeEmpty();
+  await expect(send).toBeEnabled();
+  expect(writes).toHaveLength(0);
+  refuse = false;
+  await send.click();
+
+  // Its own page opens, with both owners on it.
+  await expect(page.locator('.k-eband h1')).toHaveText('Marina Holdings');
+  const added = tables.entities.at(-1);
+  await expect(page).toHaveURL(new RegExp(`#/keep/entity/${added.id}$`));
+  expect(writes[0]).toMatchObject({ method: 'POST', table: 'entities', body: { owner: u.uid, kind: 'business', name: 'Marina Holdings', subtype: 'S Corporation' } });
+  expect(writes.slice(1).map((w) => [w.table, w.body.owner, w.body.from_entity, w.body.to_entity, w.body.role, w.body.stake])).toEqual([
+    ['entity_relationships', u.uid, 'e1', added.id, 'Owner', '60%'],
+    ['entity_relationships', u.uid, 'e2', added.id, 'Owner', '40%'],
+  ]);
+  await expect(page.locator('.k-ownrow').filter({ hasText: 'Coastal Cafe' })).toContainText('40%');
+
+  // A person has no owners: the stakes give way to a note, and none is stored.
+  const before = writes.length;
+  await page.goto('./#/keep/add-entity');
+  await expect(page.locator('h1')).toHaveText('Add a business entity');
+  await form.getByLabel('Type').selectOption('Spouse');
+  await expect(stakes).toBeHidden();
+  await expect(form.getByText('A person is a whole individual')).toBeVisible();
+  await form.getByLabel('Name').fill('Jordan Mercer');
+  await send.click();
+  await expect(page.locator('.k-eband h1')).toHaveText('Jordan Mercer');
+  expect(writes.slice(before).map((w) => [w.table, w.body.kind])).toEqual([['entities', 'person']]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 141 — Entity cards keep the order they are dragged into (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S141)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S141: entity cards keep the order they are dragged into, and a new one joins at the end', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const at = '2026-01-01T00:00:00Z';
+  const business = (id, name) => ({ id, owner: u.uid, kind: 'business', name, subtype: 'LLC', created_at: at });
+  const tables = { entities: [{ id: 'e1', owner: u.uid, kind: 'personal', name: 'Me', created_at: at }, business('e2', 'Alder'), business('e3', 'Birch'), business('e4', 'Cedar')], assets: [], policies: [] };
+  const writes = await routeTables(page, tables);
+  const names = page.locator('.k-etgroup').filter({ hasText: 'Businesses' }).locator('.k-etile__name');
+  const tile = (name) => page.locator('.k-etile').filter({ hasText: name });
+
+  await page.goto('./#/keep/grid');
+  await expect(names).toHaveText(['Alder', 'Birch', 'Cedar']);
+  // Dropped on the left half of the first card: it goes before it.
+  await tile('Cedar').hover();
+  await page.mouse.down();
+  await tile('Alder').hover({ position: { x: 60, y: 30 } });
+  await expect(tile('Cedar'), 'the card being dragged is not faded').toHaveClass(/k-etile--drag/);
+  // On a phone the row may still be scrolling to the first card, so the place is found again.
+  await expect(async () => {
+    const target = await tile('Alder').boundingBox();
+    await page.mouse.move(target.x + 12, target.y + 30, { steps: 4 });
+    await expect(page.locator('.k-dropbar:visible'), 'nothing shows where it will land').toHaveCount(1, { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  await page.mouse.up();
+  await expect(names).toHaveText(['Cedar', 'Alder', 'Birch']);
+  await expect(page, 'dropping a card opened it').toHaveURL(/#\/keep\/grid$/);
+  await expect(page.locator('.k-dropbar:visible'), 'the drop marker stayed').toHaveCount(0);
+  await expect(page.locator('.k-etile--drag'), 'a card stayed faded').toHaveCount(0);
+
+  await page.reload();
+  await expect(names, 'the order was lost on reload').toHaveText(['Cedar', 'Alder', 'Birch']);
+  // One added since sorts first by name, but the chosen order comes before it.
+  tables.entities.push(business('e5', 'Aardvark'));
+  await page.reload();
+  await expect(names).toHaveText(['Cedar', 'Alder', 'Birch', 'Aardvark']);
+  expect(writes, 'the order is this device\'s only').toHaveLength(0);
+
+  // A stored order that cannot be read is ignored.
+  await page.evaluate(() => localStorage.setItem('keep:entity-card-order', '{not json'));
+  await page.reload();
+  await expect(names).toHaveText(['Aardvark', 'Alder', 'Birch', 'Cedar']);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 142 — Documents are found by search, and downloading stays on the page (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S142)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S142: a document is found by the entity it belongs to, and downloading one opens nothing else', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, browseTables(u.uid));
+  const { log } = await routeDocuments(page, [
+    documentRow('d1', 'p1', 'Declarations (2026)'), documentRow('d2', 'p1', 'Flood rider', { kind: 'endorsement' }),
+    documentRow('d3', 'p3', 'Certificate', { kind: 'certificate' })]);
+  const rows = page.locator('.k-doctable tbody tr:visible');
+
+  await page.goto('./#/keep/documents');
+  await expect(rows).toHaveCount(3);
+  const search = page.getByRole('searchbox', { name: 'Search documents' });
+  await search.fill('coastal');   // the entity's name, on no document itself
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Certificate');
+  await search.fill('zzzz');
+  await expect(page.getByText('No documents match your search.')).toBeVisible();
+  await search.fill('');
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByText('No documents match your search.')).toBeHidden();
+  await page.getByRole('button', { name: 'Download Declarations (2026)' }).click();
+  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d1.pdf', as: 'Declarations (2026).pdf' }]);
+  await expect(page, 'downloading opened the policy').toHaveURL(/#\/keep\/documents$/);
+
+  // The policies table lists a policy's files, and no other's, behind one button.
+  await page.goto('./#/keep/insurance');
+  const menu = page.locator('.k-dd').filter({ hasText: '2 documents' });
+  const opener = menu.getByRole('button', { name: '2 documents' });
+  // A scroll closes the menu, so the page is scrolled to it, and done scrolling, first.
+  await opener.evaluate((b) => new Promise((done) => { b.scrollIntoView({ block: 'center', behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  await opener.click();
+  await expect(menu.getByRole('menuitem')).toHaveText(['Declarations (2026)', 'Flood rider']);
+  expect(await fitProblems(menu.locator('.k-dd__menu'))).toEqual([]);
+  await menu.getByRole('menuitem', { name: 'Flood rider' }).click();
+  await expect.poll(() => log.length).toBe(2);
+  await expect(menu.getByRole('menuitem').first(), 'the menu stayed open').toBeHidden();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 143 — Moving around the Relationships map (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S143)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S143: the Relationships map zooms, drags and focuses, and a drag does not open an entity', async ({ page, renderWitness, browserName }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const at = '2026-01-01T00:00:00Z';
+  const entity = (id, kind, name, subtype = null) => ({ id, owner: u.uid, kind, name, subtype, created_at: at });
+  const link = (id, from_entity, to_entity, stake) => ({ id, owner: u.uid, from_entity, to_entity, role: 'Owner', stake, created_at: at });
+  await routeTables(page, {
+    entities: [entity('e1', 'personal', 'Me'), entity('e2', 'trust', 'Family Trust', 'Revocable Trust'), entity('e3', 'business', 'Marina', 'LLC'), entity('e4', 'business', 'Corner Cafe', 'LLC'), entity('e5', 'business', 'Boatyard', 'LLC')],
+    assets: [], policies: [],
+    entity_relationships: [link('r1', 'e1', 'e2', '100%'), link('r2', 'e2', 'e3', '60%'), link('r3', 'e1', 'e3', '40%'), link('r4', 'e3', 'e5', '100%'), link('r5', 'e1', 'e4', '100%')],
+  });
+  const map = page.locator('.k-relmap');
+  const node = (name) => map.getByRole('link', { name: `Open ${name}.` });
+  // The map's position and scale, as drawn.
+  const view = () => map.locator('svg').first().evaluate((svg) => { const m = new DOMMatrix(getComputedStyle(svg).transform); return { k: m.a, x: m.e, y: m.f }; });
+
+  await page.goto('./#/keep/entities');
+  await expect(node('Marina')).toBeVisible();
+  // Scrolled into view first, so the pointer's place below is on the map.
+  await map.scrollIntoViewIfNeeded();
+  const start = await view();
+  await map.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(async () => (await view()).k).toBeCloseTo(start.k * 1.25, 3);
+  await map.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(async () => (await view()).k).toBeCloseTo(start.k, 3);
+  // However often it is pressed, it stops at a size that can still be read.
+  for (let i = 0; i < 12; i++) await map.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(async () => (await view()).k).toBeCloseTo(2.4, 3);
+  for (let i = 0; i < 12; i++) await map.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(async () => (await view()).k).toBeCloseTo(0.3, 3);
+  for (let i = 0; i < 12; i++) await map.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(async () => (await view()).k).toBeCloseTo(2.4, 3);
+  await expect(page, 'a zoom button opened an entity').toHaveURL(/#\/keep\/entities$/);
+
+  // Dragging moves the map, and a drag that starts and ends on an entity does not open it.
+  const box = await map.boundingBox();
+  const from = await map.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const onEntity = (x, y) => document.elementFromPoint(x, y)?.closest('.k-relnode--link');
+    for (let y = r.top + 50; y < r.bottom - 10; y += 10) for (let x = r.left + 70; x < r.right - 10; x += 10) if (onEntity(x, y) && onEntity(x, y) === onEntity(x - 60, y - 40)) return { x, y };
+    return null;
+  });
+  expect(from, 'no entity on screen to drag from').not.toBeNull();
+  const held = await view();
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x - 30, from.y - 20, { steps: 4 });
+  await page.mouse.move(from.x - 60, from.y - 40, { steps: 4 });
+  await page.mouse.up();
+  const moved = await view();
+  expect(Math.abs(moved.x - held.x) + Math.abs(moved.y - held.y), 'dragging did not move the map').toBeGreaterThan(20);
+  expect(moved.k).toBeCloseTo(held.k, 3);
+  await expect(page, 'a drag opened an entity').toHaveURL(/#\/keep\/entities$/);
+  await page.mouse.move(from.x + 40, from.y + 40);
+  expect(await view(), 'the map kept following after release').toEqual(moved);
+
+  // The wheel zooms at the pointer: the point under it stays under it.
+  if (!/iphone|mobile|tablet/.test(test.info().project.name)) {
+    const at0 = await view(), p = { x: from.x - box.x, y: from.y - box.y };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(async () => (await view()).k).toBeLessThan(at0.k - 0.1);
+    const now = await view();
+    expect(now.k).toBeGreaterThanOrEqual(0.3);
+    if (now.k > 1.2) expect((p.y - now.y) / now.k).toBeCloseTo((p.y - at0.y) / at0.k, 0);
+  }
+  await page.getByRole('button', { name: 'Fit to screen' }).click();
+  await expect.poll(async () => (await view()).k).toBeCloseTo(start.k, 2);
+
+  // Focus keeps an entity with its owners and holdings, and dims the rest.
+  const faded = (name) => node(name).evaluate((g) => Number(getComputedStyle(g).opacity) < 0.5);
+  const focus = page.getByLabel('Focus on one entity');
+  await focus.selectOption({ label: 'Family Trust' });
+  await expect.poll(() => faded('Corner Cafe')).toBe(true);
+  expect(await faded('Family Trust')).toBe(false);
+  expect(await faded('Me')).toBe(false);
+  expect(await faded('Marina')).toBe(false);
+  expect(await faded('Boatyard')).toBe(true);
+  await focus.selectOption({ label: 'Everyone' });
+  await expect.poll(() => faded('Corner Cafe')).toBe(false);
+  expect(await faded('Boatyard')).toBe(false);
+  await page.getByRole('button', { name: 'Horizontal' }).click();
+  await expect(page.getByRole('button', { name: 'Horizontal' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(map.locator('.k-relnode--link')).toHaveCount(5);
+
+  // A plain click opens the entity, and so does the keyboard.
+  await node('Marina').click();
+  await expect(page.locator('.k-eband h1')).toHaveText('Marina');
+  await page.goBack();
+  await node('Family Trust').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.k-eband h1')).toHaveText('Family Trust');
+  // WebKit raises this on every load of the map (S33).
+  const errors = pageErrors.filter((m) => browserName !== 'webkit' || m !== 'ResizeObserver loop completed with undelivered notifications.');
+  expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 144 — Browsing the public coverage pages (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S144)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S144: Residential and Commercial list every coverage, and each way on leads somewhere', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const { sections } = JSON.parse(readFileSync(new URL('../../../../content/coverage.json', import.meta.url), 'utf8'));
+  for (const { id, label, topics } of sections) {
+    await page.goto(`./#/${id}`);
+    await expect(page.locator('h1')).toHaveText(`${label} coverage`);
+    const cards = page.locator('#app .card-grid a');
+    await expect(cards).toHaveCount(topics.length);
+    expect(await cards.evaluateAll((all) => all.map((a) => a.getAttribute('href')))).toEqual(topics.map((t) => `#/coverage/${t.id}`));
+    const last = topics.at(-1);
+    await cards.last().click();
+    await expect(page.locator('h1')).toHaveText(last.title);
+    // Asked from one coverage, Back returns to that coverage, not to the list.
+    await page.getByRole('link', { name: 'See if you need this' }).first().click();
+    await expect(page.locator('h1.qualify__q')).toBeVisible();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.locator('h1')).toHaveText(last.title);
+    await page.goto(`./#/${id}`);
+    await expect(page.locator('h1')).toHaveText(`${label} coverage`);
+    // The questions start in this section, and Back from the first returns here.
+    await page.locator('#app').getByRole('link', { name: 'Find what coverage I need' }).last().click();
+    const question = page.locator('h1.qualify__q');
+    await expect(question).toBeVisible();
+    const first = await question.textContent();
+    await page.locator('.choices .choice').first().click();
+    await expect(question).not.toHaveText(first);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(question).toHaveText(first);
+    await expect(page.locator('.choices .choice.selected'), 'the answer given was forgotten').toHaveCount(1);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.locator('h1')).toHaveText(`${label} coverage`);
+  }
+  // A coverage that does not exist says so and offers both sections.
+  await page.goto('./#/coverage/no-such-cover');
+  await expect(page.locator('h1')).toHaveText('Coverage not found');
+  await page.getByRole('link', { name: 'Browse commercial' }).click();
+  await expect(page.locator('h1')).toHaveText('Commercial coverage');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 145 — A request that fails to send keeps what was written (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S145)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S145: a request that fails to send keeps the words, and sends once when tried again', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), enhancement_requests: [], request_messages: [] };
+  await routeTables(page, tables, { enhancement_requests: { status: 'submitted' } });
+  let down = true;
+  await page.route(/\/rest\/v1\/enhancement_requests/, (route) => (down && route.request().method() === 'POST' ? route.abort() : route.fallback()));
+  const mails = [];
+  await page.route(/\/functions\/v1\/notify-enhancement/, (route) => {
+    if (route.request().method() === 'POST') mails.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"ok":true}' });
+  });
+
+  await page.goto('./#/keep/request/p1');
+  await expect(page.locator('h1')).toHaveText('Request a policy enhancement');
+  const words = page.locator('#app form textarea');
+  const send = page.getByRole('button', { name: 'Send request to broker' });
+  await words.fill('Please add water backup cover.');
+  await send.click();
+  await expect(page.locator('#app form .k-error')).not.toBeEmpty();
+  await expect(send, 'it cannot be tried again').toBeEnabled();
+  await expect(words, 'what was written is gone').toHaveValue('Please add water backup cover.');
+  expect(mails, 'the broker was emailed about a request that was not saved').toEqual([]);
+
+  down = false;
+  await send.click();
+  await expect(page).toHaveURL(/#\/keep\/requests$/);
+  await expect(page.locator('.k-reqcard')).toHaveCount(1);
+  await expect(page.locator('.k-reqcard')).toContainText('Please add water backup cover.');
+  expect(tables.enhancement_requests).toMatchObject([{ owner: u.uid, policy_id: 'p1', asset_id: 'a1', entity_id: 'e1', message: 'Please add water backup cover.' }]);
+  expect(mails).toHaveLength(1);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 146 — The home page's list and its "what would you like to do" box (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S146)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S146: the attention list opens in full, a question goes to its page, and tables sort by column', async ({ page, renderWitness, isMobile }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  const soon = (i) => ({ ...tables.policies[0], id: `s${i}`, line: `Cover ${i}`, renewal_date: dayOffset(5 + i) });
+  tables.policies = Array.from({ length: 12 }, (_, i) => soon(i));
+  await routeTables(page, tables);
+
+  await page.goto('./#/keep');
+  const items = page.locator('.k-report').filter({ hasText: 'Needs your attention' }).locator('.k-att');
+  const more = page.getByRole('button', { name: /^Show \d+ more$/ });
+  await expect(more).toBeVisible();
+  const hidden = Number((await more.textContent()).match(/\d+/)[0]);
+  const shown = await items.filter({ visible: true }).count();
+  await more.click();
+  await expect(items.filter({ visible: true })).toHaveCount(shown + hidden);
+  await expect(items.nth(shown), 'the keyboard is not taken to the first new one').toBeFocused();
+  await expect(more).toHaveCount(0);
+
+  const ask = page.getByRole('textbox', { name: 'What would you like to do?' });
+  await ask.fill('zzzz');
+  await expect(page.locator('.k-cmd__panel')).toContainText('I didn\'t find anything for “zzzz”');
+  await ask.press('Enter');
+  await expect(page, 'nothing found, yet it went somewhere').toHaveURL(/#\/keep(\/home)?$/);
+  await ask.fill('harbour');
+  await expect(page.locator('.k-cmd__panel')).toContainText('In your account');
+  await ask.fill('download a document');
+  await ask.press('Enter');
+  await expect(page.locator('h1')).toHaveText('Documents');
+
+  // Sorting: by value upwards, then the other way; a row opens what it is about.
+  await page.goto('./#/keep/list');
+  const names = page.locator('.k-enttable tbody .k-etcell__name');
+  await expect(names).toHaveCount(2);
+  if (await page.getByLabel('Sort by').isVisible()) {
+    await page.getByLabel('Sort by').selectOption({ label: 'Value' });
+    await expect(names).toHaveText(['Coastal Cafe', 'Me']);
+  } else {
+    const byValue = page.locator('.k-enttable th').filter({ hasText: 'Value' });
+    await byValue.getByRole('button').click();
+    await expect(byValue).toHaveAttribute('aria-sort', 'ascending');
+    await expect(names).toHaveText(['Coastal Cafe', 'Me']);
+    await byValue.getByRole('button').click();
+    await expect(byValue).toHaveAttribute('aria-sort', 'descending');
+    await expect(names).toHaveText(['Me', 'Coastal Cafe']);
+  }
+  await page.locator('.k-enttable tbody tr').filter({ hasText: 'Coastal Cafe' }).locator('td').last().click();
+  await expect(page.locator('.k-eband h1')).toHaveText('Coastal Cafe');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
