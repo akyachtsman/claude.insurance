@@ -3,7 +3,7 @@
 // the client list. All three show what the row policies let this login read:
 // with no access to client records yet, they say so rather than showing zeros.
 import { el } from "../../dom.js";
-import { fetchRules, getEntities, getUser, loadClients, loadGrants, loadRequests, refreshData } from "../../supabase.js";
+import { fetchRules, getEntities, getUser, loadClients, loadGrants, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
 import { coverageDetails, isListed } from "../../keep/logic/coverage-details.js";
@@ -16,14 +16,16 @@ import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
 import { requestCard } from "./pipeline.js";
+import { assetPlacements } from "./placements.js";
 import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 // One read of everything the three pages share.
 async function loadDesk() {
-  const [{ ok: clientsOk, clients }, { ok: requestsOk, requests }, settings, tree] =
-    await Promise.all([loadClients(), loadRequests(), fetchRules(), refreshData()]);
+  const [{ ok: clientsOk, clients }, { ok: requestsOk, requests }, placed, settings, tree] =
+    await Promise.all([loadClients(), loadRequests(), loadPlacements(), fetchRules(), refreshData()]);
+  const { placements } = placed;
   const entities = getEntities();
-  return { ok: clientsOk && requestsOk && tree.ok, clients, requests, settings, rows: coverageBoard({ entities, clients, requests, settings }) };
+  return { ok: clientsOk && requestsOk && placed.ok && tree.ok, clients, requests, placed, settings, rows: coverageBoard({ entities, clients, requests, placements, settings }) };
 }
 const failedPage = (page, retry) => deskPage(page, [loadFailed(retry)]);
 const nothingShared = (d) => d.rows.length === 0 && d.clients.length === 0;
@@ -97,7 +99,7 @@ function boardTable(rows, { withClient = true } = {}) {
     { label: "Cover", sort: (r) => r.urgency, cell: (r) => el("div", {}, [coverPill(r), r.missing.length ? el("div", { class: "card-sub", text: r.missing.join(", ") }) : null]) },
     { label: "Insurer", sort: (r) => r.insurers.join(", "), cell: (r) => r.insurers.join(", ") || "None" },
     { label: "Renews", sort: (r) => r.renewsInDays, cell: (r) => el("div", {}, [el("div", { text: renewText(r.renewsInDays) || "No date" }), r.ended ? pill(`${r.ended} ended`, "pill-expired") : null]) },
-    { label: "Underwriting", sort: (r) => r.stage, cell: (r) => (r.work ? pill(r.stage, "pill-warning") : "None open") },
+    { label: "Underwriting", sort: (r) => r.stage, cell: (r) => (r.stage ? pill(r.stage, "pill-warning") : "None open") },
     { label: "Insured value", sort: (r) => r.asset.value, cell: (r) => dollars(r.asset.value) },
   ], rows, "Client assets");
 }
@@ -147,10 +149,11 @@ export async function renderAssetFile(id, alive) {
       { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
       ...(role === "broker" && isListed(asset) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
     ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
+    d.placed.shared ? assetPlacements({ asset, placements: d.placed.placements, missing: row.missing, requestId: row.work && ["", "change", undefined].includes(row.work.kind) ? row.work.id : null }) : null,
     el("section", { class: "d-under" }, [
-      el("h2", { class: "d-h2", text: "Underwriting" }),
+      el("h2", { class: "d-h2", text: "Requests" }),
       mine.length ? el("div", { class: "grid d-two" }, mine.map((r) => requestCard(r, { role, clientName: client && client.name, showStage: true, onMoved: () => renderAssetFile(id, alive) })))
-        : el("p", { text: "No underwriting work for this asset." }),
+        : el("p", { text: "The client has not asked for anything on this asset." }),
     ]),
   ]);
 }

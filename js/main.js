@@ -28,6 +28,7 @@ import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
 import { renderPipeline } from "./desk/views/pipeline.js";
 import { renderRequest } from "./desk/views/request.js";
+import { renderPlacement, renderPlacements } from "./desk/views/placements.js";
 import { renderUnderwriters, renderUnderwriter, renderFinder } from "./desk/views/underwriters.js";
 import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
@@ -278,6 +279,8 @@ async function dispatchDesk(rest, params, gen) {
     case "asset": return renderAssetFile(id, alive);
     case "pipeline": return renderPipeline(alive);
     case "request": return renderRequest(id, alive);
+    case "placements": return renderPlacements(alive);
+    case "placement": return renderPlacement(id, alive);
     case "underwriters": return renderUnderwriters(alive);
     case "underwriter": return id === "new" ? renderUnderwriterForm(null, alive) : act === "edit" ? renderUnderwriterForm(id, alive) : renderUnderwriter(id, alive);
     case "finder": return renderFinder(params, alive);

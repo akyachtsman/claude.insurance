@@ -6985,6 +6985,34 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       return shared ? answer(tables.policies) : missing(table);
     }
     if (['entities', 'assets'].includes(table)) return answer(shared ? tables[table] : []);
+    // Placements as the database keeps them (tests/placements.sql): it fills in the
+    // names, lets one cover be open once, and takes a change only from the version read.
+    if (['placements', 'placement_lines'].includes(table)) {
+      const list = tables[table];
+      if (!list) return missing(table);
+      const q = new URL(req.url()).searchParams, method = req.method();
+      const by = (k) => (q.get(k) || '').replace(/^(eq|neq)\./, '');
+      if (method === 'GET') return answer(list);
+      const body = method === 'DELETE' ? null : JSON.parse(req.postData());
+      sent.push({ table, method, body });
+      const refuse = (status, code) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code, message: code }) });
+      if (tables.refuse) return refuse(500, 'down');
+      const stamp = new Date(Date.now() + sent.length).toISOString();
+      if (method === 'POST') {
+        const asset = tables.assets.find((x) => x.id === body.asset_id), uw = (tables.desk_underwriters || []).find((u) => u.id === body.underwriter_id);
+        const same = (x) => (asset ? x.asset_id === asset.id && !x.closed_at && x.cover.toLowerCase() === body.cover.toLowerCase() : x.placement_id === body.placement_id && x.underwriter_id === body.underwriter_id);
+        if (list.some(same)) return refuse(409, '23505');
+        const row = { id: `${table}-${sent.length}`, created_at: stamp, updated_at: stamp, note: '', ...(asset ? { owner: tables.entities.find((e) => e.id === asset.entity_id).owner, asset_name: asset.name, closed_at: null }
+          : { underwriter_name: uw.name, company_name: tables.desk_companies.find((c) => c.id === uw.company_id).name, market: 'standard', stage: 'ready', stage_at: stamp, sent_on: null, answered_on: null, premium: null, premium_period: 'yr', limits: '', deductible: '', leaves_out: '', valid_until: null, reason: '' }), ...body };
+        list.push(row);
+        return answer([row]);
+      }
+      const hit = q.get('placement_id') ? list.filter((r) => r.placement_id === by('placement_id') && r.id !== by('id') && q.get('stage').includes(r.stage))
+        : list.filter((r) => r.id === by('id') && (method === 'DELETE' ? !r.sent_on : r.updated_at === by('updated_at')));
+      if (method === 'DELETE') { tables[table] = list.filter((r) => !hit.includes(r)); return answer(hit); }
+      for (const r of hit) Object.assign(r, body, { updated_at: stamp }, body.stage && body.stage !== r.stage ? { stage_at: stamp } : {});
+      return answer(hit);
+    }
     // The brokerage's own underwriter list, kept as the database keeps it: a
     // change must name the version it was made from.
     if (['desk_companies', 'desk_underwriters'].includes(table)) {
@@ -7453,11 +7481,15 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  await seedDesk(page);
+  const tables = deskTables();
+  tables.placements = [{ id: 'pl1', owner: KEEP_USERS.a.uid, asset_id: 'home1', asset_name: 'Lake house', cover: 'Homeowners', note: '', created_at: `${dayOffset(-9)}T00:00:00Z`, closed_at: null, updated_at: 'x' }];
+  tables.placement_lines = [{ id: 'l1', placement_id: 'pl1', underwriter_id: 'u-sam-castellan', underwriter_name: 'Sam Castellan', company_name: 'Larkfield', market: 'surplus', stage: 'quoted', stage_at: `${dayOffset(-2)}T00:00:00Z`,
+    sent_on: dayOffset(-8), answered_on: dayOffset(-2), premium: 4200, premium_period: 'yr', limits: '$1,850,000 dwelling, $500,000 liability', deductible: '2% hurricane', leaves_out: 'Flood', valid_until: dayOffset(20), reason: '', note: '', updated_at: 'x' }];
+  await seedDesk(page, 'k', { tables });
   const width = page.viewportSize().width;
   const pages = { '': 0, '/pipeline': 0, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
     '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
-    '/asset/home1': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
+    '/asset/home1': 1, '/placements': 0, '/placement/pl1': 1, '/placement/nope': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
   const problems = [];
   const target = await minTarget(page);
   for (const [path, backs] of Object.entries(pages)) {
@@ -8912,4 +8944,171 @@ test('S88: a policy that renews by itself, a few days past its date, is never ca
   await expect(page.locator('.k-wi__h')).toContainText("isn't on file");
   await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 93 — Who an asset was sent to, and each one's answer (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S93)
+// ─────────────────────────────────────────────────────────────────────────────
+const placedTables = () => {
+  const tables = { ...deskTables(), placements: [], placement_lines: [] };
+  tables.assets[0].attrs = { uw: { state: 'FL', traits: [] } };
+  const people = [['una', 'Una Reed', 'Alder Mutual', ['home']], ['bo', 'Bo Lark', 'Birch Specialty', ['home']], ['cy', 'Cy Marsh', 'Cedar Marine', ['watercraft']]];
+  tables.desk_companies = people.map(([k, , name]) => ({ id: `c-${k}`, name, kind: 'insurer', market: 'standard', network: k === 'una' ? 'in' : 'none', since: '', partner: '', states: ['FL'], strength: '', updated_at: 'x' }));
+  tables.desk_underwriters = people.map(([k, name, , writes]) => ({ id: `u-${k}`, company_id: `c-${k}`, name, title: '', email: '', phone: '', about: '', submit: '', needs: [], writes, welcomes: [], declines: [], min_value: null, max_value: null, days: null, updated_at: 'x' }));
+  return tables;
+};
+test('S93: an asset is sent to several underwriters, and each answer is kept', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = placedTables();
+  const sent = await seedDesk(page, 'k', { tables });
+  const dialog = page.getByRole('dialog'), field = (name) => dialog.getByLabel(name);
+  const save = dialog.getByRole('button', { name: 'Save' });
+  const line = (name) => page.locator('.d-page tbody tr', { hasText: name });
+  const noSideways = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // From the asset: the cover that is missing is suggested, and an empty one is refused.
+  await page.goto('./#/desk/asset/home1');
+  await page.getByRole('button', { name: 'Start a placement' }).click({ timeout: 15_000 });
+  await expect(field('Cover to place')).not.toHaveValue('');
+  await field('Cover to place').fill(' ');
+  await dialog.getByRole('button', { name: 'Start' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Say what cover');
+  expect(sent).toHaveLength(0);
+  await field('Cover to place').fill('Homeowners');
+  await dialog.getByRole('button', { name: 'Start' }).click();
+  await expect(deskH1(page)).toHaveText('Homeowners', { timeout: 15_000 });
+  await expect(page.locator('.d-sub')).toContainText('Lake house · Avery Harlow');
+  expect(sent[0].body, 'the client and the brokerage come from the database').toEqual({ asset_id: 'home1', request_id: null, cover: 'Homeowners' });
+
+  // Those who write this asset in its state come first.
+  const add = page.getByLabel('Add an underwriter');
+  await expect(add.locator('optgroup').first().locator('option')).toHaveText(['Una Reed, Alder Mutual (in network)', 'Bo Lark, Birch Specialty (not approved)']);
+  await expect(add.locator('optgroup').last().locator('option')).toHaveText(['Cy Marsh, Cedar Marine (not approved)']);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.d-addline')).toContainText('Choose who to add');
+  await add.selectOption('u-una');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(line('Una Reed')).toContainText('To send');
+  await expect(add.locator('option', { hasText: 'Una Reed' })).toHaveCount(0);
+
+  // The finder opened from here adds to the same placement.
+  await page.getByRole('link', { name: 'Market finder', exact: true }).last().click();
+  await expect(page.locator('.d-match', { hasText: 'Una Reed' }).getByRole('link', { name: 'On the Homeowners placement' })).toBeVisible({ timeout: 15_000 });
+  await page.locator('.d-match', { hasText: 'Bo Lark' }).getByRole('button', { name: 'Add to Homeowners' }).click();
+  await page.locator('.d-match', { hasText: 'Bo Lark' }).getByRole('link', { name: 'On the Homeowners placement' }).click();
+  await expect(page.locator('.d-page tbody tr')).toHaveCount(2, { timeout: 15_000 });
+
+  // A quote: only what the stage needs is asked, and a mistake is named.
+  await line('Una Reed').getByRole('button', { name: 'Update' }).click();
+  await expect(field('Premium (US dollars)')).toBeHidden();
+  await field('Stage').selectOption('quoted');
+  await expect(field('Reason')).toBeHidden();
+  expect(await fitProblems(dialog, { timeout: 10_000 })).toEqual([]);
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('Enter the quoted premium');
+  await field('Premium (US dollars)').fill('$4,200');
+  await field('Limits').fill('$1,850,000 dwelling');
+  await field('Deductible').fill('2% hurricane');
+  await save.click();
+  await expect(line('Una Reed')).toContainText(/Quoted.*\$4,200 \/ yr.*\$1,850,000 dwelling.*2% hurricane/, { timeout: 15_000 });
+  expect(Object.keys(sent.at(-1).body)).not.toContain('reason');
+  await expect(line('Una Reed').getByRole('button', { name: 'Remove' }), 'one that was sent stays').toHaveCount(0);
+
+  // A decline needs its reason, which stays on the page.
+  await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
+  await field('Stage').selectOption('declined');
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('Say why they declined');
+  await field('Reason').fill('Roof is over 20 years old');
+  await save.click();
+  await expect(line('Bo Lark')).toContainText(/Declined.*Roof is over 20 years old/, { timeout: 15_000 });
+  await noSideways();
+
+  // Every page that says where the asset stands says the same.
+  await page.goto('./#/desk/placements');
+  await expect(deskH1(page)).toHaveText('Placements', { timeout: 15_000 });
+  await expect(page.locator('.d-page tbody tr')).toContainText(/Lake house.*Homeowners.*Quoted.*2 approached, 1 quoted, 1 declined.*\$4,200/, { timeout: 15_000 });
+  await noSideways();
+  await page.goto('./#/desk');
+  await expect(page.locator('.d-page tbody tr', { hasText: 'Lake house' })).toContainText('Quoted', { timeout: 15_000 });
+  await page.goto('./#/desk/underwriter/u-bo');
+  await expect(page.locator('.d-section', { hasText: 'Our record with them' })).toContainText(/Sent.*1.*Declined.*1/, { timeout: 15_000 });
+
+  // Binding one ends the ones still waiting, and never the one that declined.
+  await page.goto('./#/desk/placements');
+  await page.getByRole('link', { name: 'Lake house' }).click();
+  await add.selectOption('u-cy');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await line('Cy Marsh').getByRole('button', { name: 'Update' }).click();
+  await field('Stage').selectOption('sent');
+  await save.click();
+  await expect(line('Cy Marsh')).toContainText('Sent', { timeout: 15_000 });
+  await line('Una Reed').getByRole('button', { name: 'Update' }).click();
+  await field('Stage').selectOption('bound');
+  await expect(field(/still waiting as not taken/)).toBeChecked();
+  await save.click();
+  await expect(line('Cy Marsh')).toContainText('Not taken', { timeout: 15_000 });
+  await expect(line('Bo Lark')).toContainText('Declined');
+  await expect(page.locator('.d-stageline')).toContainText('Bound');
+
+  // Changed by someone else meanwhile: nothing of theirs is overwritten.
+  await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
+  Object.assign(tables.placement_lines.find((l) => l.underwriter_id === 'u-bo'), { reason: 'Changed elsewhere', updated_at: 'later' });
+  await field('Reason').fill('Mine');
+  await save.click();
+  await expect(line('Bo Lark')).toContainText('Changed elsewhere', { timeout: 15_000 });
+
+  // A refused save keeps the typing.
+  tables.refuse = true;
+  await line('Una Reed').getByRole('button', { name: 'Update' }).click();
+  await field('Deductible').fill('3%');
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('not saved');
+  await expect(field('Deductible')).toHaveValue('3%');
+  tables.refuse = false;
+  await save.click();
+  await expect(line('Una Reed')).toContainText('3%', { timeout: 15_000 });
+
+  await page.getByRole('button', { name: 'Close placement' }).click();
+  await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.d-addline')).toHaveCount(0);
+  await page.goto('./#/desk/placements');
+  await page.getByText('Closed (1)').click();
+  await expect(page.locator('.d-ruled')).toContainText('Closed, bound');
+
+  // One with nothing sent can be removed, after a question.
+  await page.goto('./#/desk/asset/boat1');
+  await page.getByRole('button', { name: 'Start a placement' }).click({ timeout: 15_000 });
+  await field('Cover to place').fill('Yacht');
+  await dialog.getByRole('button', { name: 'Start' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click({ timeout: 15_000 });
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  await expect(deskH1(page)).toHaveText('Placements', { timeout: 15_000 });
+  expect(tables.placements).toHaveLength(1);
+
+  // Unread is never shown as empty.
+  await page.route(/placement_lines/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
+  await page.reload();
+  await expect(page.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S94: a desk whose database has no placements shows none of it, nor does an underwriter', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  await seedDesk(page);
+  await page.goto('./#/desk/asset/home1');
+  await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Start a placement' })).toHaveCount(0);
+  await page.goto('./#/desk/pipeline');
+  await expect(page.locator('.d-board')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.d-views')).toHaveCount(0);
+
+  const under = await context.newPage();
+  await seedDesk(under, 'w', { tables: placedTables() });
+  await under.goto('./#/desk/placements');
+  await expect(under).toHaveURL(/#\/desk\/pipeline$/, { timeout: 15_000 });
+  await expect(under.locator('.d-views')).toHaveCount(0);
 });

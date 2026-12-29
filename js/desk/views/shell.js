@@ -27,9 +27,9 @@ export const DESK_NAV = [
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", client: "clients", request: "pipeline", "client-list": "settings" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", client: "clients", request: "pipeline", placements: "pipeline", placement: "pipeline", "client-list": "settings" };
 // Detail pages that fewer people may open than the menu entry above them.
-const DETAIL_ROLES = { "client-list": BROKER };
+const DETAIL_ROLES = { "client-list": BROKER, placements: BROKER, placement: BROKER };
 
 export function menuKeyFor(sub) {
   const s = sub || "";

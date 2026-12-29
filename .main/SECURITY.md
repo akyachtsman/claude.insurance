@@ -48,6 +48,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_companies` and `desk_underwriters` hold the names and contact details of real people: only the
   brokers of that brokerage read or change them (`20261225184704_underwriter_list.sql`). Anyone can
   change the demo brokerage's list, so no real person goes in it.
+  `placements` and `placement_lines` (`20261229014631_placements.sql`): only the brokers of
+  the brokerage read or write them, with the second step where it is set up; no client or underwriter reads
+  them. The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
   A broker's only write to a client's policy is `save_policy_record` (`policies.terms`, `terms_checked_at`, the start
   and renewal dates, the premium and its period; it calls `save_policy_terms`), and only
   `save_coverage_checklist` writes `coverage_checklists`. Both check the brokerage, the role and the second step, refuse
