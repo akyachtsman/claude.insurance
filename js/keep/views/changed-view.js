@@ -49,7 +49,7 @@ async function carryOut(plan, epoch) {
   for (const step of plan.writes) {
     const res = await STEPS[step.do](step, made, epoch);
     if (!sameLogin()) return "";
-    if (!res.ok) return CUT_OFF;
+    if (!res.ok) return res.error ? `Not everything was saved. ${res.error}` : CUT_OFF;
   }
   const request = { ...plan.request, assetId: plan.request.assetId || made.asset || null, entityId: plan.request.entityId || made.entity || null };
   const { ok, requests } = await loadRequests();
@@ -58,7 +58,7 @@ async function carryOut(plan, epoch) {
   const there = alreadySent(requests, request);
   const res = there || await addEnhancementRequest({ ...request, epoch });
   if (!sameLogin()) return "";
-  if (!there && !res.ok) return NOT_SENT;
+  if (!there && !res.ok) return res.error ? `Your request was not sent. ${res.error}` : NOT_SENT;
   await notifyEnhancement(res.id, "requested"); // best effort; the request is saved, and one is emailed once
   return "";
 }

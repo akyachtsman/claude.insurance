@@ -303,7 +303,7 @@ export async function renderKeepEntity(id) {
   // stake — so the page shows the holdings, not just what this entity is made of.
   const map = getMapData();
   const owned = map.edges
-    .filter((e) => e.from === entity.id && parsePct(e.stake) != null)
+    .filter((e) => e.from === entity.id && Number.isFinite(parsePct(e.stake)))
     .map((e) => ({ ent: getEntity(e.to), name: (map.nodes.find((n) => n.id === e.to) || {}).name, pct: parsePct(e.stake), stake: e.stake }))
     .filter((o) => o.ent || o.name)
     .sort((a, b) => b.pct - a.pct);

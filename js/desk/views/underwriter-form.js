@@ -133,7 +133,7 @@ export async function renderUnderwriterForm(id, alive) {
       if (!res.ok) {
         stop(res.taken ? "Another broker has just added this company. Reload the page and choose it from the list."
           : res.stale ? "Someone changed this company since you opened the page. Nothing was saved. Reload to see their version."
-            : "That was not saved. Check your connection and try again.");
+            : res.error || "That was not saved. Check your connection and try again.");
         return;
       }
       // Saving again after a failure below changes this company, not a second one.
@@ -147,7 +147,7 @@ export async function renderUnderwriterForm(id, alive) {
     if (!alive()) return;
     if (!res.ok) {
       const kept = same ? "" : " The company was saved.";
-      stop((res.stale ? "Someone changed this underwriter since you opened the page. Your changes to them were not saved. Reload to see the latest." : "The underwriter was not saved. Check your connection and try again.") + kept);
+      stop((res.stale ? "Someone changed this underwriter since you opened the page. Your changes to them were not saved. Reload to see the latest." : res.error ? `The underwriter was not saved. ${res.error}` : "The underwriter was not saved. Check your connection and try again.") + kept);
       return;
     }
     window.House.toast(id ? "Changes saved." : `${personRes.row.name} is on your list.`);

@@ -193,7 +193,7 @@ export async function renderKeepRequest(policyId, params) {
     if (authEpoch() !== epoch) return;
     if (!res.ok) {
       error.textContent = res.error || "Could not send your request. Please try again.";
-      tellIfLeft(here, epoch, "Your request was not sent. Please try again.");
+      tellIfLeft(here, epoch, `Your request was not sent. ${res.error || "Please try again."}`);
       done();
       return;
     }
