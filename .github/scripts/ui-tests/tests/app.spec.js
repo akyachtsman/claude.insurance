@@ -6061,10 +6061,12 @@ test('S95: files are kept until a deploy, a newer deploy is picked up once, and 
 // SCENARIO 96 — Getting around with a keyboard and a screen reader (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S96)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness }) => {
+test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness, browserName }) => {
   renderWitness();
   const pageErrors = [];
-  const watch = (p) => p.on('pageerror', (e) => pageErrors.push(e.message));
+  // The map's ResizeObserver raises this on every load in WebKit, before this scenario (see S33).
+  const known = (m) => browserName === 'webkit' && m === 'ResizeObserver loop completed with undelivered notifications.';
+  const watch = (p) => p.on('pageerror', (e) => { if (!known(e.message)) pageErrors.push(e.message); });
   const focused = (p) => p.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : e.id || e.className; });
   // "Skip to content" moves to the page's own content, past the menu, and nowhere else.
   const skips = async (p, hash, heading, content) => {
