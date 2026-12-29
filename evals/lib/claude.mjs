@@ -37,7 +37,8 @@ export function spentSoFar() {
     .reduce((sum, line) => { try { return sum + (JSON.parse(line).usd || 0); } catch { return sum; } }, 0);
 }
 
-let spent = null, flying = 0;
+let spent = null;
+const flying = new Set();
 /** Read what is spent, and prove the ledger can be written: one that can't would hide the rest. */
 export function openLedger() {
   if (spent != null) return spent;
@@ -66,13 +67,16 @@ export function client({ tag, maxRetries = 2 } = {}) {
   // says nothing about the case, so the runner must not save it. A refused document (400) does.
   const noted = (e) => { if (![400, 413, 422].includes(e?.status)) self.failed = e; return e; };
   const billed = async (kind, fn, args) => {
+    // Near the ceiling, wait for the calls still out: each may cost up to fifteen cents.
+    while (flying.size && spent + (flying.size + 1) * 0.15 > CEILING) await Promise.race(flying);
     // Kept as well as thrown: a function's own handle() turns what is thrown here into "no answer".
-    // The calls still out are counted at fifteen cents each, more than any here has cost.
-    if (spent + flying * 0.15 >= CEILING) throw self.over = new OverBudget(spent);
-    flying++;
+    if (spent >= CEILING) throw self.over = new OverBudget(spent);
+    let landed;
+    const out = new Promise((done) => { landed = done; });
+    flying.add(out);
     const started = Date.now();
     let res;
-    try { res = await fn(); self.failed = null; } catch (e) { throw noted(e); } finally { flying--; }
+    try { res = await fn(); self.failed = null; } catch (e) { throw noted(e); } finally { flying.delete(out); landed(); }
     const usd = costOf(res.model ?? args.model, res.usage);
     const call = { at: new Date().toISOString(), tag, kind, model: res.model ?? args.model, usage: res.usage, usd, ms: Date.now() - started, stop: res.stop_reason ?? null };
     record(call);

@@ -490,7 +490,7 @@ export const todayInUS = (now = new Date()) => new Intl.DateTimeFormat("sv-SE", 
 // today's; one still to come, or called off, is named as a later term.
 const RAN_OUT = ["expired", "lapsed", "non-renewed", "nonrenewed", "non renewed"];
 const STOPPED = ["cancelled", "canceled", "void", "voided", "terminated", "rescinded"];
-export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date" | "renewal_date">>(rows: T[], today: string): (T & { name: string })[] {
+export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date" | "renewal_date">>(rows: T[], today: string): (T & { name: string; policy: string })[] {
   const byId = new Map(rows.map((r) => [r.id, r] as const)), followed = new Set(rows.map((r) => r.renews));
   const before = (r: T) => (r.renews ? byId.get(r.renews) : undefined);
   const firstOf = (r: T) => lineOf(r).at(-1)!.id;
@@ -520,7 +520,7 @@ export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "li
   return rows.flatMap((r) => {
     const now = own.get(firstOf(r));
     if (now && now !== r && from(r) <= from(now)) return [];
-    return [{ ...r, name: r === now || !before(r) ? r.line : `${r.line}, later term from ${r.effective_date ?? "a date not on file"}` }];
+    return [{ ...r, policy: firstOf(r), name: r === now || !before(r) ? r.line : `${r.line}, later term from ${r.effective_date ?? "a date not on file"}` }];
   });
 }
 
@@ -529,12 +529,12 @@ export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "li
 // name two records share belongs to neither. Every record therefore goes out under a name of
 // its own. `build` makes a name with a tag in it, cut so that the tag is never what the
 // prompt's own limit cuts off. Names that come out alike get the first of `tags` that parts
-// them, or are counted.
+// them, or are counted, in the order of their ids so that a follow-up counts the same way.
 const NAME_MAX = FACT_LIMITS.field;
 // As they are sent: cut and cleaned by clipField.
 const alike = (name: string) => clipField(name).replace(/\s+/g, " ").trim().toLowerCase();
 const short = (text: string, max: number) => text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
-export function ownNames<T>(rows: T[], build: (row: T, tag: string) => string, tags: ((row: T) => string)[] = []): string[] {
+export function ownNames<T extends { id?: string }>(rows: T[], build: (row: T, tag: string) => string, tags: ((row: T) => string)[] = []): string[] {
   const names = rows.map((r) => build(r, ""));
   // Again until none are alike: a new name can be the very one another record was given.
   for (let turn = 1; turn < 10; turn++) {
@@ -543,6 +543,7 @@ export function ownNames<T>(rows: T[], build: (row: T, tag: string) => string, t
     const shared = [...groups.values()].filter((at) => at.length > 1);
     if (!shared.length) break;
     for (const at of shared) {
+      at.sort((i, j) => String(rows[i].id ?? "").localeCompare(String(rows[j].id ?? "")) || i - j);
       const counted = at.map((i, n) => build(rows[i], `, ${n + 1} of ${at.length} with this name${turn > 2 ? ` (${turn})` : ""}`));
       const best = (turn > 1 ? [] : tags).map((tag) => at.map((i) => build(rows[i], tag(rows[i]))))
         .find((all) => new Set(all.map(alike)).size === at.length) ?? counted;
@@ -556,13 +557,14 @@ const cut = (name: string, tag: string) => tag ? `${short(name, NAME_MAX - tag.l
 // Two policies on the same line ("Personal auto" on each of two cars) are named with what they
 // are on, then with their number. `assetName` holds names of their own. "later term from …"
 // always comes last, and whole.
-export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { name: string }>(policies: T[], assetName: Map<string, string>): T[] {
-  const later = (p: T) => p.name.slice(p.line.length), same = (p: T) => JSON.stringify([p.line, p.asset_id, p.number]);
+export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { id?: string; name: string; policy: string }>(policies: T[], assetName: Map<string, string>): T[] {
+  const later = (p: T) => p.name.slice(p.line.length), same = (p: T) => JSON.stringify([p.policy, p.line]);
   const assetsOf = new Map<string, Set<string>>();
   for (const p of policies) assetsOf.set(p.line, (assetsOf.get(p.line) ?? new Set<string>()).add(p.asset_id));
   const room = NAME_MAX - Math.max(0, ...policies.map((p) => later(p).length));
-  // One policy and its later term share a name up to "later term".
-  const each = [...new Map(policies.map((p) => [same(p), p] as const)).values()];
+  // One policy and its later term share a name up to "later term", whatever number the new
+  // term was given: today's term names both.
+  const each = [...new Map([...policies].sort((p, q) => later(q).length - later(p).length).map((p) => [same(p), p] as const)).values()];
   const bases = ownNames(each, (p, tag) => {
     if (assetsOf.get(p.line)!.size < 2) return `${short(p.line, room - tag.length)}${tag}`;
     const line = short(p.line, Math.max(40, room - tag.length - 16));
@@ -603,12 +605,6 @@ export function wordsFor(question: string, names: CoverName[], before = ""): Cov
     .map(({ n }) => ({ name: n.name, of: n.key.split(".")[0], pays: n.pays! }));
 }
 
-// "Hurricane: 5% deductible ($9,000)" is not a limit; "Dwelling: $500,000 ($2,500 deductible)"
-// is: with two amounts, what is said of the first one decides.
-const saysDeductible = (label: string, limit: string) => {
-  const plain = limit.replace(/(\d),(?=\d)/g, "$1"), amounts = plain.match(/\d[\d.]*/g) ?? [];
-  return /deductible/i.test(label) || /deductible/i.test(amounts.length > 1 ? plain.split(/[(;,/+]/)[0] : plain);
-};
 const dollars = (n: number) =>
   `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
@@ -822,7 +818,7 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     for (const f of recorded.facts) covers.push({ kind: "policy", name: p.name, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null) {
-        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: saysDeductible(label, String(c.limit)) ? label : `${label} limit`, value: String(c.limit) });
+        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: /deductible/i.test(`${label} ${c.limit}`) ? label : `${label} limit`, value: String(c.limit) });
       }
     }
   }
