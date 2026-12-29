@@ -3,7 +3,7 @@
 //         #/qualify, #/summary, #/keep/… (client portal), #/desk/… (broker desk).
 //         Deep-linkable; old #/hub redirects to #/residential.
 
-import { el, mount } from "./dom.js";
+import { el, focusContent, mount } from "./dom.js";
 import { renderLanding } from "./views/landing.js";
 import { renderSection } from "./views/section.js";
 import { renderCoverage } from "./views/coverage.js";
@@ -20,6 +20,7 @@ import { renderKeepConversation } from "./keep/views/conversation.js";
 import { renderKeepWhatIf } from "./keep/views/what-if-view.js";
 import { renderKeepSummary } from "./keep/views/schedule.js";
 import { renderKeepShop } from "./keep/views/shop-view.js";
+import { renderKeepChanged } from "./keep/views/changed-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { renderKeepMessages } from "./keep/views/messages-view.js";
 import { renderKeepShared, renderKeepLocked, renderKeepNothingShared } from "./keep/views/sharing.js";
@@ -36,6 +37,7 @@ import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
 import { renderStorms } from "./desk/views/storms.js";
 import { renderSettings } from "./desk/views/settings.js";
+import { renderEditClient, renderNewClient } from "./desk/views/client-form.js";
 import { renderCoverEntry } from "./desk/views/cover-entry.js";
 import { renderEditPolicy, renderNewPolicy } from "./desk/views/policy-form.js";
 import { renderClientList } from "./desk/views/client-list.js";
@@ -43,6 +45,7 @@ import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
 import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
+import { pageTitle } from "./titles.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
 export function go(hash) {
@@ -120,7 +123,7 @@ async function route() {
   }
   if (gen !== dispatchGen) return;
   setActiveNav(parts[0] ? `/${parts[0]}` : "/");
-  focusMain();
+  arrive(parts);
 }
 
 async function dispatch(parts, params, gen) {
@@ -152,7 +155,7 @@ async function dispatch(parts, params, gen) {
 
 // The Keep sub-router. Routes: #/keep (landing), /login, /list (My
 // Entities), /entities (relationships map), /grid, /entity/:id, /assets,
-// /asset/:id, /shop/:id, /insurance (all policies), /summary (the same to print), /what-if
+// /asset/:id, /shop/:id, /changed (and /changed/:event, what changed in the client's life), /insurance (all policies), /summary (the same to print), /what-if
 // (who pays for a loss), /policy/:id, /requests (My requests),
 // /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
 // Coverage review), /conversation/:id, /add-asset, /add-entity, /documents, /account, /security,
@@ -214,6 +217,8 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepAsset(id);
     case "shop":
       return renderKeepShop(id);
+    case "changed":
+      return renderKeepChanged(id, params);
     case "policy":
       return renderKeepPolicy(id);
     case "request":
@@ -308,7 +313,7 @@ async function dispatchDesk(rest, params, gen) {
     case "underwriter": return id === "new" ? renderUnderwriterForm(null, alive) : act === "edit" ? renderUnderwriterForm(id, alive) : renderUnderwriter(id, alive);
     case "finder": return renderFinder(params, alive);
     case "clients": return renderClients(alive);
-    case "client": return renderClient(id, alive);
+    case "client": return id === "new" ? renderNewClient(params, alive) : act === "edit" ? renderEditClient(id, alive) : renderClient(id, alive);
     case "outreach": return renderOutreach(id, params, alive);
     case "storms": return renderStorms(alive);
     case "settings": return renderSettings();
@@ -334,11 +339,24 @@ function setActiveNav(path) {
   });
 }
 
-// Move focus to the main region on navigation (a11y), without scroll jank.
-function focusMain() {
+// Name the tab, and the region focus goes to, for the page that just arrived. A first
+// load leaves focus at the top of the page, where Tab starts at "Skip to content".
+const HOME_TITLE = document.title;
+let arrived = false;
+function arrive(parts) {
   const app = document.getElementById("app");
-  if (app) app.focus({ preventScroll: true });
+  // An address that only sends on to another has drawn nothing: the next one arrives.
+  if (app.querySelector(".boot")) return;
+  document.title = pageTitle(parts, {
+    heading: app.querySelector("h1")?.textContent.trim(), signIn: Boolean(app.querySelector(".k-authcard")), home: HOME_TITLE,
+  });
+  if (arrived) focusContent(false);
+  arrived = true;
 }
+
+// The skip link is a jump, not a route: followed as a link, "#app" is an address the
+// router does not know, which is the public home page.
+document.querySelector(".skip-link").addEventListener("click", (e) => { e.preventDefault(); focusContent(true); });
 
 // The public header's phone menu is a native <details>; this closes it when a
 // link in it is followed, on a tap elsewhere, and on Escape (focus goes back).

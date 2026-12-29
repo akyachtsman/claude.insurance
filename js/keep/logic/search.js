@@ -13,6 +13,8 @@ export const KEEP_ACTIONS = [
     keywords: ["add entity", "new entity", "add business", "new business", "add trust", "create company", "add company", "llc", "corporation"] },
   { id: "add-asset", label: "Add an asset", hint: "Home, vehicle, valuables and more", href: "#/keep/add-asset", icon: "plus",
     keywords: ["add asset", "new asset", "add home", "add house", "add car", "add vehicle", "add property", "add boat", "add jewelry", "insure something"] },
+  { id: "something-changed", label: "Something changed", hint: "A car, a renovation, a new driver, a rental or a company", href: "#/keep/changed", icon: "swap",
+    keywords: ["something changed", "life event", "bought a car", "new car", "leased a car", "renovated", "renovation", "remodel", "new roof", "pool", "teenager", "teen driver", "new driver", "started driving", "rent out", "renting out", "airbnb", "tenant", "formed a company", "new company", "started a business", "new llc"] },
   { id: "request-enhancement", label: "Request a policy enhancement", hint: "Ask your broker to add or increase coverage", href: "#/keep/request", icon: "spark",
     keywords: ["request enhancement", "policy enhancement", "enhance", "enhance coverage", "modify policy", "modify my policy", "increase coverage", "add coverage", "upgrade policy", "change policy", "improve coverage", "request change", "raise limits"] },
   { id: "audit", label: "Audit my policies", hint: "Review coverage and find gaps", href: "#/keep/review", icon: "clipboard",

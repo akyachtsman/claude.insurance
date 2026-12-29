@@ -256,7 +256,10 @@ export async function renderKeepRequests() {
         el("h1", { class: "k-h1", text: "My requests" }),
         el("p", { class: "k-sub", text: "What you've asked your broker for, and where each one stands." }),
       ]),
-      el("a", { class: "btn btn-primary", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
+      el("div", { class: "k-headacts" }, [
+        el("a", { class: "btn btn-secondary", attrs: { href: "#/keep/changed" }, text: "Something changed" }),
+        el("a", { class: "btn btn-primary", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
+      ]),
     ]),
     el("div", { class: "k-headacts k-reqacts" }, claimAndProofButtons()),
     list,
