@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { homeForm } from "./coverage-details.js";
 import { validateRequest } from "./requests.js";
-import { LIFE_EVENTS, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers } from "./life-events.js";
+import { LIFE_EVENTS, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers, settle } from "./life-events.js";
 
 const live = (id, line, carrier) => ({ id, line, carrier, status: "active", effectiveInDays: -100, renewalInDays: 200, coverages: [], endorsements: [], interests: [] });
 const asset = (id, type, name, over = {}) => ({ id, type, name, meta: "", value: null, facts: [], attrs: {}, held: [], policies: [], ...over });
@@ -74,7 +74,30 @@ test("what has happened cannot be on a day still to come, but renting can start 
   assert.deepEqual(tell("car", { name: "Kia", owner: "me", date: "2026-12-30" }), { date: "Choose today or an earlier day." });
   assert.deepEqual(Object.keys(tell("driver", { who: "sam", license: "Driver's license", date: "2027-01-01" })), ["date"]);
   assert.deepEqual(Object.keys(tell("company", { name: "X", type: "LLC", does: "holds", date: "2027-01-01" })), ["date"]);
-  assert.ok(tell("rental", { asset: "h1", part: "The whole home", stays: "Both", date: "2027-01-01" }).request);
+  // The home is not a rental until the day comes.
+  const soon = tell("rental", { asset: "h1", part: "The whole home", stays: "Both", date: "2027-01-01" });
+  assert.deepEqual([soon.writes, soon.changes.length], [[], 1]);
+  assert.match(soon.changes[0], /until January 1, 2027/);
+  assert.match(soon.request.message, /^I'm going to rent out Harbour House\./);
+  assert.equal(tell("rental", { asset: "h1", part: "The whole home", stays: "Both", date: "2026-12-29" }).writes.length, 1);
+});
+
+test("an age that cannot be is answered with one that can", () => {
+  assert.deepEqual(tell("driver", { who: "sam", license: "Driver's license", age: "150" }), { age: "Enter a number, such as 16." });
+});
+
+test("new records carry their ids through every later step and the request", () => {
+  const ids = { entity: "E", asset: "A", owner: "O" };
+  const firm = settle(tell("company", { name: "X", type: "LLC", does: "Trades", share: "100" }), ids);
+  assert.deepEqual(firm.writes.map((w) => [w.do, w.id, w.to || w.entityId]), [["entity", "E", undefined], ["owner", "O", "E"], ["asset", "A", "E"]]);
+  assert.deepEqual([firm.request.assetId, firm.request.entityId], ["A", "E"]);
+  const bought = settle(tell("car", { name: "Kia", owner: "biz", date: "2026-12-20" }), ids);
+  assert.deepEqual([bought.writes[0].entityId, bought.request.assetId, bought.request.entityId], ["biz", "A", "biz"]);
+  // An edit adds nothing, so nothing new is named.
+  const work = settle(tell("renovation", { asset: "h1", status: "Finished", jobs: ["other"], value: "5" }), ids);
+  assert.deepEqual([work.request.assetId, work.request.entityId], ["h1", "me"]);
+  const known = settle(tell("driver", { who: "sam", license: "Driver's license" }), ids);
+  assert.deepEqual([known.request.assetId, known.request.entityId], [null, "sam"]);
 });
 
 test("the same car twice, a bad amount and a missing name are refused", () => {

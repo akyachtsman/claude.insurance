@@ -11,7 +11,7 @@ import { backLink, cic, page, renderGuard } from "./shell.js";
 
 // One tab of this browser at a time runs `fn`, so two tabs sent together cannot
 // both find no open request and both send one.
-const oneTab = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
+export const oneTab = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
 
 const PLACEHOLDER = { year: "1998", number: "1,200", money: "25,000", share: "100" };
 
@@ -20,7 +20,7 @@ const PLACEHOLDER = { year: "1998", number: "1,200", money: "25,000", share: "10
 export function control(f, value, page = "shop") {
   const id = `${page}-${f.key}`;
   const options = f.kind === "state" ? US_STATES : f.kind === "choice" ? f.options.map((o) => (Array.isArray(o) ? o : [o, o])) : null;
-  const typed = f.kind === "date" ? { type: "date" } : f.kind === "text" ? { type: "text", maxlength: "120" } : { type: "text", inputmode: "numeric" };
+  const typed = f.kind === "date" ? { type: "date" } : f.kind === "text" ? { type: "text", maxlength: "120" } : { type: "text", inputmode: f.kind === "money" || f.kind === "share" ? "decimal" : "numeric" };
   const input = options
     ? el("select", { class: "input", attrs: { id } }, [["", f.blank || (f.required ? "Choose one" : "Not sure")], ...options].map(([v, t]) => el("option", { attrs: { value: v }, text: t })))
     : el("input", { class: "input", attrs: { id, ...typed, placeholder: f.placeholder || PLACEHOLDER[f.kind] || "", autocomplete: "off" } });

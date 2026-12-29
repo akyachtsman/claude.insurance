@@ -150,7 +150,7 @@ const driver = {
       known.length ? { key: "who", label: "Who is driving", kind: "choice", options: [...known.map((e) => [e.id, e.name]), [NEW, "Someone not on file yet"]], required: "Choose who is driving." } : null,
       { key: "name", label: "Their name", kind: "text", required: "Enter their name.", when: isNew },
       { key: "relation", label: "They are your", kind: "choice", options: [["Child", "Son or daughter"], ["Sibling", "Brother or sister"], ["Other Family Member", "Another relative"]], start: "Child", required: "Choose how they are related to you.", when: isNew },
-      { key: "age", label: "Their age", kind: "number", max: 120 },
+      { key: "age", label: "Their age", kind: "number", max: 120, placeholder: "16" },
       { key: "license", label: "What they have", kind: "choice", options: ["Learner's permit", "Driver's license"], required: "Choose a permit or a license." },
       { key: "date", label: "Since", kind: "date", past: true, start: ctx.today },
       cars.length ? { key: "asset", label: "The car they drive most", kind: "choice", blank: "Not sure, or none of these", options: optionsOf(cars) } : null,
@@ -197,12 +197,12 @@ const rental = {
   plan: (ctx, v) => {
     const { asset, entity } = findRow(ctx, v.asset);
     const policy = livePolicy(asset, HOME_POLICY);
-    const whole = v.part === "The whole home";
+    const whole = v.part === "The whole home", later = Boolean(v.date) && v.date > ctx.today;
     const rest = String(asset.meta || "").split("·").map((s) => s.trim()).filter((s) => s && !LIVED_IN.some((k) => same(k, s)));
     return {
-      says: `I'm renting out ${whole ? "" : "part of "}${asset.name}.`,
-      changes: [whole ? `${asset.name} becomes a rental property, and its list of covers shows what applies to a rental.` : null],
-      writes: [whole ? { do: "update", assetId: asset.id, patch: { meta: [RENTAL, ...rest].join(" · ") } } : null],
+      says: `${later ? "I'm going to rent" : "I'm renting"} out ${whole ? "" : "part of "}${asset.name}.`,
+      changes: [whole && later ? `Nothing yet: ${asset.name} is still lived in until ${day(v.date)}. Come back here then to change it to a rental property.` : whole ? `${asset.name} becomes a rental property, and its list of covers shows what applies to a rental.` : null],
+      writes: [whole && !later ? { do: "update", assetId: asset.id, patch: { meta: [RENTAL, ...rest].join(" · ") } } : null],
       subject: `Renting out ${whole ? "" : "part of "}${asset.name}`,
       asks: [
         "Tell me whether my policy still covers the home while it is rented, and quote a landlord policy if it does not.",
@@ -290,10 +290,12 @@ function readOne(q, raw) {
   }
   if (q.kind === "date") return text === "" || /^\d{4}-\d\d-\d\d$/.test(text) ? { value: text } : { error: "Choose a day." };
   if (q.kind === "choice") return text === "" || optionsFor(q).some(([k]) => k === text) ? { value: text } : { error: "Choose one from the list." };
-  return readField(q, text);
+  const read = readField(q, text);
+  return read.error && q.placeholder ? { error: `Enter a number, such as ${q.placeholder}.` } : read;
 }
 
-// The form as typed → { values, errors }. Only what applies is read.
+// The form as typed → { ok, values, errors, taken }. Only what applies is read. `taken`:
+// everything is answered, but it is on file already, and `errors` says so.
 export function readAnswers(event, ctx, raw) {
   const values = {}, errors = {};
   for (const q of applies(questionsOf(event, ctx), raw)) {
@@ -303,8 +305,9 @@ export function readAnswers(event, ctx, raw) {
     else if (q.required && !value.length) errors[q.key] = q.required;
     else values[q.key] = value;
   }
-  if (!Object.keys(errors).length && event.taken) Object.assign(errors, event.taken(ctx, values));
-  return { ok: !Object.keys(errors).length, values, errors };
+  const taken = Object.keys(errors).length || !event.taken ? null : event.taken(ctx, values);
+  Object.assign(errors, taken);
+  return { ok: !Object.keys(errors).length, values, errors, taken: Boolean(taken) };
 }
 
 function shown(q, value) {
@@ -318,8 +321,8 @@ function shown(q, value) {
 }
 
 // Complete answers → { changes: [sentence…], writes: [step…], request }. The steps run in
-// order; a later one may use what an earlier one made (views/changed-view.js), and so may
-// the request, whose own ids are then left out.
+// order. What a new record is called in the steps after it, and in the request, is settled
+// by `settle`.
 export function planFor(event, ctx, values) {
   const p = event.plan(ctx, values);
   const answers = applies(questionsOf(event, ctx), values)
@@ -340,5 +343,18 @@ export function planFor(event, ctx, values) {
       policyId: p.policy ? p.policy.id : null, assetId: p.assetId || null, entityId: p.entityId || null,
       context: (p.policy ? `${p.policy.line} · ${p.context}` : p.context).slice(0, CONTEXT_MAX),
     },
+  };
+}
+
+// The plan with the id of every new record in it (`ids`: { entity, asset, owner }), so that
+// doing a step a second time, because the answer to the first got lost, adds nothing.
+export function settle(plan, ids) {
+  const adds = (what) => (plan.writes.some((w) => w.do === what) ? ids[what] : null);
+  return {
+    ...plan,
+    writes: plan.writes.map((w) => (w.do === "entity" ? { ...w, id: ids.entity }
+      : w.do === "owner" ? { ...w, id: ids.owner, to: ids.entity }
+        : w.do === "asset" ? { ...w, id: ids.asset, entityId: w.entityId || ids.entity } : w)),
+    request: { ...plan.request, assetId: plan.request.assetId || adds("asset"), entityId: plan.request.entityId || adds("entity") },
   };
 }

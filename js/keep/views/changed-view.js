@@ -4,34 +4,27 @@
 import { el, labelled, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, getUser, notifyEnhancement, onAuthChange, recordsFailed, saveAssetAttrs, updateAsset } from "../../supabase.js";
+import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, getUser, loadRequests, notifyEnhancement, onAuthChange, recordsFailed, saveAssetAttrs, updateAsset } from "../../supabase.js";
 import { isoDay } from "../logic/days.js";
-import { LIFE_EVENTS, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers } from "../logic/life-events.js";
+import { LIFE_EVENTS, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, settle } from "../logic/life-events.js";
+import { isPending } from "../logic/requests.js";
 import { ASSET_GROUPS } from "./assets.js";
 import { backLink, noticePanel, page } from "./shell.js";
-import { control } from "./shop-view.js";
+import { control, oneTab } from "./shop-view.js";
 
 const BUSINESS_KINDS = ASSET_GROUPS.flatMap((g) => g.items).filter((i) => i.type === "business").map((i) => i.label);
 
-// One step of the plan. `made` holds the ids that earlier steps created.
 const STEPS = {
-  asset: async (w, made) => {
-    const res = await addAsset({ ...w, entityId: w.entityId || made.entity });
-    if (res.ok) made.asset = res.id;
-    return res;
-  },
-  entity: async (w, made) => {
-    const res = await addEntity(w);
-    if (res.ok) Object.assign(made, { entity: res.id, owner: res.owner });
-    return res;
-  },
-  owner: (w, made) => addRelationship({ owner: made.owner, fromEntity: w.from, toEntity: made.entity, stake: w.stake }),
+  asset: (w) => addAsset(w),
+  entity: (w) => addEntity(w),
+  owner: (w, uid) => addRelationship({ id: w.id, owner: uid, fromEntity: w.from, toEntity: w.to, stake: w.stake }),
   update: (w) => updateAsset(w.assetId, w.patch),
   answers: (w) => saveAssetAttrs(w.assetId, (attrs) => ({ ...attrs, uw: { ...((attrs || {}).uw || {}), ...w.uw } })),
 };
 
-// An update that was cut off after its first save, kept for this tab until it is finished:
-// { uid, plan, made }. Without it, leaving the page would lose which steps are done.
+// The update being sent: { uid, saves, plan }, kept for this tab from the press of the button
+// until its request is in. Whether a save landed can't always be known (a reload, a lost
+// answer), so every step can be done twice with the same result: see `carryOut`.
 const KEPT_KEY = "keep.changed";
 const kept = {
   get() {
@@ -57,53 +50,52 @@ onAuthChange((key) => {
 // The person whose update is being saved right now, or null.
 let saving = null;
 
-// Does what is left of the plan. Returns what went wrong, or "".
+// Does what is left of the plan. Returns what went wrong, or "". A new record has its id
+// from the start, so adding it again changes nothing; an edit writes the same values; and
+// the request is sent only when the same one is not with the broker already.
 async function carryOut(work, epoch) {
-  const { plan, made } = work;
+  const { uid, plan } = work;
   const sameLogin = () => authEpoch() === epoch;
   while (plan.writes.length) {
     const step = plan.writes[0];
-    const res = await STEPS[step.do](step, made);
-    // Recorded before the login is looked at: a save that landed must never be repeated.
+    const res = await STEPS[step.do](step, uid);
     if (res.ok) {
       plan.writes.shift();
-      plan.begun = true;
       kept.set(work);
     }
     if (!sameLogin()) return "";
-    if (!res.ok) return plan.begun ? "Not everything was saved. Check your connection and press the button again to finish." : "Nothing was saved. Check your connection and try again.";
+    if (!res.ok) return "Not everything was saved. Check your connection and press the button to finish.";
   }
-  const res = await addEnhancementRequest({ ...plan.request, assetId: plan.request.assetId || made.asset, entityId: plan.request.entityId || made.entity, epoch });
+  const { ok, requests } = await loadRequests();
+  if (!sameLogin()) return "";
+  const there = requests.find((r) => isPending(r.status) && r.subject === plan.request.subject && r.message === plan.request.message);
+  const res = there ? { ok: true, id: there.id } : ok ? await addEnhancementRequest({ ...plan.request, epoch }) : { ok: false };
   if (res.ok) kept.clear();
   if (!sameLogin()) return "";
-  if (!res.ok) return plan.begun ? "Your records are updated, but the request was not sent. Press the button again to send it." : "The request was not sent. Check your connection and try again.";
-  await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
+  if (!res.ok) return "Your request was not sent. Check your connection and press the button to send it.";
+  await notifyEnhancement(res.id, "requested"); // best effort; the request is saved, and one is emailed once
   return "";
 }
 
-// The press of the button, on the form and on the page that finishes a cut-off update.
-// `unlock` runs when it can be pressed again.
-async function press(work, epoch, send, buttons, unlock) {
-  const done = window.House.busy(send, "Sending…");
+// Sends the update, from the form or from the page that finishes one. Whatever goes wrong
+// leads to that page, the one place to try again.
+async function press(work, epoch, send) {
+  window.House.busy(send, "Sending…");
   let problem;
   saving = work.uid;
-  try { problem = await carryOut(work, epoch); } finally { saving = null; }
+  kept.set(work);
+  try { problem = await oneTab("keep.changed", () => carryOut(work, epoch)); } finally { saving = null; }
   const reopen = () => { if (location.hash.startsWith("#/keep/changed")) go(location.hash); };
   // A login change stops the run: the page drawn for the new login says what is left.
   if (authEpoch() !== epoch) return reopen();
-  // Each save dropped the records from memory; the menus on the page still read them.
+  // Each save dropped the records from memory.
   await ensureData().catch(() => null);
   if (authEpoch() !== epoch) return;
-  const { begun } = work.plan, here = send.isConnected;
-  if (problem && here) {
-    done();
-    unlock();
-    window.House.message(send, problem, { after: buttons });
-    return;
-  }
-  if (problem) window.House.toast(begun ? "Your update was cut off. Open Something changed to finish it." : "Nothing was saved or sent. Open Something changed to start again.", { error: true });
-  else window.House.toast(begun ? "Your records are updated and your broker has your request." : "Sent to your broker.");
   // The person may have gone to another page meanwhile, and stays there.
+  const here = send.isConnected;
+  if (problem && here) return renderUnfinished(work, problem);
+  if (problem) window.House.toast("Your update was cut off. Open Something changed to finish it.", { error: true });
+  else window.House.toast(work.saves ? "Your records are updated and your broker has your request." : "Sent to your broker.");
   if (here) go("#/keep/requests");
   else reopen();
 }
@@ -141,8 +133,8 @@ export function renderKeepChanged(id, params) {
   ]));
 }
 
-// An update whose first steps are saved and the rest are not.
-function renderUnfinished(work) {
+// An update that was started and did not get to its end. `problem`: why, when it just happened.
+function renderUnfinished(work, problem) {
   const epoch = authEpoch();
   const send = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Finish and send to my broker" });
   const drop = el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Don't send it" });
@@ -151,21 +143,22 @@ function renderUnfinished(work) {
     if (send.disabled) return;
     window.House.message(send, "");
     drop.disabled = true;
-    press(work, epoch, send, buttons, () => { drop.disabled = false; });
+    press(work, epoch, send);
   });
   drop.addEventListener("click", () => {
     kept.clear();
-    window.House.toast("Not sent. What was already saved is still in your records.");
+    window.House.toast("Not sent. Anything already saved is still in your records.");
     go(location.hash);
   });
   const view = page("requests", [
     backLink("#/keep", "home"),
     el("h1", { class: "k-h1", text: "Finish your last update" }),
-    el("p", { class: "k-sub", text: `“${work.plan.request.subject}” was cut off part-way. Some of it is already saved. Finishing does only what is left.` }),
+    el("p", { class: "k-sub", text: `“${work.plan.request.subject}” did not get to the end. Some of it may be saved already; finishing does only what is left.` }),
     el("div", { class: "card k-shop" }, [el("section", { class: "k-chg__sent", attrs: { "aria-label": "What this update does" } }, effects(work.plan)), buttons]),
   ], { read: true });
   mount(view);
   window.House.init(view);
+  if (problem) window.House.message(send, problem, { after: buttons });
 }
 
 function renderEvent(event, params, about) {
@@ -217,37 +210,32 @@ function renderEvent(event, params, about) {
   function draw() {
     const raw = typed(), open = new Set(applies(questions, raw));
     for (const f of fields) f.node.hidden = !open.has(f.q);
-    const { ok, values } = readAnswers(event, ctx, raw);
-    if (!ok) { sent.replaceChildren(el("p", { text: "Answer the questions above to see what changes in your records and what your broker is asked." })); return; }
+    const { ok, values, errors, taken } = readAnswers(event, ctx, raw);
+    if (!ok) { sent.replaceChildren(el("p", { text: taken ? Object.values(errors)[0] : "Answer the questions above to see what changes in your records and what your broker is asked." })); return; }
     sent.replaceChildren(...effects(planFor(event, ctx, values)));
   }
 
-  // Set by the first press that passes: from then on the answers are fixed, and pressing
-  // again carries on from the step that failed, so nothing is added twice.
-  let work = null;
   const set = el("fieldset", { class: "k-chg__form" }, [
     el("div", { class: "k-shop__fields" }, fields.map((f) => f.node)),
   ]);
 
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [set, sent, buttons]);
   form.addEventListener("input", draw);
-  form.addEventListener("submit", async (e) => {
+  form.addEventListener("submit", (e) => {
     e.preventDefault();
     if (send.disabled) return;
     for (const f of fields) window.House.message(f.input, "");
-    window.House.message(send, "");
-    if (!work || !work.plan.begun) {
-      const { ok, values, errors } = readAnswers(event, ctx, typed());
-      if (!ok) {
-        const wrong = fields.filter((f) => errors[f.q.key]);
-        for (const f of wrong) window.House.message(f.input, errors[f.q.key], { after: f.after || f.input });
-        wrong[0].input.focus();
-        return;
-      }
-      work = { uid: getUser().id, plan: planFor(event, ctx, values), made: {} };
+    const { ok, values, errors } = readAnswers(event, ctx, typed());
+    if (!ok) {
+      const wrong = fields.filter((f) => errors[f.q.key]);
+      for (const f of wrong) window.House.message(f.input, errors[f.q.key], { after: f.after || f.input });
+      wrong[0].input.focus();
+      return;
     }
     set.disabled = true;
-    await press(work, epoch, send, buttons, () => { set.disabled = Boolean(work.plan.begun); });
+    const ids = { entity: crypto.randomUUID(), asset: crypto.randomUUID(), owner: crypto.randomUUID() };
+    const plan = settle(planFor(event, ctx, values), ids);
+    press({ uid: getUser().id, saves: plan.writes.length > 0, plan }, epoch, send);
   });
 
   draw();

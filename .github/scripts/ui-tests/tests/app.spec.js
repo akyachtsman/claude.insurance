@@ -5824,6 +5824,10 @@ async function routeTables(page, tables, stamps = {}) {
     let rows = tables[table].filter(matches);
     if (req.method() === 'PATCH') rows.forEach((r) => Object.assign(r, body));
     if (req.method() === 'DELETE') tables[table] = tables[table].filter((r) => !rows.includes(r));
+    // A row whose id is taken is refused, as the database refuses it.
+    if (req.method() === 'POST' && [].concat(body).some((b) => b.id && tables[table].some((r) => r.id === b.id))) {
+      return route.fulfill({ status: 409, headers: { ...cors, 'content-type': 'application/json' }, body: '{"code":"23505","message":"duplicate key value violates unique constraint"}' });
+    }
     if (req.method() === 'POST') { rows = [].concat(body).map((b, i) => ({ id: `new-${table}-${tables[table].length + i}`, created_at: '2026-12-01T00:00:00Z', ...stamps[table], ...b })); tables[table].push(...rows); }
     if (req.method() !== 'GET') writes.push({ method: req.method(), table, body, rows: rows.length });
     const one = /pgrst\.object/.test(req.headers()['accept'] || '');
@@ -9157,6 +9161,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   const field = (name) => page.getByLabel(name, { exact: true });
   const send = page.getByRole('button', { name: 'Update and send to my broker' });
   const sent = page.locator('.k-chg__sent');
+  const finish = page.getByRole('button', { name: 'Finish and send to my broker' });
   const told = () => writes.map((w) => `${w.method} ${w.table}`);
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
@@ -9178,14 +9183,14 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(sent).toContainText('2026 Honda CR-V is added to Me.');
   await expect(sent).toContainText('Quote gap cover too.');
 
-  // The car is saved but the request fails: the answers are fixed, and the next press
-  // sends the request without adding the car again.
+  // The car is saved but the request fails: the page offers to finish, and that sends the
+  // request without adding the car again.
   down = 'enhancement_requests';
   await send.click();
-  await expect(page.locator('.k-shop')).toContainText('Your records are updated, but the request was not sent');
-  await expect(field('Year, make and model')).toBeDisabled();
+  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(page.locator('h1')).toHaveText('Finish your last update');
   down = '';
-  await send.click();
+  await finish.click();
   await expect(page.locator('h1')).toHaveText('My requests');
   await expect(page.locator('.k-reqcard')).toContainText('Bought a car: 2026 Honda CR-V');
   expect(told()).toEqual(['POST assets', 'POST enhancement_requests']);
@@ -9242,7 +9247,6 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(page.locator('h1')).toHaveText('Finish your last update', { timeout: 15_000 });
   await expect(sent).toContainText('Bright Wiring LLC is added to your entities, owned by Me (100%).');
   await fits();
-  const finish = page.getByRole('button', { name: 'Finish and send to my broker' });
   await finish.click();
   await expect(page.locator('.k-shop')).toContainText('Not everything was saved');
   down = '';
@@ -9268,6 +9272,49 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await field('What they have').selectOption("Driver's license");
   await expect(sent).toContainText('Nothing changes. Your broker is told.');
 
+  // Every answer is lost although each save landed, the request too. However often it is
+  // pressed and the page reloaded, there is one of each.
+  let lost = true;
+  const landing = async (route) => {
+    const req = route.request(), table = new URL(req.url()).pathname.split('/').pop();
+    if (!lost || req.method() !== 'POST') return route.fallback();
+    const body = JSON.parse(req.postData());
+    if (!tables[table].some((r) => r.id === body.id)) tables[table].push({ id: `lost-${table}`, created_at: new Date().toISOString(), status: 'requested', kind: 'change', ...body });
+    return route.abort();
+  };
+  await page.route(REST_RE, landing);
+  const count = () => ['entities', 'entity_relationships', 'assets', 'enhancement_requests'].map((t) => tables[t].length);
+  const before = count();
+  await page.goto('./#/keep/changed/company');
+  await field('Company name').fill('Lost Signal LLC');
+  await field('Type').selectOption('LLC');
+  await field('What it does').selectOption('Trades');
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Not everything was saved');
+  await page.reload();
+  await expect(finish).toBeVisible({ timeout: 15_000 });
+  for (const said of ['Not everything was saved', 'Not everything was saved', 'was not sent']) {
+    // The database refuses the row that is there; the next one is lost again.
+    lost = false;
+    let once = true;
+    const next = async (route) => {
+      const req = route.request();
+      if (req.method() !== 'POST' || !REST_RE.test(req.url())) return route.fallback();
+      if (once) { once = false; return route.fallback(); }
+      lost = true;
+      return landing(route);
+    };
+    await page.route(REST_RE, next);
+    await finish.click();
+    await expect(page.locator('.k-shop')).toContainText(said);
+    await page.unroute(REST_RE, next);
+    lost = false;
+  }
+  await finish.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(count()).toEqual(before.map((n) => n + 1));
+  await page.unroute(REST_RE, landing);
+
   // Leaving while a save is on its way does not bring the person back. Its request then
   // fails, so it waits to be finished, and can be dropped without sending.
   writes.length = 0;
@@ -9284,7 +9331,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   letGo();
   await expect(page.locator('.toast.err')).toContainText('Open Something changed to finish it');
   await expect(page).toHaveURL(/#\/keep\/entities$/);
-  expect(writes[0].body.attrs || {}).toEqual({});
+  expect(writes[0].body.attrs).toEqual({});
   await page.goto('./#/keep/changed');
   await page.getByRole('button', { name: "Don't send it" }).click();
   await expect(page.locator('.k-choice--link')).toHaveCount(5);
