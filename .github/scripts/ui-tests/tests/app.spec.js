@@ -11199,7 +11199,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.goto('./#/keep/assets');
   await expect(page.locator('h1')).toHaveText('Assets');
   letGo();
-  await expect(page.locator('.toast.err')).toContainText('Fill in Something changed again to finish it');
+  await expect(page.locator('.toast.err')).toContainText('fill in Something changed again');
   await expect(page).toHaveURL(/#\/keep\/assets$/);
   await expect(page.locator('.k-atable')).toContainText('BMW 2002');
   expect(writes.map((w) => [w.table, w.body.attrs])).toEqual([['assets', {}]]);

@@ -338,7 +338,7 @@ function readOne(q, raw) {
     return n == null ? { value: "" } : n >= 1 && n <= 100 ? { value: n } : { error: "Enter a share from 1 to 100." };
   }
   // A year typed with two digits arrives as 0026.
-  if (q.kind === "date") return text === "" || /^(19|2\d)\d\d-\d\d-\d\d$/.test(text) ? { value: text } : { error: "Choose a day, with all four digits of the year." };
+  if (q.kind === "date") return text === "" || /^[1-9]\d{3}-\d\d-\d\d$/.test(text) ? { value: text } : { error: "Choose a day, with all four digits of the year." };
   if (q.kind === "choice") return text === "" || optionsFor(q).some(([k]) => k === text) ? { value: text } : { error: "Choose one from the list." };
   const read = readField(q, text);
   return read.error && q.placeholder ? { error: `Enter a number, such as ${q.placeholder}.` } : read;

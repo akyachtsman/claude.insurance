@@ -225,7 +225,7 @@ function renderEvent(event, params, about, again = null) {
     const now = here() && await readRecords(event);
     if (authEpoch() !== epoch) return;
     if (!here()) {
-      window.House.toast("Your update may not be complete. Fill in Something changed again to finish it: nothing is added or sent twice.", { error: true });
+      window.House.toast("Your update may not be complete. If it is not under My requests, fill in Something changed again: what is saved already is not added twice.", { error: true });
       redrawList(epoch);
       return;
     }
