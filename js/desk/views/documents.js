@@ -49,7 +49,7 @@ async function after(redraw, saved = true) {
   try { await ensureData(); await redraw(); return true; } catch (e) {
     console.warn("documents: reload failed —", e && e.message);
     window.House.notice(saved ? { title: "Saved, but this page couldn't refresh", body: "Reload it to see the change. There is no need to do it again." }
-      : { title: "This page couldn't refresh", body: "Reload it to see whether the document was saved." });
+      : { title: "This page couldn't refresh", body: "Reload it to see which documents are there now." });
     return false;
   }
 }
@@ -60,7 +60,10 @@ function removeButton({ doc, on }, redraw) {
     const yes = await window.House.confirm({ title: `Delete ${doc.name}?`, body: `The client loses it from ${on} at once, and the file is deleted. This cannot be undone.`, confirm: "Delete permanently", kind: "delete", opener: b });
     if (!yes) return;
     const res = await removeDocument(doc);
-    if (!res.ok && !res.stale) { window.House.notice({ title: `${doc.name} is still there`, body: "That wasn't saved. Check your connection and try again.", opener: b }); return; }
+    if (!res.ok && !res.stale) {
+      if (await after(redraw, false)) window.House.notice({ title: `${doc.name} may not have been removed`, body: "No clear answer came back. If it is still in the list, try again." });
+      return;
+    }
     if (await after(redraw) && res.stale) window.House.toast(`${doc.name} was already removed.`);
   });
   return b;

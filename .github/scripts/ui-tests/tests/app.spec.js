@@ -9472,6 +9472,7 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
     const row = rows.find((r) => `eq.${r.id}` === url.searchParams.get('id') && !r.removed_at);
     if (row && body.filed_at && !files.has(row.file_path)) return answer(route, { code: '23514', message: 'the file has not been uploaded' }, 400);
     if (row) Object.assign(row, body);
+    if (refuse.lose) return route.abort();
     return answer(route, one ? row : row ? [{ id: row.id }] : []);
   });
   await page.route(/\/storage\/v1\//, async (route) => {
@@ -9611,6 +9612,17 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(line('Shared')).toHaveCount(0);
   await expect(page.getByText('Shared was already removed.')).toBeVisible();
 
+  // A removal with no answer: nothing is claimed, and the list is read again.
+  rows.unshift(documentRow('d8', 'p1', 'Lost reply'));
+  await page.reload();
+  await line('Lost reply').getByRole('button', { name: 'Remove Lost reply' }).click({ timeout: 15_000 });
+  refuse.lose = true;
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog).toContainText('Lost reply may not have been removed');
+  refuse.lose = false;
+  await page.keyboard.press('Escape');
+  await expect(line('Lost reply')).toHaveCount(0);
+
   // Neither the last step nor taking it back got through: said, and the list shows what is there.
   await card.getByRole('button', { name: 'Add a document' }).click();
   await page.locator('#document-file').setInputFiles(PDF_FILE);
@@ -9690,6 +9702,18 @@ test('S111: a client downloads the real file of each document, and nothing where
   await page.goto('./#/keep/documents');
   await page.reload();
   await expect(page.locator('.k-empty')).toContainText("couldn't be loaded");
+  await page.goto('./#/keep/insurance');
+  await expect(page.locator('#app')).toContainText('Not loaded');
+  // Once read, one failed reading later does not take them away.
+  refuse.table = null;
+  await page.goto('./#/keep/documents');
+  await page.reload();
+  await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
+  refuse.table = { message: 'down' };
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await page.goto('./#/keep/insurance');
+  await page.goto('./#/keep/documents');
+  await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
   await page.reload();
   await expect(page.locator('.k-empty')).toHaveText('No documents on file yet.');
@@ -10059,7 +10083,7 @@ const placedTables = () => {
   const tables = { ...deskTables(), placements: [], placement_lines: [] };
   tables.assets[0].attrs = { uw: { state: 'FL', traits: [] } };
   const people = [['una', 'Una Reed', 'Alder Mutual', ['home']], ['bo', 'Bo Lark', 'Birch Specialty', ['home']], ['cy', 'Cy Marsh', 'Cedar Marine', ['watercraft']]];
-  tables.desk_companies = people.map(([k, , name]) => ({ id: `c-${k}`, name, kind: 'insurer', market: 'standard', network: k === 'una' ? 'in' : 'none', since: '', partner: '', states: ['FL'], strength: '', updated_at: 'x' }));
+  tables.desk_companies = people.map(([k, , name]) => ({ id: `c-${k}`, name, kind: 'insurer', market: 'standard', network: k === 'bo' ? 'none' : 'in', by_state: k === 'cy' ? { FL: { network: 'none' } } : {}, since: '', partner: '', states: ['FL'], strength: '', updated_at: 'x' }));
   tables.desk_underwriters = people.map(([k, name, , writes]) => ({ id: `u-${k}`, company_id: `c-${k}`, name, title: '', email: '', phone: '', about: '', submit: '', needs: [], writes, welcomes: [], declines: [], min_value: null, max_value: null, days: null, updated_at: 'x' }));
   return tables;
 };
@@ -10091,7 +10115,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   // Those who write this asset in its state come first.
   const add = page.getByLabel('Add an underwriter');
   await expect(add.locator('optgroup').first().locator('option')).toHaveText(['Una Reed, Alder Mutual (in network)', 'Bo Lark, Birch Specialty (not approved)']);
-  await expect(add.locator('optgroup').last().locator('option')).toHaveText(['Cy Marsh, Cedar Marine (not approved)']);
+  await expect(add.locator('optgroup').last().locator('option'), 'approved elsewhere, not in this state').toHaveText(['Cy Marsh, Cedar Marine (not approved)']);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.locator('.d-addline + .inline-msg'), 'under the row, not inside it').toContainText('Choose who to add');
   await add.selectOption('u-una');
@@ -10245,6 +10269,12 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await page.getByLabel('Near the coast').check();
   await expect(match('Una Reed').getByRole('link', { name: 'On the Flood placement' })).toBeVisible();
   expect(tables.placements).toHaveLength(1);
+  // One that is over takes nobody new: the next cover can be started from here.
+  tables.placement_lines.forEach((l) => { l.stage = 'not_taken'; });
+  await page.reload();
+  await expect(match('Una Reed').getByRole('link', { name: 'On the Flood placement' })).toBeVisible({ timeout: 15_000 });
+  await expect(match('Una Reed').getByRole('button', { name: 'Add to a placement' })).toBeVisible();
+  tables.placement_lines.forEach((l) => { l.stage = 'ready'; });
   // With two open, one who is on the first can still go on the second, unless it was closed meanwhile.
   tables.placements.push({ ...tables.placements[0], id: 'pl2', cover: 'Umbrella' });
   await page.reload();
@@ -10390,17 +10420,29 @@ test('S100: an address on a home finds its flood zone, shows the missing flood c
   state.down = true;
   state.matches = [one];
   await box.getByRole('button', { name: 'Edit address' }).click();
-  await field.fill('1 test way apt 4b, naples');
+  await field.fill('1 test way apt 4b, naples fl');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(box).toContainText('Flood zone not checked', { timeout: 15_000 });
   await expect(box).toContainText('1 TEST WAY Apt 4B, NAPLES');
   expect('floodZone' in tables.assets[0].attrs).toBe(false);
+  // The nearest address is not the one typed: it is shown, and saved only when chosen.
+  state.matches = [two];
+  await box.getByRole('button', { name: 'Edit address' }).click();
+  await field.fill('1 test way s, naples fl');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText("Choose it if it's yours");
+  await expect(dialog).toContainText('Is this it?');
+  expect(tables.assets[0].attrs.uw.place.address).toBe('1 TEST WAY Apt 4B, NAPLES, FL, 34102');
+  await dialog.getByText(two.address).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText(two.address, { timeout: 15_000 });
   // Emptied, it is removed.
   await box.getByRole('button', { name: 'Edit address' }).click();
   await field.fill('');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(box).toContainText('No address yet');
   expect(tables.assets[0].attrs.uw.place).toBeUndefined();
+  expect(tables.assets[0].attrs.uw.state).toBeUndefined();
   expect(tables.assets[0].attrs.uw.built).toBe(1990);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

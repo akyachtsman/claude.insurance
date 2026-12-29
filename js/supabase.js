@@ -320,6 +320,7 @@ export async function refreshData(maxAge = 60_000) {
   const gen = cacheGen;
   let tree;
   try { tree = await loadTree(); } catch { return { ok: false }; }
+  if (cache && cache.documents === "ok" && tree.documents === "failed") return { ok: false };
   if (tree.failed || cacheGen !== gen) return { ok: !tree.failed };
   cache = tree;
   cachedAt = Date.now();
@@ -1154,7 +1155,7 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
 // already removed.
 export async function removeDocument(doc) {
   const res = await takeBack(doc);
-  if (res.ok || res.stale) invalidate();
+  if (res.ok || res.stale) invalidate(); else expire(); // it may have gone through
   return res;
 }
 async function takeBack(doc) {
