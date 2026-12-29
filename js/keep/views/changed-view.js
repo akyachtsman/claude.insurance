@@ -69,7 +69,7 @@ export function renderKeepChanged(id, params) {
   const from = getEntities().flatMap((e) => e.assets || []).find((a) => a.id === params.get("asset"));
   const about = from ? `?${new URLSearchParams({ asset: from.id })}` : "";
   const notice = (text) => mount(page("requests", [backLink("#/keep", "home"), el("h1", { class: "k-h1", text: "Something changed" }), el("div", { class: "k-empty", text })], { read: true }));
-  if (recordsFailed()) return notice("Your records couldn't be loaded, so they can't be updated. Please reload the page.");
+  if (recordsFailed() || (event && event.links && !ownersKnown())) return notice("Your records couldn't be loaded, so they can't be updated. Please reload the page.");
   if (event) return renderEvent(event, params, about);
   mount(page("requests", [
     from ? backLink(`#/keep/asset/${from.id}`, from.name) : backLink("#/keep", "home"),

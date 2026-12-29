@@ -11062,7 +11062,13 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(field('Company name')).toHaveValue('Still Here LLC');
   await page.unroute(/\/rest\/v1\/(entities|enhancement_requests)/, late);
 
-  // Records that could not be read are not "nothing on file".
+  // Records that could not be read are not "nothing on file", nor owners nobody.
+  const noOwners = (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' });
+  await page.route(/\/rest\/v1\/entity_relationships/, noOwners);
+  await page.goto('./#/keep/changed/company');
+  await reload();
+  await expect(page.locator('.k-empty')).toContainText("couldn't be loaded", { timeout: 15_000 });
+  await page.unroute(/\/rest\/v1\/entity_relationships/, noOwners);
   await page.route(/\/rest\/v1\/assets/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
   await page.goto('./#/keep/changed/rental');
   await reload();

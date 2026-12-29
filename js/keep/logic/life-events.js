@@ -34,7 +34,13 @@ const day = (iso) => {
 
 const allAssets = (ctx) => ctx.entities.flatMap((entity) => (entity.assets || []).map((asset) => ({ asset, entity })));
 const findRow = (ctx, id) => allAssets(ctx).find((r) => r.asset.id === id) || null;
-const optionsOf = (rows) => rows.map((r) => [r.asset.id, r.asset.name]);
+// [id, what the list shows, what the request says]. Of two with one name, the list numbers
+// them, oldest first; the request points at the one meant.
+const numbered = (rows) => rows.map(({ id, name }, i) => {
+  const like = rows.filter((r) => same(r.name, name));
+  return [id, like.length > 1 ? `${name} (${rows.slice(0, i + 1).filter((r) => same(r.name, name)).length})` : name, name];
+});
+const optionsOf = (rows) => numbered(rows.map((r) => r.asset));
 const account = (ctx) => ctx.entities.find((e) => e.kind === "personal") || null;
 const livePolicy = (asset, keys) => (asset.policies || []).find((p) => inForce(p) && keys.includes(policyPresentation(p).key)) || null;
 const HOME_POLICY = ["home", "dwelling", "condo"];
@@ -70,7 +76,7 @@ const car = {
     const me = account(ctx);
     return [
       { key: "name", label: "Year, make and model", kind: "text", placeholder: "2026 Honda CR-V", required: "Say which car it is." },
-      { key: "owner", label: "Who owns it", kind: "choice", options: ctx.entities.map((e) => [e.id, e.name]), start: (me || ctx.entities[0] || {}).id, required: "Choose who owns it." },
+      { key: "owner", label: "Who owns it", kind: "choice", options: numbered(ctx.entities), start: (me || ctx.entities[0] || {}).id, required: "Choose who owns it." },
       { key: "date", label: "Day you got it", kind: "date", past: true, start: ctx.today, required: "Choose the day you got it." },
       { key: "paid", label: "How it is paid for", kind: "choice", options: ["Paid in full", "Financed", "Leased"] },
       { key: "value", label: "What it is worth (US dollars)", kind: "money" },
@@ -171,7 +177,7 @@ const driver = {
   questions: (ctx) => {
     const known = people(ctx), cars = allAssets(ctx).filter((r) => r.asset.type === "auto");
     return [
-      known.length ? { key: "who", label: "Who is driving", kind: "choice", options: [...known.map((e) => [e.id, e.name]), [NEW, "Someone not on file yet"]], start: NEW, required: "Choose who is driving.", quiet: (who) => who === NEW } : null,
+      known.length ? { key: "who", label: "Who is driving", kind: "choice", options: [...numbered(known), [NEW, "Someone not on file yet"]], start: NEW, required: "Choose who is driving.", quiet: (who) => who === NEW } : null,
       { key: "name", label: "Their name", kind: "text", required: "Enter their name.", when: isNew },
       askSame("Someone with this name is on file. Is it the same person?", samePeople, ctx),
       { key: "relation", label: "They are your", kind: "choice", options: [["Child", "Son or daughter"], ["Sibling", "Brother or sister"], ["Other Family Member", "Another relative"]], start: "Child", required: "Choose how they are related to you.", when: isNew },
@@ -365,7 +371,9 @@ function shown(q, value) {
   if (q.kind === "number") return value.toLocaleString("en-US");
   if (q.kind === "many") return optionsFor(q).filter(([k]) => value.includes(k)).map(([, t]) => t).join(", ");
   if (q.kind === "state") return stateName(value);
-  return q.options ? optionsFor(q).find(([k]) => k === value)[1] : String(value);
+  if (!q.options) return String(value);
+  const [, text, plain] = optionsFor(q).find(([k]) => k === value);
+  return plain || text;
 }
 
 // Complete answers → { changes: [sentence…], writes: [step…], request }. The steps run in

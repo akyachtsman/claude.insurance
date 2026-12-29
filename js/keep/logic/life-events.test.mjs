@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { homeForm } from "./coverage-details.js";
 import { validateRequest } from "./requests.js";
-import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers, resume } from "./life-events.js";
+import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "./life-events.js";
 
 const live = (id, line, carrier) => ({ id, line, carrier, status: "active", effectiveInDays: -100, renewalInDays: 200, coverages: [], endorsements: [], interests: [] });
 const asset = (id, type, name, over = {}) => ({ id, type, name, meta: "", value: null, facts: [], attrs: {}, held: [], policies: [], ...over });
@@ -81,6 +81,16 @@ test("another car with the same name is added, when it replaces the first or is 
     const again = tell("car", resume(lifeEvent("car"), ctx, now, raw), now);
     assert.deepEqual([again.writes, again.request.assetId, again.request.message], [[], "c2", first.request.message]);
   }
+});
+
+test("two of one name are told apart in a list, and the request reads as before", () => {
+  const ctx = CTX();
+  ctx.entities[0].assets.push(asset("c2", "auto", "tesla"));
+  const q = questionsOf(lifeEvent("driver"), ctx).find((x) => x.key === "asset");
+  assert.deepEqual(optionsFor(q).map(([id, text]) => [id, text]), [["c1", "Tesla (1)"], ["c2", "tesla (2)"]]);
+  const { request } = tell("driver", { who: "sam", license: "Driver's license", asset: "c2" }, ctx);
+  assert.match(request.message, /The car they drive most: tesla$/m);
+  assert.equal(request.assetId, "c2");
 });
 
 test("a person or a company whose name is on file is asked about, and can be another one", () => {
