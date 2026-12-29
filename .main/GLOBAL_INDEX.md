@@ -20,7 +20,7 @@ This is a code project: the shared index's "Code work" table applies in full.
 | Edge Functions, `functions-deploy.yml`, `notify-enhancement`, `privilege.test.mjs`, reading logs | [EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md) |
 | The Help desk: `help-ask`, the prompt and disclosure, caps, model tier, `help-view.js` | [HELP-DESK.md](HELP-DESK.md) |
 | Tests, QA, the UI test kit, the S5–S35 scenarios, mutation testing | [TESTING.md](TESTING.md) |
-| `cmd refresh repo`, CI callers, `.claude/directive-sync.json`, `.claude/settings.json`, merging a PR, upstream findings | [REFRESH.md](REFRESH.md) |
+| `cmd refresh repo`, CI callers, `.claude/directive-sync.json`, `.claude/settings.json`, merging a PR | [REFRESH.md](REFRESH.md) |
 | What is unresolved and who decides it | [OPEN.md](OPEN.md) |
 
 ## Exceptions

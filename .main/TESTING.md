@@ -155,8 +155,7 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 
 ## Running the suite locally
 - Webkit and firefox run here after one `playwright install --with-deps webkit` (firefox:
-  `install`); decide with `.github/scripts/browser-ladder.js`, never by listing a directory. The
-  ladder grades browser startup only.
+  `install`).
 - S5–S8 and every scenario from S11 up run locally on all four projects (S5 and S6 fall back to the bundled rules).
   S9 needs live Supabase Auth, which the sandbox browser cannot reach; S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
 - In `qa-live` each worker downloads a published file once and reuses it (`_siteFiles`): a load is about 94 files, and
@@ -166,8 +165,7 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 - The stamp on scripts and stylesheets is the date of `index.html`. A local server that lets the browser cache
   (`http-server` without `-c-1`) can therefore serve an edited module stale: reload with the cache off.
 - Re-check this record if the sandbox gains browser egress, the proxy changes, or the ladder stops reporting LAUNCHES.
-- "curl 200 + browser failure" proves nothing about the environment, and neither does failure
-  duration: read the log and name the assertion.
+- How long a failure took proves nothing about the environment: read the log and name the assertion.
 - `playwright.config.js` sets a 30s per-test timeout; a long wait inside a test cannot exceed it.
 - After rewriting a spec, run `npx playwright test --list` and check the count.
 
@@ -185,9 +183,8 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 
 ## Persistence matrix (`test.md`)
 - Every Keep write (add-asset, add-entity, card drag-reorder, enhancement requests, Account reminder
-  prefs, the broker tier switch) is auth-gated and backend-backed, so its grid runs against the
-  deployed app after the merge and is posted on the merged PR; the PR body marks it pending live
-  verification. Never pre-classify a cell as an expected failure.
+  prefs, the broker tier switch) is auth-gated and
+  backend-backed. Never pre-classify a cell as an expected failure.
 - If a cell goes red, first test whether a Keep read failed during that checkpoint (a failed read
   caches an empty Keep, [OPEN.md](OPEN.md)).
 

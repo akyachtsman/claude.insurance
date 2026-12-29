@@ -5,12 +5,7 @@
 
 - **Palette** (2026-10-29). The project keeps its own colours and fonts, "Direction C" (Soft
   consumer): Quicksand display + Nunito body, blue accent `--color-accent: #2F6AF6`, soft tints,
-  large radii. Token names, components, words, icons and patterns are the house's
-  (claude.directives `.main/design/LOOK_AND_COLOURS.md`) ([DESIGN.md](DESIGN.md)).
-- **Single-project scope.** From this repo's sessions touch only the `insurance` Supabase project
-  (`bdsegmjcgfmgzuxwiplj`). Never read from or write to `apfp` (`qnjrwbgxywkdfbfuzwas`) or the
-  other projects the credential lists. Best enforced with `--project-ref=bdsegmjcgfmgzuxwiplj`
-  in the Supabase MCP config.
+  large radii ([DESIGN.md](DESIGN.md)).
 - **CI callers pin `@v1`** (owner, claude.directives #513, 2026-11-17). `qa.yml` and `qa-live.yml`
   call claude.directives' shared workflows at the moving `v1` tag.
 - **`notify-enhancement` reads tables as the caller** (2026-10-13). Every table access goes
@@ -26,7 +21,5 @@
   and there is no client-facing model picker.
 - **Spend ceiling.** Anthropic credit auto-reload stays OFF (2026-10-13), so the balance is a real
   ceiling; set an Anthropic Console workspace spend limit whenever a key is set.
-- **Merge method is squash** (owner turned on `allow_auto_merge`, 2026-10-15). Merge commits and
-  rebase are also enabled on the repo, so pass `squash` explicitly when enabling auto-merge.
 - **No speculative `autoMode` block** in `.claude/settings.json`. The exact JSON comes from
   upstream once it is confirmed working there.
