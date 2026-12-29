@@ -168,7 +168,7 @@ const COVER_TEXT = { denied: "Not covered", ended: "Policy ended", none: "Not on
 function figures(items, cover) {
   const t = inventoryTotals(items), c = cover && cover.contents;
   const limit = !c ? "Not available" : COVER_TEXT[c.status] || (c.amount != null ? wholeUsd(c.amount) : c.text);
-  const why = !c ? "reload to try again" : c.status === "pending" ? "not started yet" : c.status === "unclear" ? "to confirm with your broker" : c.policy ? c.policy.line : "ask your broker";
+  const why = !c ? "reload to try again" : c.status === "pending" ? "not started yet" : c.status === "unclear" ? "to confirm with your broker" : c.unconfirmed ? "from the last term, not confirmed yet" : c.policy ? c.policy.line : "ask your broker";
   return el("div", { class: "k-astats" }, [
     statTile("Listed", things(t.count), t.unvalued ? `${t.unvalued} with no value yet` : "each has a value"),
     statTile("Cost to replace", wholeUsd(t.contents), "at today's prices"),
@@ -178,8 +178,9 @@ function figures(items, cover) {
 }
 
 // Several amounts in one limit, one for each kind, are shown as the policy has them.
-const specialLimit = ({ amount, status, text }) => (amount != null ? `Yours is ${wholeUsd(amount)}.`
-  : status === "carried" && text ? `Yours reads “${text}”.` : "Yours isn't on file.");
+const specialLimit = ({ amount, status, text, unconfirmed }) => (amount != null ? `Yours is ${wholeUsd(amount)}.`
+  : status === "carried" && text ? `Yours reads “${text}”.` : "Yours isn't on file.") + (unconfirmed ? FROM_LAST : "");
+const FROM_LAST = " That is the last term's figure: your broker has not confirmed this term's yet.";
 
 // Only what needs doing: a list that fits its policy says so in the figures above.
 function notices(asset, items, cover) {
@@ -187,7 +188,7 @@ function notices(asset, items, cover) {
   const found = inventoryNotices(items, cover), over = found.find((n) => n.id === "over"), capped = found.filter((n) => n.id === "capped");
   return [
     over ? noticePanel("gap", `Your list is ${wholeUsd(over.by)} over your contents limit`,
-      `After a total loss the policy pays at most ${wholeUsd(over.limit)} for belongings. Yours would cost ${wholeUsd(over.total)} to replace.`,
+      `After a total loss the policy pays at most ${wholeUsd(over.limit)} for belongings. Yours would cost ${wholeUsd(over.total)} to replace.${cover.contents.unconfirmed ? " The limit is the last term's: your broker has not confirmed this term's yet." : ""}`,
       [el("p", { class: "k-notice__act" }, [ask([over], "Ask about a higher limit")])]) : null,
     capped.length ? noticePanel("gap", capped.some((n) => n.limit != null) ? "Some things are worth more than your policy pays for them" : "Check how much your policy pays for these",
       `Home policies hold some kinds of things to a special limit, inside the contents limit. ${specialLimit(cover.special)} Listing one by name on the policy insures it for its own value.`, [
