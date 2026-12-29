@@ -82,7 +82,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   `rule_settings.settings.standards`), `briefings` (which updates concern a client), `depreciation` (per-asset-type straight-line ACV to a per-type salvage floor;
   property/land/valuables do not depreciate; shown as an Assets-table column and a "Value &
   depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
-  `analysis`'s `markReplaced` runs as records load, so "in force" is one answer; `days` (calendar days on the reader's own calendar: a timestamp is UTC, never slice its date out), `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
+  `analysis`'s `markReplaced` runs as records load, so "in force" is one answer; `days` (calendar days on the reader's own calendar: a timestamp is UTC, never slice its date out), `format` (dollars and days as text), `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
   `docfile`, `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
   `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
@@ -139,9 +139,9 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   the nested shape the views use (it renames columns on the way, e.g. `type`, `number`); imports
   `ASSET_META` and nothing from the fixture. Exports `authEpoch()` ([CODING.md](CODING.md)).
   A stubbed `supabase.js` exists only as a scratchpad overlay for the offline harness, never committed.
-- `js/dom.js` — `textContent`-only DOM helpers.
-- There is no `js/format.js`. Formatters: `js/keep/views/shell.js` (`money`, `dateFromDays`,
-  `dateShort` (takes days, not an ISO string), `expiryBadge`) and `js/keep/logic/policies.js`
+- `js/dom.js` — `textContent`-only DOM helpers, and `labelled(text, control)` for a form field.
+- Formatters: `js/keep/logic/format.js` (dollars and days, for the Keep and the desk), `js/keep/views/shell.js`
+  (`money`, `dateFromDays` (takes days, not an ISO string), `expiryBadge`) and `js/keep/logic/policies.js`
   (`formatPremium`). The public views have no money formatter.
 - `js/icons.js`, `js/svg.js`, `js/motion.js` — sprite icons, SVG element helper, reveal/count-up observers.
 

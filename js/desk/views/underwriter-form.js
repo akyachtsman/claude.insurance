@@ -2,7 +2,7 @@
 // list, or change or remove one (#/desk/underwriter/new, /underwriter/:id/edit).
 // The company is part of the form: it holds the network status and the states,
 // and several underwriters can share it.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { go } from "../../main.js";
 import { loadDirectory, removeUnderwriter, saveCompany, saveUnderwriter } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";

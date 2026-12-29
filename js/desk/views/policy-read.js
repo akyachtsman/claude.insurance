@@ -1,7 +1,7 @@
 // desk/views/policy-read.js — two parts of the Record cover form (cover-entry.js):
 // "Read from a PDF", which sends the file to be read and hands back suggestions, and the
 // policy's dates and premium. The file is never stored, and nothing here saves.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { readPolicyPdf } from "../../supabase.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
 import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
@@ -118,7 +118,7 @@ export function factsCard(policy) {
   const field = (key, label, input) => {
     input.id = `policy-${key}`;
     input.value = file[key];
-    return el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: input.id }, text: label }), input]);
+    return labelled(label, input);
   };
   const inputs = {
     effective: el("input", { class: "input", attrs: { type: "date" } }), renewal: el("input", { class: "input", attrs: { type: "date" } }),
