@@ -23,29 +23,18 @@ export function renderSettings() {
 // ── The Help desk model tier — BROKER ONLY ───────────────────────────────────
 // Moved here from the client portal's Security page, where only a broker saw it.
 //
-// ⚠️ THE ROLE CHECK HERE DECIDES WHAT TO RENDER, NOT WHO MAY WRITE. The
-// boundary is `hs_broker_select` / `hs_broker_update` in the database, keyed on
-// the caller's own `profiles.role`: a client's read returns zero rows and their
-// write matches none. Deleting this function would hide the control and change
-// nothing about who can move the tier. CLAUDE.md's standing lesson — a UI gate
-// is never the gate — is why that is stated rather than assumed.
-//
-// ⚠️ AND IT MAKES NO CLAIM THAT A SAVE HAS TAKEN EFFECT, which is the one thing
-// it would be easy and wrong to say. FR-17 renders every Help-desk failure as
-// one quiet notice, so "saved" proves the ROW moved and nothing more: if the
-// deployed function predates the change that reads this row, the switch saves
-// and the answers do not move. The note below therefore points at the only
-// honest proof — ask a question on the Help desk, whose answer names the model that
-// produced it.
+// The role check here decides what to render, not who may write: `hs_broker_select` and
+// `hs_broker_update` in the database do that.
+// It never claims a save has taken effect. A deployed function that predates this row would
+// ignore it, and every Help desk failure reads the same (FR-17), so the note points at the
+// only proof: ask a question, whose answer names the model.
 function helpTierCard() {
   if ((getUser()?.role || "") !== "broker") return null;
 
   const status = el("p", { class: "k-tier__status", attrs: { role: "status", "aria-live": "polite" }, text: "Reading the current tier…" });
   const opts = el("div", { class: "k-tier__opts", attrs: { role: "radiogroup", "aria-label": "Help desk model" } });
 
-  // `null` until the read lands, and NOT the default: showing a broker "Opus"
-  // before anyone knows what is stored is the three-outcomes defect `getHelpModel`
-  // exists to avoid. Nothing is checked while this is null.
+  // `null` until the read lands, and NOT the default: nobody knows yet what is stored.
   let current = null;
   let busy = false;
 
@@ -99,14 +88,7 @@ function helpTierCard() {
     status.textContent = `${helpModelLabel(res.model)} is now the stored tier. The next Help desk answer a client gets will name it.`;
   }
 
-  // ⚠️ PAINTED ONCE BEFORE THE READ, and that is not cosmetic. Without it
-  // `paint()` never ran until the read landed, so `current`'s initial value was
-  // unobservable — a mutation setting it to a real tier instead of `null`
-  // SURVIVED every assertion, because no button had been given `is-on` yet. The
-  // `disabled` attribute in each option's `attrs` was doing the work, and the
-  // `current === null` branch inside `paint()` was unreachable belt. Now the
-  // unread state is rendered BY the guard, so the guard is what holds it, and
-  // the mutation is caught.
+  // Painted once before the read, so the unread state is drawn by the same code.
   paint();
 
   getHelpModel().then((res) => {
