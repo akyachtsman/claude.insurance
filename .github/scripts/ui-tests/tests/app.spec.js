@@ -10859,8 +10859,8 @@ test('S171: a broker files the next term beside the one in force, and lists the 
   await page.getByRole('link', { name: 'Add a policy' }).click();
   await page.locator('.d-banner').getByRole('link', { name: 'Homeowners (HO-3)' }).click({ timeout: 15_000 });
   await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
-  await page.getByRole('link', { name: 'Cancel' }).click();
-  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Cancel' }).dblclick();
+  await expect(deskH1(page), 'a second click goes no further back').toHaveText('Lake house', { timeout: 15_000 });
   await page.getByRole('link', { name: 'Renew Homeowners (HO-3)' }).click();
   await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
   await expect(field('Start date')).toHaveValue(end);

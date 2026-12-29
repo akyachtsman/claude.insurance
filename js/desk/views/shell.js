@@ -128,45 +128,42 @@ function statePanels(build) {
   return { tabs, panels };
 }
 
-// A link's own click, unless it opens in another tab.
-const onPlainClick = (run) => ({ click: (e) => {
-  if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-  e.preventDefault();
-  run();
-} });
-// Cancel: the desk page the person came from, whichever it was, else `href`.
-export const cancelLink = (href) => el("a", { class: "btn", attrs: { href }, text: "Cancel", on: onPlainClick(() => {
+// A link's own click, once, unless it opens in another tab: the page stays on screen while
+// the next one loads, and a second click would go on from there.
+function onPlainClick(run) {
+  let left = false;
+  return { click: (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (left) return;
+    left = true;
+    run();
+  } };
+}
+// The desk page this one was opened from, or null.
+function cameFrom() {
   const prev = previousRoute();
-  if (prev && prev !== location.hash && prev.split("?")[0].split("/")[1] === "desk") history.back(); else go(href);
-}) });
+  return prev && prev !== location.hash && prev.split("?")[0].split("/")[1] === "desk" ? prev : null;
+}
+// A link back to it, else to `href`. Truly back, not a new visit: following it forwards would
+// make this page the next one's "previous", and two detail pages would point at each other for ever.
+const returnLink = (cls, href, from, children) => el("a", { class: cls, attrs: { href: from || href }, on: onPlainClick(() => { if (from) history.back(); else go(href); }) }, children);
+export const cancelLink = (href) => returnLink("btn", href, cameFrom(), [el("span", { text: "Cancel" })]);
 // From one form to another that takes its place: neither Back nor Cancel returns to the first.
 export const insteadLink = (href, text) => el("a", { attrs: { href }, text, on: onPlainClick(() => leaveTo(href)) });
 
 // ← back to the desk page the person came from, else to the page's own list.
 function backControl({ href, label }) {
-  const prev = previousRoute();
-  const [, root, sub = "", deeper] = (prev || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
-  const from = root === "desk" && prev !== location.hash ? prev : null;
-  const to = from || href;
+  const from = cameFrom();
+  const [, , sub = "", deeper] = (from || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
   // A list is named, the page's own list as the page names it; another detail page,
   // such as "#/desk/outreach/draft", is just "Back".
   const own = from && from.split("?")[0] === href ? { label } : null;
   const known = own || (from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null);
-  const link = el("a", { class: "link-action d-back", attrs: { href: to } }, [
+  return returnLink("link-action d-back", href, from, [
     el("span", { attrs: { "aria-hidden": "true" }, text: "←" }),
     el("span", { text: from ? (known ? known.label : "Back") : label }),
   ]);
-  // Truly back, not a new visit: following the link forwards would make this
-  // page the next one's "previous", and two detail pages would point at each
-  // other for ever.
-  if (from) {
-    link.addEventListener("click", (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      history.back();
-    });
-  }
-  return link;
 }
 
 // ── What a list page remembers, so Back returns to the same search and filters.
