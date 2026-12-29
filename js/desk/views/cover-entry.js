@@ -14,7 +14,7 @@ import { termGap, termOnFile } from "../logic/policy-form.js";
 import { needsRenewForm, readRow } from "../logic/policy-read.js";
 import { problem } from "./policy-form.js";
 import { factsCard, pdfCard } from "./policy-read.js";
-import { dateOf, deskPage, emptyState, finishAt, leaveTo, loadFailed, pill, section } from "./shell.js";
+import { cancelLink, dateOf, deskPage, emptyState, leaveTo, loadFailed, pill, section } from "./shell.js";
 
 const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} answered` : ""}`;
 
@@ -90,7 +90,7 @@ export async function renderCoverEntry(policyId, alive) {
 
   const facts = factsCard(policy);
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: rows.length ? "Save cover" : "Confirm for this term" });
-  const acts = el("div", { class: "d-formacts d-savebar" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel" })]);
+  const acts = el("div", { class: "d-formacts d-savebar" }, [save, cancelLink(home)]);
   const say = (text) => window.House.message(save, text, { after: acts });
 
   let read = null; // what the PDF said, once its answers are used
@@ -130,7 +130,7 @@ export async function renderCoverEntry(policyId, alive) {
       return;
     }
     window.House.toast(!row ? "Saved. The client's page shows it now." : "The next term is on file. The client's page shows both.");
-    finishAt(home);
+    leaveTo(home);
   }
 
   // Each row the PDF answers, with its band opened: nothing is filled in out of sight.
@@ -175,13 +175,15 @@ export async function renderCoverEntry(policyId, alive) {
     ...policy.typed.coverages.map((c) => [c.label, c.limit]), ...policy.typed.deductibles.map(([k, v]) => [`${k} deductible`.replace(/deductible deductible$/i, "deductible"), v]),
     ...policy.typed.endorsements.map((x) => ["Endorsement", x]),
   ];
+  const pdf = pdfCard({ policy, keys: () => rows.map((r) => r.def.key), alive, onRead: fillFrom });
   page(title, [asset.name, policy.carrier, list.state ? `${stateName(list.state)} list` : "General list, because this asset has no state on file"].filter(Boolean).join(" · "), [
     el("p", { class: "d-lead", text: rows.length ? `Answer from the declarations page. A row left at “${ANSWERS[""]}” reads “Not on file” to the client, never a dash.`
       : "The list has no row for this kind of policy. Check what is on file against the declarations page, then confirm it for this term." }),
     policy.termsCheckedAt ? el("p", { class: "card-sub", text: `Last checked on ${dateOf(Date.parse(policy.termsCheckedAt))}. Save again to confirm it for this term.` }) : null,
     filled ? el("p", { class: "banner d-banner", text: `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from the policy text. Check them: saving records them as your answer.` }) : null,
-    rows.length ? pdfCard({ policy, keys: rows.map((r) => r.def.key), alive, onRead: fillFrom }) : null,
+    rows.length ? pdf.node : null,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit, change: recount } }, [facts.node, ...bands.map(bandNode), acts]),
     typed.length ? section("On file as typed", el("ul", { class: "d-bullets" }, typed.map(([k, v]) => el("li", { text: [k, v].filter(Boolean).join(": ") })))) : null,
   ]);
+  pdf.take();
 }

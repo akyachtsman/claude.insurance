@@ -6,13 +6,14 @@
 import { el } from "../../dom.js";
 import { addClientRecord, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, renewPolicy, rereadData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
+import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
 import { formatPremium, policyStatusLabel, statusIsStopped } from "../../keep/logic/policies.js";
 import { isNextTerm } from "../../keep/logic/terms.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, fillFrom, shown, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
-import { mayReplaceTerm } from "./policy-read.js";
-import { choiceField, clean, dayText, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
+import { handOver, mayReplaceTerm, pdfCard } from "./policy-read.js";
+import { choiceField, clean, dayText, deskPage, emptyState, insteadLink, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const NEW = "new";
 const FAILED = "That may not have been saved. Check your connection and try again.";
@@ -28,6 +29,7 @@ function groupedField(label, first, groups) {
   return field;
 }
 
+const READ_NAMES = { line: "kind of policy", carrier: "insurer", number: "policy number", insured: "named insured", effective: "start date", renewal: "renewal date", premium: "premium" };
 // The policy's own fields. `v` holds what each starts with.
 function policyFields(v, { type, insurers, number, status }) {
   const f = {
@@ -46,6 +48,7 @@ function policyFields(v, { type, insurers, number, status }) {
   // The kinds on offer follow the asset. A kind typed in is kept; one picked from the
   // list goes when the next asset does not offer it.
   function setType(next) {
+    type = next;
     const other = f.line.input.value === OTHER, picked = other ? "" : f.line.input.value;
     let parts = other && !f.other.input.value ? { line: OTHER, other: "" } : lineParts(picked || f.other.input.value || (f.line.input.options.length ? "" : v.line), next);
     if (picked && parts.line === OTHER) parts = { line: "", other: "" };
@@ -66,7 +69,23 @@ function policyFields(v, { type, insurers, number, status }) {
     grid(f.line, f.other, f.carrier, f.number, ...(status ? [f.status] : []), f.effective, f.renewal, f.premium, f.period, f.insured, f.form),
     el("label", { class: "d-check d-formgrid__after" }, [auto, el("span", { text: "Renews automatically" })]), names,
   ]);
-  return { f, node, setType, typed: () => ({ ...typedIn(f), autoRenew: auto.checked }) };
+  const typed = () => ({ ...typedIn(f), autoRenew: auto.checked });
+  let ours = {}; // what the last PDF put in, as the form shows it
+  // → what to tell the broker about a PDF that was read
+  function fill(facts, from) {
+    const { fill: said, differs, note } = fillFrom(facts, typed(), { ours, offered });
+    const { line, ...rest } = said;
+    for (const [key, value] of Object.entries(rest)) f[key].input.value = value;
+    if (line !== undefined) { f.line.input.value = line && OTHER; f.other.input.value = line; setType(type); }
+    const now = typed();
+    ours = Object.fromEntries(Object.keys(said).map((k) => [k, shown(now, k)]));
+    for (const x of Object.values(f)) window.House.message(x.input, "");
+    const names = (keys) => keys.filter((k) => k !== "period").map((k) => READ_NAMES[k]).join(", ");
+    const got = names(Object.keys(said).filter((k) => said[k])), gone = names(Object.keys(said).filter((k) => !said[k]));
+    return [got ? `Filled in from ${from}: ${got}.` : `Nothing new was filled in from ${from}.`, differs.length ? `The PDF says something else for ${names(differs)}, and what was there is kept.` : "",
+      gone ? `It does not say the ${gone}, so what the last PDF filled in there is taken out.` : "", note, "Check each one against the page before you save."].filter(Boolean).join(" ");
+  }
+  return { f, node, setType, typed, fill };
 }
 
 async function loadForm(maxAge) {
@@ -128,6 +147,7 @@ export async function renderNewPolicy(params, alive) {
   }
   function showOwner() { owner.type.node.hidden = owner.name.node.hidden = owner.owner.input.value !== NEW; }
   function showPolicy() {
+    pdf.node.hidden = !withPolicy() || !d.access.may;
     policy.node.hidden = !withPolicy();
     save.textContent = withPolicy() ? "Add policy" : "Add asset";
   }
@@ -136,7 +156,26 @@ export async function renderNewPolicy(params, alive) {
     policy.setType(old ? old.asset.type : kindType(asset.kind.input.value));
   }
   asset.kind.input.addEventListener("change", showType);
-  if (!fixed) showClient();
+
+  // ── Filling it in from its PDF ──
+  let read = null, item = ""; // the asset's name, when a PDF gave it
+  const pdf = pdfCard({
+    policy: {}, alive,
+    // Every row of the asset's own list, for Record cover. Asked for before the file is
+    // read, or the cover would need a second reading.
+    async keys() {
+      const made = !fixed && isNew() ? newAsset(typedIn(asset)) : null, old = fixed || findAsset(who.asset.input.value);
+      if (made ? made.errors.kind || made.errors.state : !old) return made ? "Choose the kind of asset and its state first. They decide which cover to look for." : "Choose the asset first. It decides which cover to look for.";
+      const list = await loadCoverageList(made ? made.row : old.asset, { all: true });
+      if (list && list.failed) return "The coverage list could not be loaded, so nothing was read. Check your connection and try again.";
+      return list ? list.defs.map((d) => d.key) : [];
+    },
+    onRead(reading, from) {
+      read = { reading, from };
+      if (!fixed && isNew() && [item, ""].includes(asset.name.input.value)) item = asset.name.input.value = reading.facts.item || "";
+      return policy.fill(reading.facts, from);
+    },
+  });
 
   async function submit(e) {
     e.preventDefault();
@@ -169,21 +208,23 @@ export async function renderNewPolicy(params, alive) {
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
     const cover = filed && isListed(now.asset);
+    if (cover && !older && read && read.reading.rows.length) handOver(id, read.reading, read.from);
     window.House.toast(older ? "An earlier try was saved, perhaps without your last changes. Check it here."
       : res.again ? "This was already saved." : cover ? "Policy added. Now record what it covers." : pol ? "Policy added." : "Asset added.");
     leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : cover ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
   }
 
+  if (fixed) showPolicy(); else showClient();
   const renewable = fixed && d.access.may ? fixed.asset.policies.filter((p) => !p.next) : [];
   page([
     lockedNote(d.access, save),
     renewable.length ? el("p", { class: "banner d-banner" }, [
       el("span", { text: "Is it a renewal of a policy already here? File it as the next term instead: " }),
-      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, el("a", { attrs: { href: `#/desk/policy/${p.id}/renew` }, text: p.line || "Policy" })]),
+      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, insteadLink(`#/desk/policy/${p.id}/renew`, p.line || "Policy")]),
     ]) : null,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
       fixed ? null : section("What it insures", [grid(who.client, who.asset), details]),
-      policy.node, acts,
+      pdf.node, policy.node, acts,
     ]),
   ], fixed ? [known && known.name, fixed.asset.name].filter(Boolean).join(" · ") : "");
 }
@@ -205,7 +246,7 @@ export async function renderRenewPolicy(policyId, params, alive) {
   if (isNextTerm(policy)) return page([emptyState({ title: "This term has not started yet.", text: "It can be renewed once it is the term in force." })]);
   const later = policy.next || (policy.current !== policy && policy.current);
   if (later) return page([el("p", { class: "banner d-banner" }, [
-    el("span", { text: "A later term is already on file. " }), el("a", { attrs: { href: `#/desk/policy/${later.id}` }, text: "Open it" }),
+    el("span", { text: "A later term is already on file. " }), insteadLink(`#/desk/policy/${later.id}`, "Open it"),
   ])]);
 
   // Everything on the form follows the term it renews, so it is drawn once that is known.
@@ -297,7 +338,7 @@ export async function renderEditPolicy(policyId, alive) {
     await rereadData();
     if (!alive()) return;
     window.House.toast(recheck ? "Changes saved. Now check the cover." : "Changes saved. The client's page shows them now.");
-    if (recheck) leaveTo(`#/desk/cover/${policyId}`); else finishAt(home);
+    leaveTo(recheck ? `#/desk/cover/${policyId}` : home);
   }
   const client = d.clients.find((c) => c.id === entity.owner);
   page("Edit policy", [

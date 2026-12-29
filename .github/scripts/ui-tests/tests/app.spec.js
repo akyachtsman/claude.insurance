@@ -7421,6 +7421,8 @@ test('S51: home, asset and policy pages lead with what needs the client', async 
   // An asset we have no standard for is said to be unchecked, never all clear.
   await seedKeepSession(page, 'a', { assets: [{ id: 'a9', entity_id: 'e1', type: 'other', name: 'Vacant lot', value: 90000 }], policies: [], requests: [] });
   await page.goto('./#/keep');
+  // Drawn first: a reload that cuts off the page's reads is a page error in WebKit.
+  await expect(page.locator('.k-stats')).toBeVisible({ timeout: 15_000 });
   await page.reload();
   await expect(page.locator('.k-report').first()).toContainText('1 asset has no standard to check against', { timeout: 15_000 });
   await expect(page.locator('.k-report').first()).not.toContainText('no gaps');
@@ -7633,6 +7635,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       }
       sent.push({ fn, body });
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+      if (fn === 'lead_invited') return answer(true);
       if (fn === 'rename_client') { tables.clients.find((c) => c.id === body.p_client).full_name = body.p_name; return route.fulfill({ status: 204, headers: CORS }); }
       const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
       if (fn === 'add_client_record') {
@@ -8203,7 +8206,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
     await expect(page.locator('.d-back'), `${path}: ways back`).toHaveCount(backs);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (over > 0) problems.push(`${path || '/'}: ${over}px sideways`);
-    const small = await page.evaluate((min) => [...document.querySelectorAll('.d-frame button, .d-nav a, .d-back, .d-frame select, .d-frame input:not([type=checkbox]), .d-frame summary, .d-head__acts a')]
+    const small = await page.evaluate((min) => [...document.querySelectorAll('.d-frame button, .d-nav a, .d-back, .d-frame select, .d-frame input:not([type=checkbox], [type=file]), .d-frame summary, .d-head__acts a')]
       .filter((e) => e.getClientRects().length).filter((e) => e.getBoundingClientRect().height < min - 0.5).map((e) => e.textContent.trim() || e.tagName), target);
     if (small.length) problems.push(`${path || '/'}: under ${target}px: ${small.join(', ')}`);
   }
@@ -9313,6 +9316,8 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   const pick = (name, body) => page.locator('#policy-pdf').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(body) });
   const read = card.getByRole('button', { name: 'Read this PDF' });
 
+  await page.goto('./#/desk/settings');
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
   await page.goto('./#/desk/cover/p1');
   await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
   await expect(card).toContainText('Anthropic, which deletes it within 30 days');
@@ -9431,6 +9436,8 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
     p_facts: { line: { was: 'Homeowners' }, carrier: { was: 'Example Mutual' }, effective_date: { was: '2020-01-05', now: '2099-01-05' }, renewal_date: { was: '2099-01-05', now: '2100-01-05' }, premium_amount: { was: 2100, now: 2400 }, premium_period: { was: 'yr', now: 'yr' } },
     p_terms: { 'home.dwelling': { has: true, value: '$650,000' }, 'home.flood': { has: false, value: '' }, 'home.water_backup': { has: true, value: '$10,000' } },
   } }]);
+  await page.goBack(); // past the saved form, to where it was opened from
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -9652,7 +9659,11 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   // An empty desk says how to start.
   await page.goto('./#/desk');
   await expect(page.locator('.empty-state')).toContainText('No clients yet.', { timeout: 15_000 });
-  await page.goto('./#/desk/clients');
+  for (const to of ['outreach', 'outreach/write', 'clients']) {
+    await page.goto(`./#/desk/${to}`);
+    await expect(deskH1(page)).toHaveText({ outreach: 'Outreach', clients: 'Clients' }[to] || 'Write to all clients', { timeout: 15_000 });
+    await expect(page.locator('.empty-state')).toContainText('No clients yet.');
+  }
   await page.getByRole('button', { name: 'New client' }).click();
   await expect(deskH1(page)).toHaveText('New client');
 
@@ -9671,7 +9682,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await add.click();
   await expect(deskH1(page)).toHaveText('Dana Example', { timeout: 15_000 });
   expect(calls.at(-1)).toEqual({ name: 'Dana Example', email: 'dana@example.com', invite: true });
-  await expect(signIn).toContainText('Not invited yet');
+  await expect(signIn).toContainText('No invitation sent, not signed in yet');
   reply = { ok: true, clientId: ID, invited: true, unsent: '' };
   await signIn.getByRole('button', { name: 'Send the invitation' }).click();
   await expect(signIn).toContainText('Invited Dec 20, 2026, not signed in yet');
@@ -9718,6 +9729,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await add.click();
   await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
   expect(sent.at(-1)).toEqual({ fn: 'lead_invited', body: { p_lead: 'l1', p_client: ID } });
+  await expect(page.locator('.toast')).toHaveText('This address is already one of your clients. Their page says whether they were invited.');
   // At an address the lead did not give, linking is asked about: it is for good.
   const links = sent.length;
   await page.goto('./#/desk/client/new?lead=l1');
@@ -9741,6 +9753,93 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await page.goto('./#/desk/client/new');
   await expect(page.locator('.d-banner')).toContainText('shared demo login', { timeout: 15_000 });
   await expect(add).toBeDisabled();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 151 — A new policy is filled in from its PDF, read once (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S151). The reading is made up.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S151: a PDF fills in a new policy, and then what it covers, from one reading', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  const sent = await seedDesk(page, 'k', { tables });
+  const reads = [];
+  const reply = {
+    ok: true, model: 'claude-opus-5-6', kind: 'policy',
+    facts: { insurer: 'Example Mutual', insured: 'Pat Example', item: '1 Test Way, Naples, FL', last4: '8812', number: 'HO-778812', line: 'Homeowners (HO-3)', effective: '2026-03-01', renewal: '2099-03-01', premium: '$2,410.00', premiumFor: 'year', page: 1 },
+    rows: [{ key: 'home.dwelling', answer: 'covered', value: '$700,000', page: 2, quote: 'Coverage A $700,000' }],
+  };
+  await page.route(/\/functions\/v1\/policy-read/, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers: CORS, body: 'ok' });
+    reads.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(reply) });
+  });
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const card = page.locator('.d-pdf');
+
+  await page.goto(`./#/desk/policy/new?client=${KEEP_USERS.a.uid}`);
+  await field('Asset').selectOption('new', { timeout: 15_000 });
+  const give = async (name) => {
+    await page.locator('#policy-pdf').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') });
+    await card.getByRole('button', { name: 'Read this PDF' }).click();
+  };
+  // Without the asset the cover could not be asked about, so the file is not sent.
+  await give('dec.pdf');
+  await expect(card).toContainText('Choose the kind of asset and its state first.');
+  expect(reads).toHaveLength(0);
+  await field('Kind of asset').selectOption('Home');
+  await field('State').selectOption('FL');
+  await field('Who owns it').selectOption('e1');
+  await field('Insurer').fill('Larkfield Mutual'); // typed before the file is read
+  // The wrong file first: the right one replaces what it filled in.
+  const { facts } = reply;
+  reply.facts = { ...facts, item: '9 Wrong Road', number: 'WR-1', line: 'Umbrella', renewal: '2098-03-01', premium: '$99.00' };
+  await give('wrong.pdf');
+  await expect(field('Policy number (optional)')).toHaveValue('WR-1');
+  await expect(field('Asset name')).toHaveValue('9 Wrong Road');
+  reply.facts = facts;
+  reads.length = 0;
+  await give('dec.pdf');
+  await expect(card).toContainText('Filled in from dec.pdf: kind of policy, policy number, named insured, start date, renewal date, premium.');
+  await expect(card).toContainText('The PDF says something else for insurer, and what was there is kept.');
+  expect(Object.keys(reads[0]).sort(), 'a policy that is not on file has no id to send').toEqual(['keys', 'pdf']);
+  expect(reads[0].keys).toContain('home.dwelling');
+  expect(sent, 'reading a PDF saved something').toHaveLength(0);
+  await expect(field('Asset name')).toHaveValue('1 Test Way, Naples, FL');
+  await expect(field('Kind of policy')).toHaveValue('Homeowners (HO-3)');
+  await expect(field('Policy number (optional)')).toHaveValue('HO-778812');
+  await expect(field('Insurer')).toHaveValue('Larkfield Mutual');
+  await field('Start date').fill('2026-03-02'); // the broker's correction outlives the reading
+  await page.getByRole('button', { name: 'Add policy' }).click();
+
+  // The rows come from the same reading, and saving is still the broker's.
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners (HO-3)', { timeout: 15_000 });
+  // It names another insurer than the one filed, so its answers wait for the broker's word.
+  await expect(card).toContainText("Its insurer is Example Mutual, and this policy's is Larkfield Mutual.");
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toBeHidden();
+  await card.getByRole('button', { name: 'Use its answers' }).click();
+  await expect(card).toContainText('1 row is filled in from dec.pdf');
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toHaveValue('$700,000');
+  await expect(field('Start date')).toHaveValue('2026-03-02');
+  expect(reads, 'the file was read twice').toHaveLength(1);
+  expect(sent.map((s) => s.fn)).toEqual(['add_client_record']);
+
+  // Handed over once: opened again, the form shows only what is on file.
+  await page.goto('./#/desk/asset/home1');
+  await expect(deskH1(page)).toHaveText('Lake house');
+  await page.goto(`./#/desk/cover/${sent[0].body.p_id}`);
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners (HO-3)', { timeout: 15_000 });
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toBeHidden();
+
+  // The demo login may not have files read here.
+  tables.mayAdd = false;
+  await page.goto('./#/desk/policy/new?asset=home1');
+  await expect(page.locator('.d-banner').first()).toContainText('shared demo login', { timeout: 15_000 });
+  await expect(card).toBeHidden();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -10757,6 +10856,18 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Cy Marsh')).toContainText('Not taken', { timeout: 15_000 });
   await expect(line('Bo Lark')).toContainText('Declined');
   await expect(page.locator('.d-stageline')).toContainText('Bound');
+  // What was bound can be filed as a policy, filled in from the quote; Cancel returns here.
+  await expect(page.getByRole('link', { name: 'File policy' }), 'on the bound line only').toHaveCount(1);
+  await line('Una Reed').getByRole('link', { name: 'File policy' }).click();
+  await expect(page.getByLabel('Insurer', { exact: true })).toHaveValue('Alder Mutual', { timeout: 15_000 });
+  await expect(page.getByLabel('Premium (optional)')).toHaveValue('4200');
+  await expect(page.getByLabel('Kind of policy', { exact: true }), 'three kinds fit Homeowners, so the broker picks').toHaveValue('');
+  await page.getByRole('link', { name: 'Cancel' }).click();
+  await expect(line('Una Reed')).toContainText('Bound', { timeout: 15_000 });
+  await expect(page.getByText('Policies on file for this asset:')).not.toContainText('Alder Mutual');
+  tables.policies.push({ ...tables.policies[0], id: 'filed1', asset_id: 'home1', line: 'Homeowners', carrier: 'Alder Mutual', effective_date: now, status: 'cancelled' });
+  await page.reload();
+  await expect(page.getByText('Policies on file for this asset:'), 'with where each one stands').toContainText(/Homeowners, Alder Mutual, from .*, cancelled/, { timeout: 15_000 });
 
   // Our reason for ending it is never offered as theirs.
   tables.placement_lines.find((l) => l.underwriter_id === 'u-cy').reason = 'Client chose another';
@@ -10902,8 +11013,10 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
 
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
   Object.assign(tables.placements[0], { asset_id: null });
+  Object.assign(tables.placement_lines[0], { stage: 'bound', premium: 4200 });
   await page.goto(`./#/desk/placement/${tables.placements[0].id}`);
   await expect(page.locator('.d-sub')).toContainText('Lake house', { timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'File policy' })).toHaveCount(0);
   await expect(add.locator('optgroup')).toHaveCount(1);
   await expect(add.locator('optgroup')).toHaveAttribute('label', 'Your list');
 
@@ -11040,7 +11153,26 @@ test('S171: a broker files the next term beside the one in force, and lists the 
   await expect(page.locator('.d-page')).toContainText('No renewals yet.', { timeout: 15_000 });
 
   // The form starts where this term ends. Last year's premium is not passed off as the new one.
+  // Reached from Add a policy, it takes that form's place, so Cancel does not reopen it.
   await page.goto('./#/desk/asset/home1');
+  await page.getByRole('link', { name: 'Add a policy' }).click();
+  await page.locator('.d-banner').getByRole('link', { name: 'Homeowners (HO-3)' }).click({ timeout: 15_000 });
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Cancel' }).dblclick();
+  await expect(deskH1(page), 'a second click goes no further back').toHaveText('Lake house', { timeout: 15_000 });
+  // Come back to after a reload further on, it does not know what is behind it: Cancel goes to the asset.
+  await page.goto('./#/desk/renewals');
+  await expect(deskH1(page)).toHaveText('Renewals', { timeout: 15_000 });
+  await page.goto('./#/desk/policy/p1/renew');
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.goto('./#/desk/settings');
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
+  await page.reload();
+  await expect(deskH1(page)).toHaveText('Settings', { timeout: 15_000 });
+  await page.goBack();
+  await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Cancel' }).click();
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   await page.getByRole('link', { name: 'Renew Homeowners (HO-3)' }).click();
   await expect(deskH1(page)).toHaveText('Renew: Homeowners (HO-3)', { timeout: 15_000 });
   await expect(field('Start date')).toHaveValue(end);

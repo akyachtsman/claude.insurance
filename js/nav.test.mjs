@@ -218,8 +218,9 @@ function browser() {
     get state() { return cur >= 0 ? entries[cur].state : null; },
     replaceState(st) { entries[cur].state = st; },
   };
-  const navSignal = createHistorySignal(history, "load1");
-  const nav = createNavStack();
+  let load = 1;
+  let navSignal = createHistorySignal(history, "load1");
+  let nav = createNavStack();
   // Only a CHANGE of fragment fires hashchange, which is the sole event
   // js/main.js routes on — so a traversal between two entries sharing a hash
   // produces no route call. Modelled faithfully rather than assumed away.
@@ -230,7 +231,13 @@ function browser() {
     nav.track(hash, navSignal());
   };
   return {
-    nav,
+    get nav() { return nav; },
+    reload() {                         // the entries keep their state; the page starts over
+      navSignal = createHistorySignal(history, `load${++load}`);
+      nav = createNavStack();
+      lastHash = null;
+      fire();
+    },
     link(hash) {                       // in-app link: new entry, drops forward
       entries.length = cur + 1;
       entries.push({ hash, state: null });
@@ -288,6 +295,24 @@ test("integration: an unstampable history degrades instead of throwing", () => {
   assert.equal(nav.previous(), "#/a");
 });
 
+test("integration: Back past a reload has no origin, and Forward from there has one", () => {
+  const b = browser();
+  for (const hash of ["#/list", "#/form", "#/settings"]) b.link(hash);
+  b.reload();
+  assert.equal(b.nav.previous(), null);
+  b.back();
+  assert.equal(b.nav.previous(), null, "the page ahead was named as the one behind");
+  b.forward();
+  assert.equal(b.nav.previous(), "#/form");
+  b.link("#/new");                     // stamped by the new load, after an entry of the old one
+  b.back(2);
+  assert.equal(b.nav.previous(), null, "still on the stack: nothing is known below it");
+  b.back();
+  assert.equal(b.nav.previous(), null);
+  b.link("#/other");
+  assert.equal(b.nav.previous(), "#/list");
+});
+
 test("integration: a stamped entry reads back as a traversal, a fresh one does not", () => {
   const entries = [{ state: null }];
   let cur = 0;
@@ -297,13 +322,13 @@ test("integration: a stamped entry reads back as a traversal, a fresh one does n
   };
   const navSignal = createHistorySignal(history, "load1");
   const first = navSignal();
-  assert.deepEqual(first, { id: "load1:1", traversal: false });
-  assert.deepEqual(navSignal(), { id: "load1:1", traversal: true },
+  assert.deepEqual(first, { id: "load1:1", traversal: false, at: 1 });
+  assert.deepEqual(navSignal(), { id: "load1:1", traversal: true, at: 1 },
     "standing on a stamped entry again is a traversal");
   entries.push({ state: null }); cur = 1;        // a new entry
-  assert.deepEqual(navSignal(), { id: "load1:2", traversal: false });
+  assert.deepEqual(navSignal(), { id: "load1:2", traversal: false, at: 2 });
   cur = 0;                                        // Back to the first
-  assert.deepEqual(navSignal(), { id: "load1:1", traversal: true });
+  assert.deepEqual(navSignal(), { id: "load1:1", traversal: true, at: 1 });
 });
 
 test("a redirect leaves no page to return to", () => {

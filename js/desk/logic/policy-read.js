@@ -127,7 +127,7 @@ const otherInsurer = (facts, policy) => { const a = plain(facts.insurer), b = pl
 export const needsRenewForm = (facts, policy) => otherNumber(facts, policy) || otherInsurer(facts, policy);
 
 // → sentences for the broker, the most serious first
-export function doubts(reading, policy) {
+export function doubts(reading, policy, asked = true) {
   const { kind, facts, rows } = reading, out = [];
   if (kind === "quote") out.push("This looks like a quote or an application, not a policy in force. A quote is not cover.");
   if (kind === "certificate") out.push("This looks like a certificate or an ID card, which leaves out most of what a policy says.");
@@ -135,7 +135,7 @@ export function doubts(reading, policy) {
   if (otherNumber(facts, policy)) out.push(`Its policy number ends in ${tail(facts.last4)}, and this policy's ends in ${tail(policy.number)}. It may be a different policy, or a renewal with a new number.`);
   if (otherInsurer(facts, policy)) out.push(`Its insurer is ${facts.insurer}, and this policy's is ${policy.carrier}.`);
   if (facts.renewal && facts.renewal < isoDay(new Date())) out.push("Its term has already ended.");
-  if (!rows.length) out.push("No row could be answered from it.");
+  if (asked && !rows.length) out.push("No row could be answered from it.");
   return out;
 }
 export const madeOutTo = ({ insured, item }) => [insured, item].filter(Boolean).join(", ");

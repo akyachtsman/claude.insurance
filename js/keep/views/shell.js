@@ -1055,7 +1055,7 @@ function requestStepper(status, kind) {
 
 
 export {
-  brokerName, loadCardOrder, saveCardOrder, buildReminderSettings,
+  brokerName, isDemo, loadCardOrder, saveCardOrder, buildReminderSettings,
   money, saveFile, openFile, documentButton, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, ranTo, startDate, expiryBadge, policiesSection, primaryEntity,

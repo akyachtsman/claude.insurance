@@ -128,35 +128,42 @@ function statePanels(build) {
   return { tabs, panels };
 }
 
-// Leave a finished form: back when the page before is where this leads, so Back
-// never returns to the form.
-export const finishAt = (href) => ((previousRoute() || "").split("?")[0] === href ? history.back() : go(href));
+// A link's own click, once, unless it opens in another tab: the page stays on screen while
+// the next one loads, and a second click would go on from there.
+function onPlainClick(run) {
+  let left = false;
+  return { click: (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (left) return;
+    left = true;
+    run();
+  } };
+}
+// The desk page this one was opened from, or null.
+function cameFrom() {
+  const prev = previousRoute();
+  return prev && prev !== location.hash && prev.split("?")[0].split("/")[1] === "desk" ? prev : null;
+}
+// A link back to it, else to `href`. Truly back, not a new visit: following it forwards would
+// make this page the next one's "previous", and two detail pages would point at each other for ever.
+const returnLink = (cls, href, from, children) => el("a", { class: cls, attrs: { href: from || href }, on: onPlainClick(() => { if (from) history.back(); else go(href); }) }, children);
+export const cancelLink = (href) => returnLink("btn", href, cameFrom(), [el("span", { text: "Cancel" })]);
+// From one form to another that takes its place: neither Back nor Cancel returns to the first.
+export const insteadLink = (href, text) => el("a", { attrs: { href }, text, on: onPlainClick(() => leaveTo(href)) });
 
 // ← back to the desk page the person came from, else to the page's own list.
 function backControl({ href, label }) {
-  const prev = previousRoute();
-  const [, root, sub = "", deeper] = (prev || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
-  const from = root === "desk" && prev !== location.hash ? prev : null;
-  const to = from || href;
+  const from = cameFrom();
+  const [, , sub = "", deeper] = (from || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
   // A list is named, the page's own list as the page names it; another detail page,
   // such as "#/desk/outreach/draft", is just "Back".
   const own = from && from.split("?")[0] === href ? { label } : null;
   const known = own || (from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null);
-  const link = el("a", { class: "link-action d-back", attrs: { href: to } }, [
+  return returnLink("link-action d-back", href, from, [
     el("span", { attrs: { "aria-hidden": "true" }, text: "←" }),
     el("span", { text: from ? (known ? known.label : "Back") : label }),
   ]);
-  // Truly back, not a new visit: following the link forwards would make this
-  // page the next one's "previous", and two detail pages would point at each
-  // other for ever.
-  if (from) {
-    link.addEventListener("click", (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      history.back();
-    });
-  }
-  return link;
 }
 
 // ── What a list page remembers, so Back returns to the same search and filters.
@@ -197,6 +204,15 @@ export function emptyState(opts) {
   const host = el("div", {});
   window.House.empty(host, opts);
   return host;
+}
+
+// A desk with no clients: none added yet (`then` says what comes once there is one), or
+// none this database lets it read.
+export function noClients(what, shared, then = "Their assets and policies then appear here.") {
+  return shared ? emptyState({ title: "No clients yet.", text: `Add your first client. ${then}`, action: { label: "New client", onClick: () => go("#/desk/client/new") } }) : emptyState({
+    title: `${what} are not shared with the desk yet.`,
+    text: "They appear here once the brokerage is given access to its clients' records.",
+  });
 }
 
 // For a page whose records could not be read: an empty list would be a lie.
@@ -245,14 +261,10 @@ export function clean(pairs) {
 
 export function savingParts(label, home) {
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: label });
-  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
-    e.preventDefault();
-    finishAt(home);
-  } } })]);
+  const acts = el("div", { class: "d-formacts" }, [save, cancelLink(home)]);
   return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
 }
-// Back skips the finished form.
+// Leave a finished form for `href`: Back skips the form, whatever page it was opened from.
 export const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
 // Why this login cannot add or change a client's records, said before anything is typed;
 // null when it can. `access`: mayAddClients().
