@@ -19,6 +19,7 @@ import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
+import { placementsFrom } from "./desk/logic/placements.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -593,12 +594,12 @@ export async function loadDirectory() {
 }
 
 // Add an entry, or change the one `entry` was read as. `stale`: someone else has
-// changed or removed it since, and nothing was written.
+// changed or removed it since, and nothing was written. `missing`: a record it names is gone.
 async function saveListed(table, row, entry) {
   const { data, error } = entry
     ? await supabase.from(table).update(row).eq("id", entry.id).eq("updated_at", entry.seen).select("*")
     : await supabase.from(table).insert(row).select("*");
-  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505" }; }
+  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505", missing: error.code === "23503" }; }
   return (data || []).length ? { ok: true, row: data[0] } : { ok: false, stale: true };
 }
 export const saveCompany = (row, entry) => saveListed("desk_companies", row, entry);
@@ -705,6 +706,48 @@ export async function removeUnderwriter({ underwriter, company, last }) {
   // Refused by the database when somebody has been added there since.
   if (last) await supabase.from("desk_companies").delete().eq("id", company.id);
   return { ok: true };
+}
+
+// ── Placements (js/desk/views/placements.js): who an asset was sent to, and each answer ──
+// `shared: false` means the database cannot keep them yet, so the desk leaves them out.
+export async function loadPlacements() {
+  const none = { ok: true, shared: false, placements: [] };
+  if (getUser()?.role !== "broker") return none;
+  const [p, l] = await Promise.all([
+    allRows(() => supabase.from("placements").select("*").order("created_at", { ascending: false }).order("id")),
+    allRows(() => supabase.from("placement_lines").select("*").order("created_at").order("id")),
+  ]);
+  const error = p.error || l.error;
+  if (notShared(error)) return none;
+  if (error) { console.warn("loadPlacements failed —", error.message); return { ok: false, shared: true, placements: [] }; }
+  return { ok: true, shared: true, placements: placementsFrom(p.data, l.data) };
+}
+// → { ok, row } ; `taken` is the same cover already open on this asset, or the same
+// underwriter already on this placement ; `stale` a change made since by someone else.
+export const startPlacement = ({ assetId, requestId, cover }) => saveListed("placements", { asset_id: assetId, request_id: requestId || null, cover });
+export const closePlacement = (placement, closed) => saveListed("placements", { closed_at: closed ? new Date().toISOString() : null }, placement);
+// `closed`, `gone`: another broker closed or removed the placement while this page was open.
+export async function addPlacementLine(placementId, underwriterId) {
+  const { data, error } = await supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle();
+  if (error) return { ok: false };
+  if (!data) return { ok: false, gone: true };
+  if (data.closed_at) return { ok: false, closed: true };
+  return saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
+}
+export const savePlacementLine = (row, line) => saveListed("placement_lines", row, line);
+// Once one is bound, the `lines` still waiting are not taken. Only as they were read: one
+// that was added or changed since is left alone, and `ok` is false.
+export async function endWaitingLines(lines) {
+  const { data, error } = await supabase.from("placement_lines").update({ stage: "not_taken" })
+    .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
+  if (error) console.warn("endWaitingLines failed —", error.message);
+  return { ok: !error && (data || []).length === lines.length };
+}
+// Only what was never sent can go; the database refuses the rest.
+export async function removePlaced(table, id) {
+  const { data, error } = await supabase.from(table).delete().eq("id", id).select("id");
+  if (error) console.warn("removePlaced failed —", error.message);
+  return { ok: !error && (data || []).length > 0 };
 }
 
 // True when the entities, assets or policies could not be read, so a view that
