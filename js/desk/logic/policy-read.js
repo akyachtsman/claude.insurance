@@ -1,6 +1,7 @@
 // desk/logic/policy-read.js — pure: what the Record cover form does with a policy PDF
 // that Claude has read (supabase/functions/policy-read), and the policy's dates and
 // premium, which a broker can correct with or without a PDF.
+import { isoDay } from "../../keep/logic/days.js";
 import { policyKind } from "../../keep/logic/policies.js";
 import { typedValue } from "./cover-entry.js";
 
@@ -40,7 +41,6 @@ export function readRow(row, now, def) {
 
 // ── Dates and premium ───────────────────────────────────────────────────────
 export const PERIODS = { yr: "a year", mo: "a month" };
-const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 function months(from, to) {
   if (!isDay(from) || !isDay(to)) return 0;
@@ -118,7 +118,7 @@ export function doubts(reading, policy) {
   if (theirs.length === 4 && ours.length === 4 && theirs !== ours) out.push(`Its policy number ends in ${theirs}, and this policy's ends in ${ours}. It may be a different policy, or a renewal with a new number.`);
   const a = plain(facts.insurer), b = plain(policy.carrier);
   if (a && b && !a.includes(b) && !b.includes(a)) out.push(`Its insurer is ${facts.insurer}, and this policy's is ${policy.carrier}.`);
-  if (facts.renewal && Date.parse(facts.renewal) < Date.now()) out.push("Its term has already ended.");
+  if (facts.renewal && facts.renewal < isoDay(new Date())) out.push("Its term has already ended.");
   if (!rows.length) out.push("No row could be answered from it.");
   return out;
 }

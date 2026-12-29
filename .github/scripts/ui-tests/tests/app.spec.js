@@ -6142,6 +6142,8 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   await expect(dialog).toHaveCount(0);
   expect(writes.at(-1)).toMatchObject({ method: 'DELETE', table: 'entity_relationships', rows: 1 });
   expect(tables.entity_relationships.map((r) => [r.from_entity, r.to_entity, r.stake])).toEqual([['e1', 'e2', '60%'], ['e2', 'e3', '100%']]);
+  // The records are read again after the save. Leaving during that cuts the reads off, which WebKit reports as a page error.
+  await expect(page.getByRole('link', { name: 'Open Coastal Cafe. Owned by Me 60%.' })).toBeVisible();
 
   // With the links unread nobody is shown as an owner, so nothing can be saved over them.
   let unread = true;
@@ -8873,6 +8875,48 @@ test('S87: a client can switch to records shared with them; a locked one asks fo
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 88 — A policy that renews by itself reads the same everywhere (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S88)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S88: a policy that renews by itself, a few days past its date, is never called lapsed cover', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  Object.assign(tables.policies[0], {
+    renewal_date: dayOffset(-5), auto_renew: true,
+    coverages: [{ label: 'Dwelling', limit: '$900,000' }], deductibles: [['All-peril', '$5,000']],
+  });
+  tables.policies[2].renewal_date = dayOffset(1);
+  await routeTables(page, tables);
+
+  // The bell, the home page and the policy's own page.
+  await page.goto('./#/keep');
+  await expect(page.locator('h1')).toContainText('Welcome back', { timeout: 15_000 });
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  const bell = page.locator('.k-notif');
+  await expect(bell).toContainText('Homeowners (HO-3) was due to renew');
+  await expect(bell).not.toContainText('Homeowners (HO-3) has lapsed');
+  await expect(bell).toContainText('General liability expires in 1 day');
+  await expect(bell).not.toContainText('1 days');
+  await expect(bell).toContainText('Flood (NFIP) has lapsed');
+  expect(await fitProblems(bell)).toEqual([]);
+  await bell.getByRole('link', { name: /Homeowners/ }).click();
+  await expect(page.locator('.k-notice', { hasText: 'Confirm that this policy renewed' })).toBeVisible();
+
+  // It still pays for a fire, and the page says what that rests on.
+  await page.goto('./#/keep/what-if?asset=a1&event=fire');
+  await expect(page.locator('.k-wi__h')).toHaveText('You would pay the $5,000 deductible');
+  await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
+  // Said too when the amount is not on file.
+  await page.getByLabel('Someone is hurt there and sues').check();
+  await expect(page.locator('.k-wi__h')).toContainText("isn't on file");
+  await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 110 — Adding an entity and saying who owns it (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S110)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -8964,7 +9008,17 @@ test('S111: entity cards keep the order they are dragged into, and a new one joi
   await page.goto('./#/keep/grid');
   await expect(names).toHaveText(['Alder', 'Birch', 'Cedar']);
   // Dropped on the left half of the first card: it goes before it.
-  await tile('Cedar').dragTo(tile('Alder'), { targetPosition: { x: 12, y: 30 } });
+  await tile('Cedar').hover();
+  await page.mouse.down();
+  await tile('Alder').hover({ position: { x: 60, y: 30 } });
+  await expect(tile('Cedar'), 'the card being dragged is not faded').toHaveClass(/k-etile--drag/);
+  // On a phone the row may still be scrolling to the first card, so the place is found again.
+  await expect(async () => {
+    const target = await tile('Alder').boundingBox();
+    await page.mouse.move(target.x + 12, target.y + 30, { steps: 4 });
+    await expect(page.locator('.k-dropbar:visible'), 'nothing shows where it will land').toHaveCount(1, { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  await page.mouse.up();
   await expect(names).toHaveText(['Cedar', 'Alder', 'Birch']);
   await expect(page, 'dropping a card opened it').toHaveURL(/#\/keep\/grid$/);
   await expect(page.locator('.k-dropbar:visible'), 'the drop marker stayed').toHaveCount(0);

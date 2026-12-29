@@ -4,11 +4,7 @@
 // on its pill. Pure + unit-tested.
 //
 // Colours are NOT defined here. js/keep/logic/entity-display.js is the single
-// source of truth for how an entity is labelled and styled (CLAUDE.md says so),
-// and it maps business -> red (biz) with nonprofit -> green (np) — see the note
-// above NONPROFIT_TYPES below. An earlier version of this header claimed
-// "business = green", which was never true of entity-display.js and contradicted
-// that note 50 lines further down.
+// source of truth for how an entity is labelled and styled.
 
 export const ENTITY_TYPE_GROUPS = [
   {
