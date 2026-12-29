@@ -65,16 +65,23 @@ test("another car with the same name is added, when it replaces the first or is 
   const base = { name: "Tesla", owner: "me", date: "2026-12-20" };
   const asks = (raw) => applies(questionsOf(lifeEvent("car"), CTX()), raw).some((q) => q.key === "same");
   assert.deepEqual([asks(base), asks({ ...base, replaces: "c1" }), asks({ ...base, owner: "biz" })], [true, false, false]);
-  assert.deepEqual([tell("car", base).writes, tell("car", base).request.assetId], [[], "c1"]);
-  const swap = tell("car", { ...base, replaces: "c1" });
-  assert.deepEqual([swap.writes.length, swap.request.assetId], [1, null]);
-  assert.equal(tell("car", { ...base, same: "No, it is another car" }).writes.length, 1);
-  assert.doesNotMatch(tell("car", base).request.message, /is on file/);
-  // The new one landed and the request did not: it is found, not the one it replaces.
-  const ctx = CTX();
-  ctx.entities[0].assets.push(asset("c2", "auto", "Tesla"));
-  const again = tell("car", { ...base, replaces: "c1" }, ctx);
-  assert.deepEqual([again.writes, again.request.assetId, again.request.message], [[], "c2", swap.request.message]);
+  assert.deepEqual(Object.keys(tell("car", base)), ["same"]);
+  const it = tell("car", { ...base, same: "Yes" });
+  assert.deepEqual([it.writes, it.request.assetId], [[], "c1"]);
+  assert.doesNotMatch(it.request.message, /is on file/);
+
+  // Its save landed and the request did not: the next press means the new one, whatever was
+  // answered before, and not until then.
+  const { resume } = lifeEvent("car");
+  for (const raw of [{ ...base, replaces: "c1", same: "" }, { ...base, same: "No, it is another car" }]) {
+    const ctx = CTX(), first = tell("car", raw, ctx);
+    assert.deepEqual([first.writes.length, first.request.assetId], [1, null]);
+    assert.deepEqual(resume(ctx, CTX(), raw), raw);
+    const now = CTX();
+    now.entities[0].assets.push(asset("c2", "auto", "Tesla"));
+    const again = tell("car", resume(ctx, now, raw), now);
+    assert.deepEqual([again.writes, again.request.assetId, again.request.message], [[], "c2", first.request.message]);
+  }
 });
 
 test("a car a company owns is a commercial vehicle, and a paid one needs no lender", () => {
@@ -120,7 +127,7 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   const again = (id, raw, land) => {
     const ctx = CTX(), first = tell(id, raw, ctx);
     land(ctx);
-    const second = tell(id, raw, ctx);
+    const second = tell(id, id === "car" ? { ...raw, same: "Yes" } : raw, ctx);
     assert.deepEqual([second.request.subject, second.request.message, second.request.policyId], [first.request.subject, first.request.message, first.request.policyId]);
     return second;
   };

@@ -9189,8 +9189,25 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(page.locator('h1')).toHaveText('My requests');
   await expect(page.locator('.k-reqcard')).toContainText('Bought a car: 2026 Honda CR-V');
   expect(told()).toEqual(['POST assets', 'POST enhancement_requests']);
+  const cars = () => tables.assets.filter((a) => a.name === '2026 Honda CR-V').length;
   expect(writes[0].body).toMatchObject({ entity_id: 'e1', type: 'auto', name: '2026 Honda CR-V', facts: ['Financed'], attrs: { uw: { state: 'CA', year: 2026 } } });
   expect(writes[1].body).toMatchObject({ owner: u.uid, asset_id: tables.assets.at(-1).id, entity_id: 'e1', policy_id: null });
+
+  // Another car just like it: the form asks, and a request that fails adds it only once.
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('2026 Honda CR-V');
+  await send.click();
+  const which = field('A car with this name is on file. Is it this one?');
+  await expect(page.locator('.field').filter({ has: which })).toContainText('Say whether it is this one.');
+  await which.selectOption('No, it is another car');
+  down = 'enhancement_requests';
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(which).toHaveValue('Yes');
+  down = '';
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(cars()).toBe(2);
 
   // A home, from its own page: it is chosen already, and becomes a rental.
   writes.length = 0;

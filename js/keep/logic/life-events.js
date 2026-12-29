@@ -11,6 +11,10 @@
 // What is on file already is never added again: an update that was cut off is finished by
 // telling it once more, and `planFor` leaves out what the first time saved.
 //
+// `resume(before, now, typed)` answers for the person what an earlier press settled: a car
+// that is on file since the form was drawn is the one it was adding. `links`: the plan
+// needs to know who owns what.
+//
 // ctx: { entities, relationships, today: "2026-12-29", businessKinds } — the kinds of business Add asset offers.
 
 import { inForce } from "./analysis.js";
@@ -40,9 +44,10 @@ const HOME_POLICY = ["home", "dwelling", "condo"];
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
 const onFile = (name) => `${name} is on file already and is not added again.`;
-// The owner's car that already has this name, other than the one being replaced.
-const sameCar = (ctx, v) => ((ctx.entities.find((e) => e.id === v.owner) || {}).assets || [])
-  .find((a) => isCar(a) && a.id !== v.replaces && same(a.name, v.name)) || null;
+// The owner's cars that already have this name, oldest first, without the one being replaced.
+const sameCars = (ctx, v) => ((ctx.entities.find((e) => e.id === v.owner) || {}).assets || [])
+  .filter((a) => isCar(a) && a.id !== v.replaces && same(a.name, v.name));
+const THIS = "Yes";
 const ANOTHER = "No, it is another car";
 const isCar = (asset) => asset.type === "auto" || asset.type === "commercial-auto";
 
@@ -63,13 +68,14 @@ const car = {
       { key: "value", label: "What it is worth (US dollars)", kind: "money" },
       { ...asked("auto", "state"), label: "State it is kept in" },
       cars.length ? { key: "replaces", label: "Does it replace a car on file?", kind: "choice", blank: "No, it is an extra car", options: optionsOf(cars) } : null,
-      { key: "same", label: "A car with this name is on file. Is it this one?", kind: "choice", options: ["Yes", ANOTHER], start: "Yes", required: "Say whether it is this one.", when: (v) => Boolean(sameCar(ctx, v)), quiet: () => true },
+      { key: "same", label: "A car with this name is on file. Is it this one?", kind: "choice", options: [THIS, ANOTHER], required: "Say whether it is this one.", when: (v) => sameCars(ctx, v).length > 0, quiet: () => true },
     ];
   },
+  resume: (before, now, typed) => (sameCars(now, typed).length > sameCars(before, typed).length ? { ...typed, same: THIS } : typed),
   plan: (ctx, v) => {
     const owner = ctx.entities.find((e) => e.id === v.owner);
     const work = owner.kind === "business";
-    const there = v.same === ANOTHER ? null : sameCar(ctx, v);
+    const there = v.same === THIS ? sameCars(ctx, v).at(-1) : null;
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
     const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
     // Only in front: the 2002 of "BMW 2002" is a model.
@@ -231,7 +237,7 @@ const works = (v) => Boolean(v.does) && v.does !== HOLDS;
 const SPACES = { "From home": [], "Space it leases": ["Leased space"], "Space it owns": ["Owned space"], "No fixed place": [] };
 const company = {
   id: "company", icon: "briefcase", label: "I formed a company", hint: "An LLC, a corporation or a partnership",
-  title: "You formed a company",
+  title: "You formed a company", links: true,
   why: "Your personal policies usually do not cover a company's claims, and what it owns has to be insured in its own name.",
   questions: (ctx) => [
     { key: "name", label: "Company name", kind: "text", required: "Enter the company's name." },

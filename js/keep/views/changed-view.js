@@ -30,11 +30,11 @@ const STEPS = {
   answers: (w) => saveAssetAttrs(w.assetId, (attrs) => ({ ...attrs, uw: { ...((attrs || {}).uw || {}), ...w.uw } })),
 };
 
-// What is on file now, read again, or null when it could not all be read.
-async function readRecords() {
+// What is on file now, read again, or null when what the event needs could not be read.
+async function readRecords(event) {
   invalidate();
   try { await ensureData(); } catch { return null; }
-  return getUser() && !recordsFailed() && ownersKnown() ? { entities: getEntities(), relationships: getRelationships() } : null;
+  return getUser() && !recordsFailed() && (ownersKnown() || !event.links) ? { entities: getEntities(), relationships: getRelationships() } : null;
 }
 
 const NOT_SENT = "Your request was not sent. Check your connection and press the button again.";
@@ -126,7 +126,8 @@ function renderEvent(event, params, about, again = null) {
       return { q, node, input, read: () => input.value };
     }
     const c = control(q, start(q), "chg");
-    return { q, node: c.node, input: c.input, read: () => c.input.value };
+    // A day typed half-way reads as blank; it is a mistake, not no answer.
+    return { q, node: c.node, input: c.input, read: () => (c.input.validity.badInput ? "?" : c.input.value) };
   });
   const typed = () => Object.fromEntries(fields.map((f) => [f.q.key, f.read()]));
 
@@ -166,6 +167,8 @@ function renderEvent(event, params, about, again = null) {
     return null;
   }
 
+  const drawn = { ...ctx };
+  const resumed = () => (event.resume ? event.resume(drawn, ctx, typed()) : typed());
   let saves = Boolean(again && again.saves);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -178,11 +181,11 @@ function renderEvent(event, params, about, again = null) {
     // press whose answer got lost, may have saved some of this.
     let wrong = false;
     const problem = await oneTab("keep.changed", async () => {
-      const now = authEpoch() === epoch && await readRecords();
+      const now = authEpoch() === epoch && await readRecords(event);
       if (authEpoch() !== epoch) return "";
       if (!now) return "Nothing was saved. Check your connection and press the button again.";
       Object.assign(ctx, now);
-      const { ok, values } = readAnswers(event, ctx, typed());
+      const { ok, values } = readAnswers(event, ctx, resumed());
       wrong = !ok;
       if (!ok) return "Your records have changed. Look at the answers again.";
       const plan = planFor(event, ctx, values);
@@ -191,7 +194,7 @@ function renderEvent(event, params, about, again = null) {
     });
     if (authEpoch() !== epoch) return;
     // Each save dropped the records from memory, and the preview says what is on file.
-    const now = await readRecords();
+    const now = await readRecords(event);
     if (authEpoch() !== epoch) return;
     // The person may have gone to another page meanwhile, and stays there.
     const here = send.isConnected;
@@ -201,7 +204,11 @@ function renderEvent(event, params, about, again = null) {
       return;
     }
     if (!here) { window.House.toast("Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice.", { error: true }); return; }
-    if (now) { renderEvent(event, params, about, { typed: typed(), problem, wrong, saves }); return; }
+    if (now) {
+      Object.assign(ctx, now);
+      renderEvent(event, params, about, { typed: resumed(), problem, wrong, saves });
+      return;
+    }
     done();
     set.disabled = false;
     window.House.message(send, problem, { after: buttons });
