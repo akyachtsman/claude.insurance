@@ -6,8 +6,8 @@ import { el } from "../../dom.js";
 import { detailGroup } from "./shell.js";
 
 // The browser makes its offer once, soon after the page loads, so it is kept here
-// until the Account page asks for it.
-let offer = null;
+// until the Account page asks for it. js/main.js keeps one made before this file came.
+let offer = window.HARBORLINE_INSTALL || null;
 let redraw = () => {};
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); offer = e; redraw(); });
 window.addEventListener("appinstalled", () => { offer = null; redraw(); });

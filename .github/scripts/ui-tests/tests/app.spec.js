@@ -2729,7 +2729,7 @@ test('S10: the Help desk labels its answers, refuses a blank question, and never
 // executed test is a safety layer nobody has run.
 //
 // WHAT MAKES IT POSSIBLE WITHOUT A BACKEND, measured rather than assumed:
-//   · The Keep's route guard calls `getSession()` (js/main.js:97), which reads
+//   · The Keep's route guard calls `getSession()` (js/portal.js), which reads
 //     localStorage and makes NO network call while the session is unexpired, and
 //     then passes `session.user` into `ensureData()` — so `/auth/v1/user` is
 //     never requested. The storage key is read from the vendored client itself:
@@ -6257,6 +6257,98 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
   await seedDesk(desk);
   await skips(desk, '#/desk/clients', 'Clients', 'd-main');
   await expect(desk).toHaveTitle('Clients — Broker desk');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 97 — The public site shows without the signed-in app (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S97)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S97: a public page shows without the portal, which comes in behind it, and a failed download is said', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [], asked = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  // The signed-in app's files never arrive: the public pages are whole without them.
+  const own = /\/(js\/(keep(?!\/card-store)|desk|vendor)\/|js\/(portal|supabase)\.js|styles\/.*\.js)/;
+  let release;
+  const held = new Promise((ok) => { release = ok; });
+  await page.route((url) => own.test(url.pathname), async (route) => { asked.push(route.request().url()); await held; await route.fallback(); });
+  const h1 = page.locator('#app h1').first();
+  for (const [route, heading] of [['#/', /Understand your coverage/], ['#/residential', 'Residential coverage'], ['#/coverage/home', 'Homeowners insurance']]) {
+    await page.goto(`./${route}`);
+    await expect(h1).toHaveText(heading, { timeout: 15_000 });
+  }
+  // The browser's one offer to install the app is kept for the Account page.
+  expect(await page.evaluate(() => {
+    const offer = new Event('beforeinstallprompt', { cancelable: true });
+    window.dispatchEvent(offer);
+    return offer.defaultPrevented && window.HARBORLINE_INSTALL === offer;
+  })).toBe(true);
+  // They are asked for without a login link being touched, and don't disturb the page.
+  await expect.poll(() => asked.some((url) => /js\/portal\.js/.test(url)), { message: 'the portal should load behind the page' }).toBe(true);
+  release();
+  await expect.poll(() => asked.some((url) => /js\/keep\/views\/keep\.js/.test(url))).toBe(true);
+  await expect(h1).toHaveText('Homeowners insurance');
+  await page.locator('.site-footer a[href="#/keep/login"]').click();
+  await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.site-header')).toBeHidden();
+
+  // A failed download: the page says so, and offers an ID card saved on this device.
+  const lost = await context.newPage();
+  const lostH1 = lost.locator('#app h1').first();
+  let down = true;
+  await lost.route(/js\/portal\.js/, (route) => (down ? route.fulfill({ status: 503, body: '' }) : route.fallback()));
+  await lost.goto('./#/');
+  await expect(lostH1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
+  // Without its file, which WebKit won't store in a test's private window.
+  const store = (fill) => lost.evaluate(async (on) => {
+    const { setOwner, putCards, clearCards } = await import(new URL('js/keep/card-store.js', location.href).href);
+    if (!on) return clearCards();
+    await setOwner('someone');
+    return putCards('someone', [{ id: 'd1', label: 'ID card' }]);
+  }, fill);
+  await store(true);
+  await lost.evaluate(() => { location.hash = '#/keep/login'; });
+  await expect(lostH1).toHaveText('Something went wrong', { timeout: 15_000 });
+  await expect(lost.locator('#app a[href="id-cards.html"]')).toBeVisible();
+  await store(false);
+  // An emailed link says so too, and keeps its one-time answer for the reload.
+  await lost.goto('about:blank');
+  await lost.goto('./#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid');
+  await expect(lostH1).toHaveText('Something went wrong', { timeout: 15_000 });
+  await expect(lost).toHaveURL(/#error=access_denied&error_code=otp_expired/);
+  down = false;
+  await lost.reload();
+  await expect(lost.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
+  await expect(lost).not.toHaveURL(/error_code/);
+  // Under new names, all with the same stamp.
+  const stamps = await lost.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\.(js|css)\?v=/.test(r.name)).map((r) => new URL(r.name).searchParams.get('v')));
+  expect(new Set(stamps).size).toBe(1);
+  expect(stamps[0]).toMatch(/^\w+\.\w+$/);
+  // The public pages' own files recover the same way. (Under names not used before: WebKit
+  // would take the good copy it has.)
+  await lost.evaluate(() => sessionStorage.setItem('hl-again', 'first'));
+  let gone = true;
+  await lost.route(/js\/views\/landing\.js/, (route) => (gone ? route.fulfill({ status: 503, body: '' }) : route.fallback()));
+  await lost.goto('about:blank');
+  await lost.goto('./#/');
+  await expect.poll(() => lost.evaluate(() => sessionStorage.getItem('hl-again')), { message: 'a failed public file should give the next load new names' }).not.toBe('first');
+  gone = false;
+  await lost.reload();
+  await expect(lostH1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
+  await lost.close();
+
+  // The questionnaire's result shows without the database client too.
+  const cut = await context.newPage();
+  await cut.route(/js\/supabase\.js/, (route) => route.abort());
+  await cut.goto('./#/');
+  await expect(cut.locator('#app h1').first()).toHaveText(/Understand your coverage/, { timeout: 15_000 });
+  await cut.evaluate(async () => {
+    (await import(new URL('js/store.js', location.href).href)).setProfile('home', {});
+    location.hash = '#/summary';
+  });
+  await expect(cut.locator('#app h1')).toHaveText("Here's what to protect", { timeout: 15_000 });
+  await cut.close();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -10606,6 +10698,12 @@ test('S86: someone a client named reads every record and can change nothing', as
   // The client ends access: the next read leaves nothing of theirs on screen.
   tables.shared_owners = []; tables.shared_entities = []; tables.shared_assets = []; tables.shared_policies = [];
   await page.goto('./#/keep');
+  // WebKit reports a read that a reload cuts off as an error.
+  let reads = 1;
+  const read = (r) => { if (r.url().includes(SB_REF)) reads += 1; };
+  page.on('request', read);
+  await expect.poll(() => { const quiet = !reads; reads = 0; return quiet; }, { intervals: [500] }).toBe(true);
+  page.off('request', read);
   await page.reload();
   await expect(h1).toHaveText('Nothing to show yet');
   await expect(page.locator('#app')).not.toContainText('Robin Mercer');

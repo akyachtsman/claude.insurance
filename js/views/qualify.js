@@ -8,10 +8,9 @@ import { el, mount } from "../dom.js";
 import { go, previousRoute } from "../main.js";
 import { icon, iconBadge, coverageIcon } from "../icons.js";
 import { enhance, prefersReduced } from "../motion.js";
-import { getQuestionnaire } from "../content.js";
+import { getQuestionnaire, getRules } from "../content.js";
 import { setProfile, getProfile } from "../store.js";
 import { computeNeeds, domainsOf } from "../rules.js";
-import { fetchRules } from "../supabase.js";
 import { progress } from "../components/progress.js";
 import { withGlossary } from "../components/glossary.js";
 import { eyebrow } from "../components/ui.js";
@@ -21,7 +20,7 @@ export async function renderQualify(params, alive) {
   if (!alive()) return;
   const glossary = data.glossary || {};
 
-  const settingsReady = fetchRules();
+  const settingsReady = getRules();   // the first question doesn't wait for them
   settingsReady.catch(() => {});   // handled where it is read
   // "Change my answers" on the summary comes back with the answers still chosen.
   const kept = params && params.get("edit") ? getProfile() : null;
