@@ -31,6 +31,7 @@ import { installSection } from "./install.js";
 import { savedCardsLink, savedCardsRow } from "./saved-cards.js";
 import { secondStepCard } from "./second-step.js";
 import { peopleSection } from "./sharing.js";
+import { homeStorms } from "./storm-view.js";
 
 // ── views ────────────────────────────────────────────────────────────────────
 
@@ -226,6 +227,7 @@ export async function renderKeepLanding() {
       el("p", { class: "k-welcome__p", text: "What would you like to accomplish today?" }),
       landingCommand(),
     ]),
+    homeStorms(),
     newMessages(),
     theirs ? attentionReport(entities, settings) : el("div", { class: "k-home-cols" }, [
       attentionReport(entities, settings),
@@ -261,7 +263,7 @@ export function renderKeepInsurance(params) {
     { label: "Carrier", phone: false, get: (r) => r.policy.carrier || "", cell: (r) => el("span", { text: r.policy.carrier || "—" }) },
     { label: "Renewal", get: (r) => r.policy.renewalInDays, cell: (r) => expiryBadge(r.policy) },
     { label: "Premium", tdClass: "k-td--fig", get: (r) => annualPremium(r.policy) || 0, cell: (r) => el("span", { text: formatPremium(r.policy) }) },
-    ...(viewing() ? [] : [{ label: "Documents", cell: (r) => (r.policy.documents.length ? docDownloadMenu(r.policy) : el("span", { class: "k-imuted", text: "—" })) }]),
+    ...(viewing() ? [] : [{ label: "Documents", cell: (r) => (r.policy.documents.length ? docDownloadMenu(r.policy) : el("span", { class: "k-imuted", text: documentsState() === "failed" ? "Not loaded" : "—" })) }]),
   ];
 
   // Summary stats across the whole table.
@@ -468,8 +470,9 @@ const SECURITY_CARDS = [
   { ic: "user", t: "Private to you", b: "Row-level security means only you, your licensed broker and anyone you name under People who can view can read your entities, assets and policies. No one else can." },
     // An enhancement request also leaves the app, as an email to the broker.
   { ic: "spark", t: "The Help desk uses AI", b: "When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records are sent to our AI provider (Anthropic) to answer it. No other client's records are ever included." },
-  { ic: "doc", t: "Policy documents and AI", b: "Your broker can have the same provider read a policy document, to fill in what your policy covers. Your broker checks every answer before it is saved. Reading does not keep the document here, and the provider deletes it within 30 days. (Email is the only other way anything leaves the Keep: a request you send is emailed to your broker and to you, and as it moves on you get short emails that name it.)" },
+  { ic: "doc", t: "Policy documents and AI", b: "Your broker can have the same provider read a policy document, to fill in what your policy covers. Your broker checks every answer before it is saved. Reading does not keep the document here, and the provider deletes it within 30 days. (Requests leave by email: one you send is emailed to your broker and to you, and as it moves on you get short emails that name it.)" },
   { ic: "lock", t: "Your policy files", b: "The policies, declarations pages and ID cards your broker adds are kept in private storage. Only you and your broker can open them, through a link that works for a minute. People you let view your records can't. ID cards you choose to keep on a device open for anyone who can unlock it, until you sign out." },
+  { ic: "home", t: "Addresses you add", b: "When you add an address to a property, we look it up with three US government services: the Census Bureau, FEMA and the National Weather Service. They get the address or its place on the map, never your name. After that, storm warnings are checked by state, so the address is not sent again unless the weather zones it is in need a fresh look." },
   { ic: "mail", t: "Invite-only access", b: "Accounts exist only by broker invitation. There is no public sign-up to your portal." },
   { ic: "check", t: "Least privilege", b: "The public website can only submit a request — it can never read client data. Privileged keys stay on our servers and never reach your browser." },
   { ic: "briefcase", t: "Never sold", b: "Your information is used only to advise you on coverage. We never sell or share it for marketing." },
