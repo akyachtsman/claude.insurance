@@ -172,7 +172,10 @@ export async function renderNewPolicy(params, alive) {
     },
     onRead(reading, from) {
       read = { reading, from };
-      if (!fixed && isNew() && [item, ""].includes(asset.name.input.value)) item = asset.name.input.value = reading.facts.item || "";
+      if (!fixed && isNew() && [item, ""].includes(asset.name.input.value)) {
+        item = asset.name.input.value = reading.facts.item || "";
+        window.House.message(asset.name.input, "");
+      }
       return policy.fill(reading.facts, from);
     },
   });
@@ -180,6 +183,7 @@ export async function renderNewPolicy(params, alive) {
   async function submit(e) {
     e.preventDefault();
     say("");
+    if (pdf.unread()) return;
     const none = { errors: {} }, fresh = isNew() && Boolean(who.client.input.value);
     const made = fresh ? newAsset(typedIn(asset)) : null;
     const ownerIsNew = fresh && owner.owner.input.value === NEW;
