@@ -80,3 +80,8 @@ test("the messages for everyone leave only what the broker must write", () => {
   assert.deepEqual(left.briefing, []);
   assert.ok(left.special.length);
 });
+
+// The database refuses an opted-out client every kind but this one (outreach_allowed).
+test("an account notice is the only kind a client cannot turn off", () => {
+  assert.deepEqual(Object.entries(MESSAGE_KINDS).filter(([, k]) => !k.optOut).map(([kind]) => kind), ["account"]);
+});

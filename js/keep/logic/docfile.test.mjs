@@ -51,3 +51,18 @@ test("docLines: drops empty context entries", () => {
   const lines = docLines("ID cards", ["Auto", "", null, undefined]);
   assert.deepEqual(lines.slice(0, 2), ["ID cards", "Auto"]);
 });
+
+test("buildPdf: the index points at every object, so a strict reader opens it", () => {
+  const pdf = buildPdf(["Title", "Second", "Third"]);
+  const start = Number(pdf.match(/startxref\n(\d+)\n%%EOF$/)[1]);
+  const [, count, table] = pdf.slice(start).match(/^xref\n0 (\d+)\n([\s\S]*?)trailer\n<<\/Size \1\//);
+  const entries = table.match(/.{18} \n/g);
+  assert.equal(entries.length, Number(count));
+  entries.slice(1).forEach((e, i) => assert.ok(pdf.slice(Number(e.slice(0, 10))).startsWith(`${i + 1} 0 obj\n`), `object ${i + 1}`));
+});
+
+test("buildPdf: the name is the heading and the lines run down the page", () => {
+  const ops = [...buildPdf(["Title", "Second", "Third"]).matchAll(/F1 (\d+) Tf 72 (\d+) Td/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.ok(ops[0][0] > ops[1][0] && ops[1][0] === ops[2][0]);
+  assert.ok(ops[0][1] - ops[1][1] > ops[1][1] - ops[2][1] && ops[2][1] < ops[1][1]);
+});

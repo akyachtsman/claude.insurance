@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText, startsEarly } from "./policy-read.js";
+import { PDF_MAX, dollarsOf, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, readRow, refusalText, startsEarly } from "./policy-read.js";
 import * as fn from "../../../supabase/functions/policy-read/handler.ts";
 
 const policy = { number: "…6789", carrier: "Example Mutual Insurance Co.", effectiveDate: "2026-01-05", renewalDate: "2027-01-05", premiumAmount: 2100, premiumPeriod: "yr" };
@@ -81,4 +81,45 @@ test("the wrong document is questioned, the right one is not", () => {
   assert.match(say({}, { renewal: "2020-01-05" })[0], /already ended/);
   assert.match(say({ rows: [] })[0], /No row could be answered/);
   assert.deepEqual(doubts({ kind: "policy", rows: [{}], facts }, { number: null, carrier: "" }), []);
+});
+
+test("a file of exactly 8 MB is read, one byte more is not", () => {
+  assert.equal(fileProblem({ name: "a.pdf", size: PDF_MAX }, "%PDF-1.7"), "");
+  assert.match(fileProblem({ name: "a.pdf", size: PDF_MAX + 1 }, "%PDF-1.7"), /larger than 8 MB/);
+});
+
+test("a premium for a term is written out by the year only when the term is clear", () => {
+  const read = (effective, renewal, premium = "$600") => readFacts({ effective, renewal, premium, premiumFor: "term" });
+  assert.deepEqual([read("2026-01-01", "2026-07-01").premium, read("2026-01-01", "2026-07-01").note], ["1200", "The PDF shows $600 for 6 months."]);
+  assert.deepEqual([read("2026-01-01", "2026-02-01").premium, read("2026-01-01", "2026-02-01").note], ["7200", "The PDF shows $600 for 1 month."]);
+  assert.equal(read("2026-01-01", "2027-01-04").premium, "600", "three days either way is still a year");
+  for (const [from, to] of [["2026-01-01", "2026-07-05"], ["2026-01-01", "2026-01-01"], ["2026-01-01", "2028-01-01"], ["", "2026-07-01"], ["2026-01-01", ""]]) {
+    const r = read(from, to);
+    assert.deepEqual([r.premium, r.period], ["", ""], `${from} to ${to}`);
+    assert.match(r.note, /not clearly for how long/);
+  }
+});
+
+test("dates and premium are refused at the edge, and a period alone is not saved without a premium", () => {
+  const policy = { effectiveDate: "2026-01-01", renewalDate: "2027-01-01", premiumAmount: 900, premiumPeriod: null };
+  const typed = (over) => factsToSave({ ...factsOnFile(policy), ...over }, policy);
+  assert.equal(factsOnFile(policy).period, "yr");
+  assert.ok(typed({ renewal: "2026-01-01" }).errors.renewal);
+  assert.equal(typed({ renewal: "2026-01-02" }).ok, true);
+  assert.ok(typed({ premium: "100000000" }).errors.premium);
+  assert.equal(typed({ premium: "99999999" }).facts.premium, 99999999);
+  assert.ok(typed({ effective: "soon" }).errors.effective);
+});
+
+test("each kind of paper that is not a policy is doubted in its own words", () => {
+  const facts = { last4: "", insurer: "", renewal: "" };
+  const say = (kind, f = {}, policy = {}) => doubts({ kind, facts: { ...facts, ...f }, rows: [{}] }, { number: "", carrier: "", ...policy });
+  assert.deepEqual(say("policy"), []);
+  assert.match(say("certificate")[0], /certificate or an ID card/);
+  assert.match(say("other")[0], /does not look like a policy/);
+  assert.deepEqual(say("policy", { insurer: "ACME Insurance Company" }, { carrier: "The Acme Group" }), []);
+  assert.match(say("policy", { insurer: "Acme Insurance" }, { carrier: "Birch Insurance" })[0], /Its insurer is Acme Insurance/);
+  assert.deepEqual(say("policy", { last4: "4-321" }, { number: "HO 99-4321" }), []);
+  assert.match(say("policy", { last4: "9999" }, { number: "HO 99-4321" })[0], /ends in 9999, and this policy's ends in 4321/);
+  assert.equal(madeOutTo({ insured: "", item: "2021 Wagon" }), "2021 Wagon");
 });

@@ -134,6 +134,18 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 - `playwright.config.js` sets a 30s per-test timeout; a long wait inside a test cannot exceed it.
 - After rewriting a spec, run `npx playwright test --list` and check the count.
 
+## Database checks
+- `supabase/proposed/tests/*.sql` say who may read and change what. `supabase/proposed/tests/local/run.sh [name ...]`
+  runs them in seconds against a throwaway copy built from `migrations/`; CI runs them on Postgres 17
+  (`Database Checks`). It never touches the live database.
+- Every check prints one line starting `ok` or `FAIL`. A file fails on a `FAIL`, an SQL error, or no `ok` at all.
+- A migration not applied yet is tested by giving both files one name: `proposed/<date>_placements.sql` goes on first for
+  `tests/placements.sql`.
+- `local/live-grants.sql` is the grants as read from live, applied after the migration it names. After applying one that
+  changes grants, read them again and move the number.
+- `request_stages.sql` holds every move a person may make on a request; `pipeline.test.mjs` reads it, so no button
+  offers a move the database refuses.
+
 ## Persistence matrix (`test.md`)
 - Every Keep write (add-asset, add-entity, card drag-reorder, enhancement requests, Account reminder
   prefs, the broker tier switch) is auth-gated and backend-backed, so its grid runs against the

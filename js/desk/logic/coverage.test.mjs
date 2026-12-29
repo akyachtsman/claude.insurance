@@ -80,3 +80,26 @@ test("an active policy with no renewal date still names its insurer", () => {
   assert.equal(r.renewsInDays, null);
   assert.equal(filterBoard([r], { query: "larkfield" }).length, 1);
 });
+
+test("among equally urgent assets the soonest renewal leads, no date goes last, then by name", () => {
+  const at = (id, renewalInDays) => car(id, { policies: [policy({ renewalInDays })] });
+  assert.deepEqual(order(board([at("none", null), at("late", 300), at("b", 100), at("a", 100)])), ["a", "b", "late", "none"]);
+  assert.deepEqual(order(board([at("30 days", 30), at("9 days", 9)])), ["9 days", "30 days"]);
+});
+
+test("an asset in order is in no count", () => {
+  const rows = board([car("fine"), car("gap", { held: ["auto-liability"] }), car("ended", { policies: [policy(), policy({ status: "cancelled" })] })]);
+  assert.deepEqual(BOARD_FILTERS.map((f) => order(filterBoard(rows, { filter: f.key }))), [["gap"], [], ["ended"], []]);
+});
+
+test("the search ignores spaces around it and finds nothing for a word on no row", () => {
+  const rows = board([car("Wagon"), car("Van")]);
+  assert.deepEqual(order(filterBoard(rows, { query: "  wagon " })), ["Wagon"]);
+  assert.deepEqual(filterBoard(rows, { query: "tractor" }), []);
+});
+
+test("a client's sum counts only what is in underwriting, and skips assets with no renewal date", () => {
+  const rows = board([car("a", { policies: [policy({ renewalInDays: null })] }), car("b"), car("c")], [{ id: "1", status: "requested", assetId: "b", owner: "c1" }]);
+  const [sum] = clientSummaries([{ id: "c1", name: "Pat" }], rows);
+  assert.deepEqual([sum.assets, sum.working, sum.renewsInDays], [3, 1, 200]);
+});
