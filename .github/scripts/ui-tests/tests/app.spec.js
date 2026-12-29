@@ -9724,12 +9724,14 @@ test('S111: a client downloads the real file of each document, and nothing where
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   // Safari's engine reports a read cut off by a reload as an error, so a reload waits for them.
-  let reading = 0;
-  page.on('request', (r) => { if (REST_RE.test(r.url())) reading += 1; });
-  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => { if (REST_RE.test(r.url())) reading -= 1; });
+  const reads = new Set();
+  let last = 0;
+  page.on('request', (r) => { if (REST_RE.test(r.url())) { reads.add(r); last = Date.now(); } });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => reads.delete(r));
   const reload = async () => {
     await expect(page.locator('.k-doctable, .k-empty, .k-dd').first()).toBeAttached();
-    await expect.poll(() => reading).toBe(0);
+    await expect.poll(() => reads.size === 0 && Date.now() - last > 300).toBe(true);
+    reads.clear();
     await page.reload();
   };
   const u = await seedKeepSession(page, 'a');
