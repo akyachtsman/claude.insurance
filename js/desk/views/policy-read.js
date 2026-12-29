@@ -4,12 +4,10 @@
 import { el } from "../../dom.js";
 import { readPolicyPdf } from "../../supabase.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
-import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly, differ, withoutPdf, wrongDocument } from "../logic/policy-read.js";
+import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
 import { dateOf, section } from "./shell.js";
 
 const dayText = (day) => dateOf(Date.parse(`${day}T12:00`));
-
-const named = (names) => new Intl.ListFormat("en").format(names);
 
 const asDataUrl = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -18,11 +16,9 @@ const asDataUrl = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-// `onRead(reading, more)` fills the form and returns { filled, changed }, how many rows;
-// `more` adds it to the last one, to be taken out with it. `onTakeOut()` does that.
-export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
+// `onRead(reading)` fills the form and returns { filled, changed }, how many rows.
+export function pdfCard({ policy, keys, alive, onRead }) {
   let file = null, reading = false;
-  let open = null; // the questioned files in the form: { names, readings, wrong }
   const picker = el("input", { class: "visually-hidden", attrs: { type: "file", id: "policy-pdf", accept: "application/pdf,.pdf", tabindex: "-1", "aria-hidden": "true" } });
   const choose = el("button", { class: "btn", attrs: { type: "button" }, text: "Choose file" });
   const prompt = el("p", { text: "Drag a file here, or" });
@@ -59,7 +55,7 @@ export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
   box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("is-over"); take(e.dataTransfer.files[0]); });
 
   read.addEventListener("click", async () => {
-    say(""); // the last file's answers are still in the form, so its warning and undo stay
+    say(""); // what the last file left to decide stays until another one is read
     reading = drop.disabled = true;
     const done = window.House.busy(read, "Reading… up to 2 minutes");
     const from = file.name;
@@ -68,37 +64,36 @@ export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
     reading = drop.disabled = false;
     done();
     if (!res.ok) { say(refusalText(res.reason)); return; }
-    // A second file adds to the first, which may be another part of the same policy. After
-    // one that looked like the wrong document, a file of another policy replaces it.
-    const last = open, more = Boolean(last && !last.readings.some((r) => differ(r, res)));
-    const dropped = last && !more ? named(last.names) : "";
-    if (dropped) onTakeOut();
-    const { filled, changed } = onRead(res, more);
     show(null);
-    const to = madeOutTo(res.facts), said = doubts(res, policy);
-    const wrong = [...new Set([...(more ? last.wrong : []), ...said])];
-    const names = more ? [...last.names, from] : [from];
-    open = wrongDocument(wrong).length ? { names, readings: more ? [...last.readings, res] : [res], wrong: wrongDocument(wrong) } : null;
-    const out = el("button", { class: "btn", attrs: { type: "button" }, text: "Take these answers out" });
-    out.addEventListener("click", () => {
-      onTakeOut();
-      open = null;
-      result.replaceChildren(el("p", { text: `What ${named(names)} filled in is taken out. Anything you changed yourself is still there, with the date or period beside it.` }));
+    const wrong = doubts(res, policy);
+    if (wrong.length) ask(res, from, wrong); else use(res, from);
+  });
+
+  const whose = (res, from) => { const to = madeOutTo(res.facts); return `${from}${to ? `, made out to ${to}` : ""}`; };
+  const warning = (wrong) => el("div", { class: "banner d-banner d-pdf__warn" }, [el("b", { text: "Check that this is the right document." }), el("ul", { class: "d-bullets" }, wrong.map((text) => el("li", { text })))]);
+  const readBy = (res) => el("p", { class: "card-sub", text: `Read by AI: Anthropic (${helpModelLabel(res.model) || res.model}). It can misread a page.` });
+  // A file that may be the wrong one fills in nothing until the broker says to use it, so
+  // there is never another policy's answer to find and take out again.
+  function ask(res, from, wrong) {
+    const yes = el("button", { class: "btn", attrs: { type: "button" }, text: "Use its answers" });
+    const no = el("button", { class: "btn", attrs: { type: "button" }, text: "Leave it out" });
+    yes.addEventListener("click", () => { use(res, from, wrong).focus(); });
+    no.addEventListener("click", () => {
+      result.replaceChildren(el("p", { text: `${from} was left out. The form is as it was.` }));
       (choose.hidden ? read : choose).focus();
     });
-    result.replaceChildren(
-      ...(wrong.length ? [el("div", { class: "banner d-banner d-pdf__warn" }, [el("b", { text: "Check that this is the right document." }), el("ul", { class: "d-bullets" }, wrong.map((text) => el("li", { text })))])] : []),
-      el("p", { class: "banner d-banner", text: [
-        `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from ${from}${to ? `, made out to ${to}` : ""}.`,
-        changed ? `${changed} ${changed === 1 ? "differs" : "differ"} from the answer that was here.` : "",
-        dropped ? `What ${dropped} filled in was taken out first.` : "",
-        more ? `It was added to what ${named(last.names)} filled in.` : "",
-        "Check each one against the page: saving records them as your answer. A row the PDF says nothing about was left alone.",
-      ].filter(Boolean).join(" ") }),
-      el("p", { class: "card-sub", text: `Read by AI: Anthropic (${helpModelLabel(res.model) || res.model}). It can misread a page.` }),
-      out,
-    );
-  });
+    result.replaceChildren(warning(wrong), el("p", { class: "banner d-banner", text: `Nothing is filled in yet from ${whose(res, from)}.` }), readBy(res), el("div", { class: "d-formacts" }, [yes, no]));
+  }
+  function use(res, from, wrong = []) {
+    const { filled, changed } = onRead(res);
+    const said = el("p", { class: "banner d-banner", attrs: { tabindex: "-1" }, text: [
+      `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from ${whose(res, from)}.`,
+      changed ? `${changed} ${changed === 1 ? "differs" : "differ"} from the answer that was here.` : "",
+      "Check each one against the page: saving records them as your answer. A row the PDF says nothing about was left alone.",
+    ].filter(Boolean).join(" ") });
+    result.replaceChildren(...(wrong.length ? [warning(wrong)] : []), said, readBy(res));
+    return said;
+  }
 
   const node = section("Read from a PDF", [box, result], {
     sub: "Claude reads the declarations page and fills in the form for you to check. The file goes to Anthropic, which deletes it within 30 days, and is not kept here. For now, use a made-up policy, not a real client's.",
@@ -107,7 +102,7 @@ export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
   return node;
 }
 
-// Start date, renewal date and premium. → { node, fill(facts), unfill(), save() } where save()
+// Start date, renewal date and premium. → { node, fill(facts), save() } where save()
 // shows any mistake beside its field and returns { ok, facts }.
 export function factsCard(policy) {
   const file = factsOnFile(policy);
@@ -128,23 +123,9 @@ export function factsCard(policy) {
       field("premium", "Premium", inputs.premium), field("period", "Premium covers", inputs.period),
     ]), from,
   ]);
-  const onForm = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
-  let put = null; // the fields before and after what `unfill` takes out: { before, after }
   return {
     node,
-    // Takes out what the last PDF put in, unless the broker has changed it since.
-    unfill() {
-      if (!put) return;
-      for (const [key, value] of Object.entries(withoutPdf(onForm(), put))) {
-        if (inputs[key].value === value) continue;
-        inputs[key].value = value;
-        window.House.message(inputs[key], "");
-      }
-      put = null;
-      from.hidden = true;
-    },
-    fill(facts, more) {
-      const before = more && put ? withoutPdf(onForm(), put) : onForm();
+    fill(facts) {
       const said = readFacts(facts), was = [];
       const onScreen = { effective: "the start date was", renewal: "the renewal date was", premium: "the premium was" };
       for (const key of ["effective", "renewal", "premium", "period"]) {
@@ -153,7 +134,6 @@ export function factsCard(policy) {
         inputs[key].value = said[key];
         window.House.message(inputs[key], "");
       }
-      put = { before, after: onForm() };
       const any = said.effective || said.renewal || said.premium;
       from.textContent = [
         any ? `Read from the PDF${facts.page ? `, page ${facts.page}` : ""}.` : "", said.note,

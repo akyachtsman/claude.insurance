@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isoDay } from "../../keep/logic/days.js";
-import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText, startsEarly, differ, withoutPdf, wrongDocument } from "./policy-read.js";
+import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText, startsEarly } from "./policy-read.js";
 import * as fn from "../../../supabase/functions/policy-read/handler.ts";
 
 const policy = { number: "…6789", carrier: "Example Mutual Insurance Co.", effectiveDate: "2026-01-05", renewalDate: "2027-01-05", premiumAmount: 2100, premiumPeriod: "yr" };
@@ -85,26 +85,4 @@ test("the wrong document is questioned, the right one is not", () => {
   assert.deepEqual([say({}, { renewal: day(0) }), say({}, { renewal: day(1) })], [[], []], "it runs until its last day");
   assert.match(say({ rows: [] })[0], /No row could be answered/);
   assert.deepEqual(doubts({ kind: "policy", rows: [{}], facts }, { number: null, carrier: "" }), []);
-});
-
-test("taking a PDF out keeps what the broker changed, with the field that gives it its meaning", () => {
-  const after = { effective: "2099-01-05", renewal: "2100-01-05", premium: "200", period: "mo" };
-  const left = (typed) => withoutPdf({ ...after, ...typed }, { before: file, after });
-  assert.deepEqual(left({}), file);
-  assert.deepEqual(left({ premium: "210" }), { ...file, premium: "210", period: "mo" });
-  assert.deepEqual(left({ effective: "2099-02-01" }), { ...file, effective: "2099-02-01", renewal: "2100-01-05" });
-});
-
-test("a second file of the same policy adds to a questioned one, and one of another policy does not", () => {
-  const file = (over = {}, kind = "policy") => ({ kind, rows: [{}], facts: { ...facts, last4: "1111", ...over } });
-  const blank = { insurer: "", last4: "", effective: "", renewal: "" };
-  assert.equal(differ(file(), file()), false);
-  assert.equal(differ(file(), file(blank)), false, "endorsements that name nothing");
-  assert.equal(differ(file(blank, "other"), file()), false);
-  assert.equal(differ(file({ insurer: "Example Mutual Insurance Company" }), file()), false);
-  assert.equal(differ(file(), file({ last4: "6789" })), true);
-  assert.equal(differ(file(), file({ insurer: "Other Casualty" })), true);
-  assert.equal(differ(file(), file({ renewal: "2101-01-05" })), true, "another term");
-  assert.equal(differ(file({}, "quote"), file()), true);
-  assert.deepEqual(wrongDocument(doubts({ kind: "policy", rows: [], facts }, policy)), [], "little in it is not the wrong document");
 });
