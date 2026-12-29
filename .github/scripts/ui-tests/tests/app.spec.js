@@ -12886,6 +12886,24 @@ test('S160: a client lists what is in a home, with photos, against the contents 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+test('S160c: a renewal\'s contents limit reads as the last term\'s until the broker confirms it', async ({ page, renderWitness }) => {
+  renderWitness();
+  const u = await seedKeepSession(page, 'a');
+  const tables = inventoryTables(u.uid), [home] = tables.policies;
+  tables.policies.push({ ...home, id: 'p0', effective_date: dayOffset(-530), renewal_date: home.effective_date });
+  home.renews = 'p0';
+  await routeTables(page, tables);
+  await routeInventoryStorage(page);
+  const tile = page.locator('.k-astats > *').filter({ hasText: 'Contents limit' }), note = page.locator('.k-notice');
+  await page.goto('./#/keep/inventory/a1');
+  await expect(tile).toContainText('from the last term, not confirmed yet');
+  await expect(note).toContainText("Yours is $1,500. That is the last term's figure");
+  home.terms_checked_at = '2026-12-01T00:00:00Z';
+  await page.reload();
+  await expect(tile).toContainText('Homeowners (HO-3)');
+  await expect(note).toContainText('Yours is $1,500. Listing one by name');
+});
+
 test('S160b: the list prints by room for a claim, and goes with its home', async ({ page, renderWitness, browserName }) => {
   renderWitness();
   const pageErrors = [];
