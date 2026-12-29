@@ -69,7 +69,8 @@ export function outOfOrder(policy, effective) {
 // The term a policy was in on a day, for a loss: the newest that had begun, unless it had
 // ended by then or may never have run. `policy` itself when no other fits.
 export function termOn(policy, day) {
-  const terms = termsOf(policy), ran = (p) => p === policy || !statusIsStopped(p.status) || terms.some((t) => t.renews === p.id);
+  const terms = termsOf(policy);
+  const ran = (p) => p === policy || !statusIsStopped(p.status) || terms.some((t) => t.renews === p.id);
   const begun = terms.filter((p) => ran(p) && p.effectiveDate && p.effectiveDate <= day);
   const on = begun.length ? begun.reduce((a, b) => (b.effectiveDate > a.effectiveDate ? b : a)) : policy;
   return !on.renewalDate || day <= on.renewalDate ? on : policy;
@@ -119,7 +120,8 @@ const ORDER = ["dropped", "less", "changed", "more", "added"];
 // Where the two terms state one cover by different lines (building in one, contents in the
 // other) and one of them has both, each line is compared with its own.
 function apart(before, after) {
-  const has = (list, key) => list.some((s) => s.key === key), own = (s) => `typed:${s.main.label}`;
+  const has = (list, key) => list.some((s) => s.key === key);
+  const own = (s) => `typed:${s.main.label}`;
   const split = new Set(before.filter((a) => {
     const b = after.find((s) => s.key === a.key);
     return b && a.main && b.main && a.main.label !== b.main.label && (has(before, own(b)) || has(after, own(a)));
