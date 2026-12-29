@@ -100,7 +100,7 @@ function renderEvent(event, params, about, again = null) {
   ];
   const missing = missingFor(event, ctx);
   if (missing) {
-    mount(page("requests", [...head, noticePanel("gap", missing.text, "", [
+    mount(page("requests", [...head, again ? el("p", { class: "k-sub", text: "Your records have changed, so your update was not finished." }) : null, noticePanel("gap", missing.text, "", [
       el("div", { class: "k-notice__act" }, [el("a", { class: "btn btn-primary", attrs: { href: missing.href }, text: missing.label })]),
     ])], { read: true }));
     return;
@@ -215,7 +215,11 @@ function renderEvent(event, params, about, again = null) {
     // Drawn from what is on file now or, when that cannot be read, from the last that was.
     const now = here() && await readRecords(event);
     if (authEpoch() !== epoch) return;
-    if (!here()) { window.House.toast("Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice.", { error: true }); return; }
+    if (!here()) {
+      window.House.toast(saves ? "Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice."
+        : "Your update was not sent. Fill in Something changed again to send it.", { error: true });
+      return;
+    }
     if (now) refresh(now);
     const records = { entities: ctx.entities, relationships: ctx.relationships };
     renderEvent(event, params, about, { typed: raw, problem, wrong, saves, records, tried });

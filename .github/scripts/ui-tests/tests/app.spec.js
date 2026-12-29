@@ -10960,8 +10960,33 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(page.locator('.k-shop')).toContainText('Your records have changed');
   await expect(page.locator('.field').filter({ has: field('Which property') })).toContainText('Choose the property.');
   await expect(field('Solar panels')).toBeChecked();
-  expect(writes).toHaveLength(0);
+  // With no home left there is nothing to ask about, and the page says the press did not end well.
+  const others = tables.assets.filter((a) => a.type === 'home');
+  await page.goto('./#/keep/changed/rental?asset=a9');
+  await field('What you rent out').selectOption('The whole home');
+  await field('Who stays there').selectOption('Both');
+  tables.assets = tables.assets.filter((a) => a.type !== 'home');
+  await send.click();
+  await expect(page.locator('.k-notice')).toContainText('There is no home of yours on file.');
+  await expect(page.locator('main')).toContainText('your update was not finished');
+  tables.assets.push(...others);
   tables.assets.splice(at, 0, home);
+
+  // Leaving while the records are read, which then fails: nothing was saved, and none is claimed.
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('Saab 900');
+  let failRead;
+  const reads = new Promise((r) => { failRead = r; });
+  const unread = async (route) => { await reads; await route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }); };
+  await page.route(/\/rest\/v1\/entities\?/, unread);
+  await send.click();
+  await expect(field('Year, make and model')).toBeDisabled();
+  await page.goto('./#/keep/security');
+  failRead();
+  await expect(page.locator('.toast.err')).toContainText('Your update was not sent.');
+  await page.unroute(/\/rest\/v1\/entities\?/, unread);
+  await page.evaluate(() => document.querySelector('.toast').remove());
+  expect(writes).toHaveLength(0);
 
   // The same person signs in again in another tab while the first save is on its way. The
   // run stops, and telling it again sends only what is left.
