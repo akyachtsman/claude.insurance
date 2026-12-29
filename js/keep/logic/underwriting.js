@@ -6,7 +6,8 @@
 // already uses, directly on `attrs`: floodZone, employees, revenue.
 // The Broker desk shows the answers and starts the market finder from them.
 
-import { isPending } from "./requests.js";
+import { usd } from "./format.js";
+import { MESSAGE_MAX, SUBJECT_MAX, isPending } from "./requests.js";
 
 const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
 
@@ -53,6 +54,7 @@ export const US_STATES = [
   ["SC", "South Carolina"], ["SD", "South Dakota"], ["TN", "Tennessee"], ["TX", "Texas"], ["UT", "Utah"], ["VT", "Vermont"],
   ["VA", "Virginia"], ["WA", "Washington"], ["WV", "West Virginia"], ["WI", "Wisconsin"], ["WY", "Wyoming"],
 ];
+export const stateName = (code) => (US_STATES.find(([k]) => k === code) || [])[1] || "";
 
 // kind: year | number | choice. `on: "attrs"` marks the ones the coverage
 // analysis reads.
@@ -143,8 +145,8 @@ export function attrsWith(asset, { values, traits }) {
 }
 
 const shown = (f, value) => {
-  if (f.kind === "state") return (US_STATES.find(([k]) => k === value) || ["", value])[1];
-  if (f.key === "revenue") return `$${Number(value).toLocaleString("en-US")}`;
+  if (f.kind === "state") return stateName(value) || value;
+  if (f.key === "revenue") return usd(Number(value));
   return f.kind === "number" ? Number(value).toLocaleString("en-US") : String(value);
 };
 
@@ -163,8 +165,8 @@ export function shopRequest(asset, note) {
   const answers = answerRows(asset).map(([q, a]) => `- ${q}: ${a}`).join("\n");
   const text = String(note || "").trim();
   return {
-    subject: `${SHOP}${asset.name}`.slice(0, 200),
-    message: ["Please find the right insurer for this asset.", answers, text].filter(Boolean).join("\n\n").slice(0, 4000),
+    subject: `${SHOP}${asset.name}`.slice(0, SUBJECT_MAX),
+    message: ["Please find the right insurer for this asset.", answers, text].filter(Boolean).join("\n\n").slice(0, MESSAGE_MAX),
   };
 }
 

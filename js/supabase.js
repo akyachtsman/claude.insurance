@@ -299,28 +299,8 @@ export async function ensureData(user) {
   if (cache && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
   const gen = cacheGen;
   const tree = await loadTree(user);
-  // ⚠️ A FILL THAT OUTLIVED ITS LOGIN IS NEVER CACHED. `invalidate()` runs on
-  // every login change, but it can only clear what is ALREADY there — a load
-  // still in flight lands AFTER it and used to assign straight over the top. So:
-  // sign out while a cold Keep navigation is fetching, and this wrote the
-  // signed-out client's whole tree into the cache a moment later; the next person
-  // to sign in found a non-null cache and every sync accessor below served them
-  // the previous client's entities, assets and policies. The router's dispatch
-  // generation stops the stale RENDER (js/main.js); this stops the stale FILL,
-  // which outlives it. Found by Codex, round 20 — the finding named cache fills
-  // explicitly and the first fix only covered the render.
-  //
-  // The tree is still RETURNED, and the reason given here was WRONG: it said
-  // "the only caller awaiting this call is the dispatch that started it".
-  // There are three callers — `dispatchKeep` plus `renderKeepAddEntity`
-  // (keep/views/keep.js) and the add-asset submit (keep/views/assets.js), both of
-  // which invalidate and re-await after a write. The conclusion survives for a
-  // different reason: those two DISCARD the return value and then `go(...)`,
-  // which re-dispatches through the route guard — so a stale return reaches
-  // nobody, and a sign-out mid-write lands on the login card. `dispatchKeep`
-  // discards it too and checks its own generation before mounting. Found by an
-  // independent review of the round-20 commit; a comment that is right about the
-  // conclusion and wrong about the reason is the kind this PR keeps producing.
+  // Not cached if the login changed or something was saved while this was read: the cache
+  // would hold another person's records, or old ones.
   if (cacheGen !== gen) return tree;
   cache = tree;
   cachedAt = Date.now();
@@ -751,8 +731,8 @@ export function getPrefs() {
 }
 
 export async function savePrefs(prefs, epoch) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (loginChanged(user, epoch)) return { ok: false };
+  const user = await userSince(epoch);
+  if (!user) return { ok: false };
   const { data, error } = await supabase.from("profiles")
     .update({ reminder_email: prefs.email, reminder_schedule: prefs.schedule })
     .eq("id", user.id).select("id");
@@ -955,6 +935,11 @@ function adaptRequest(row) {
 // check the row names the user, and the insert rule refuses any other login.
 const LOGIN_CHANGED = "Your sign-in changed, so this was not sent. Reload the page and try again.";
 const loginChanged = (user, epoch) => !user || epoch !== loginEpoch || !loginKey || !loginKey.startsWith(`${user.id}:`);
+// Who is signed in, or null when that is no longer the login of `epoch`.
+async function userSince(epoch) {
+  const { data: { user } } = await supabase.auth.getUser();
+  return loginChanged(user, epoch) ? null : user;
+}
 export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context, kind = "change", epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
@@ -1000,8 +985,7 @@ export async function loadRequestMessages(requestId) {
 // asked again after the upload, which can take a while.
 const uploadedTo = new WeakMap();
 export async function sendMessage(requestId, { body, file, epoch }) {
-  const changed = async () => loginChanged((await supabase.auth.getUser()).data.user, epoch);
-  if (await changed()) return { ok: false, error: LOGIN_CHANGED };
+  if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   const row = { request_id: requestId, body: (body || "").trim() };
   if (file) {
     row.file_name = file.name.slice(-200);
@@ -1012,7 +996,7 @@ export async function sendMessage(requestId, { body, file, epoch }) {
       if (error) { console.warn("upload failed —", error.message); return { ok: false, error: "That file could not be sent. Please try again." }; }
       uploadedTo.set(file, row.file_path);
     }
-    if (await changed()) return { ok: false, error: LOGIN_CHANGED };
+    if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   }
   const { data, error } = await supabase.from("request_messages").insert(row).select().single();
   if (error) { console.warn("sendMessage failed —", error.message); return { ok: false, error: "Your message could not be sent. Please try again." }; }
@@ -1063,8 +1047,7 @@ export async function loadDecisions() {
 // Put a message in a client's account. `refused`: the database said no, because
 // the client opted out of this kind or is not this broker's.
 export async function sendToClient({ clientId, asset, campaign, subject, body, epoch }) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   const { data, error } = await supabase.from("outreach_messages").insert({
     owner: clientId, asset_id: asset ? asset.id : null, asset_name: asset ? asset.name.slice(0, 200) : null, campaign, subject, body,
   }).select("*").single();
@@ -1074,8 +1057,7 @@ export async function sendToClient({ clientId, asset, campaign, subject, body, e
 
 // `rows` from decisionRow (keep/logic/decisions.js).
 export async function saveDecisions(rows, epoch) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   const { error } = await supabase.from("outreach_decisions").insert(rows);
   if (error) { console.warn("saveDecisions failed —", error.message); return { ok: false, error: "It could not be saved. Please try again." }; }
   return { ok: true };
@@ -1096,8 +1078,8 @@ export async function loadOutreachPrefs() {
   return { reviews: data.outreach_reviews, offers: data.outreach_offers, updates: data.outreach_updates };
 }
 export async function saveOutreachPref(kind, on, epoch) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (loginChanged(user, epoch)) return { ok: false };
+  const user = await userSince(epoch);
+  if (!user) return { ok: false };
   const { data, error } = await supabase.from("profiles").update({ [`outreach_${kind}`]: on }).eq("id", user.id).select("id");
   if (error) console.warn("saveOutreachPref failed —", error.message);
   return { ok: !error && (data || []).length === 1 };
@@ -1116,8 +1098,7 @@ export async function loadGrants(clientId) {
   })) };
 }
 export async function addGrant(row, epoch) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   const { error } = await supabase.from("access_grants").insert(row);
   if (error) { console.warn("addGrant failed —", error.message); return { ok: false, error: grantProblem(error.code) }; }
   return { ok: true };

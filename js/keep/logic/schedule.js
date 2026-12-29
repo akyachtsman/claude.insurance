@@ -1,9 +1,7 @@
 // logic/schedule.js — pure: the summary of insurance as rows, for the printable
 // page and the spreadsheet file, so the two always say the same thing.
 
-import { annualPremium, policyKind } from "./policies.js";
-
-const inForce = (policy) => ["ok", "warn"].includes(policyKind(policy));
+import { annualPremium, renews } from "./policies.js";
 
 // [{ entity, rows, premium }] for entities with a policy. `entityId` limits it
 // to one of them, "" is all. Every policy is listed with its status, but only
@@ -15,7 +13,7 @@ export function scheduleGroups(rows, entityId = "") {
     if (!groups.has(row.entity.id)) groups.set(row.entity.id, { entity: row.entity, rows: [], premium: 0 });
     const g = groups.get(row.entity.id);
     g.rows.push(row);
-    if (inForce(row.policy)) g.premium += annualPremium(row.policy) || 0;
+    if (renews(row.policy)) g.premium += annualPremium(row.policy) || 0;
   }
   return [...groups.values()];
 }
