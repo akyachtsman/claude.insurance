@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, policiesFrom, policyHref, premiumText,
+  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, policyHref, premiumText,
   stageChoices, stageOf, stageRank, suggestCover, tally, tallyText,
 } from "./placements.js";
 import { prefill } from "./policy-form.js";
@@ -137,7 +137,7 @@ test("who can be added leaves out who is on it, and says who has approved you", 
 });
 
 test("a bound line fills in the policy form, whatever the names hold", () => {
-  const filled = (over) => { const p = one(row("a", "bound", { company_name: "Smith & Co = #1", ...over })), [path, query] = policyHref({ ...p, cover: over.cover || p.cover }, p.lines[0], "home").split("?"); return [path, new URLSearchParams(query)]; };
+  const filled = (over) => { const p = one(row("a", "bound", { company_name: "Smith & Co = #1", ...over })), [path, query] = policyHref({ ...p, cover: over.cover || p.cover }, p.lines[0], "home", [{ name: "Smith & Co = #1", kind: "insurer" }]).split("?"); return [path, new URLSearchParams(query)]; };
   const [path, params] = filled({ premium: "4200.50", premium_period: "mo" });
   assert.deepEqual([path, params.get("asset")], ["#/desk/policy/new", "a"]);
   assert.deepEqual(prefill(params), { line: "", carrier: "Smith & Co = #1", effective: "", renewal: "", premium: "4200.5", period: "mo" });
@@ -145,10 +145,11 @@ test("a bound line fills in the policy form, whatever the names hold", () => {
   for (const cover of ["Flood", "Homeowners", "Personal liability", "other", "x".repeat(120)]) assert.equal(filled({ cover })[1].get("line"), null, "a name that is no kind of policy is left to the broker");
 });
 
-test("policies already on file from the line's company, whatever their dates", () => {
-  const all = ["alder ", "Birch", "Alder"].map((carrier) => ({ carrier }));
-  assert.deepEqual(policiesFrom(line("a", "bound", { premium: 1 }), all), [all[0], all[2]]);
-  assert.deepEqual(policiesFrom(line("a", "bound", { premium: 1 }), undefined), []);
+test("only a company listed as an insurer is filled in as the insurer", () => {
+  const p = one(row("a", "bound", { company_name: "Alder" }));
+  const carrier = (companies) => new URLSearchParams(policyHref(p, p.lines[0], "home", companies).split("?")[1]).get("carrier");
+  assert.equal(carrier([{ name: "alder ", kind: "insurer" }]), "Alder");
+  for (const companies of [[{ name: "Alder", kind: "wholesaler" }], [{ name: "Alder", kind: "mga" }], [{ name: "Birch", kind: "insurer" }], [], undefined]) assert.equal(carrier(companies), null);
 });
 
 test("days at a stage", () => {

@@ -9,12 +9,13 @@ import {
   removePlaced, savePlacementLine, startPlacement,
 } from "../../supabase.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
+import { policyStatusLabel } from "../../keep/logic/policies.js";
 import { answersOf } from "../../keep/logic/underwriting.js";
 import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { approvalIn, writingIn } from "../logic/territory.js";
 import {
-  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, policiesFrom, policyHref, premiumText, stageChoices, stageOf, stageRank,
+  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, policyHref, premiumText, stageChoices, stageOf, stageRank,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -229,7 +230,7 @@ async function updateLine({ line, placement, opener }) {
 }
 
 // `asset` is null once the client has deleted it: there is then nothing to file a policy under.
-function linesTable(p, asset, redraw) {
+function linesTable({ p, asset, directory, redraw }) {
   const act = (l) => {
     const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `Update ${l.name}`, "data-line": l.id }, text: "Update" });
     btn.addEventListener("click", async () => { if (await updateLine({ line: l, placement: p, opener: btn })) redraw(`[data-line="${l.id}"]`); });
@@ -242,17 +243,13 @@ function linesTable(p, asset, redraw) {
         if (res.ok) redraw("#d-add"); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
       });
     }
-    const file = asset && isBound(l) ? el("a", { class: "btn d-file", attrs: { href: policyHref(p, l, asset.type), "aria-label": `File policy, ${l.name}` }, text: "File policy" }) : null;
+    const file = asset && isBound(l) ? el("a", { class: "btn d-file", attrs: { href: policyHref(p, l, asset.type, directory.companies), "aria-label": `File policy, ${l.name}` }, text: "File policy" }) : null;
     return el("div", { class: "row-actions" }, [btn, file, drop]);
-  };
-  const onFile = (l) => {
-    const filed = asset && isBound(l) ? policiesFrom(l, asset.policies) : [];
-    return sub(filed.length ? `On file from them: ${filed.map((x) => [x.line, x.effectiveDate && `from ${dayOf(x.effectiveDate)}`].filter(Boolean).join(", ")).join("; ")}` : "");
   };
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
     { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note, "d-typed")]) },
-    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt)), onFile(l)]) },
+    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt))]) },
     { label: "", cell: act },
     { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `${isExpired(l, today()) ? "Expired" : "Until"} ${dayOf(l.validUntil)}` : "")]) },
     { label: "Limits", cell: (l) => typed(l.limits) },
@@ -294,6 +291,14 @@ function addForm({ p, asset, directory, redraw }) {
     sayNotAdded(pick, res, form, pick.selectedOptions[0].text);
   });
   return form;
+}
+
+// Nothing on file says which quote a policy came from, so once a line is bound the asset's
+// policies are all named, and the broker sees whether it is filed already.
+function onFile(p, asset) {
+  if (!asset || !p.lines.some(isBound)) return null;
+  const named = (asset.policies || []).map((x) => [x.line, x.carrier, x.effectiveDate && `from ${dayOf(x.effectiveDate)}`, policyStatusLabel(x).toLowerCase()].filter(Boolean).join(", "));
+  return el("p", { class: "card-sub", text: `Policies on file for this asset: ${named.join("; ") || "none"}.` });
 }
 
 let drawing = 0; // two quick changes: only the later read lands
@@ -346,7 +351,8 @@ export async function renderPlacement(id, alive) {
       asset && !p.closedAt ? el("a", { class: "btn", attrs: { href: `#/desk/finder?asset=${asset.id}&placement=${p.id}` }, text: "Market finder" }) : null, removeBtn, closeBtn].filter(Boolean),
   }, [
     el("p", { class: "d-stageline" }, [stageCell(p), el("span", { class: "card-sub", text: tallyText(p.lines) })]),
-    p.lines.length ? linesTable(p, asset, redraw) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
+    onFile(p, asset),
+    p.lines.length ? linesTable({ p, asset, directory, redraw }) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
     p.closedAt ? null : addForm({ p, asset, directory, redraw }),
   ]);
 }
