@@ -12,7 +12,7 @@ import { readRow } from "../logic/policy-read.js";
 import { factsCard, pdfCard } from "./policy-read.js";
 import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
 
-const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} filled in` : ""}`;
+const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} answered` : ""}`;
 
 // One row: the answer, and the amount once the answer is yes.
 function entryRow({ def, note, shown, answer, value, from }) {
@@ -40,19 +40,32 @@ function entryRow({ def, note, shown, answer, value, from }) {
     el("div", { class: "d-cover__answer" }, [pick, amount]),
   ]);
   const set = (a, v) => { pick.value = a; amount.value = v; sync(); window.House.message(amount, ""); };
+  // What a PDF last put here: { before, after }, until it is put back.
+  let put = null;
+  const shows = (x) => pick.value === x.answer && amount.value === x.value;
+  // Takes out what the last PDF put in, unless the broker has changed it since.
+  function unfill() {
+    if (!put) return;
+    if (shows(put.after)) set(put.before.answer, put.before.value);
+    put = null;
+    read.replaceChildren();
+  }
+  const settle = () => { put = null; };
   // Puts in what a PDF says, keeping the answer it replaces one press away.
   // → whether it replaced a different one
   function fill(said) {
     const { answer: a, value: v, from: where, was } = readRow(said, { answer: pick.value, value: amount.value }, def);
     if (a === "no" && ![...pick.options].some((o) => o.value === "no")) return null;
+    const before = { answer: pick.value, value: amount.value };
     set(a, v);
-    const before = was && (was.answer === "yes" ? was.value || "Included" : ANSWERS.no);
-    const back = was ? el("button", { class: "btn", attrs: { type: "button" }, text: `Put back: ${before}` }) : null;
-    if (back) back.addEventListener("click", () => { set(was.answer, was.value); read.replaceChildren(); pick.focus(); });
+    put = { before, after: { answer: pick.value, value: amount.value } };
+    const words = was && (was.answer === "yes" ? was.value || "Included" : ANSWERS.no);
+    const back = was ? el("button", { class: "btn", attrs: { type: "button" }, text: `Put back: ${words}` }) : null;
+    if (back) back.addEventListener("click", () => { set(was.answer, was.value); put = null; read.replaceChildren(); node.dispatchEvent(new Event("change", { bubbles: true })); pick.focus(); });
     read.replaceChildren(el("p", { class: "card-sub d-cover__from", text: where }), ...(back ? [back] : []));
     return Boolean(was);
   }
-  return { def, node, pick, amount, from, sync, fill };
+  return { def, node, pick, amount, sync, fill, unfill, settle, from };
 }
 
 export async function renderCoverEntry(policyId, alive) {
@@ -71,12 +84,14 @@ export async function renderCoverEntry(policyId, alive) {
   if (list.failed) return page(title, asset.name, [loadFailed(() => renderCoverEntry(policyId, alive))]);
 
   const bands = entryBands(asset, policy, list).map(({ band, rows }) => {
-    const made = rows.map(entryRow);
-    return { band, rows: made, count: el("span", { class: "card-sub", text: rowsText(made.filter((r) => r.from).length, made.length) }) };
+    return { band, rows: rows.map(entryRow), count: el("span", { class: "card-sub" }) };
   });
   const rows = bands.flatMap((b) => b.rows);
   if (!rows.length) return page(title, asset.name, [emptyState({ title: "There is nothing to record for this policy.", text: `The ${list.state ? `${stateName(list.state)} ` : ""}list has no row for this kind of policy. The client still sees it under Policies.` })]);
   const filled = rows.filter((r) => r.from).length;
+
+  const recount = () => { for (const b of bands) b.count.textContent = rowsText(b.rows.filter((r) => r.pick.value).length, b.rows.length); };
+  recount();
 
   const facts = factsCard(policy);
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Save cover" });
@@ -113,6 +128,7 @@ export async function renderCoverEntry(policyId, alive) {
   // Each row the PDF answers, with its band opened: nothing is filled in out of sight.
   function fillFrom(reading) {
     facts.fill(reading.facts);
+    rows.forEach((r) => r.settle());
     const said = new Map(reading.rows.map((r) => [r.key, r]));
     let filled = 0, changed = 0;
     for (const band of bands) {
@@ -120,9 +136,14 @@ export async function renderCoverEntry(policyId, alive) {
       filled += hit.length;
       changed += hit.filter(Boolean).length;
       if (hit.length) band.node.open = true;
-      band.count.textContent = rowsText(band.rows.filter((r) => r.pick.value).length, band.rows.length);
     }
+    recount();
     return { filled, changed };
+  }
+  function takeOut() {
+    facts.unfill();
+    rows.forEach((r) => r.unfill());
+    recount();
   }
 
   // What is left in a band after the declarations page has been typed in.
@@ -137,6 +158,7 @@ export async function renderCoverEntry(policyId, alive) {
       });
       if (!ok || !alive()) return;
       for (const r of left) { r.pick.value = "no"; r.sync(); }
+      recount();
     });
     return btn;
   }
@@ -154,8 +176,8 @@ export async function renderCoverEntry(policyId, alive) {
     el("p", { class: "d-lead", text: `Answer from the declarations page. A row left at “${ANSWERS[""]}” reads “Not on file” to the client, never a dash.` }),
     policy.termsCheckedAt ? el("p", { class: "card-sub", text: `Last checked on ${dateOf(Date.parse(policy.termsCheckedAt))}. Save again to confirm it for this term.` }) : null,
     filled ? el("p", { class: "banner d-banner", text: `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from the policy text. Check them: saving records them as your answer.` }) : null,
-    pdfCard({ policy, keys: rows.map((r) => r.def.key), alive, onRead: fillFrom }),
-    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [facts.node, ...bands.map(bandNode), acts]),
+    pdfCard({ policy, keys: rows.map((r) => r.def.key), alive, onRead: fillFrom, onTakeOut: takeOut }),
+    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit, change: recount } }, [facts.node, ...bands.map(bandNode), acts]),
     typed.length ? section("On file as typed", el("ul", { class: "d-bullets" }, typed.map(([k, v]) => el("li", { text: [k, v].filter(Boolean).join(": ") })))) : null,
   ]);
 }

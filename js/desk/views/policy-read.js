@@ -17,8 +17,9 @@ const asDataUrl = (file) => new Promise((resolve, reject) => {
 });
 
 // `onRead(reading)` fills the form and returns { filled, changed }, how many rows.
-export function pdfCard({ policy, keys, alive, onRead }) {
-  let file = null, reading = false;
+// `onTakeOut()` puts the form back as it was before the last one.
+export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
+  let file = null, reading = false, doubted = "";
   const picker = el("input", { class: "visually-hidden", attrs: { type: "file", id: "policy-pdf", accept: "application/pdf,.pdf", tabindex: "-1", "aria-hidden": "true" } });
   const choose = el("button", { class: "btn", attrs: { type: "button" }, text: "Choose file" });
   const prompt = el("p", { text: "Drag a file here, or" });
@@ -65,17 +66,31 @@ export function pdfCard({ policy, keys, alive, onRead }) {
     reading = drop.disabled = false;
     done();
     if (!res.ok) { say(refusalText(res.reason)); return; }
+    // A second file adds to the first, which may be another part of the same policy. One
+    // that looked like the wrong document leaves nothing behind.
+    const dropped = doubted;
+    if (dropped) onTakeOut();
     const { filled, changed } = onRead(res);
     show(null);
     const to = madeOutTo(res.facts), wrong = doubts(res, policy);
+    doubted = wrong.length ? from : "";
+    const out = el("button", { class: "btn", attrs: { type: "button" }, text: "Take these answers out" });
+    out.addEventListener("click", () => {
+      onTakeOut();
+      doubted = "";
+      result.replaceChildren(el("p", { text: `What ${from} filled in is taken out. Anything you changed yourself is still there.` }));
+      (choose.hidden ? read : choose).focus();
+    });
     result.replaceChildren(
       ...(wrong.length ? [el("div", { class: "banner d-banner d-pdf__warn" }, [el("b", { text: "Check that this is the right document." }), el("ul", { class: "d-bullets" }, wrong.map((text) => el("li", { text })))])] : []),
       el("p", { class: "banner d-banner", text: [
         `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from ${from}${to ? `, made out to ${to}` : ""}.`,
         changed ? `${changed} ${changed === 1 ? "differs" : "differ"} from the answer that was here.` : "",
+        dropped ? `What ${dropped} filled in was taken out first.` : "",
         "Check each one against the page: saving records them as your answer. A row the PDF says nothing about was left alone.",
       ].filter(Boolean).join(" ") }),
       el("p", { class: "card-sub", text: `Read by AI: Anthropic (${helpModelLabel(res.model) || res.model}). It can misread a page.` }),
+      out,
     );
   });
 
@@ -86,7 +101,7 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   return node;
 }
 
-// Start date, renewal date and premium. → { node, fill(facts), save() } where save()
+// Start date, renewal date and premium. → { node, fill(facts), unfill(), save() } where save()
 // shows any mistake beside its field and returns { ok, facts }.
 export function factsCard(policy) {
   const file = factsOnFile(policy);
@@ -107,15 +122,28 @@ export function factsCard(policy) {
       field("premium", "Premium", inputs.premium), field("period", "Premium covers", inputs.period),
     ]), from,
   ]);
+  let put = {}; // what a PDF last put in each field: { before, after }
   return {
     node,
+    // Takes out what the last PDF put in, unless the broker has changed it since.
+    unfill() {
+      for (const [key, { before, after }] of Object.entries(put)) {
+        if (inputs[key].value === after) inputs[key].value = before;
+        window.House.message(inputs[key], "");
+      }
+      put = {};
+      from.hidden = true;
+    },
     fill(facts) {
+      put = {};
       const said = readFacts(facts), was = [];
       const onScreen = { effective: "the start date was", renewal: "the renewal date was", premium: "the premium was" };
       for (const key of ["effective", "renewal", "premium", "period"]) {
         if (!said[key] || said[key] === inputs[key].value) continue;
         if (onScreen[key] && inputs[key].value) was.push(`${onScreen[key]} ${key === "premium" ? inputs[key].value : dayText(inputs[key].value)}`);
+        const before = inputs[key].value;
         inputs[key].value = said[key];
+        put[key] = { before, after: inputs[key].value };
         window.House.message(inputs[key], "");
       }
       const any = said.effective || said.renewal || said.premium;
