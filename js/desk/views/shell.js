@@ -32,7 +32,7 @@ export const DESK_NAV = [
 // Detail pages, each under the menu entry it belongs to.
 const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", packet: "", client: "clients", request: "pipeline", lead: "leads", "client-list": "settings" };
 // Detail pages that fewer people may open than the menu entry above them.
-const DETAIL_ROLES = { "client-list": BROKER, packet: BROKER };
+const DETAIL_ROLES = { "client-list": BROKER };
 
 export function menuKeyFor(sub) {
   const s = sub || "";

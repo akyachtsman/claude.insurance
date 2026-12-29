@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { askedFor, buildPacket, packetEmail, packetText, unanswered } from "./packet.js";
+import { askedFor, buildPacket, openAsks, packetEmail, packetText, unanswered } from "./packet.js";
 
 const dayText = (d) => (d == null ? "" : `day ${d}`);
 const policy = (over = {}) => ({ line: "Homeowners", carrier: "Larkfield Mutual", number: "…1892", namedInsured: "Avery & Sam Harlow", status: "active", effectiveInDays: -100, renewalInDays: 265, premiumAmount: 3420, premiumPeriod: "yr",
   coverages: [{ label: "Dwelling", limit: "$920,000" }, { label: "Personal liability", limit: "$300,000", recommended: "$500,000" }, { label: "Loss of use" }],
   deductibles: [["All-peril", "$5,000"]], endorsements: ["Water backup $10K"], interests: [["Mortgagee", "First Bank, loan 77120"]], ...over });
 const asset = (over = {}) => ({ id: "a1", type: "home", name: "Lake house", meta: "Single-family home · Naples, FL", value: 920000, facts: ["Built 1998"], attrs: { uw: { built: 1998, traits: ["coastal"] }, floodZone: true }, policies: [policy()], ...over });
-const base = { asset: asset(), entity: { kind: "business", name: "Harlow Rentals LLC", industry: "Rentals" }, client: { name: "Avery Harlow" },
+const base = { asset: asset(), entity: { kind: "business", name: "Harlow Rentals LLC", industry: "Rentals" }, client: { name: "Avery Harlow", named: true },
   to: { underwriter: { name: "Sam Castellan", email: "sam@example.com" }, company: { name: "Larkfield", network: "none" } },
   asked: " Flood, $250,000 \n\nHomeowners", start: "Jan 5, 2027", note: "New roof.\nQuote both.", named: true, premiums: true, broker: { name: "Rosa", firm: "Harborline", email: "rosa@example.com" }, prepared: "Dec 28, 2026" };
 const textOf = (over) => packetText(buildPacket({ ...base, ...over }, dayText));
@@ -66,26 +66,34 @@ test("without the client's name or the premiums, neither is anywhere in it", () 
 
 test("the client's own first entity is not named beside them", () => {
   assert.ok(!textOf({ entity: { kind: "personal", name: "Me" } }).includes("Me\n"));
+  assert.ok(!textOf({ client: { name: "Unnamed client", named: false } }).includes("Unnamed"), "a stand-in for a missing name is not a name");
 });
 
 test("cover in force comes first; an ended policy says so and a replaced one is left out", () => {
   const { parts } = buildPacket({ ...base, asset: asset({ policies: [
     policy({ line: "Flood", status: "cancelled" }), policy({ line: "Wind", effectiveInDays: 5 }), policy({ line: "Old", replaced: true }),
-    policy({ line: "Renewing", renewalInDays: -3, autoRenew: true }), policy({ line: "Home" }),
+    policy({ line: "Renewing", renewalInDays: -3, autoRenew: true }), policy({ line: "Home", renewalInDays: null }),
   ] }) }, dayText);
   assert.deepEqual(parts[2].policies.map((p) => [p.title.split(",")[0], p.rows[0][1]]),
-    [["Renewing", "Due to have renewed, not confirmed"], ["Home", "In force"], ["Wind", "Cover not started"], ["Flood", "Cancelled"]]);
+    [["Renewing", "Due to have renewed, not confirmed"], ["Home", "Renewal date not on file"], ["Wind", "Cover not started"], ["Flood", "Cancelled"]]);
   assert.equal(buildPacket({ ...base, asset: asset({ policies: [] }) }, dayText).parts[2].text, "No policy on file.");
 });
 
-test("asking for starts from gaps, open changes to cover and near renewals, once each", () => {
+test("asking for starts from gaps and near renewals, or else the cover it has", () => {
+  const from = (policies, missing) => askedFor({ asset: asset({ policies }), missing }, dayText);
+  assert.equal(from([policy({ renewalInDays: 25 })], ["Flood"]), "Flood\nHomeowners, renews day 25");
+  assert.equal(from([policy({ renewalInDays: -3, autoRenew: true })]), "Homeowners, was due to renew day -3");
+  assert.equal(from([policy()]), "Homeowners");
+  assert.equal(from([policy({ renewalInDays: null })]), "Homeowners", "active with no renewal date on file");
+  assert.equal(from([policy({ status: "cancelled", renewalInDays: 5 })]), "", "an ended policy is not renewing");
+});
+
+test("the broker is shown the client's open requests to change cover, and nothing else", () => {
   const requests = [
-    { subject: "Raise liability", status: "requested" }, { subject: "Flood", status: "broker_review", kind: "change" }, { subject: "Shop for cover: Lake house", status: "requested" },
-    { subject: "Pipe burst", status: "requested", kind: "claim" }, { subject: "Landlord proof", status: "requested", kind: "certificate" }, { subject: "Done", status: "approved" },
+    { subject: "Raise", status: "requested" }, { subject: "Add", status: "broker_review", kind: "change" }, { subject: "Done", status: "approved" },
+    { subject: "Pipe burst", status: "requested", kind: "claim" }, { subject: "Landlord proof", status: "requested", kind: "certificate" },
   ];
-  assert.equal(askedFor({ asset: asset({ policies: [policy({ renewalInDays: 25 })] }), missing: ["Flood"], requests }, dayText), "Flood\nRaise liability\nHomeowners, renews day 25");
-  assert.equal(askedFor({ asset: asset() }, dayText), "Homeowners", "nothing pending: the cover it has");
-  assert.equal(askedFor({ asset: asset({ policies: [policy({ status: "cancelled", renewalInDays: 5 })] }) }, dayText), "", "an ended policy is not renewing");
+  assert.deepEqual(openAsks(requests).map((r) => r.subject), ["Raise", "Add"]);
 });
 
 test("what is not on file is listed, and a state in the asset's own words counts as answered", () => {

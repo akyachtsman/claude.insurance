@@ -30,7 +30,7 @@ function renewal(policies) {
 }
 
 // Active on file, renewal date or not.
-const carries = (p) => inForce(p) || policyKind(p) === null;
+export const carries = (p) => inForce(p) || policyKind(p) === null;
 
 const URGENCY = { "Not insured": 0 };
 function urgency(row) {

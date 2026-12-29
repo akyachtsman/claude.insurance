@@ -6,13 +6,13 @@
 // It leaves the brokerage, so only what is named here goes in: never a policy number,
 // what we think of the insurer, our advice on a limit, or the client's own words.
 import { assetMeta } from "../../keep/logic/asset-meta.js";
-import { awaitingRenewal, inForce } from "../../keep/logic/analysis.js";
+import { awaitingRenewal } from "../../keep/logic/analysis.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { formatPremium, policyKind, policyStatusLabel } from "../../keep/logic/policies.js";
 import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
 import { limitLines } from "../../keep/logic/schedule.js";
-import { SHOP, answerRows, answersOf, fieldsFor } from "../../keep/logic/underwriting.js";
-import { RENEWAL_WINDOW } from "./coverage.js";
+import { answerRows, answersOf, fieldsFor } from "../../keep/logic/underwriting.js";
+import { RENEWAL_WINDOW, carries } from "./coverage.js";
 import { dollars } from "./markets.js";
 import { mailLink } from "./leads.js";
 
@@ -22,16 +22,18 @@ const linesOf = (text) => String(text || "").split("\n").map((l) => l.trim()).fi
 const isChange = (r) => !r.kind || r.kind === "change" || !Object.hasOwn(REQUEST_KINDS, r.kind);
 const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
 
-// What to start the "Asking for" box with, one a line: the cover that is missing, what
-// the client asked to change, and what is about to renew. With none of those, the
-// asset is being taken to market as it stands. `dayText` turns days from now to a date.
-export function askedFor({ asset, missing = [], requests = [] }, dayText) {
-  const asks = requests.filter((r) => isPending(r.status) && isChange(r) && !String(r.subject).startsWith(SHOP)).map((r) => r.subject);
-  const current = listed(asset).filter(inForce);
-  const renewing = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW).map((p) => `${p.line}, renews ${dayText(p.renewalInDays)}`);
-  const lines = [...missing, ...asks, ...renewing];
+// What to start the "Asking for" box with, one a line: the cover that is missing and what
+// is about to renew. With neither, the asset is being taken to market as it stands. A
+// request the client typed is not copied in: its words are theirs (openAsks shows it to
+// the broker instead). `dayText` turns days from now into a date.
+export function askedFor({ asset, missing = [] }, dayText) {
+  const current = listed(asset).filter(carries);
+  const renewing = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW)
+    .map((p) => `${p.line}, ${awaitingRenewal(p) ? "was due to renew" : "renews"} ${dayText(p.renewalInDays)}`);
+  const lines = [...missing, ...renewing];
   return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
 }
+export const openAsks = (requests) => requests.filter((r) => isPending(r.status) && isChange(r));
 
 // The questions underwriters ask about this kind of asset that nobody has answered.
 export function unanswered(asset) {
@@ -45,7 +47,7 @@ export function unanswered(asset) {
 }
 
 const status = (p) => (awaitingRenewal(p) ? "Due to have renewed, not confirmed" : ["ok", "warn"].includes(policyKind(p)) ? "In force" : policyStatusLabel(p));
-const RANK = (p) => (inForce(p) ? 0 : policyKind(p) === "pending" ? 1 : 2);
+const RANK = (p) => (carries(p) ? 0 : policyKind(p) === "pending" ? 1 : 2);
 
 function policyPart(p, { named, premiums, dayText }) {
   const from = dayText(p.effectiveInDays), to = dayText(p.renewalInDays);
@@ -77,7 +79,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
     parts: [
       { title: "Asking for", items: linesOf(asked), rows: start ? [["Cover to start", start]] : [], text: String(note || "").trim() },
       { title: "About the asset", rows: [
-        ...(named ? [["Client", client && client.name], ["Owned by", owner]] : []),
+        ...(named ? [["Client", client && client.named && client.name], ["Owned by", owner]] : []),
         ["Industry", entity && entity.industry],
         ["Type", assetMeta(asset.type).label], ["Kind", asset.meta], ["Insured value", dollars(asset.value)],
         ...answerRows(asset),

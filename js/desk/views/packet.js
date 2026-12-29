@@ -6,7 +6,7 @@ import { fetchRules, findAsset, getUser, loadClients, loadDirectory, loadRequest
 import { answersOf } from "../../keep/logic/underwriting.js";
 import { coverageRow, requestsFor } from "../logic/coverage.js";
 import { directoryRows, networkInfo } from "../logic/markets.js";
-import { PACKET_LIMITS, askedFor, buildPacket, packetEmail, packetText, unanswered } from "../logic/packet.js";
+import { PACKET_LIMITS, askedFor, buildPacket, openAsks, packetEmail, packetText, unanswered } from "../logic/packet.js";
 import { approvalIn } from "../logic/territory.js";
 import { BROKERAGE, copyText, dateOf, dayText, deskPage, emptyState, facts, linked, loadFailed, pill, section, viewState } from "./shell.js";
 
@@ -43,14 +43,14 @@ export async function renderPacket(id, params, alive) {
   const frame = { active: "", title: "Submission packet", back: { href: `#/desk/asset/${id}`, label: "Asset" } };
   if (!clientsOk || !requestsOk || !tree.ok) { deskPage(frame, [loadFailed(() => renderPacket(id, params, alive))]); return; }
   const found = findAsset(id);
-  if (!found) {
+  if (!found || !found.entity) {
     deskPage({ ...frame, title: "Asset not found", back: { href: "#/desk", label: "Coverage" } }, [emptyState({ title: "This asset is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
     return;
   }
   const { asset, entity } = found;
   const client = clients.find((c) => c.id === entity.owner) || null;
   const { missing } = coverageRow({ asset, entity, client, settings });
-  const suggested = params.get("cover") || askedFor({ asset, missing, requests: requestsFor(asset, entity, requests) }, dayText);
+  const suggested = params.get("cover") || askedFor({ asset, missing }, dayText);
   const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, answersOf(asset).values.state) }));
   // `asked` stays null until the broker writes their own, so a gap closed since is not
   // still asked for.
@@ -117,6 +117,7 @@ export async function renderPacket(id, params, alive) {
     status.textContent = (await copyText(packetText(packet()))) ? "Copied. Paste it into your email." : "Your browser did not allow copying. Print it or save it as a PDF.";
   });
   const gaps = unanswered(asset);
+  const asks = openAsks(requestsFor(asset, entity, requests));
 
   drawAbout();
   draw();
@@ -132,6 +133,7 @@ export async function renderPacket(id, params, alive) {
           field("Note to the underwriter", input("textarea", "note", st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) })),
           el("div", {}, [check("named", "Name the client"), check("premiums", "Show current premiums")]),
         ])),
+        asks.length ? section("The client asked for", el("ul", { class: "d-bullets" }, asks.map((r) => el("li", {}, [el("a", { attrs: { href: `#/desk/request/${r.id}` }, text: r.subject })]))), { sub: "In their own words, so not copied into the packet." }) : null,
         about,
         gaps.length ? section("Not on file", el("ul", { class: "d-bullets" }, gaps.map((g) => el("li", { text: g }))), { sub: "Underwriters ask for these. Ask the client, or say so in the note." }) : null,
       ]),

@@ -9104,7 +9104,7 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   const tables = deskTables();
   Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: { uw: { built: 1998, traits: ['coastal'] } } });
   Object.assign(tables.policies[0], { number: '…4471', premium_amount: 3420, premium_period: 'yr', coverages: [{ label: 'Dwelling', limit: '$920,000' }], deductibles: [['All-peril', '$5,000']] });
-  tables.enhancement_requests.push({ id: 'r-home', owner: KEEP_USERS.a.uid, asset_id: 'home1', subject: 'Raise liability to $1,000,000', message: 'Private words.', status: 'requested', created_at: `${dayOffset(-1)}T00:00:00Z` });
+  tables.enhancement_requests.push({ id: 'r-home', owner: KEEP_USERS.a.uid, asset_id: 'home1', subject: 'Raise it, money is tight', message: 'Private words.', status: 'requested', created_at: `${dayOffset(-1)}T00:00:00Z` });
   tables.desk_companies = [{ id: 'c1', name: 'Gulf Example', kind: 'insurer', market: 'surplus', network: 'none', states: ['FL'], updated_at: 'x' }];
   tables.desk_underwriters = [{ id: 'u1', company_id: 'c1', name: 'Dana Example', email: 'dana@example.com', submit: 'Email only', needs: ['Wind inspection'], writes: ['home'], updated_at: 'x' }];
   const sent = await seedDesk(page, 'k', { tables });
@@ -9113,11 +9113,13 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   await page.getByRole('link', { name: 'Submission packet' }).click();
   await expect(deskH1(page)).toHaveText('Submission packet');
   const sheet = page.locator('.d-packet');
-  for (const text of ['Submission: Lake house', 'Avery Harlow', 'Year built', '1998', 'Near the coast', 'Homeowners, Larkfield Mutual', 'In force', 'Dwelling: $920,000', 'All-peril: $5,000', '$3,420 / yr', 'Raise liability to $1,000,000']) {
+  for (const text of ['Submission: Lake house', 'Avery Harlow', 'Year built', '1998', 'Near the coast', 'Homeowners, Larkfield Mutual', 'In force', 'Dwelling: $920,000', 'All-peril: $5,000', '$3,420 / yr']) {
     await expect(sheet).toContainText(text);
   }
   await expect(sheet).toContainText(/Homeowners, renews \w+ \d+, \d{4}/);
   await expect(page.locator('.d-packet__ask')).toContainText('Year the roof was last replaced');
+  await expect(page.locator('.d-packet__ask').getByRole('link', { name: 'Raise it, money is tight' })).toHaveAttribute('href', '#/desk/request/r-home');
+  await expect(sheet, 'the client\'s own words are on it').not.toContainText('money is tight');
   const email = page.getByRole('link', { name: 'Write the email' });
   await expect(email, 'no email with nobody to send it to').toBeHidden();
 
@@ -9141,7 +9143,7 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   expect(copied).toContain('ASKING FOR\n- Flood, <b>$250,000</b>\nCover to start: Feb 1, 2027\n\nNew roof in 2024.');
   // What stays in the brokerage: asked of the page and of the copy.
   for (const text of [copied, await sheet.innerText()]) {
-    for (const kept of ['Harlow', '3,420', '4471', 'Private words', 'Not approved', 'Wind inspection']) expect(text, kept).not.toContain(kept);
+    for (const kept of ['Harlow', '3,420', '4471', 'Private words', 'money is tight', 'Not approved', 'Wind inspection']) expect(text, kept).not.toContain(kept);
   }
 
   await page.getByRole('button', { name: 'Print or save as PDF' }).click();
