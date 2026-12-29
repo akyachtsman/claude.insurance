@@ -7,6 +7,7 @@
 // guessed, and a cover listed as not carried pays nothing. The policy wording decides a real claim, and the page says that too.
 
 import { FOR_BUSINESS, FOR_PERSONAL, NOT_COVERED, TAKES_AWAY, entityPolicies, inForce } from "./analysis.js";
+import { usd } from "./format.js";
 import { policyPresentation } from "./policies.js";
 
 const isLine = (...keys) => (p) => keys.includes(policyPresentation(p).key);
@@ -41,6 +42,10 @@ const FIRE = whole(["fire"], ["lightning"]);
 const BUSINESS_FIRE = not(/damage/i, FIRE);
 const THEFT = whole(["theft", "burglary", "stolen"], ["personal", "property", "belongings", "contents"]);
 const STORM = whole(["wind", "windstorm", "hurricane", "hurricanes", "storm"], ["hail", "hailstorm", "named", "tropical"]);
+// A policy may list one deductible for wind and hail and another for hurricanes. The
+// hurricane's comes first, then a named storm's.
+const HURRICANE = whole(["hurricane", "hurricanes"], ["wind", "windstorm", "storm", "hail", "hailstorm", "named", "tropical"]);
+const NAMED_STORM = whole(["named"], ["wind", "windstorm", "storm", "hail", "hailstorm", "tropical"]);
 const BUILDING_WORDS = ["dwelling", "building", "buildings", "structure"];
 const FLOOD = whole(["flood", "floods", "flooding"], BUILDING_WORDS);
 const QUAKE = whole(["earthquake", "earthquakes", "quake"], ["earth", "movement", ...BUILDING_WORDS]);
@@ -97,7 +102,7 @@ const ALL_PERIL = not(/property damage/i, whole(["peril", "perils", "aop", "prop
 const EVENTS = {
   home: [
     { id: "fire", label: "A fire", line: [property], named: FIRE, cover: [FIRE, DWELLING], deductible: [FIRE, ALL_PERIL], share: 0.35 },
-    { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: STORM, cover: [STORM, DWELLING], deductible: [STORM, ALL_PERIL], share: 0.25, wind: true },
+    { id: "storm", label: "A hurricane or windstorm", line: [isLine("windstorm"), property], named: STORM, cover: [STORM, DWELLING], deductible: [HURRICANE, NAMED_STORM, STORM, ALL_PERIL], share: 0.25, wind: true },
     { id: "flood", label: "A flood", line: [isLine("flood"), listing(property, FLOOD)], named: FLOOD, cover: [FLOOD, DWELLING], deductible: [FLOOD, DWELLING, ALL_PERIL], share: 0.35, why: "Standard home policies exclude flooding. It takes a flood policy." },
     { id: "theft", label: "Belongings are stolen", line: [property, isLine("renters")], named: THEFT, cover: [THEFT, BELONGINGS], deductible: [THEFT, ALL_PERIL], start: 25000, max: 250000 },
     { id: "quake", label: "An earthquake", line: [(p) => /quake/i.test(p.line || ""), listing(property, QUAKE)], named: QUAKE, cover: [QUAKE, DWELLING], deductible: [QUAKE, DWELLING, ALL_PERIL], share: 0.35, why: "Standard home policies exclude earthquakes. It takes an earthquake policy." },
@@ -248,6 +253,19 @@ function responding(asset, entity, event) {
   return { policy: silent, ended, refused };
 }
 
+// The deductible a storm meets, for a warning to state before one arrives:
+// { policy, ended, refused, name, deductible }. `name` says which kind it is. `deductible`
+// is null when the policy has none for wind of its own.
+export function stormDeductible(asset, entity) {
+  const event = eventsFor(asset).find((e) => e.id === "storm");
+  if (!event) return null;
+  const { policy, ended, refused } = responding(asset, entity, event);
+  const own = policy && (isLine("windstorm")(policy) || deductibleRow(policy, STORM));
+  const name = !own || deductibleRow(policy, HURRICANE) ? "Hurricane" : deductibleRow(policy, NAMED_STORM) ? "Named storm" : "Wind";
+  const row = own && coverRow(policy, event);
+  return { policy, ended, refused, name, deductible: own ? deductibleFor(policy, event, row ? limitAmount(row.limit) : null, null) : null };
+}
+
 // Where the slider starts and ends for this asset.
 export function lossRange(asset, event) {
   const value = asset.value > 0 ? asset.value : null;
@@ -318,7 +336,7 @@ export function whatIf({ asset, entity, event, loss }) {
     limitText = "Set by state law";
   } else if (event.every) {
     limit = scheduledLimit(rows.filter(carried));
-    limitText = limit == null ? "" : `$${limit.toLocaleString("en-US")} for everything listed`;
+    limitText = limit == null ? "" : `${usd(limit)} for everything listed`;
   } else {
     const row = coverRow(policy, event);
     if (row) {
@@ -332,14 +350,14 @@ export function whatIf({ asset, entity, event, loss }) {
       }
     }
   }
+  const deductible = deductibleFor(policy, event, limit, loss);
   // Words such as "12 months" are not an amount, and never read as "no limit".
   if (limit == null && !event.statutory) {
-    return { ...none, policy, limitText, pays: null, you: null, note: !limitText ? "The amount this policy pays for this isn't on file. Your broker can tell you."
+    return { ...none, policy, limitText, deductible, pays: null, you: null, note: !limitText ? "The amount this policy pays for this isn't on file. Your broker can tell you."
       : note ? `${note} Add an estimated value to it to see an amount.`
         : `The limit on file is "${limitText}", not an amount. Your broker can tell you what it would pay.` };
   }
 
-  const deductible = deductibleFor(policy, event, limit, loss);
   if (deductible && deductible.amount == null) {
     return { ...none, policy, limit, limitText, deductible, pays: null, you: null, note: `The deductible on file is "${deductible.text}", not an amount. Your broker can tell you what is left to pay.` };
   }
@@ -354,7 +372,6 @@ export function whatIf({ asset, entity, event, loss }) {
     const top = (p) => umbrellaLimit(p, asset);
     umbrella = umbrellas.find((p) => top(p) != null) || umbrellas[0] || null;
     if (umbrella && top(umbrella) == null) {
-      const usd = (n) => `$${n.toLocaleString("en-US")}`;
       return { ...none, policy, umbrella, limit, limitText, pays, umbrellaPays: null, you: null, note: `Your ${policy.line} policy would pay ${usd(pays)}. The limit of your umbrella policy isn't on file, so how much of the other ${usd(you - first)} it would pay isn't known.` };
     }
     // The deductible stays the client's: an umbrella pays above the policy's limit.

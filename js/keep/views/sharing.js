@@ -6,11 +6,10 @@ import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { addGrant, authEpoch, endGrant, getShared, getUser, loadGrants, openRecords, viewing } from "../../supabase.js";
+import { shortDay } from "../logic/format.js";
 import { OWN, RELATIONS, grantRow, relationLabel } from "../logic/sharing.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { BROKER_NAME, detailGroup, originBackRow, page } from "./shell.js";
-
-const dayOf = (at) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 // ── The client's side ───────────────────────────────────────────────────────
 // Draws itself once the list is read, so the Account page never waits for it.
@@ -31,13 +30,13 @@ export function peopleSection() {
       add,
       past.length ? el("details", { class: "k-people__past" }, [
         el("summary", { text: `Past access (${past.length})` }),
-        el("ul", { class: "k-people__list" }, past.map((g) => el("li", {}, [who(g, `${dayOf(g.since)} to ${dayOf(g.ended)}`)]))),
+        el("ul", { class: "k-people__list" }, past.map((g) => el("li", {}, [who(g, `${shortDay(g.since)} to ${shortDay(g.ended)}`)]))),
       ]) : null,
     ].filter(Boolean));
   }
   queueMicrotask(draw);
   return detailGroup("handshake", "People who can view", [
-    el("p", { class: "k-setnote", text: `Let a spouse, accountant or adviser see your entities, assets, policies and documents. They can't change anything, and they don't see your requests or your messages with ${BROKER_NAME}.` }),
+    el("p", { class: "k-setnote", text: `Let a spouse, accountant or adviser see your entities, assets and policies. They can't change anything, and they don't see your documents, your requests or your messages with ${BROKER_NAME}.` }),
     body,
   ]);
 }
@@ -55,7 +54,7 @@ function personRow(g, redraw) {
     if (!ok) return window.House.notice({ title: `${g.name} can still view`, body: "That wasn't saved. Check your connection and try again.", opener: remove });
     redraw();
   });
-  return el("li", {}, [who(g, g.opened ? `Last opened ${dayOf(g.opened)}` : `Added ${dayOf(g.since)}. Not opened yet.`), remove]);
+  return el("li", {}, [who(g, g.opened ? `Last opened ${shortDay(g.opened)}` : `Added ${shortDay(g.since)}. Not opened yet.`), remove]);
 }
 
 function addPerson({ me, open, epoch, opener }) {
@@ -99,7 +98,7 @@ export function renderKeepShared() {
       ...shared.map((s) => el("li", {}, [
         el("div", { class: "k-people__who" }, [
           el("b", { text: s.name }),
-          el("span", { text: s.locked ? "Needs two-step sign-in" : `Shared since ${dayOf(s.since)}` }),
+          el("span", { text: s.locked ? "Needs two-step sign-in" : `Shared since ${shortDay(s.since)}` }),
         ]),
         openButton("View", s.owner, theirs && theirs.owner === s.owner, s.name),
       ])),

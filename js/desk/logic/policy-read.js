@@ -2,7 +2,7 @@
 // that Claude has read (supabase/functions/policy-read), and the policy's dates and
 // premium, which a broker can correct with or without a PDF.
 import { isoDay } from "../../keep/logic/days.js";
-import { policyKind } from "../../keep/logic/policies.js";
+import { renews } from "../../keep/logic/policies.js";
 import { typedValue } from "./cover-entry.js";
 
 // The function enforces the same limit.
@@ -41,7 +41,7 @@ export function readRow(row, now, def) {
 
 // ── Dates and premium ───────────────────────────────────────────────────────
 export const PERIODS = { yr: "a year", mo: "a month" };
-const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+export const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
 function months(from, to) {
   if (!isDay(from) || !isDay(to)) return 0;
   const [y1, m1, d1] = from.split("-").map(Number), [y2, m2, d2] = to.split("-").map(Number);
@@ -100,7 +100,7 @@ export function factsToSave(typed, policy) {
 // A policy holds one term, so saving next year's early takes this year's away: every page
 // then says the cover has not started. → the new start date when that would happen, or ""
 export function startsEarly(typed, policy, today = isoDay(new Date())) {
-  return ["ok", "warn"].includes(policyKind(policy)) && isDay(typed.effective) && typed.effective > today ? typed.effective : "";
+  return renews(policy) && isDay(typed.effective) && typed.effective > today ? typed.effective : "";
 }
 
 // ── Is it the right document? ───────────────────────────────────────────────

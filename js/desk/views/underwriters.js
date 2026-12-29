@@ -3,18 +3,21 @@
 // (logic/territory.js); a finder opened from an asset uses the asset's own state.
 // All three read one directory: the brokerage's own list, or
 // while that is empty the invented sample in content/markets.json.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { getMarkets } from "../../content.js";
-import { findAsset, loadDirectory, refreshData } from "../../supabase.js";
+import { fetchRules, findAsset, loadDirectory, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import {
-  NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, companyKind, directoryRows, filterDirectory, findMarkets,
+  NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, companyKind, directoryRows, filterDirectory, findMarkets, stateName,
   findUnderwriter, marketName, networkInfo, traitsFor, valueRange,
 } from "../logic/markets.js";
 import { linkParts } from "../logic/directory.js";
-import { TERRITORY, approvalIn, approvals, inPanel, outside, panelName } from "../logic/territory.js";
+import { TERRITORY, approvals, inPanel, outside, panelName, writingIn } from "../logic/territory.js";
+import { coverageRow } from "../logic/coverage.js";
+import { tally } from "../logic/placements.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
+import { placeButton, startsFrom } from "./placements.js";
 import { dataTable, deskPage, emptyState, facts, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 const typeName = (t) => assetMeta(t).label;
@@ -95,7 +98,7 @@ export async function renderUnderwriters(alive) {
 }
 
 export async function renderUnderwriter(id, alive) {
-  const directory = await readDirectory();
+  const [directory, placed] = await Promise.all([readDirectory(), loadPlacements()]);
   if (!alive()) return;
   const back = { href: "#/desk/underwriters", label: "Underwriters" };
   if (!directory) return deskPage({ active: "underwriters", title: "Underwriter", back }, [loadFailed(() => renderUnderwriter(id, alive))]);
@@ -105,6 +108,7 @@ export async function renderUnderwriter(id, alive) {
     return;
   }
   const { underwriter: u, company: c } = found;
+  const record = tally((placed.placements || []).flatMap((p) => p.lines).filter((l) => l.underwriterId === id));
   const bullets = (items) => el("ul", { class: "d-bullets" }, items.map((t) => el("li", { text: t })));
   const traitText = (keys, side) => keys.map((k) => TRAITS[k] && TRAITS[k][side]).filter(Boolean);
   const avoids = traitText(u.declines || [], "out"), likes = traitText(u.welcomes || [], "good");
@@ -135,6 +139,7 @@ export async function renderUnderwriter(id, alive) {
         avoids.length ? el("h3", { text: "Passes on" }) : null, avoids.length ? bullets(avoids) : null,
       ]),
       (u.needs || []).length ? section("What to send them", bullets(u.needs)) : null,
+      !placed.ok ? section("Our record with them", el("p", { text: "This could not be loaded. Reload the page to try again." })) : record.sent ? section("Our record with them", facts([["Sent", record.sent], ["Quoted", record.quoted], ["Bound", record.bound], ["Declined", record.declined]])) : null,
     ]),
   ]);
 }
@@ -147,9 +152,9 @@ function known(asset) {
 }
 
 export async function renderFinder(params, alive) {
-  const [directory] = await Promise.all([readDirectory(), refreshData()]);
+  const [directory, placed, { ok: requestsOk, requests }, settings] = await Promise.all([readDirectory(), loadPlacements(), loadRequests(), fetchRules(), refreshData()]);
   if (!alive()) return;
-  if (!directory) return deskPage({ active: "finder", title: "Market finder" }, [loadFailed(() => renderFinder(params, alive))]);
+  if (!directory || (!(placed.ok && requestsOk) && params && params.get("asset"))) return deskPage({ active: "finder", title: "Market finder" }, [loadFailed(() => renderFinder(params, alive))]);
   // Arriving from an asset starts from what its record knows, its state included;
   // the menu's blank form takes its state from the panel it is in. Each asset, and
   // the menu's blank form, keeps its own answers, so Back restores them and one
@@ -165,7 +170,9 @@ export async function renderFinder(params, alive) {
   const startedFrom = JSON.stringify(start);
   const st = viewState(found ? `finder:${fromAsset}` : "finder", { ...start, startedFrom });
   if (st.startedFrom !== startedFrom) Object.assign(st, start, { startedFrom });
-  const reasons = (list, cls) => el("ul", { class: `d-why ${cls}` }, list.map((t) => el("li", { text: t })));
+  const canPlace = Boolean(found) && placed.shared && !directory.sample;
+  const from = canPlace ? startsFrom(coverageRow({ ...found, requests, settings })) : {};
+  const reasons = (list) => el("ul", { class: "d-why" }, list.map((t) => el("li", { text: t })));
   // The form and its results, for one state's panel or, with no code, for an
   // asset, whose own state can still be corrected here.
   const finder = (code) => {
@@ -173,6 +180,7 @@ export async function renderFinder(params, alive) {
     const results = el("div", { class: "d-results", attrs: { "aria-live": "polite" } });
     const traitBox = el("fieldset", { class: "d-traits" });
 
+    const placeAgain = (id) => { draw(); results.querySelector(`[data-place="${id}"] :is(a, button)`)?.focus(); };
     const draw = () => {
       // Without a state the list would mix those who write in different ones.
       if (!st.state) {
@@ -180,10 +188,9 @@ export async function renderFinder(params, alive) {
         return;
       }
       // Only who writes there: being ruled out by the state is the other panel's business.
-      const local = { ...directory, companies: directory.companies.filter((c) => (c.states || []).includes(st.state)).map((c) => approvalIn(c, st.state)) };
-      const { matches, ruledOut } = findMarkets(local, st);
+      const { matches, ruledOut } = findMarkets(writingIn(directory, st.state), st);
       const unsure = matches.length ? matches[0].unchecked : [];
-      const place = (US_STATES.find(([k]) => k === st.state) || ["", st.state])[1];
+      const place = stateName(st.state) || st.state;
       results.replaceChildren(
         el("h2", { text: matches.length ? `${matches.length} underwriter${matches.length === 1 ? "" : "s"} to try in ${place}, best first` : `Nobody on the list fits in ${place}` }),
         unsure.length ? el("p", { class: "inline-msg", text: `Not checked yet: ${unsure.join(" and ")}. Fill in the form to narrow the list.` }) : el("span", {}),
@@ -195,13 +202,14 @@ export async function renderFinder(params, alive) {
               el("a", { class: "row-open", attrs: { href: `#/desk/underwriter/${m.underwriter.id}` }, text: m.underwriter.name }), networkPill(m.company),
             ]),
             el("p", { class: "card-sub", text: `${m.company.name}.${m.underwriter.days == null ? "" : ` Usually answers in ${daysText(m.underwriter.days)}.`}` }),
-            reasons([...m.goods, ...(m.company.partner ? [`Goes through ${m.company.partner}`] : [])], "is-good"),
+            reasons([...m.goods, ...(m.company.partner ? [`Goes through ${m.company.partner}`] : [])]),
+            canPlace ? placeButton({ asset: found.asset, underwriter: m.underwriter, placements: placed.placements, chosen: params.get("placement"), redraw: placeAgain, ...from }) : null,
           ])))
           : el("p", { text: ruledOut.length ? "Change an answer, or look at why each one is ruled out below." : "No underwriter on the list writes this kind of asset there." }),
         ruledOut.length ? el("details", { class: "d-ruled" }, [
           el("summary", { text: `Ruled out (${ruledOut.length})` }),
           el("ul", { class: "d-list" }, ruledOut.map((m) => el("li", {}, [
-            el("div", {}, [el("b", { text: `${m.underwriter.name}, ${m.company.name}` }), reasons(m.outs, "is-out")]),
+            el("div", {}, [el("b", { text: `${m.underwriter.name}, ${m.company.name}` }), reasons(m.outs)]),
           ]))),
         ]) : el("span", {}),
       );
@@ -233,7 +241,7 @@ export async function renderFinder(params, alive) {
       el("form", { class: "card d-form", on: { submit: (e) => e.preventDefault() } }, [
         selectField("Asset", RISK_TYPES.map((t) => [t, typeName(t)]), st.type, (v) => { st.type = v; drawTraits(); draw(); }),
         code ? null : selectField("State", [["", "Choose a state"], ...US_STATES], st.state, (v) => { st.state = v; draw(); }),
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-value" }, text: "Insured value (US dollars)" }), value]),
+        labelled("Insured value (US dollars)", value),
         traitBox,
       ]),
       results,

@@ -6,14 +6,13 @@ import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
-import { policyKind, policyStatusLabel, formatPremium } from "../logic/policies.js";
+import { policyKind, policyStatusLabel, formatPremium, renews } from "../logic/policies.js";
 import { awaitingRenewal, entityPolicies } from "../logic/analysis.js";
 import { askAbout, coverageDetails } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
-import { renews } from "../logic/renewals.js";
-import { validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
-import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { MESSAGE_MAX, SUBJECT_MAX, validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
+import { authEpoch, documentsState, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement, viewing } from "../../supabase.js";
+import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
 import { loadCoverageList } from "./coverage-details.js";
 import { claimAndProofButtons, keepLive } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
@@ -80,7 +79,8 @@ export function renderKeepPolicy(id) {
   if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));
 
   main.push(grp("doc", "Documents & history", el("div", {}, [
-    el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
+    viewing() ? null : policy.documents.length ? el("div", { class: "k-headacts k-doclist" }, policy.documents.map((d) => documentButton(d, { named: true })))
+      : el("p", { class: "k-note", text: documentsState() === "failed" ? "The documents couldn't be loaded. Reload the page to try again." : "No documents on file yet. Your broker adds them here." }),
     el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
     el("div", { class: "k-headacts" }, [
       el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
@@ -157,11 +157,11 @@ export async function renderKeepRequest(policyId, params) {
     ? { policyId: draft ? draft.policyId : null, assetId: about.asset.id, entityId: about.entity ? about.entity.id : null, label: draft ? draft.context : about.asset.name, line: "" }
     : { policyId: null, assetId: null, entityId: null, label: "", line: "" };
 
-  const subjectInput = el("input", { attrs: { type: "text", value: draft ? draft.subject : defaultSubject(ctx.line), maxlength: "200" } });
-  const messageInput = el("textarea", { attrs: { rows: "5", placeholder: "Describe the change you'd like — e.g. raise liability to $500K, add flood coverage, schedule a new appraisal…", maxlength: "4000" } });
+  const subjectInput = el("input", { attrs: { type: "text", value: draft ? draft.subject : defaultSubject(ctx.line), maxlength: String(SUBJECT_MAX) } });
+  const messageInput = el("textarea", { attrs: { rows: "5", placeholder: "Describe the change you'd like — e.g. raise liability to $500K, add flood coverage, schedule a new appraisal…", maxlength: String(MESSAGE_MAX) } });
   // Another page can start the message (the "What if" page does); it is still the
   // person who reads it, edits it and sends it.
-  messageInput.value = draft ? draft.message : written.slice(0, 4000);
+  messageInput.value = draft ? draft.message : written.slice(0, MESSAGE_MAX);
   const error = formError();
   const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: "Send request to broker" }), icon("arrow-right", { size: 20 })]);
 

@@ -3,10 +3,12 @@
 // its own address, menu and look, and none of the Keep's screens. It is built on
 // the house components (styles/components.css), so its screens never take the
 // `legacy-screen` class; css/desk.css holds only the frame and layout.
-import { el, mount } from "../../dom.js";
+import { el, labelled, mount } from "../../dom.js";
 import { go, previousRoute, replaceRoute } from "../../main.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUser, signOut } from "../../supabase.js";
+import { shortDay } from "../../keep/logic/format.js";
+import { RENEWAL_WINDOW } from "../logic/coverage.js";
 import { TERRITORY, deskState, setDeskState, withState } from "../logic/territory.js";
 import "../../../styles/components.js"; // sets window.House
 
@@ -25,12 +27,13 @@ export const DESK_NAV = [
   { key: "finder", label: "Market finder", icon: "search", roles: BROKER },
   { key: "clients", label: "Clients", icon: "briefcase", roles: BROKER },
   { key: "outreach", label: "Outreach", icon: "mail", roles: BROKER },
+  { key: "storms", label: "Storm watch", icon: "flood", roles: BROKER },
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", client: "clients", request: "pipeline", lead: "leads", "client-list": "settings" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", policy: "", client: "clients", request: "pipeline", lead: "leads", placements: "pipeline", placement: "pipeline", "client-list": "settings" };
 // Detail pages that fewer people may open than the menu entry above them.
-const DETAIL_ROLES = { "client-list": BROKER };
+const DETAIL_ROLES = { "client-list": BROKER, placements: BROKER, placement: BROKER };
 
 export function menuKeyFor(sub) {
   const s = sub || "";
@@ -68,7 +71,7 @@ export function deskPage({ active, title, sub, back, actions = [], states }, chi
 
   const menuId = "desk-menu";
   const menuBtn = el("button", {
-    class: "btn menu-btn d-top__menu", attrs: { type: "button", "aria-controls": menuId, "aria-expanded": "false" },
+    class: "btn menu-btn", attrs: { type: "button", "aria-controls": menuId, "aria-expanded": "false" },
   }, [icon("menu", { size: 18 }), el("span", { text: "Menu" })]);
   const menuPop = el("div", { class: "menu-pop", attrs: { id: menuId, hidden: "hidden" } }, [
     ...navLinks(user.role, active, "menu-item d-menuitem"), signOutBtn("menu-item"),
@@ -132,8 +135,10 @@ function backControl({ href, label }) {
   const [, root, sub = "", deeper] = (prev || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
   const from = root === "desk" && prev !== location.hash ? prev : null;
   const to = from || href;
-  // A list is named; another detail page, such as "#/desk/outreach/draft", is just "Back".
-  const known = from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null;
+  // A list is named, the page's own list as the page names it; another detail page,
+  // such as "#/desk/outreach/draft", is just "Back".
+  const own = from && from.split("?")[0] === href ? { label } : null;
+  const known = own || (from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null);
   const link = el("a", { class: "link-action d-back", attrs: { href: to } }, [
     el("span", { attrs: { "aria-hidden": "true" }, text: "←" }),
     el("span", { text: from ? (known ? known.label : "Back") : label }),
@@ -199,7 +204,19 @@ export function selectField(label, options, value, onChange) {
   const sel = el("select", { class: "input", attrs: { id } }, options.map(([v, t]) => el("option", { attrs: { value: v }, text: t })));
   sel.value = value;
   sel.addEventListener("change", () => onChange(sel.value));
-  return el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: id }, text: label }), sel]);
+  return labelled(label, sel);
+}
+
+export function choiceField(label, options, value, onChange = () => {}) {
+  const node = selectField(label, options, value, onChange);
+  return { node, input: node.querySelector("select") };
+}
+export function textField(label, value, { rows, hint, type = "text", mode, max } = {}) {
+  const id = `d-e${++fieldSeq}`;
+  const attrs = { id, autocomplete: "off", ...(max ? { maxlength: String(max) } : {}), ...(mode ? { inputmode: mode } : {}), ...(hint ? { "aria-describedby": `${id}-hint` } : {}) };
+  const input = rows ? el("textarea", { class: "input", attrs: { ...attrs, rows: String(rows) } }) : el("input", { class: "input", attrs: { ...attrs, type } });
+  input.value = value ?? "";
+  return { input, node: labelled(label, input, hint ? el("p", { class: "card-sub", attrs: { id: `${id}-hint` }, text: hint }) : null) };
 }
 
 // columns: { label, sort?: (row) => value, cell: (row) => Node | string }
@@ -226,13 +243,11 @@ export function rowLink(href, text) { return el("a", { class: "row-open", attrs:
 export function dayText(days) {
   if (days == null) return "";
   const d = new Date(); d.setDate(d.getDate() + days);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return shortDay(d);
 }
 // The day of an instant, given in milliseconds.
-export function dateOf(at) {
-  return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
+export const dateOf = shortDay;
 export function renewText(days) {
   if (days == null) return "";
-  return days >= 0 && days <= 60 ? `${dayText(days)} (${days} day${days === 1 ? "" : "s"})` : dayText(days);
+  return days >= 0 && days <= RENEWAL_WINDOW ? `${dayText(days)} (${days} day${days === 1 ? "" : "s"})` : dayText(days);
 }

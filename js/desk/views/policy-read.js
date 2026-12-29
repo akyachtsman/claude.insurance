@@ -1,10 +1,11 @@
 // desk/views/policy-read.js — two parts of the Record cover form (cover-entry.js):
 // "Read from a PDF", which sends the file to be read and hands back suggestions, and the
 // policy's dates and premium. The file is never stored, and nothing here saves.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { readPolicyPdf } from "../../supabase.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
 import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
+import { fileBox } from "./file-box.js";
 import { dateOf, section } from "./shell.js";
 
 const dayText = (day) => dateOf(Date.parse(`${day}T12:00`));
@@ -18,53 +19,25 @@ const asDataUrl = (file) => new Promise((resolve, reject) => {
 
 // `onRead(reading)` fills the form and returns { filled, changed }, how many rows.
 export function pdfCard({ policy, keys, alive, onRead }) {
-  let file = null, reading = false;
-  const picker = el("input", { class: "visually-hidden", attrs: { type: "file", id: "policy-pdf", accept: "application/pdf,.pdf", tabindex: "-1", "aria-hidden": "true" } });
-  const choose = el("button", { class: "btn", attrs: { type: "button" }, text: "Choose file" });
-  const prompt = el("p", { text: "Drag a file here, or" });
-  const name = el("b", { class: "d-pdf__name" });
-  const drop = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Remove the file", title: "Remove the file" } }, [window.House.icon("x")]);
-  const chosen = el("div", { class: "d-pdf__chosen", attrs: { hidden: "" } }, [name, drop]);
   const read = el("button", { class: "btn btn-primary", attrs: { type: "button", hidden: "" }, text: "Read this PDF" });
-  const box = el("div", { class: "upload" }, [
-    window.House.icon("upload"), prompt, picker, choose, chosen, read, el("span", { class: "upload-limits", text: "PDF only, up to 8 MB and about 25 pages" }),
-  ]);
+  const pick = fileBox({
+    id: "policy-pdf", accept: "application/pdf,.pdf", limits: "PDF only, up to 8 MB and about 25 pages", act: read,
+    check: async (file) => fileProblem(file, await file.slice(0, 5).text().catch(() => "")),
+    onChange: (file) => { read.hidden = !file; if (file) read.focus(); },
+  });
   const result = el("div", { attrs: { role: "status" } });
-  const say = (text) => window.House.message(box, text, { after: box });
-
-  function show(next) {
-    file = next;
-    name.textContent = file ? file.name : "";
-    chosen.hidden = read.hidden = !file;
-    prompt.hidden = choose.hidden = Boolean(file);
-    if (!file) picker.value = "";
-  }
-  async function take(next) {
-    if (!next || reading) return;
-    say("");
-    const wrong = fileProblem(next, await next.slice(0, 5).text().catch(() => ""));
-    if (wrong) { show(null); say(wrong); return; }
-    show(next);
-    read.focus();
-  }
-  choose.addEventListener("click", () => picker.click());
-  picker.addEventListener("change", () => take(picker.files[0]));
-  drop.addEventListener("click", () => { say(""); show(null); choose.focus(); });
-  box.addEventListener("dragover", (e) => { e.preventDefault(); if (!reading) box.classList.add("is-over"); });
-  box.addEventListener("dragleave", (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove("is-over"); });
-  box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("is-over"); take(e.dataTransfer.files[0]); });
 
   read.addEventListener("click", async () => {
-    say(""); // what the last file left to decide stays, unanswerable, until another one is read
-    reading = drop.disabled = result.inert = true;
+    pick.say(""); // what the last file left to decide stays, unanswerable, until another one is read
+    pick.hold(result.inert = true);
     const done = window.House.busy(read, "Reading… up to 2 minutes");
-    const from = file.name;
+    const file = pick.file(), from = file.name;
     const res = await asDataUrl(file).then((url) => readPolicyPdf({ policyId: policy.id, keys, pdf: url.slice(url.indexOf(",") + 1) }), () => ({ ok: false, reason: "unreadable" }));
     if (!alive()) return;
-    reading = drop.disabled = result.inert = false;
+    pick.hold(result.inert = false);
     done();
-    if (!res.ok) { say(refusalText(res.reason)); return; }
-    show(null);
+    if (!res.ok) { pick.say(refusalText(res.reason)); return; }
+    pick.clear();
     const wrong = doubts(res, policy);
     if (wrong.length) ask(res, from, wrong); else use(res, from);
   });
@@ -80,7 +53,7 @@ export function pdfCard({ policy, keys, alive, onRead }) {
     yes.addEventListener("click", () => { use(res, from, wrong).focus(); });
     no.addEventListener("click", () => {
       result.replaceChildren(el("p", { text: `${from} was left out. The form is as it was.` }));
-      (choose.hidden ? read : choose).focus();
+      pick.focus();
     });
     result.replaceChildren(warning(wrong), el("p", { class: "banner d-banner", text: `Nothing is filled in yet from ${whose(res, from)}.` }), readBy(res), el("div", { class: "d-formacts" }, [yes, no]));
   }
@@ -95,11 +68,20 @@ export function pdfCard({ policy, keys, alive, onRead }) {
     return said;
   }
 
-  const node = section("Read from a PDF", [box, result], {
+  const node = section("Read from a PDF", [pick.node, result], {
     sub: "Claude reads the declarations page and fills in the form for you to check. The file goes to Anthropic, which deletes it within 30 days, and is not kept here. For now, use a made-up policy, not a real client's.",
   });
   node.classList.add("d-pdf");
   return node;
+}
+
+// Asks before a term that has not begun replaces the one in force. → may it be saved
+export async function mayReplaceTerm(effective, policy, opener) {
+  const next = startsEarly({ effective }, policy);
+  return !next || window.House.confirm({
+    title: "Replace the term in force?", confirm: "Save the new term", opener,
+    body: `This term starts on ${dayText(next)}, and the one on file runs until ${dayText(policy.renewalDate)}. Only one can be on file. If you save now, the client sees this policy as not started until then.`,
+  });
 }
 
 // Start date, renewal date and premium. → { node, fill(facts), save() } where save()
@@ -109,7 +91,7 @@ export function factsCard(policy) {
   const field = (key, label, input) => {
     input.id = `policy-${key}`;
     input.value = file[key];
-    return el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: input.id }, text: label }), input]);
+    return labelled(label, input);
   };
   const inputs = {
     effective: el("input", { class: "input", attrs: { type: "date" } }), renewal: el("input", { class: "input", attrs: { type: "date" } }),
@@ -141,14 +123,7 @@ export function factsCard(policy) {
       ].filter(Boolean).join(" ");
       from.hidden = !from.textContent;
     },
-    // Asks before a term that has not begun replaces the one in force. → may it be saved
-    async mayReplace(opener) {
-      const next = startsEarly({ effective: inputs.effective.value }, policy);
-      return !next || window.House.confirm({
-        title: "Replace the term in force?", confirm: "Save the new term", opener,
-        body: `This term starts on ${dayText(next)}, and the one on file runs until ${dayText(policy.renewalDate)}. Only one can be on file. If you save now, the client sees this policy as not started until then.`,
-      });
-    },
+    mayReplace: (opener) => mayReplaceTerm(inputs.effective.value, policy, opener),
     save() {
       const res = factsToSave(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])), policy);
       for (const key of Object.keys(inputs)) window.House.message(inputs[key], res.errors[key] || "", { after: inputs[key] });

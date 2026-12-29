@@ -7,15 +7,15 @@ import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { go } from "../../main.js";
 import {
-  addEnhancementRequest, authEpoch, fileLink, getEntities, getUser,
+  addEnhancementRequest, authEpoch, getEntities, getUser,
   loadEnhancementRequests, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
-  FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
+  CONTEXT_MAX, FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
 } from "../logic/requests.js";
 import { policyRows } from "../logic/policies.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { backLink, formError, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
+import { backLink, formError, openFile, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -88,8 +88,8 @@ export function messageThread(request, messages, onSent) {
 function summary(r) {
   const st = statusDisplay(r.status, r.kind);
   return el("div", { class: "k-reqcard" }, [
-    el("div", { class: "k-reqcard__top" }, [
-      el("div", { class: "k-reqcard__main" }, [
+    el("div", {}, [
+      el("div", {}, [
         el("h1", { class: "k-h1", text: r.subject }),
         el("p", { class: "k-sub", text: [REQUEST_KINDS[r.kind].name, r.context].filter(Boolean).join(" · ") }),
       ]),
@@ -112,16 +112,6 @@ function bubble(m) {
     body.push(open);
   }
   return el("li", { class: `k-msg${m.mine ? " is-mine" : ""}` }, body);
-}
-
-export async function openFile({ filePath, fileName }, opener) {
-  const epoch = authEpoch();
-  opener.disabled = true;
-  const url = await fileLink(filePath, fileName);
-  opener.disabled = false;
-  if (authEpoch() !== epoch) return;   // the link is the last login's, and would work for anyone
-  if (url) location.assign(url);   // a download, so the page stays where it is
-  else window.House.notice({ title: "The file couldn't be opened", body: "Check your connection and try again.", opener });
 }
 
 function composer(requestId, done) {
@@ -191,7 +181,7 @@ async function startRequest(built, policyId, epoch) {
   if (!built.ok) return built.error;
   const row = policies().find((r) => r.policy.id === policyId);
   const res = await addEnhancementRequest({ ...built.request, policyId, assetId: row?.asset.id, entityId: row?.entity.id,
-    context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, 300) : null, epoch });
+    context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, CONTEXT_MAX) : null, epoch });
   if (!res.ok) return "Your request couldn't be sent. Please try again.";
   await notifyEnhancement(res.id, "requested");
   if (authEpoch() === epoch) go(`#/keep/conversation/${res.id}`);

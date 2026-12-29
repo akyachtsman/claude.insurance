@@ -1,4 +1,4 @@
--- Access checks for 20261229_policy_documents.sql. Run on a LOCAL copy of the schema
+-- Access checks for 20261229015251_policy_documents.sql. Run on a LOCAL copy of the schema
 -- only: it writes rows. Every line of output must start with "ok".
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000a', 'a@example.com'), ('00000000-0000-0000-0000-00000000000b', 'b@example.com'),

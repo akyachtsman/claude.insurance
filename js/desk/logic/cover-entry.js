@@ -1,5 +1,6 @@
 // desk/logic/cover-entry.js — pure: the form a broker records one policy's cover
 // in, and what is saved from it (policy.terms, one entry for each parameter).
+import { usd } from "../../keep/logic/format.js";
 import { BANDS, asDeductible, businessKind, formOf, isShown, listOf, rowsIn, separateKinds, suits, textSays, tickKey } from "../../keep/logic/coverage-details.js";
 
 export const ANSWERS = { "": "Not recorded", yes: "On the policy", no: "Not on the policy" };
@@ -7,7 +8,6 @@ export const ANSWERS = { "": "Not recorded", yes: "On the policy", no: "Not on t
 // ── What a broker types ─────────────────────────────────────────────────────
 const UNITS = { k: 1e3, m: 1e6 };
 const PLAIN = /^\$?\s?(\d[\d,]*(?:\.\d+)?)\s?([km])?$/i;
-const dollars = (n) => `$${n.toLocaleString("en-US")}`;
 function amount(text) {
   const [, digits, unit] = text.match(PLAIN) || [];
   return digits ? Number(digits.replace(/,/g, "")) * (unit ? UNITS[unit.toLowerCase()] : 1) : null;
@@ -24,7 +24,7 @@ export function typedValue(raw, def = {}) {
   const amounts = parts.length <= 3 ? parts.map(amount) : [null];
   if (amounts.includes(null)) return text;
   const thousands = parts.length > 1 && parts.every((p) => /^\d{1,3}$/.test(p));
-  return amounts.map((n) => dollars(thousands ? n * 1000 : n)).join(" / ");
+  return amounts.map((n) => usd(thousands ? n * 1000 : n)).join(" / ");
 }
 
 export const VALUE_MAX = 120;

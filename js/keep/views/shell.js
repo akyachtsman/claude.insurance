@@ -7,15 +7,16 @@
 import { el } from "../../dom.js";
 import { go, previousRoute } from "../../main.js";
 import { icon } from "../../icons.js";
+import { monthDay, shortDay } from "../logic/format.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { renewalNotices } from "../logic/attention.js";
 import { policyKind, policyType, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
 import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
-import { buildPdf, docLines, docName } from "../logic/docfile.js";
+import { downloadName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
-import { entityColorSuffix as colorSuffix, entityAvatarIcon, isIndividual } from "../logic/entity-display.js";
+import { entityAvatarIcon } from "../logic/entity-display.js";
 import { viewerMayOpen } from "../logic/sharing.js";
-import { authEpoch, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
+import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -191,14 +192,17 @@ function money(v) {
   return sign + "$" + a;
 }
 
-// Generate + download a placeholder PDF for a demo document (no real file is
-// stored; see js/keep/logic/docfile.js). Named after the document.
-function downloadDocument(name, context) {
-  const bytes = buildPdf(docLines(name, context));
-  const arr = new Uint8Array(bytes.length);
-  for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i) & 0xff;
-  saveFile(`${name}.pdf`, "application/pdf", arr);
+// Download a stored file through a link that works for a minute.
+async function openFile({ filePath, fileName, bucket }, opener) {
+  const epoch = authEpoch();
+  opener.disabled = true;
+  const url = await fileLink(filePath, fileName, bucket);
+  opener.disabled = false;
+  if (authEpoch() !== epoch) return;   // the link is the last login's, and would work for anyone
+  if (url) location.assign(url);   // a download, so the page stays where it is
+  else window.House.notice({ title: "The file couldn't be opened", body: "Check your connection and try again.", opener });
 }
+const openDocument = (doc, opener) => openFile({ filePath: doc.path, fileName: downloadName(doc), bucket: DOC_BUCKET }, opener);
 
 // Hand the person a file made in the page.
 function saveFile(name, type, content) {
@@ -208,27 +212,19 @@ function saveFile(name, type, content) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function downloadButton(doc, context) {
-  const name = docName(doc); // accepts a string or a { name, kind } record
-  const b = el("button", { class: "btn btn-icon", attrs: { type: "button", title: `Download ${name}`, "aria-label": `Download ${name}` } }, [icon("download", { size: 15 })]);
-  b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); downloadDocument(name, context); });
+// One policy document, as a button that downloads it. `named` shows its name on the button.
+function documentButton(doc, { named = false } = {}) {
+  const b = el("button", { class: named ? "btn btn-secondary" : "btn btn-icon", attrs: { type: "button", title: `Download ${doc.name}`, "aria-label": `Download ${doc.name}` } },
+    [icon("download", { size: 15 }), named ? el("span", { text: doc.name }) : null]);
+  b.addEventListener("click", () => openDocument(doc, b));
   return b;
-}
-
-// A document row: the document plus a download button. `context` lines are embedded in the generated PDF.
-function docItem(doc, context) {
-  const name = docName(doc); // accepts a string or a { name, kind } record
-  const label = el("span", { class: "k-doclink" }, [icon("doc", { size: 15 }), el("span", { text: name })]);
-  return el("div", { class: "k-docrow" }, [label, downloadButton(doc, context)]);
 }
 
 // A single Download control per policy that opens a menu of its documents to
 // pick from — keeps rows compact when a policy carries several documents.
 // Uses the shared .k-pop popover (closes on outside-click / Escape / scroll);
 // the menu is fixed-positioned so the table's overflow container can't clip it.
-function docDownloadMenu(policy, asset, entity) {
-  const docs = policy.documents || [];
-  const context = [policy.line, asset.name, entity.name];
+function docDownloadMenu({ documents: docs }) {
   const caret = el("span", { class: "k-dd__caret" }, [icon("chevron-down", { size: 14 })]);
   const trigger = el("button", {
     class: "btn",
@@ -236,11 +232,10 @@ function docDownloadMenu(policy, asset, entity) {
   }, [icon("download", { size: 15 }), el("span", { text: `${docs.length} document${docs.length === 1 ? "" : "s"}` }), caret]);
 
   const menu = el("div", { class: "k-dd__menu", attrs: { role: "menu" } }, docs.map((d) => {
-    const name = docName(d);
     const item = el("button", { class: "k-dd__item", attrs: { type: "button", role: "menuitem" } }, [
-      icon("doc", { size: 15 }), el("span", { class: "k-dd__itxt", text: name }), icon("download", { size: 14 }),
+      icon("doc", { size: 15 }), el("span", { class: "k-dd__itxt", text: d.name }), icon("download", { size: 14 }),
     ]);
-    item.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); downloadDocument(name, context); closeKeepMenus(); });
+    item.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); closeKeepMenus(); openDocument(d, trigger); });
     return item;
   }));
 
@@ -248,8 +243,12 @@ function docDownloadMenu(policy, asset, entity) {
   const place = () => {
     const r = trigger.getBoundingClientRect();
     menu.style.left = `${Math.round(Math.min(r.left, window.innerWidth - menu.offsetWidth - 12))}px`;
-    const below = r.bottom + 6, mh = menu.offsetHeight;
-    menu.style.top = `${Math.round(below + mh > window.innerHeight - 8 ? r.top - 6 - mh : below)}px`;
+    // On the side with room, or the roomier one, and scrolling inside when it still won't fit.
+    menu.style.maxHeight = "";
+    const mh = menu.offsetHeight, below = window.innerHeight - r.bottom - 14, above = r.top - 14;
+    const up = mh > below && above > below, height = Math.max(0, Math.floor(Math.min(mh, up ? above : below)));
+    menu.style.maxHeight = `${height}px`;
+    menu.style.top = `${Math.round(up ? r.top - 6 - height : r.bottom + 6)}px`;
   };
   trigger.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -311,7 +310,7 @@ if (typeof document !== "undefined" && !document.__keepMenusInit) {
   // don't follow their trigger on scroll, so close them. Not for a scroll inside the panel
   // itself, which this capturing listener also sees.
   window.addEventListener("scroll", (e) => {
-    if (e.target instanceof Element && e.target.closest(".k-menu")) return;
+    if (e.target instanceof Element && e.target.closest(".k-menu, .k-dd__menu")) return;
     closeKeepMenus();
   }, true);
   // The height set on open outlives a rotation or a resize, so measure again. Not close: a
@@ -795,7 +794,6 @@ function coveragePill(status, gapLabel = "Gap") {
   return el("span", { class: "k-pill k-pill--rec" }, [icon("spark", { size: 15 }), el("span", { text: "Suggested" })]);
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Both guard null: `d.getDate() + null` is today, so a date that was never recorded would
 // show as a plausible one. Both columns are nullable.
 // The calendar date `days` from today, or null when there is no usable number.
@@ -804,7 +802,7 @@ function dateAt(days) {
   const d = new Date(); d.setDate(d.getDate() + Number(days));
   return d;
 }
-const dateText = (d) => (d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : "—");
+const dateText = (d) => (d ? shortDay(d) : "—");
 const dateFromDays = (days) => dateText(dateAt(days));
 // A policy's own dates come from the date on file: its count of days belongs to the
 // day it was read, and goes stale on a page left open overnight.
@@ -818,7 +816,7 @@ const startDate = (policy) => dateText(onFile(policy.effectiveDate, policy.effec
 const endDate = (policy) => dateText(renewsOn(policy));
 function endDateShort(policy) {
   const d = renewsOn(policy);
-  return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : "—";
+  return d ? monthDay(d) : "—";
 }
 // ⚠️ TAKES THE POLICY, NOT A NUMBER (2026-10-14) — see policyKind. The badge is
 // the Keep's answer to "is this in force?", and until this change it could only
@@ -883,9 +881,7 @@ function primaryEntity() {
 }
 
 function entityAvatar(entity) {
-  // Detailed line icon + colour, both from the single entity-display source.
-  const suffix = isIndividual(entity) ? "person" : colorSuffix(entity);
-  return el("span", { class: `k-bigav k-bigav--${suffix}` }, [icon(entityAvatarIcon(entity), { size: 30 })]);
+  return el("span", { class: "k-bigav" }, [icon(entityAvatarIcon(entity), { size: 30 })]);
 }
 
 
@@ -1015,7 +1011,7 @@ function requestStepper(status, kind) {
 
 export {
   BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
-  money, saveFile, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
+  money, saveFile, openFile, documentButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,

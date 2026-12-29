@@ -1,15 +1,15 @@
 // keep/views/schedule.js — the summary of insurance: every policy on one page
 // to print, save as a PDF or open as a spreadsheet, for an accountant or lender.
 
-import { el, mount } from "../../dom.js";
+import { el, labelled, mount } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
 import { getEntities, getHolder } from "../../supabase.js";
+import { usd } from "../logic/format.js";
 import { formatPremium, policyRows, policyStatusLabel } from "../logic/policies.js";
 import { scheduleGroups, scheduleCsv, limitLines } from "../logic/schedule.js";
 import { BROKER_NAME, backLink, dateFromDays, endDate, page, saveFile, startDate } from "./shell.js";
 
 const COLUMNS = ["Insured item", "Coverage", "Carrier and number", "Term", "Limits", "Premium"];
-const usd = (n) => `$${n.toLocaleString("en-US")}`;
 
 function policyRow({ policy, asset }, premiums) {
   const cells = [
@@ -81,7 +81,7 @@ export function renderKeepSummary(params) {
   mount(page("insurance", [
     backLink("#/keep/insurance", "policies"),
     rows.length ? el("div", { class: "k-sched__bar" }, [
-      el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "sched-entity" }, text: "Entity" }), entity]),
+      labelled("Entity", entity),
       el("label", { class: "k-check" }, [premiums, el("span", { text: "Show premiums" })]),
       el("div", { class: "k-sched__acts" }, [csv, print]),
     ]) : null,

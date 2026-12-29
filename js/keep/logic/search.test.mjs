@@ -11,11 +11,11 @@ const ENTITIES = [
         id: "a1", name: "123 Marina Way",
         policies: [
           { id: "p1", line: "Homeowners", carrier: "Pacific Mutual", number: "HO-9921",
-            documents: ["Declarations page", "Full policy"] },
+            documents: [{ kind: "declarations", name: "Declarations page" }, { kind: "policy", name: "Full policy" }] },
         ],
       },
       { id: "a2", name: "Tesla Model 3", policies: [
-        { id: "p2", line: "Personal auto", carrier: "Coastal", number: "AU-77", documents: ["ID cards"] },
+        { id: "p2", line: "Personal auto", carrier: "Coastal", number: "AU-77", documents: [{ kind: "id_cards", name: "ID cards" }] },
       ] },
     ],
   },

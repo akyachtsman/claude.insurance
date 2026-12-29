@@ -1,21 +1,28 @@
 // desk/views/outreach-write.js — one message to many clients: pick the message,
 // write the shared parts, pick who gets it, send. Each client gets their own copy
 // in their account, with their name and the items about what they hold.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
 import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, repick, sharedBlanks } from "../logic/messages.js";
-import { dateOf, deskPage, emptyState, loadFailed, section, selectField } from "./shell.js";
+import { dateOf, deskPage, emptyState, loadFailed, section, selectField, viewState } from "./shell.js";
+import { isOld } from "./storms.js";
 
+// `?storm=1` is a message about one weather warning, handed over by Storm watch
+// (storms.js): only the clients inside it are listed, and {items} is what each has there.
 export async function renderWrite(params, alive) {
+  const storm = params.get("storm") ? viewState("storm-letter", {}).letter : null;
+  // Reloaded, or read a while ago: ask again who is inside.
+  if (params.get("storm") && (!storm || isOld(storm))) { location.replace("#/desk/storms"); return; }
   const [library, briefings, { ok: clientsOk, clients }, sent, tree] = await Promise.all([
     getOutreachMessages().catch(() => null), getBriefings().catch(() => null), loadClients(), loadMessages(), refreshData(),
   ]);
   if (!alive()) return;
   const page = {
-    active: "outreach", title: "Write to all clients", back: { href: "#/desk/outreach", label: "Outreach" },
+    active: "outreach", back: { href: "#/desk/outreach", label: "Outreach" },
+    title: storm ? `Write to clients inside the ${storm.event}` : "Write to all clients",
     sub: "One message, sent to each client's account with their own name on it.",
   };
   if (!library || !briefings || !clientsOk || !sent.ok || !tree.ok) { deskPage(page, [loadFailed(() => renderWrite(params, alive))]); return; }
@@ -27,11 +34,12 @@ export async function renderWrite(params, alive) {
   const epoch = authEpoch();
   const entities = getEntities();
   const choices = everyoneMessages(library);
+  const listed = storm ? clients.filter((c) => storm.only.has(c.id)) : clients;
   const types = [...new Set(entities.flatMap((e) => (e.assets || []).map((a) => a.type)))];
   const [issue] = issuesFor(briefings, []);
-  const st = { message: choices.find((m) => m.id === params.get("message")) || choices[0], type: "", picked: new Set(), had: new Set(), held: new Set(), busy: false };
+  const st = { message: choices.find((m) => m.id === (storm ? "special" : params.get("message"))) || choices[0], type: "", picked: new Set(), had: new Set(), held: new Set(), busy: false };
 
-  const subject = el("input", { class: "input", attrs: { id: "w-subject", type: "text", maxlength: "200" } });
+  const subject = el("input", { class: "input", attrs: { id: "w-subject", type: "text", maxlength: String(SUBJECT_MAX) } });
   const body = el("textarea", { class: "input d-body", attrs: { id: "w-body", rows: "14", maxlength: "3500" } });
   const blanks = el("p", { class: "d-blanks" });
   const unchecked = el("div", { class: "banner d-banner", attrs: { role: "note" }, text: "No broker has checked this update yet. Read it against its sources before you send it." });
@@ -41,17 +49,19 @@ export async function renderWrite(params, alive) {
   const label = el("span", { text: "" });
   const send = el("button", { class: "btn btn-primary", attrs: { type: "button" }, on: { click: sendAll } }, [label]);
 
-  const wordsIn = (field, client, assets) => personal(field.value.trim(), client, issuesFor(briefings, assets)[0]);
+  const wordsIn = (field, client, assets) => personal(field.value.trim(), client,
+    storm ? { mine: storm.only.get(client.id).map((title) => ({ title })) } : issuesFor(briefings, assets)[0]);
   // A name can take a subject past the limit the field holds it to.
   const subjectFor = (client, assets) => wordsIn(subject, client, assets).slice(0, SUBJECT_MAX);
   const who = () => recipients(subjectFor,
-    { clients, entities, messages: sent.messages, campaign: st.message.id, type: st.type });
+    { clients: listed, entities, messages: sent.messages, campaign: st.message.id, type: st.type });
   const wordsFor = (r) => ({ subject: subjectFor(r.client, r.assets), body: wordsIn(body, r.client, r.assets) });
 
   function choose() {
     const shared = { broker: getUser().name, issue: issue ? issue.title : "" };
-    subject.value = fill(st.message.subject, shared);
-    body.value = fill(st.message.body, shared);
+    const words = storm || st.message;
+    subject.value = fill(words.subject, shared);
+    body.value = fill(words.body, shared);
     unchecked.hidden = st.message.id !== "briefing" || Boolean(issue && issue.reviewedBy);
     pickAll();
   }
@@ -94,6 +104,10 @@ export async function renderWrite(params, alive) {
     const say = (text) => status.replaceChildren(el("p", { text }));
     if (sharedBlanks(`${subject.value}\n${body.value}`).length) { say("Fill in the blanks first."); return; }
     if (!subject.value.trim() || !body.value.trim()) { say("Write a subject and a message first."); return; }
+    if (storm && isOld(storm)) {
+      status.replaceChildren(el("p", {}, [el("span", { text: "The warning was read a while ago and may be over. " }), el("a", { attrs: { href: "#/desk/storms" }, text: "Check who is inside it now" })]));
+      return;
+    }
     const count = `${chosen.length} client${chosen.length === 1 ? "" : "s"}`;
     if (!(await window.House.confirm({
       title: `Send this to ${count}?`, body: "Each will see it the next time they sign in. It cannot be taken back.", confirm: "Send", kind: "primary", opener: send,
@@ -125,15 +139,15 @@ export async function renderWrite(params, alive) {
   body.addEventListener("input", draw);
   choose();
   deskPage(page, [
-    el("div", { class: "toolbar d-toolbar" }, [
+    storm ? null : el("div", { class: "toolbar d-toolbar" }, [
       selectField("Message", choices.map((m) => [m.id, m.name]), st.message.id, (id) => { st.message = choices.find((m) => m.id === id); status.replaceChildren(); choose(); }),
       selectField("Clients who hold", [["", "Any asset"], ...types.map((t) => [t, assetMeta(t).label])], "", (t) => { st.type = t; pickAll(); }),
     ]),
     el("div", { class: "grid d-two" }, [
       section("Message", [
         unchecked,
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "w-subject" }, text: "Subject" }), subject]),
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "w-body" }, text: "Message" }), body]),
+        labelled("Subject", subject),
+        labelled("Message", body),
         blanks,
       ], { sub: "Leave {first_name} and {items} as they are: each client gets their own." }),
       el("div", { class: "d-stack" }, [

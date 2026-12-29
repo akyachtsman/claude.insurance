@@ -111,3 +111,27 @@ test("a claim or a proof of insurance is not underwriting, and never hides a cha
   assert.deepEqual(stage, { a: "New", b: "", c: "" });
   assert.deepEqual(order(filterBoard(rows, { filter: "working" })), ["a"]);
 });
+
+test("the asset stands where its underwriters do, once one was approached", () => {
+  const placement = (stages, more = {}) => ({ id: "p", assetId: "a", closedAt: null, lines: stages.map((stage, i) => ({ id: `${i}`, stage, stageAt: 1, sentOn: stage === "ready" ? "" : "2026-12-01" })), ...more });
+  const row = (placements, requests = []) => coverageBoard({ entities: [{ id: "e", owner: "c1", assets: [car("a")] }], clients: [], requests, placements })[0];
+  const asked = [{ id: "1", status: "underwriting", assetId: "a", owner: "c1" }];
+  assert.equal(row([placement(["sent", "quoted"])], asked).stage, "Quoted");
+  assert.equal(row([placement([])], asked).stage, "With underwriters");
+  assert.equal(row([placement(["ready"])], asked).stage, "With underwriters", "added, but not sent");
+  assert.equal(row([placement(["ready"])]).stage, "To send");
+  assert.equal(row([placement(["declined"])], asked).stage, "Declined by all");
+  assert.equal(row([placement(["declined", "ready"])], asked).stage, "To send", "the next one to try");
+  assert.equal(row([placement([])]).stage, "Nobody approached");
+  assert.equal(row([placement(["issued"], { closedAt: 1 })]).stage, "");
+  assert.equal(filterBoard([row([placement(["sent"])])], { filter: "working" }).length, 1);
+  assert.equal(filterBoard([row([placement(["issued"])])], { filter: "working" }).length, 0);
+  assert.equal(filterBoard([row([placement(["issued"]), placement(["sent"], { id: "q" })])], { filter: "working" })[0].stage, "Sent");
+  assert.equal(row([placement(["issued"])], asked).stage, "With underwriters");
+  assert.equal(row([placement(["not_taken", "declined"])], asked).stage, "With underwriters", "we ended it, so it hides no new request");
+  assert.equal(row([placement(["not_taken"])]).stage, "Not taken");
+  assert.deepEqual([["issued"], ["declined"], ["ready"]].map((s) => row([placement(s)]).stagePill), ["pill-success", "pill-danger", ""], "a colour means one thing");
+  assert.equal(row([], asked).stagePill, "pill-warning");
+  for (const other of [[], ["ready"], ["not_taken"], ["issued"]]) assert.equal(row([placement(other, { id: "q" }), placement(["declined"])], asked).stage, "Declined by all", `beside ${other}`);
+  assert.equal(row([placement(["ready"], { id: "q" }), placement(["not_taken"])], asked).stage, "With underwriters");
+});
