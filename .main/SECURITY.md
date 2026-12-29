@@ -120,7 +120,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   client: `auth.uid()` is NULL there and every predicate matches nothing.
 - Narrow a `select` when its last consumer disappears.
 - After any new table, view or access rule, run `supabase/proposed/tests/who_reaches_what.sql` on a local copy: it tries
-  every kind of person against every table, view and stored file, and fails on a table it does not name.
+  every kind of person against every table, view and stored file, and fails on a table it does not name. A new insert rule also needs its own tries there: only its columns are swept.
 - Never take a name or a role from `user_metadata`: any signed-in person can edit their own. `profiles` is the source.
   `notify-renewal` still greets a client by it, in an email only that client gets.
 - After any new table, re-run both `.main/SUPABASE_AUDIT.md` (claude.directives) *Supabase Defaults* check queries (in the footer of

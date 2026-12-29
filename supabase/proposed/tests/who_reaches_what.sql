@@ -116,12 +116,18 @@ insert into public.policy_documents (policy_id, owner, kind, name, file_type, fi
 alter table public.policy_documents enable trigger user;
 \endif
 
-create temp table people (label text, who text, aal text);
+-- `others`: the seeded ids that belong to somebody else, matched in the text of any row a person reaches.
+create temp table people (label text, who text, aal text, others text);
 insert into people values
   ('visitor','0','aal1'), ('client A','a','aal1'), ('client B','b','aal1'), ('client G','7','aal1'),
   ('broker','c','aal1'), ('underwriter','d','aal1'), ('broker G','e','aal1'), ('underwriter G','5','aal1'),
   ('viewer','f','aal1'), ('stranger','9','aal1'),
   ('client M, code not entered','1','aal1'), ('client M','1','aal2'), ('broker 2, code not entered','3','aal1'), ('broker 2','3','aal2');
+update people set others = case
+  when who in ('7', 'e', '5') then '-0{10}(0[abcd13]|a[123]|b1)'
+  else '-0{10}(0[27e5]|71)' || case when who in ('c', 'd', '3') then '' else
+    case when who in ('a', 'f') then '' else '|-0{10}(0a|a[123])' end || case when who = 'b' then '' else '|-0{10}(0b|b1)' end
+    || case when who = '1' then '' else '|[^2]0{7}-(0{4}-){3}0{11}1' end end end;
 create temp table rels as
   select c.oid as id, c.relname::text as rel, c.oid::regclass::text as full_name from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'p', 'f')
@@ -191,8 +197,10 @@ insert into may_read values ('placements', 'broker 1, broker 2 1, broker G 1'), 
 insert into may_read values ('policy_documents', 'broker 1, broker 2 1, broker G 1, client A 1');
 \endif
 select pg_temp.verdict('who reads ' || rel, g.seen, w.want) from (
-select rel, coalesce(string_agg(label || ' ' || n, ', ' order by label) filter (where n !~ '^E' and n <> '0'), 'nobody') as seen
-from (select rel, label, pg_temp.try_as(who, aal, format('select count(*) from (select 1 from %s limit 5) x', full_name)) as n
+select rel, coalesce(string_agg(label || ' ' || n || case whose when '0' then '' when 'E42501' then ', whose unread' else ', NOT THEIRS ' || whose end,
+         ', ' order by label) filter (where n !~ '^E' and n <> '0'), 'nobody') as seen
+from (select rel, label, pg_temp.try_as(who, aal, format('select count(*) from (select 1 from %s limit 5) x', full_name)) as n,
+             pg_temp.try_as(who, aal, format('select count(*) from %s x where x::text ~ %L', full_name, others)) as whose
         from rels cross join people) s
 group by rel) g full join may_read w using (rel) order by rel;
 
@@ -200,20 +208,24 @@ group by rel) g full join may_read w using (rel) order by rel;
 -- Counted by a trigger that then skips the row, so one refused row cannot hide the others. What a value or
 -- a stage may become is checked later than this: `tries` below and the tables' own files cover it.
 create function pg_temp.count_row() returns trigger language plpgsql as $$
-begin perform set_config('reach.n', (current_setting('reach.n')::int + 1)::text, true); return null; end $$;
+begin
+  perform set_config('reach.n', (current_setting('reach.n')::int + 1)::text, true);
+  if old::text ~ current_setting('reach.others') then perform set_config('reach.whose', ', NOT THEIRS', true); end if;
+  return null;
+end $$;
 do $$ declare t text; begin
   for t in select full_name from rels join pg_class c on c.oid = rels.id where c.relkind in ('r', 'p') loop
     execute format('create trigger "!reach" before update or delete on %s for each row execute function pg_temp.count_row()', t);
   end loop;
 end $$;
-create function pg_temp.reach(who text, aal text, q text) returns text language plpgsql as $$
+create function pg_temp.reach(who text, aal text, others text, q text) returns text language plpgsql as $$
 declare got text;
 begin
   begin
-    perform set_config('reach.n', '0', true), set_config('request.jwt.claims', case when who = '0' then '' else
+    perform set_config('reach.n', '0', true), set_config('reach.whose', '', true), set_config('reach.others', others, true), set_config('request.jwt.claims', case when who = '0' then '' else
       json_build_object('sub', '00000000-0000-0000-0000-00000000000' || who, 'aal', aal)::text end, true);
     execute 'set local role ' || case when who = '0' then 'anon' else 'authenticated' end;
-    begin execute q; got := current_setting('reach.n'); exception when others then got := 'E' || sqlstate; end;
+    begin execute q; got := current_setting('reach.n') || current_setting('reach.whose'); exception when others then got := 'E' || sqlstate; end;
     reset role;
     raise exception using errcode = 'P0999', message = got;
   exception when sqlstate 'P0999' then got := sqlerrm;
@@ -242,7 +254,7 @@ insert into may_change values
 insert into may_change values ('policy_documents', 'filed_at removed_at: broker 1, broker 2 1, broker G 1');
 \endif
 create temp table rights as
-  select rel, label, who, aal, full_name,
+  select rel, label, who, aal, others, full_name,
          (select string_agg(a.attname, ' ' order by a.attname) from pg_attribute a where a.attrelid = id and a.attnum > 0
              and not a.attisdropped and a.attgenerated = '' and has_column_privilege(r.name, id, a.attnum, 'UPDATE')) as cols,
          has_table_privilege(r.name, id, 'DELETE') as deletes
@@ -250,10 +262,10 @@ create temp table rights as
 select pg_temp.verdict('who changes ' || rel, coalesce(g.changed, 'nobody'), coalesce(w.want, 'nobody')) from rels left join (
 select rel, string_agg(what || ': ' || names, ' / ' order by what) as changed from (
   select rel, what, string_agg(label || ' ' || n, ', ' order by label) as names from (
-    select rel, label, cols as what, pg_temp.reach(who, aal, format('update %s set %I = null', full_name, split_part(cols, ' ', 1))) as n
+    select rel, label, cols as what, pg_temp.reach(who, aal, others, format('update %s set %I = null', full_name, split_part(cols, ' ', 1))) as n
       from rights where cols is not null
     union all
-    select rel, label, 'DELETE', pg_temp.reach(who, aal, 'delete from ' || full_name) from rights where deletes) tried
+    select rel, label, 'DELETE', pg_temp.reach(who, aal, others, 'delete from ' || full_name) from rights where deletes) tried
    where n <> '0' group by rel, what) by_change
 group by rel) g using (rel) left join may_change w using (rel) order by rel;
 do $$ declare t text; begin
@@ -261,6 +273,36 @@ do $$ declare t text; begin
     execute format('drop trigger "!reach" on %s', t);
   end loop;
 end $$;
+
+-- ── Adding: the columns a browser may send, visitor and signed in ────────────────────────
+-- Whose row it may be is not swept: every insert rule needs its own rows in `tries` below or in its table's own file.
+create temp table may_add (rel text, want text);
+insert into may_add values
+  ('access_grants', 'authenticated: email name relation'),
+  ('assets', 'authenticated: attrs created_at entity_id facts held id meta name type value'),
+  ('desk_companies', 'authenticated: by_state kind market name network partner since states strength'),
+  ('desk_underwriters', 'authenticated: about company_id days declines email max_value min_value name needs phone submit title welcomes writes'),
+  ('enhancement_requests', 'authenticated: asset_id context entity_id kind message owner policy_id subject'),
+  ('entities', 'authenticated: created_at id industry kind label meta name owner subtype'),
+  ('entity_relationships', 'authenticated: created_at from_entity id owner role stake to_entity'),
+  ('leads', 'anon: contact_email contact_name contact_phone domain needs profile source'),
+  ('outreach_decisions', 'authenticated: asset_id asset_name decision finding owner reason title'),
+  ('outreach_messages', 'authenticated: asset_id asset_name body campaign owner subject'),
+  ('request_messages', 'authenticated: body file_name file_path request_id');
+\if :has_placements
+insert into may_add values
+  ('placements', 'authenticated: asset_id cover note request_id'),
+  ('placement_lines', 'authenticated: placement_id underwriter_id');
+\endif
+\if :has_documents
+insert into may_add values ('policy_documents', 'authenticated: file_type kind name policy_id');
+\endif
+select pg_temp.verdict('what a browser adds to ' || rel, coalesce(g.adds, 'nothing'), coalesce(w.want, 'nothing')) from rels left join (
+select rel, string_agg(who || ': ' || cols, ' / ' order by who) as adds from (
+  select rel, who, string_agg(a.attname, ' ' order by a.attname) as cols
+    from rels cross join unnest(array['anon', 'authenticated']) who join pg_attribute a on a.attrelid = id and a.attnum > 0 and not a.attisdropped
+   where has_column_privilege(who, id, a.attnum, 'INSERT') group by rel, who) by_role
+group by rel) g using (rel) left join may_add w using (rel) where rel <> 'storage.objects' order by rel;
 
 -- ── Crossing over: one person reaching into another's records ────────────────────────────
 create function pg_temp.ins(t text, cols text, vals text) returns text language sql as $$
