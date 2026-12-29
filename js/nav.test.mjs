@@ -323,5 +323,9 @@ test("a redirect onto the page we came from is that page again", () => {
   nav.track("#/policies", { id: "1", traversal: true });
   assert.equal(nav.previous(), null);
   assert.equal(nav.depth, 1);
+  // Back or Forward landed on it: main.js puts the page in its place instead.
+  nav.track("#/policy/gone", { id: "2", traversal: true });
   assert.equal(nav.dropTop(), null);
+  nav.track("#/policies", { id: "3", traversal: false });
+  assert.equal(nav.depth, 1);
 });
