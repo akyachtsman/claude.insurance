@@ -17,6 +17,7 @@ import { test as base, expect } from '@playwright/test';
 // silently returned null and local runs skipped credential-dependent coverage while
 // looking healthy. Keep these next to the function that needs them.
 import { readFileSync } from 'fs';
+import { createServer } from 'http';
 import { resolve } from 'path';
 // fitProblems (design.md → iPhone and iPad): upstream's tests/lib/fit.js, taken
 // verbatim. It has no imports, so it arrives without the kit-helper migration
@@ -9771,26 +9772,45 @@ test('S111: a client downloads the real file of each document, and nothing where
 // In Safari's engine a page's requests go to its service worker, past `page.route`, and on to the
 // live server. So the page hands each one to a second page that has no worker, and the routes go on
 // that one.
-async function askThroughAnother(page, context) {
+async function askThroughAnother(page, context, site) {
   const relay = await context.newPage();
-  await page.exposeFunction('askRelay', (asked) => relay.evaluate(async ({ url, method, headers, body }) => {
+  await page.exposeFunction('askRelay', async (asked) => (site.cut ? null : relay.evaluate(async ({ url, method, headers, body }) => {
     const r = await fetch(url, { method, headers, body });
     return { status: r.status, headers: [...r.headers], bytes: [...new Uint8Array(await r.arrayBuffer())] };
-  }, asked));
+  }, asked)));
   await page.addInitScript((host) => {
     const real = window.fetch;
     window.fetch = async (input, init) => {
       const req = new Request(input, init);
       if (!new URL(req.url).hostname.startsWith(host)) return real(input, init);
-      if (!navigator.onLine) throw new TypeError('Failed to fetch');
       const r = await window.askRelay({ url: req.url, method: req.method, headers: [...req.headers], body: (await req.text()) || undefined });
+      if (!r) throw new TypeError('Failed to fetch');
       return new Response(r.status === 204 ? null : new Uint8Array(r.bytes), { status: r.status, headers: r.headers });
     };
   }, SB_REF);
   return relay;
 }
 
-test('S112: ID cards kept on a device open with no connection, follow the records, and go at sign-out', async ({ page, context, renderWitness }) => {
+// The site through a server this test can cut. `setOffline` will not do: Safari's engine then
+// refuses to open a page at all, before its service worker is asked.
+async function siteToCut(baseURL) {
+  const from = new URL(baseURL), site = { cut: false };
+  const server = createServer(async (req, res) => {
+    if (site.cut) return req.socket.destroy();
+    try {
+      const got = await fetch(from.origin + req.url);
+      res.writeHead(got.status, { 'content-type': got.headers.get('content-type') || '', 'cache-control': 'no-cache', connection: 'close' });
+      return res.end(Buffer.from(await got.arrayBuffer()));
+    } catch { return req.socket.destroy(); }
+  });
+  await new Promise((up) => { server.listen(0, '127.0.0.1', up); });
+  server.unref();
+  site.at = (path) => `http://localhost:${server.address().port}${from.pathname}${path}`;
+  site.close = () => { server.closeAllConnections(); server.close(); };
+  return site;
+}
+
+test('S112: ID cards kept on a device open with no connection, follow the records, and go at sign-out', async ({ page, context, baseURL, renderWitness }) => {
   renderWitness();
   test.setTimeout(60_000);
   const pageErrors = [];
@@ -9798,7 +9818,8 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   // Firefox asks the person before it answers this, and they may never reply.
   await page.addInitScript(() => { if (navigator.storage) navigator.storage.persist = () => new Promise(() => {}); });
   const u = await seedKeepSession(page, 'a');
-  const relay = await askThroughAnother(page, context);
+  const site = await siteToCut(baseURL);
+  const relay = await askThroughAnother(page, context, site);
   const strays = [];
   page.on('request', (r) => { if (r.url().includes(SB_REF)) strays.push(r.url()); });
   await seedKeepSession(relay, 'a');
@@ -9820,7 +9841,7 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   const row = page.locator('.k-savedcards');
 
   // Off until it is asked for: nothing fetched, no worker.
-  await page.goto('./#/keep/documents');
+  await page.goto(site.at('#/keep/documents'));
   await expect(flip).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
   expect(fetched).toEqual([]);
   expect(await workers()).toBe(0);
@@ -9830,8 +9851,8 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   await expect(page.locator('#app')).toContainText('Declarations page');
 
   // No connection: the Keep's own address opens the cards, and only the cards.
-  await context.setOffline(true);
-  await page.goto('./').catch(() => {});
+  site.cut = true;
+  await page.goto(site.at('')).catch(() => {});
   await expect(page.getByRole('heading', { name: 'ID cards' })).toBeVisible();
   await expect(page.locator('#offline')).toBeVisible();
   await expect(page.locator('#cards li')).toHaveCount(2);
@@ -9841,18 +9862,18 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   await expect(page.locator('body')).not.toContainText('Declarations page');
 
   // An app still open from before loads no page: its next page is the cards too.
-  await context.setOffline(false);
+  site.cut = false;
   await page.getByRole('link', { name: 'Open the Keep' }).click();
   await expect(page.locator('#app')).toBeAttached();
-  await page.goto('./#/keep/login');
+  await page.goto(site.at('#/keep/login'));
   await expect(page.getByRole('link', { name: 'Open the ID cards on this device' })).toBeVisible({ timeout: 15_000 });
-  await context.setOffline(true);
-  await page.evaluate(() => { location.hash = '#/keep/documents'; });
+  site.cut = true;
+  await page.evaluate(() => { Object.defineProperty(navigator, 'onLine', { get: () => false }); location.hash = '#/keep/documents'; });
   await expect(page.locator('#cards li')).toHaveCount(2);
 
   // Back online the Keep loads again, and a card the broker replaced replaces the copy. The
   // old one goes first, however slow the new one is.
-  await context.setOffline(false);
+  site.cut = false;
   let arrive;
   slow = new Promise((done) => { arrive = done; });
   Object.assign(rows[1], { removed_at: '2026-12-28T00:00:00Z' });
@@ -9862,7 +9883,7 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   const stored = () => page.evaluate(async () => (await (await import('./js/keep/card-store.js')).readCards()).cards.map((c) => c.id));
   await expect.poll(stored, { timeout: 15_000 }).toEqual(['d1']);
   arrive();
-  await page.goto('./#/keep/documents');
+  await page.goto(site.at('#/keep/documents'));
   await expect(row).toContainText('2 saved.', { timeout: 15_000 });
   // A signal too weak for the app's own files still leaves a way to the cards.
   const weak = await context.newPage();
@@ -9870,13 +9891,13 @@ test('S112: ID cards kept on a device open with no connection, follow the record
     const { set } = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src');
     Object.defineProperty(HTMLScriptElement.prototype, 'src', { set(v) { if (!/main\.js/.test(v)) set.call(this, v); } });
   });
-  await weak.goto(new URL('./', page.url()).href);
+  await weak.goto(site.at(''));
   await expect.poll(() => fetched).toEqual(['d1.png', 'd2.pdf', 'd4.png']);
   // One withdrawn while the Keep is open goes with the next look at the page.
   const laterOn = async () => {   // past the age at which the records are read again
     await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
-    await page.goto('./#/keep/account');
-    await page.goto('./#/keep/documents');
+    await page.goto(site.at('#/keep/account'));
+    await page.goto(site.at('#/keep/documents'));
   };
   rows[0].removed_at = '2026-12-28T00:00:00Z';
   await laterOn();
@@ -9884,14 +9905,14 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   rows[0].removed_at = null;
   await laterOn();
   await expect(row).toContainText('2 saved.');
-  await page.goto('./id-cards.html');
+  await page.goto(site.at('id-cards.html'));
   await expect(page.locator('#cards li')).toHaveCount(2);
   await expect(page.locator('#cards')).toContainText('ID card d4');
   await expect(page.locator('#cards')).not.toContainText('ID card d2');
 
   // Cards left by someone whose session ran out go when the next person's records load.
   await page.evaluate(async () => { const s = await import('./js/keep/card-store.js'); await s.setOwner('someone else'); });
-  await page.goto('./#/keep/documents');
+  await page.goto(site.at('#/keep/documents'));
   await expect(flip).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
   expect(await workers()).toBe(0);
   // One that can't be fetched is said, not counted as saved.
@@ -9923,19 +9944,20 @@ test('S112: ID cards kept on a device open with no connection, follow the record
 
   // Signing out deletes them and the worker, and takes them off a tab that has them open.
   const other = await context.newPage();
-  await other.goto(new URL('./id-cards.html', page.url()).href);
+  await other.goto(site.at('id-cards.html'));
   await expect(other.locator('#cards li')).toHaveCount(2);
-  await page.goto('./#/keep/account');
+  await page.goto(site.at('#/keep/account'));
   await page.locator('#app').getByRole('button', { name: 'Sign out' }).click();
   await expect(page.locator('.k-authcard')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open the ID cards on this device' })).toBeHidden();
   await expect(other.locator('#cards li')).toHaveCount(0);
   await expect(other.locator('#none')).toBeVisible();
   await expect.poll(workers).toBe(0);
-  await page.goto('./id-cards.html');
+  await page.goto(site.at('id-cards.html'));
   await expect(page.locator('#none')).toBeVisible();
   await expect(page.locator('#cards li')).toHaveCount(0);
 
+  site.close();
   expect(strays, 'a request went to the live server').toEqual([]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
