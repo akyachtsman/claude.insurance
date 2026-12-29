@@ -6,10 +6,12 @@
 // a limit or deductible that is missing or not an amount is said to be so, never
 // guessed, and a cover listed as not carried pays nothing. The policy wording decides a real claim, and the page says that too.
 
-import { NOT_COVERED, TAKES_AWAY, entityPolicies } from "./analysis.js";
-import { policyKind, policyPresentation } from "./policies.js";
+import { NOT_COVERED, TAKES_AWAY, awaitingRenewal, entityPolicies, inForce } from "./analysis.js";
+import { policyPresentation } from "./policies.js";
 
-const inForce = (p) => ["ok", "warn"].includes(policyKind(p));
+// A policy past its date that renews by itself counts, as it does in the review, but
+// after one whose dates are certain.
+const surestFirst = (policies) => [...policies].sort((a, b) => awaitingRenewal(a) - awaitingRenewal(b));
 const isLine = (...keys) => (p) => keys.includes(policyPresentation(p).key);
 const property = isLine("home", "dwelling", "condo");
 const vehicle = isLine("auto", "commercial-auto");
@@ -232,7 +234,7 @@ function refuses(policy, event) {
 // has ended, or one that turns this down.
 function responding(asset, entity, event) {
   const own = asset.policies || [];
-  const all = event.wide ? [...new Set([...own, ...entityPolicies(entity)])] : own;
+  const all = surestFirst(event.wide ? [...new Set([...own, ...entityPolicies(entity)])] : own);
   const wind = all.some(isLine("windstorm"));
   let ended = null, refused = null, silent = null;
   for (const line of event.line) {
@@ -349,7 +351,7 @@ export function whatIf({ asset, entity, event, loss }) {
   const pays = event.statutory ? after : Math.min(after, limit);
   let you = loss - pays, umbrellaPays = 0, umbrella = null;
   if (event.liability && you > first) {
-    const all = (entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).filter((p) => isLine("umbrella")(p) && inForce(p));
+    const all = surestFirst((entity ? entity.assets : [asset]).flatMap((a) => a.policies || []).filter((p) => isLine("umbrella")(p) && inForce(p)));
     const umbrellas = all.filter((p) => umbrellaReaches(p, asset));
     if (all.length && !umbrellas.length) note = "Your umbrella policy is not counted: what is on file says it doesn't cover this.";
     const top = (p) => umbrellaLimit(p, asset);

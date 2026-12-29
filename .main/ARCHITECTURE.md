@@ -42,7 +42,7 @@ coverage analysis. Reads and writes live Supabase under RLS through `js/supabase
 Auth login gate. Reachable by URL, unlinked from the public nav. A demo ribbon marks the seeded
 demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house components place them in `css/keep-features.css`.
 - `js/keep/views/` (rendering):
-  - `keep.js` — entry: login, landing/home (`logic/attention.js` decides "Needs your attention"), documents,
+  - `keep.js` — entry: login, landing/home (`logic/attention.js` decides "Needs your attention", and what the bell says of renewals), documents,
     account, security, add-entity.
   - `entities.js` — My Entities list/cards/map, entity detail, card drag-reorder.
   - `assets.js` — assets table, asset detail, add-asset.
@@ -80,7 +80,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   `rule_settings.settings.standards`), `briefings` (which updates concern a client), `depreciation` (per-asset-type straight-line ACV to a per-type salvage floor;
   property/land/valuables do not depreciate; shown as an Assets-table column and a "Value &
   depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
-  `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
+  `days` (calendar days on the reader's own calendar: a timestamp is UTC, never slice its date out), `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
   `docfile`, `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
   `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),

@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/attention.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attentionItems, uncheckedAssets } from "./attention.js";
+import { attentionItems, renewalNotices, uncheckedAssets } from "./attention.js";
 import { reviewEntities } from "./standards.js";
 import { SETTINGS } from "../../test-settings.mjs";
 
@@ -67,4 +67,20 @@ test("an asset with no standard is counted as unchecked, not as fine", () => {
   assert.deepEqual(run(...assets), []);
   assert.equal(uncheckedAssets([{ assets }], SETTINGS), 1);
   assert.equal(uncheckedAssets(null, SETTINGS), 0);
+});
+
+test("the bell says of a policy what the home page and its own page say", () => {
+  const bell = (...policies) => renewalNotices([{ assets: [car("Van", policies)] }]).map((n) => [n.kind, n.text, n.sub]);
+  assert.deepEqual(bell(pol("p", 1)), [["warn", "Personal auto expires in 1 day", "Van · renew soon"]]);
+  assert.deepEqual(bell(pol("p", 9)), [["warn", "Personal auto expires in 9 days", "Van · renew soon"]]);
+  assert.deepEqual(bell(pol("p", 0)), [["exp", "Personal auto is due today", "Van · action needed"]]);
+  assert.deepEqual(bell(pol("p", -3)), [["exp", "Personal auto has lapsed", "Van · action needed"]]);
+  assert.deepEqual(bell(pol("p", -3, { autoRenew: true })), [["warn", "Personal auto was due to renew", "Van · confirm that it renewed"]]);
+  assert.deepEqual(bell(pol("p", 0, { autoRenew: true })), [["warn", "Personal auto renews today", "Van · confirm that it renewed"]]);
+  assert.deepEqual(bell(pol("p", 200), pol("q", null)), []);
+});
+
+test("the bell is quiet about a policy another one has taken over from", () => {
+  assert.deepEqual(renewalNotices([{ assets: [car("Van", [pol("old", -3), pol("new", 360)])] }]), []);
+  assert.deepEqual(renewalNotices([{ assets: [{ id: "bare", name: "bare", type: "auto" }] }, {}]), []);
 });

@@ -5,6 +5,7 @@
 import { el, mount } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
 import { getAllAssets, viewing } from "../../supabase.js";
+import { awaitingRenewal } from "../logic/analysis.js";
 import { eventsFor, lossRange, whatIf } from "../logic/what-if.js";
 import { backLink, endDate, page } from "./shell.js";
 
@@ -120,6 +121,8 @@ function outcome({ asset, entity, event, loss }) {
     ["you", "You", r.you],
   ].filter(([key, , n]) => n > 0 || key === "you" || (key === "policy" && r.policy));
 
+  const unconfirmed = [r.policy, r.umbrella].filter((p) => p && awaitingRenewal(p));
+
   // Owing only the deductible is the policy working, not a shortfall.
   const onlyDeductible = r.pays > 0 && r.deductible && r.you === r.deductible.amount;
   const headline = !r.policy ? "Nothing on file would pay for this"
@@ -151,6 +154,7 @@ function outcome({ asset, entity, event, loss }) {
     !r.policy && r.ended ? el("p", {}, [el("span", { text: "Your " }), link(r.ended), el("span", { text: ` policy is no longer in force (${endDate(r.ended)}).` })]) : null,
     !r.policy && r.refused ? el("p", {}, [el("span", { text: "Your " }), link(r.refused), el("span", { text: " policy lists this cover as not carried." })]) : null,
     r.note ? el("p", { text: r.note }) : null,
+    unconfirmed.length ? el("p", { text: `This counts ${unconfirmed.map((p) => `your ${p.line} policy`).join(" and ")} as renewed. Its renewal date has come and the new dates are not on file, so confirm it with your broker.` }) : null,
     r.you > 0 && !onlyDeductible ? askLink : null,
   ].filter(Boolean);
 }

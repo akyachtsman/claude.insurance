@@ -19,6 +19,7 @@ import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js"
 import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
+import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
 
@@ -1011,7 +1012,7 @@ function adaptRequest(row) {
     context: row.context || "",
     status: row.status,
     kind: row.kind || "change",
-    createdInDays: daysFromToday((row.created_at || "").slice(0, 10)),
+    createdInDays: daysSince(row.created_at),
     approved: row.status === "approved",
   };
 }
@@ -1296,14 +1297,6 @@ export async function advanceRequest(requestId, status, from) {
 // ── helpers ──────────────────────────────────────────────────────────────────
 function initialsOf(name) {
   return (name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
-}
-
-function daysFromToday(dateStr) {
-  if (!dateStr) return null;
-  const d = new Date(`${dateStr}T00:00:00`);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((d - today) / 86400000);
 }
 
 function groupBy(arr, keyFn) {

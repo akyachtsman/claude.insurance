@@ -466,3 +466,20 @@ test("a limit counts only when its words leave the amount as what one event pays
   for (const limit of ["$50,000", "$50K / $100K", "Up to $50,000", "$50,000 per occurrence", "$50,000 each claim / $100,000 aggregate"]) assert.equal(pays(limit), 50000, limit);
   for (const limit of ["$5,000 per month", "80% of $50,000", "$500 per day", "$50,000 after 72 hours", "12 months"]) assert.equal(pays(limit), null, limit);
 });
+
+test("a policy that renews by itself still pays for a month past its date, as the review says", () => {
+  const fire = (over) => {
+    const { asset } = findAsset("home-marina");
+    return run("home-marina", "fire", 100000, { policies: asset.policies.map((p) => ({ ...p, ...over })) });
+  };
+  for (const days of [0, -1, -29]) assert.equal(fire({ autoRenew: true, renewalInDays: days }).policy?.id, "ho3-marina", `${days}`);
+  assert.equal(fire({ autoRenew: true, renewalInDays: -30 }).policy, null);
+  assert.equal(fire({ autoRenew: false, renewalInDays: -1 }).policy, null);
+});
+
+test("a policy with certain dates answers before one whose renewal is unconfirmed", () => {
+  const { asset } = findAsset("home-marina");
+  const old = asset.policies.find((p) => p.id === "ho3-marina");
+  const r = run("home-marina", "fire", 100000, { policies: [{ ...old, id: "old", autoRenew: true, renewalInDays: -5 }, { ...old, id: "new", renewalInDays: 360 }] });
+  assert.equal(r.policy.id, "new");
+});

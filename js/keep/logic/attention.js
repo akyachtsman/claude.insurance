@@ -2,8 +2,8 @@
 // Pure and unit-tested (attention.test.mjs). The problems are the Coverage
 // review's own findings (standards.js), so nothing can be wrong there and fine
 // here. Added to them are the renewals that need no action yet.
-import { assetStatus, awaitingRenewal, entityPolicies, hasEnded, inForce } from "./analysis.js";
-import { renewalBand } from "./policies.js";
+import { assetStatus, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced } from "./analysis.js";
+import { policyKind, renewalBand } from "./policies.js";
 import { reviewEntities } from "./standards.js";
 
 // Most urgent first. `confirm` renews by itself but has no new dates on file;
@@ -48,6 +48,24 @@ export function attentionItems(entities, settings) {
   // Within a kind, the nearest renewal first; the rest keep the review's order.
   const due = (i) => (i.policy && i.policy.renewalInDays != null ? i.policy.renewalInDays : 0);
   return out.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || due(a) - due(b));
+}
+
+// The bell: every policy whose renewal date is near or has passed, in the words the home
+// page and the policy's own page use. It is drawn on every page, so it needs no settings.
+// An ended policy that another one has taken over from is not raised.
+// → [{ kind: "warn" | "exp", policy, asset, text, sub }]
+export function renewalNotices(entities) {
+  return (entities || []).flatMap((entity) => {
+    const around = entityPolicies(entity);
+    return (entity.assets || []).flatMap((asset) => (asset.policies || []).flatMap((policy) => {
+      const say = (kind, what, next) => [{ kind, policy, asset, text: `${policy.line} ${what}`, sub: `${asset.name} · ${next}` }];
+      const state = policyKind(policy), days = policy.renewalInDays;
+      if (state === "warn") return say("warn", `expires in ${days} day${days === 1 ? "" : "s"}`, "renew soon");
+      if (state !== "exp" || isReplaced(policy, asset.policies, around)) return [];
+      if (awaitingRenewal(policy)) return say("warn", days === 0 ? "renews today" : "was due to renew", "confirm that it renewed");
+      return say("exp", days === 0 ? "is due today" : "has lapsed", "action needed");
+    }));
+  });
 }
 
 // Assets of a kind the review has no standard for. They can't be on the list, so
