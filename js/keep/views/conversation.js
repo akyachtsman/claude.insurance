@@ -8,14 +8,14 @@ import { icon } from "../../icons.js";
 import { go } from "../../main.js";
 import {
   addEnhancementRequest, authEpoch, fileLink, getEntities, getUser,
-  loadEnhancementRequests, loadRequestMessages, notifyEnhancement, sendMessage, watchRequests, viewing,
+  loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
   FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
 } from "../logic/requests.js";
 import { policyRows } from "../logic/policies.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { backLink, formError, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
+import { backLink, failedBox, formError, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -45,8 +45,12 @@ export function newestOnly(read, draw) {
 
 export async function renderKeepConversation(id) {
   const current = renderGuard();
-  const [requests, first] = await Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]);
+  const [{ ok, requests }, first] = await Promise.all([loadRequests(), loadRequestMessages(id)]);
   if (!current()) return;
+  if (!ok) {
+    mount(page("requests", [backLink("#/keep/requests", "my requests"), el("h1", { class: "k-h1", text: "Request" }), failedBox("This request", () => renderKeepConversation(id))], { read: true }));
+    return;
+  }
   let request = requests.find((r) => r.id === id);
   if (!request) {
     mount(page("requests", [backLink("#/keep/requests", "my requests"), el("h1", { class: "k-h1", text: "Request not found" })], { read: true }));
@@ -54,7 +58,7 @@ export async function renderKeepConversation(id) {
   }
 
   const head = el("div");
-  const refresh = newestOnly(() => Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]), ([rs, ms]) => {
+  const refresh = newestOnly(() => Promise.all([loadRequests(), loadRequestMessages(id)]), ([{ requests: rs }, ms]) => {
     if (!current()) return;
     request = rs.find((r) => r.id === id) || request;
     head.replaceChildren(summary(request));

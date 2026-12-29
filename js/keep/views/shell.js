@@ -627,6 +627,12 @@ function renderGuard() {
   return () => mine === renders && location.hash === hash && authEpoch() === epoch;
 }
 
+// In place of a list that could not be read, which is never shown as an empty one.
+export const failedBox = (what, retry) => el("div", { class: "k-empty" }, [
+  el("p", { text: `${what} couldn't be loaded. Check your connection and try again.` }),
+  el("button", { class: "btn", attrs: { type: "button" }, on: { click: retry }, text: "Try again" }),
+]);
+
 // Friendly labels for the Keep's static routes (dynamic entity/asset routes
 // fall through to a plain "Back").
 const KEEP_LABELS = {

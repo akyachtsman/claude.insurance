@@ -350,7 +350,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
 // function too; a new shared directory would not be watched.
 import { resolveSupabaseKey } from "../help-ask/handler.ts";
 import { EVENTS, stepEmail } from "./emails.ts";
-import { esc } from "./escape.ts";
+import { esc, escLines } from "./escape.ts";
 import { shell } from "./frame.ts";
 import { mailer, sendEmail } from "./mail.ts";
 
@@ -608,7 +608,7 @@ Deno.serve(async (req: Request) => {
       shell("New request from a client", [
         `<b>${esc(clientName)}</b> has sent you a request${ctx}.`,
         `<b>Subject:</b> ${esc(row.subject)}`,
-        `<b>Details:</b><br>${esc(row.message)}`,
+        `<b>Details:</b><br>${escLines(row.message)}`,
         `Open The Keep to review it and reply.`,
       ]),
     );
@@ -618,7 +618,7 @@ Deno.serve(async (req: Request) => {
       shell("Your request has been received", [
         `Hi ${esc(clientName)}, we've received your request${ctx} and sent it to your broker for review.`,
         `<b>Subject:</b> ${esc(row.subject)}`,
-        `<b>Details:</b><br>${esc(row.message)}`,
+        `<b>Details:</b><br>${escLines(row.message)}`,
         `You can follow it, and add messages and files, under My requests in The Keep.`,
       ]),
     );

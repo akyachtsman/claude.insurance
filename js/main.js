@@ -114,18 +114,19 @@ async function route() {
 
 async function dispatch(parts, params, gen) {
   const [top, sub] = parts;
+  const alive = () => gen === dispatchGen; // the page is still the one asked for
   switch (top) {
     case undefined:
       return renderLanding();
     case "residential":
     case "commercial":
-      return renderSection(top);
+      return renderSection(top, alive);
     case "coverage":
-      return renderCoverage(sub);
+      return renderCoverage(sub, alive);
     case "qualify":
-      return renderQualify(params);
+      return renderQualify(params, alive);
     case "summary":
-      return renderSummary();
+      return renderSummary(alive);
     case "keep":
       return dispatchKeep(parts.slice(1), params, gen);
     case "desk":

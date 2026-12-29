@@ -5242,10 +5242,12 @@ test('S33: the Relationships map lets a finger scroll and zoom the page', async 
   // scenario's subject. Recorded as an open finding in the PR rather than
   // fixed here. Any other error, or this one on Chromium, still fails.
   const RO_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
-  await seedKeepSession(page, 'a');
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, { ...browseTables(u.uid), entity_relationships: [] });
   await page.goto('./#/keep/entities');
   const map = page.locator('.k-relmap').first();
   await expect(map, 'the Relationships map did not mount').toBeVisible({ timeout: 15_000 });
+  await expect(map.getByRole('link', { name: /^Open Coastal Cafe/ }), 'a company with no owner on file is left off the map').toBeVisible();
   const chain = await map.evaluate((el) => {
     const out = [];
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
@@ -5257,6 +5259,11 @@ test('S33: the Relationships map lets a finger scroll and zoom the page', async 
   expect(blocking, `touch-action stops a finger scrolling the page: ${JSON.stringify(blocking)}`).toEqual([]);
   const noZoom = chain.filter(({ ta }) => ta !== 'auto' && ta !== 'manipulation' && !ta.includes('pinch-zoom'));
   expect(noZoom, `touch-action stops a pinch zooming the page: ${JSON.stringify(noZoom)}`).toEqual([]);
+  // With the owners unread, the map has no lines, and says why.
+  await page.route(/\/rest\/v1\/entity_relationships/, (route) => (route.request().method() === 'OPTIONS' ? route.fallback()
+    : route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) })));
+  await page.reload();
+  await expect(page.locator('#app')).toContainText("The owners couldn't be loaded, so no lines are drawn.", { timeout: 15_000 });
   const errors = browserName === 'webkit' ? pageErrors.filter((m) => m !== RO_LOOP) : pageErrors;
   expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
 });
@@ -9135,4 +9142,97 @@ test('S92b: the demo says its leads are invented, and a brokerage that takes non
   tables.brokerages[0].takes_leads = true;
   await page.reload();
   await expect(page.locator('.d-page')).toContainText('No leads yet');
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIOS 89 and 91 — A list that can't be read, and a page left before it loaded (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S89, S91)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S89: requests that cannot be read are never shown as none, and an owner that was not saved is said', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, { ...browseTables(u.uid), enhancement_requests: [requestRow(u.uid)], request_messages: [], entity_relationships: [] });
+  await routeRealtime(page);
+  let down = true;
+  let noEntity = true;
+  await page.route(/\/rest\/v1\/entities/, (route) => (noEntity && route.request().method() === 'POST' ? route.abort() : route.fallback()));
+  await page.route(/\/rest\/v1\/(enhancement_requests|entity_relationships)/, (route) => (down && (/enhancement_requests/.test(route.request().url()) || route.request().method() === 'POST')
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) }) : route.fallback()));
+  const main = page.locator('#app');
+
+  await page.goto('./#/keep/requests');
+  await expect(main).toContainText("Your requests couldn't be loaded.", { timeout: 15_000 });
+  await expect(main).not.toContainText('No requests yet');
+  await page.goto('./#/keep/conversation/q1');
+  await expect(main).toContainText("This request couldn't be loaded.");
+  await expect(main).not.toContainText('Request not found');
+  await page.goto('./#/keep/review');
+  await expect(main).toContainText('What you have already asked your broker couldn\'t be loaded');
+  await page.goto('./#/keep');
+  await expect(main).toContainText("Your requests couldn't be loaded. Reload the page");
+  await expect(main).not.toContainText('No requests in progress');
+
+  // A save the network drops is said in plain words. An entity whose owner is refused
+  // is added, and the client is told.
+  await page.goto('./#/keep/add-entity');
+  await page.getByLabel(/name/i).first().fill('Harlow Holdings');
+  await page.locator('form select').first().selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Add entity' }).click();
+  await expect(page.locator('form [role="alert"]')).toHaveText('Could not add the entity. Please try again.');
+  noEntity = false;
+  await page.getByRole('button', { name: 'Add entity' }).click();
+  const told = page.getByRole('dialog');
+  await expect(told).toContainText('Harlow Holdings is added, but not its owners');
+  await told.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await expect(page.locator('h1')).toHaveText('Harlow Holdings');
+  // Leaving with that message open keeps the page the client went to.
+  await page.goto('./#/keep/add-entity');
+  await page.getByLabel(/name/i).first().fill('Harlow Two');
+  await page.locator('form select').first().selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Add entity' }).click();
+  await expect(told).toContainText('Harlow Two is added, but not its owners');
+  await page.evaluate(() => { location.hash = '#/keep/documents'; });
+  await expect(told).toHaveCount(0);
+  await expect(page.locator('h1')).toHaveText('Documents');
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 800); }));
+  await expect(page).toHaveURL(/#\/keep\/documents$/);
+
+  // Try again reads them.
+  await page.goto('./#/keep/requests');
+  await expect(main).toContainText("Your requests couldn't be loaded.");
+  down = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.k-reqcard')).toHaveCount(1);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S91: a public page that finishes loading late does not cover the one the visitor went to', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/content\/coverage\.json/, async (route) => { await held; await route.continue(); });
+  await page.goto('./#/coverage/home');
+  await page.evaluate(() => { location.hash = '#/qualify'; });
+  await expect(page.locator('.choices .choice').first()).toBeVisible({ timeout: 15_000 });
+  const loaded = page.waitForResponse(/content\/coverage\.json/);
+  release();
+  await loaded;
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 300); }));
+  await expect(page.locator('.cov-hero')).toHaveCount(0);
+  await expect(page.locator('.choices .choice').first()).toBeVisible();
+
+  // Leaving while the answers are being put together: nothing pulls the visitor back.
+  const pick = (label) => page.locator('.choice', { hasText: label }).first().click();
+  await pick('For my household');
+  for (const a of ['I rent it', 'Under $250K', 'None', 'No', 'No, low risk', 'Yes']) await pick(a);
+  await expect(page.locator('.assembling')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/residential'; });
+  await expect(page.locator('h1')).toHaveText('Residential coverage');
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 1200); }));
+  await expect(page).toHaveURL(/#\/residential$/);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

@@ -12,10 +12,10 @@ import { askAbout, coverageDetails } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { renews } from "../logic/renewals.js";
 import { validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
-import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadRequestMessages, loadRequests, notifyEnhancement } from "../../supabase.js";
+import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
 import { loadCoverageList } from "./coverage-details.js";
-import { claimAndProofButtons, keepLive } from "./conversation.js";
+import { claimAndProofButtons, keepLive, newestOnly } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
 import { explainPolicyQuestion } from "../logic/help.js";
 
@@ -28,8 +28,8 @@ function calendarButton(row) {
 export function renderKeepPolicy(id) {
   const found = findPolicy(id);
   // Unknown policy id (a stale or shared link, or a policy the broker removed)
-  // → the policies list.
-  if (!found) return go("#/keep/insurance");
+  // → the policies list, and Back must not land here again.
+  if (!found) return location.replace("#/keep/insurance");
   const { entity, asset, policy } = found;
   const kind = policyKind(policy);
   const statusLabel = policyStatusLabel(policy);
@@ -216,10 +216,12 @@ export async function renderKeepRequest(policyId, params) {
 // them from the Broker desk's pipeline (js/desk/views/pipeline.js).
 export async function renderKeepRequests() {
   const current = renderGuard();
-  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadRequestMessages()]);
+  const read = () => Promise.all([loadRequests(), loadRequestMessages()]);
+  let [{ ok, requests }, messages] = await read();
   if (!current()) return;
   const replies = (r) => {
-    const n = (messages || []).filter((m) => m.requestId === r.id).length;
+    if (!messages) return "Open the messages";
+    const n = messages.filter((m) => m.requestId === r.id).length;
     return n ? `${n} ${n === 1 ? "message" : "messages"}` : "Write a message";
   };
 
@@ -240,6 +242,12 @@ export async function renderKeepRequests() {
     ]);
   }
 
+  const list = el("div");
+  const draw = () => list.replaceChildren(!ok ? failedBox("Your requests", renderKeepRequests)
+    : requests.length ? el("div", { class: "k-reqlist" }, requests.map(card))
+      : el("div", { class: "k-empty", text: "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change." }));
+  draw();
+
   const view = page("requests", [
     backLink("#/keep", "home"),
     el("div", { class: "k-reqhead" }, [
@@ -250,11 +258,16 @@ export async function renderKeepRequests() {
       el("a", { class: "btn btn-primary", attrs: { href: "#/keep/request" } }, [icon("plus", { size: 18 }), el("span", { text: "New request" })]),
     ]),
     el("div", { class: "k-headacts k-reqacts" }, claimAndProofButtons()),
-    requests.length
-      ? el("div", { class: "k-reqlist" }, requests.map(card))
-      : el("div", { class: "k-empty", text: "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change." }),
+    list,
   ], { read: true });
   mount(view);
-  keepLive(renderKeepRequests);
+  // Only the list is drawn again, so the page stays where it was scrolled to, and a
+  // reading that fails leaves what is on screen.
+  keepLive(newestOnly(read, ([got, said]) => {
+    if (!current() || !got.ok) return;
+    ({ ok, requests } = got);
+    messages = said || messages;
+    draw();
+  }));
 }
 

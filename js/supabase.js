@@ -13,7 +13,6 @@ import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
-import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
@@ -160,7 +159,10 @@ supabase.auth.onAuthStateChange((event, session) => {
 
 export async function signIn(email, password) {
   const { data, error } = await supabase.auth.signInWithPassword({ email: normalizeLogin(email), password });
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    console.warn("signIn failed —", error.message);
+    return { ok: false, error: error.name === "AuthRetryableFetchError" ? "We couldn't reach the sign-in service. Check your connection and try again." : error.message };
+  }
   // Announced here rather than left to the event, so `authEpoch()` is already
   // correct when this returns. The event then finds the same key and is a no-op.
   announceLogin(loginKeyOf(data.session));
@@ -297,7 +299,7 @@ export async function ensureData(user) {
   // Dates are kept as days from the day they were read, so a tab left open
   // overnight reads them again.
   if (cache && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
-  const gen = cacheGen;
+  const gen = cacheGen, login = loginEpoch;
   const tree = await loadTree(user);
   // ⚠️ A FILL THAT OUTLIVED ITS LOGIN IS NEVER CACHED. `invalidate()` runs on
   // every login change, but it can only clear what is ALREADY there — a load
@@ -321,7 +323,9 @@ export async function ensureData(user) {
   // discards it too and checks its own generation before mounting. Found by an
   // independent review of the round-20 commit; a comment that is right about the
   // conclusion and wrong about the reason is the kind this PR keeps producing.
-  if (cacheGen !== gen) return tree;
+  // Overtaken by a save under the same login: this page still needs the records, so read
+  // them again. After a login change they are the next person's to load.
+  if (cacheGen !== gen) return loginEpoch === login ? ensureData(user) : tree;
   cache = tree;
   cachedAt = Date.now();
   return cache;
@@ -709,19 +713,11 @@ export function findPolicy(policyId) {
   return null;
 }
 
-// Relationship-map data: every entity referenced by a relationship, plus edges.
+// Relationship-map data: every entity on file, plus the edges between them. One with no
+// relationship yet is on the map too, with no lines, so nothing is missing from it.
 export function getMapData() {
   if (!cache) return { nodes: [], edges: [] };
-  const ids = new Set();
-  // The graph shows every individual — "You" (personal) plus all the people you've
-  // added (spouse, partners…), even those with no relationship yet, so no one is
-  // missing from the flowchart — plus any entity that appears in a relationship
-  // edge. Unlinked people simply sit in the top band with no connectors.
-  cache.entities.forEach((e) => { if (isIndividual(e)) ids.add(e.id); });
-  cache.relationships.forEach((r) => { ids.add(r.from); ids.add(r.to); });
-  const nodes = [...ids].map((id) => {
-    const e = cache.entityById.get(id);
-    if (!e) return null;
+  const nodes = cache.entities.map((e) => {
     return {
       id: e.id,
       kind: e.kind,
@@ -735,7 +731,7 @@ export function getMapData() {
       assetIcons: (e.assets || []).map((a) => assetMeta(a.type).icon),
       href: `#/keep/entity/${e.id}`,
     };
-  }).filter(Boolean);
+  });
   // Only keep edges whose endpoints both survived (a relationship to an entity
   // that didn't load would otherwise crash the map renderer).
   const present = new Set(nodes.map((n) => n.id));
@@ -776,7 +772,7 @@ export async function getHelpModel() {
   const { data, error } = await supabase.from("help_settings").select("model").maybeSingle();
   // Three outcomes: `ok: false` could not be read, which must never be shown as the default
   // tier; a null `model` with `ok: true` is an empty table.
-  if (error) return { ok: false, error: error.message, model: null };
+  if (error) { console.warn("getHelpModel failed —", error.message); return { ok: false, model: null }; }
   return { ok: true, model: data ? data.model : null };
 }
 
@@ -787,23 +783,27 @@ export async function setHelpModel(model) {
     .eq("id", true)
     .select("model")
     .maybeSingle();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("setHelpModel failed —", error.message); return { ok: false }; }
   // No row back is a refusal: an UPDATE the row policy matches nothing for answers 204.
   if (!data) return { ok: false, error: "No settings row was updated." };
   return { ok: true, model: data.model };
 }
 
 // ── Writes (clients have CRUD on their own entities/assets) ──────────────────
+// A failed write answers `{ ok: false }` and logs why; the screen says it in its own
+// words. `error` is only ever a sentence written for the person reading it.
+const NOT_CONFIRMED = "We couldn't confirm that you are signed in. Check your connection and try again.";
+
 export async function addEntity({ kind, name, typeLabel }) {
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in" };
+  if (!user) return { ok: false, error: NOT_CONFIRMED };
   // Don't store a free-text identity ("You · personal", "Company") — all labels
   // derive from `kind` + `subtype` via entity-display. `subtype` is the one
   // specific-type column; `label` is left null (display-only, always derived).
   const { data, error } = await supabase.from("entities")
     .insert({ owner: user.id, kind, name, label: null, subtype: typeLabel || null })
     .select().single();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("addEntity failed —", error.message); return { ok: false }; }
   invalidate();
   return { ok: true, id: data.id, owner: user.id };
 }
@@ -815,7 +815,7 @@ export async function addEntity({ kind, name, typeLabel }) {
 export async function addRelationship({ owner, fromEntity, toEntity, role, stake }) {
   const { error } = await supabase.from("entity_relationships")
     .insert({ owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null });
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("addRelationship failed —", error.message); return { ok: false }; }
   invalidate();
   return { ok: true };
 }
@@ -860,7 +860,7 @@ export async function addAsset({ entityId, type, name, meta, value }) {
       facts: [], attrs: {}, held: [],
     })
     .select().single();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("addAsset failed —", error.message); return { ok: false }; }
   invalidate();
   return { ok: true, id: data.id };
 }
@@ -957,7 +957,7 @@ const LOGIN_CHANGED = "Your sign-in changed, so this was not sent. Reload the pa
 const loginChanged = (user, epoch) => !user || epoch !== loginEpoch || !loginKey || !loginKey.startsWith(`${user.id}:`);
 export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context, kind = "change", epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in" };
+  if (!user) return { ok: false, error: NOT_CONFIRMED };
   if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   // It would be filed under the viewer, about the client's policy.
   if (viewing()) return { ok: false, error: "These records are read only." };
@@ -968,12 +968,12 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
       context: context || null, kind,
     })
     .select().single();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("addEnhancementRequest failed —", error.message); return { ok: false }; }
   return { ok: true, id: data.id };
 }
 
 // ── The conversation on a request ───────────────────────────────────────────
-// `loadEnhancementRequests` and this read what RLS lets the caller see: their own
+// `loadRequests` and this read what RLS lets the caller see: their own
 // requests, or every request for a broker or an underwriter.
 const FILE_BUCKET = "request-files";
 const adaptMessage = (row) => ({
@@ -1180,10 +1180,8 @@ export async function loadHelpGuide() {
   }
 }
 
-export async function loadEnhancementRequests() { return (await loadRequests()).requests; }
-
-// The same list, saying whether it could be read: an empty pipeline and an
-// unreadable one look alike otherwise.
+// `ok` says whether the list could be read. Every page must look at it: "none yet" and
+// "could not be read" are different things to tell someone.
 // Requests, their messages and decisions are not shared, and a viewer's own are about
 // other records: while someone else's records are open these three read nothing.
 export async function loadRequests() {
@@ -1198,11 +1196,11 @@ export async function loadRequests() {
 export async function notifyEnhancement(requestId, event) {
   try {
     const { data, error } = await supabase.functions.invoke("notify-enhancement", { body: { requestId, event } });
-    if (error) { console.warn("notifyEnhancement failed —", error.message); return { ok: false, error: error.message }; }
+    if (error) { console.warn("notifyEnhancement failed —", error.message); return { ok: false }; }
     return { ok: true, result: data };
   } catch (e) {
     console.warn("notifyEnhancement threw —", e.message);
-    return { ok: false, error: e.message };
+    return { ok: false };
   }
 }
 
@@ -1215,7 +1213,7 @@ export async function advanceRequest(requestId, status, from) {
   const patch = { status };
   if (status === "approved") patch.approved_at = new Date().toISOString();
   const { data, error } = await supabase.from("enhancement_requests").update(patch).eq("id", requestId).eq("status", from).select("id");
-  if (error) { console.warn("advanceRequest failed —", error.message); return { ok: false, error: error.message }; }
+  if (error) { console.warn("advanceRequest failed —", error.message); return { ok: false }; }
   if (!(data || []).length) return { ok: false, stale: true };
   notifyEnhancement(requestId, status);
   return { ok: true };

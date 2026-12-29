@@ -7,8 +7,8 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
-  ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests, loadRequestMessages,
-  recordsFailed, viewing,
+  ensureData, DEMO_CREDENTIAL, addRelationship, loadRequestMessages, loadRequests,
+  recordsFailed, viewing, authEpoch,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
 import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
@@ -112,7 +112,7 @@ const POLICY_COLUMN = { label: "Policy", get: (r) => r.policy.line, cell: (r) =>
 ] };
 
 // Requests in progress, with their live stage. Links through to the full list.
-function pendingRequestsReport(requests) {
+function pendingRequestsReport({ ok, requests }) {
   const pending = requests.filter((r) => isPending(r.status));
   const rows = pending.length
     ? pending.slice(0, 4).map((r) => {
@@ -123,7 +123,7 @@ function pendingRequestsReport(requests) {
           el("div", { class: "k-prq__wait", text: info.wait }),
         ]);
       })
-    : [el("div", { class: "k-report__empty", text: "No requests in progress — start one from the prompt above." })];
+    : [el("div", { class: "k-report__empty", text: ok ? "No requests in progress — start one from the prompt above." : "Your requests couldn't be loaded. Reload the page to try again." })];
 
   return reportCard("spark", "Request status",
     el("a", { class: "k-report__count", attrs: { href: "#/keep/requests" }, text: pending.length ? `${pending.length} in progress →` : "View all →" }),
@@ -197,7 +197,7 @@ function attentionReport(entities, settings) {
 export async function renderKeepLanding() {
   const current = renderGuard();
   // Independent reads, so they go out together rather than one after the other.
-  const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
+  const [settings, asked] = await Promise.all([fetchRules(), loadRequests()]);
   if (!current()) return;
   const user = getUser(), theirs = viewing();
   const first = user.name.split(" ")[0];
@@ -228,7 +228,7 @@ export async function renderKeepLanding() {
     newMessages(),
     theirs ? attentionReport(entities, settings) : el("div", { class: "k-home-cols" }, [
       attentionReport(entities, settings),
-      pendingRequestsReport(requests),
+      pendingRequestsReport(asked),
     ]),
     el("section", {}, [
       el("h2", { class: "k-lbl", text: "At a glance" }),
@@ -304,6 +304,7 @@ export function renderKeepInsurance(params) {
 
 // Add entity: a small form to create a business or trust you manage.
 export function renderKeepAddEntity() {
+  const current = renderGuard(), login = authEpoch();
   const nameInput = el("input", { attrs: { type: "text", placeholder: "e.g. Coastal Cafe LLC" } });
   // Type picker: specific US entity types grouped by colour category.
   const typeSelect = el("select", {}, ENTITY_TYPE_GROUPS.map((g) =>
@@ -349,15 +350,19 @@ export function renderKeepAddEntity() {
     const typeLabel = typeSelect.value;
     const res = await addEntity({ kind: kindForType(typeLabel), name, typeLabel });
     if (!res.ok) {
-      error.textContent = res.error || "Could not add the entity.";
+      error.textContent = res.error || "Could not add the entity. Please try again.";
       done();
       return;
     }
-    // Record ownership edges (best-effort; the entity is already created).
+    // The entity is saved by now, so an owner that is not is said, not undone.
+    let unsaved = 0;
     for (const r of rows) {
-      await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      const owner = await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      if (!owner.ok) unsaved += 1;
     }
+    if (unsaved && authEpoch() === login) await window.House.notice({ title: `${name} is added, but not ${unsaved === rows.length ? "its owners" : "every owner"}`, body: "The owners couldn't all be saved. Check them with Edit owners on its page.", opener: submit });
     await ensureData();
+    if (!current()) return; // the client has gone to another page
     go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
   }
 
@@ -387,7 +392,7 @@ function collectDocuments() {
 export async function renderKeepDocuments() {
   const current = renderGuard();
   const rows = collectDocuments();
-  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadRequestMessages()]);
+  const [{ requests }, messages] = await Promise.all([loadRequests(), loadRequestMessages()]);
   if (!current()) return;
   const files = (messages || []).filter((m) => m.filePath).reverse();
 
@@ -422,6 +427,7 @@ export async function renderKeepDocuments() {
     rows.length ? table.wrap : el("div", { class: "k-empty", text: "No documents on file yet." }),
     empty,
     files.length ? sentFiles(files, requests) : null,
+    messages ? null : el("p", { class: "k-note", text: "Files sent on your requests couldn't be loaded. Reload the page to try again." }),
   ]);
   mount(view);
 }

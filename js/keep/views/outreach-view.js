@@ -5,7 +5,7 @@
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getBriefings } from "../../content.js";
-import { authEpoch, fetchRules, getEntities, loadDecisions, loadEnhancementRequests, recordsFailed, saveDecisions } from "../../supabase.js";
+import { authEpoch, fetchRules, getEntities, loadDecisions, loadRequests, recordsFailed, saveDecisions } from "../../supabase.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { issueDate, issuesFor } from "../logic/briefings.js";
 import { decisionOn, decisionRow } from "../logic/decisions.js";
@@ -104,6 +104,8 @@ function section(title, sub, children) {
   ]) : null;
 }
 
+// Shown where a page offers to ask for something and cannot tell whether it was asked.
+export const ASKED_UNKNOWN = "What you have already asked your broker couldn't be loaded, so a button here may offer something you asked for. Reload the page to check.";
 const FAILED = "Your records couldn't be loaded, so your cover can't be checked. Please reload the page.";
 
 export async function renderKeepReview() {
@@ -111,8 +113,8 @@ export async function renderKeepReview() {
     return mount(page("review", [originBackRow(), el("h1", { class: "k-h1", text: "Coverage review" }), el("div", { class: "k-empty", text: FAILED })].filter(Boolean)));
   }
   const current = renderGuard();
-  const epoch = authEpoch();
-  const [settings, requests, settled] = await Promise.all([fetchRules(), loadEnhancementRequests(), loadDecisions()]);
+  const epoch = authEpoch(), here = location.hash;
+  const [settings, { ok, requests }, settled] = await Promise.all([fetchRules(), loadRequests(), loadDecisions()]);
   if (!current()) return;
   const { items, totals } = reviewEntities(getEntities(), settings);
   const open = requests.filter((r) => isPending(r.status));
@@ -121,7 +123,12 @@ export async function renderKeepReview() {
     btn.disabled = true;
     const res = await saveDecisions([row], epoch);
     if (!current()) return;
-    if (res.ok) return renderKeepReview();
+    if (res.ok) {
+      const at = window.scrollY;
+      await renderKeepReview();
+      if (location.hash === here) window.scrollTo(0, at);
+      return;
+    }
     btn.disabled = false;
     status.textContent = res.error;
   };
@@ -144,6 +151,7 @@ export async function renderKeepReview() {
     originBackRow(),
     el("h1", { class: "k-h1", text: "Coverage review" }),
     el("p", { class: "k-sub", text: "Each asset, checked against the minimum cover it should carry, using the policies on file." }),
+    ok ? null : el("p", { class: "k-note", attrs: { role: "status" }, text: ASKED_UNKNOWN }),
     items.length ? el("div", { class: "k-astats" }, [
       statTile("Missing cover", String(totals.missing), totals.missing ? "not in place" : "none"),
       statTile("Needs fixing", String(totals.fix), totals.fix ? "ended, ending or too low" : "none"),

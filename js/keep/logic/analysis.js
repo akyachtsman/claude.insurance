@@ -91,6 +91,10 @@ export function hasEnded(policy) {
   return (k === "exp" || k === "ended") && !awaitingRenewal(policy);
 }
 
+// Is there a policy that is running, or may be? One whose status or dates are not on file
+// may be, so its asset is not called uninsured.
+export const insured = (asset) => (asset.policies || []).some((p) => !hasEnded(p) && policyKind(p) !== "pending");
+
 // Is this cover in place, and on whose word? The policies on file decide; the
 // hand-kept `held` list only fills in where they are silent.
 //   policy  an in-force policy shows it          → in place

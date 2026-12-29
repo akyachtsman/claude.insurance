@@ -6,16 +6,17 @@ import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { assetMeta } from "../logic/asset-meta.js";
-import { analyzeAsset, entityPolicies } from "../logic/analysis.js";
+import { analyzeAsset, entityPolicies, insured } from "../logic/analysis.js";
 import { inForceNote, renewalCounts } from "../logic/policies.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
-import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadEnhancementRequests, viewing } from "../../supabase.js";
+import { fetchRules, findAsset, addAsset, ensureData, getAllAssets, getEntities, loadRequests, viewing } from "../../supabase.js";
 import { assetFilters } from "../logic/filters.js";
 import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
 import { coverageDropdown, loadCoverageList } from "./coverage-details.js";
+import { ASKED_UNKNOWN } from "./outreach-view.js";
 import { canAskWhatIf } from "./what-if-view.js";
 import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
 
@@ -60,7 +61,7 @@ export function renderKeepAssets(params) {
   // Summary stats across the whole table.
   const totalValue = rows.reduce((s, r) => s + (r.asset.value || 0), 0);
   const counts = renewalCounts(rows.flatMap((r) => r.asset.policies || []));
-  const uninsured = rows.filter((r) => !(r.asset.policies || []).length).length;
+  const uninsured = rows.filter((r) => !insured(r.asset)).length;
   const insuredEntities = new Set(rows.filter((r) => r.entity).map((r) => r.entity.id)).size;
 
   const view = page("assets", [
@@ -78,7 +79,7 @@ export function renderKeepAssets(params) {
       statTile("Assets", String(rows.length), `across ${insuredEntities} ${insuredEntities === 1 ? "entity" : "entities"}`),
       statTile("Total value", money(totalValue) || "$0", "insured value on file"),
       statTile("Active policies", String(counts.active), inForceNote(counts)),
-      statTile("Uninsured", String(uninsured), uninsured ? "no policy yet" : "all covered"),
+      statTile("Uninsured", String(uninsured), uninsured ? "no policy in force" : "each has a policy"),
     ]),
     rows.length
       ? assetBrowser(columns, rows, params)
@@ -125,7 +126,7 @@ export async function renderKeepAsset(id) {
   if (!found) return renderKeepAssets(new URLSearchParams()); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
   const current = renderGuard();
-  const [settings, requests, list] = await Promise.all([fetchRules(), loadEnhancementRequests(), loadCoverageList(asset)]);
+  const [settings, { ok, requests }, list] = await Promise.all([fetchRules(), loadRequests(), loadCoverageList(asset)]);
   if (!current()) return;
   const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
   // What is wrong is the Coverage review's answer for this asset, so the two pages
@@ -183,6 +184,7 @@ export async function renderKeepAsset(id) {
     ].filter(Boolean).join(" and ");
     sections.push(noticePanel(bare ? "out" : "gap", bare ? "This asset is not insured" : said,
       viewing() ? `${BROKER_NAME} can say what's available and what it costs.` : `Ask here and ${BROKER_NAME} will tell you what's available and what it costs.`, [...missing, ...fixes].map(findingRow)));
+    if (!ok) sections.push(el("p", { class: "k-note", attrs: { role: "status" }, text: ASKED_UNKNOWN }));
   } else if (review.analyzed) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
   }
@@ -318,7 +320,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
   // rendered EMPTY and submitting showed "Choose which entity this belongs to."
   // for a control that offered no choice — an error the user could not act on.
   // A freshly invited client with no entities yet lands here from the Add menu.
-  if (!entities.length) { go("#/keep/add-entity"); return; }
+  if (!entities.length) { location.replace("#/keep/add-entity"); return; } // Back must not land here again
   const current = renderGuard();
   const settings = await fetchRules();
   if (!current()) return;
@@ -419,7 +421,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
         meta: state.label, value: valueInput.value ? Number(valueInput.value) : null,
       });
       if (!res.ok) {
-        error.textContent = res.error || "Could not add the asset.";
+        error.textContent = res.error || "Could not add the asset. Please try again.";
         done();
         return;
       }

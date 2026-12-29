@@ -88,3 +88,10 @@ test("searchRecords: empty query returns nothing", () => {
 test("searchRecords: respects the limit", () => {
   assert.ok(searchRecords("a", ENTITIES, 2).length <= 2);
 });
+
+test("searchRecords: an entity shows its type, whichever column holds it", () => {
+  const sub = (over) => searchRecords("cafe", [{ id: "e", name: "Cafe", assets: [], ...over }])[0].sub;
+  assert.equal(sub({ label: null, subtype: "LLC" }), "LLC");
+  assert.equal(sub({ label: "Family trust" }), "Family trust");
+  assert.equal(sub({}), "Entity");
+});
