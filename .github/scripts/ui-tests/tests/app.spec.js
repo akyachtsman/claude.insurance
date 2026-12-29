@@ -6105,6 +6105,10 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
   // The questionnaire's heading is its question, which changes under one address.
   await page.goto('./#/qualify');
   await expect(page).toHaveTitle('Find coverage — Harborline Insurance');
+  // Each answer draws the next question, and the pressed button goes with the old one.
+  await page.locator('.choices button').first().press('Enter');
+  await expect(page.locator('.qualify__q')).not.toHaveText('Who are we protecting?');
+  expect(await focused(page), 'an answer sends the keyboard back to the top').toBe('app');
 
   const keep = await context.newPage();
   watch(keep);

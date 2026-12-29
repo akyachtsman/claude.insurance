@@ -47,8 +47,8 @@
   owner as links in the header instead. Switching between app-bar tabs draws no Back.
 - The lit tab is the section the page belongs to: an asset lights Assets, a policy Policies.
 - Buttons are the house `.btn`, `.btn-primary`, `.btn-danger`; sort headers are `.th-sort`.
-- A focused control has a solid accent outline (`:focus-visible` in `css/base.css`). Never `outline: none` on a control without a
-  mark at least as strong; `--color-accent-ring` is too pale to be the only one.
+- A focused control has a solid accent outline (`:focus-visible` in `css/base.css`). Never `outline: none` on a control without
+  another mark of 3:1 (a text field's border turns accent); `--color-accent-ring` is too pale to be the only one.
 - A new route needs its tab title in `js/titles.js`: the kind of page, never a record's name (`titles.test.mjs` checks the routes).
 
 ## What needs the client comes first (owner, 2026-12-25)

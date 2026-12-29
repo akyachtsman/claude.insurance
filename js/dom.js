@@ -34,8 +34,9 @@ export function focusContent(scroll) {
 export function mount(node, { house = false } = {}) {
   if (!house) node.classList.add("legacy-screen");
   const app = document.getElementById("app");
-  // A page that redraws itself keeps the focus its content took on arrival.
-  const held = document.activeElement === contentStart();
+  // Focus on what is about to go (the content, or the answer just pressed) would fall back
+  // to the top of the document. It goes to the new content instead.
+  const held = app.contains(document.activeElement);
   clear(app);
   app.appendChild(node);
   if (held) focusContent(false);
