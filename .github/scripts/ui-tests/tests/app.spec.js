@@ -9221,17 +9221,29 @@ test('S100: an address on a home finds its flood zone, shows the missing flood c
   state.down = true;
   state.matches = [one];
   await box.getByRole('button', { name: 'Edit address' }).click();
-  await field.fill('1 test way apt 4b, naples');
+  await field.fill('1 test way apt 4b, naples fl');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(box).toContainText('Flood zone not checked', { timeout: 15_000 });
   await expect(box).toContainText('1 TEST WAY Apt 4B, NAPLES');
   expect('floodZone' in tables.assets[0].attrs).toBe(false);
+  // The nearest address is not the one typed: it is shown, and saved only when chosen.
+  state.matches = [two];
+  await box.getByRole('button', { name: 'Edit address' }).click();
+  await field.fill('1 test way s, naples fl');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText("Choose it if it's yours");
+  await expect(dialog).toContainText('Is this it?');
+  expect(tables.assets[0].attrs.uw.place.address).toBe('1 TEST WAY Apt 4B, NAPLES, FL, 34102');
+  await dialog.getByText(two.address).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText(two.address, { timeout: 15_000 });
   // Emptied, it is removed.
   await box.getByRole('button', { name: 'Edit address' }).click();
   await field.fill('');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(box).toContainText('No address yet');
   expect(tables.assets[0].attrs.uw.place).toBeUndefined();
+  expect(tables.assets[0].attrs.uw.state).toBeUndefined();
   expect(tables.assets[0].attrs.uw.built).toBe(1990);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

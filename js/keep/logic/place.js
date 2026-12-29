@@ -5,6 +5,7 @@
 // broker reads it and the people a client shares their records with do not:
 //   { address, state, lat, lng, zones: ["forecast/FLZ173", …], flood: { zone, risk } | null, at: "2026-12-28" }
 // Only a looked-up address is kept: a typed one has no point to check.
+// `said` and `saidState` hold the client's own flood answer and state from before it.
 
 import { US_STATES } from "./underwriting.js";
 
@@ -61,6 +62,24 @@ export function floodText(flood) {
 // or at moderate risk, it stays unanswered, and flood cover is still suggested.
 const floodAnswer = (flood) => ({ high: true, low: false }[flood && flood.risk]);
 
+// The Census Bureau answers with its nearest address, which can be another street or side:
+// "200 N Spring St" finds 200 S Spring St. Is every word of the one found in what was
+// typed, and the side of town the same? Only then is it taken without asking.
+const SIDES = { NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W", NORTHEAST: "NE", NORTHWEST: "NW", SOUTHEAST: "SE", SOUTHWEST: "SW" };
+const SIDE = /^[NS]?[EW]?$/;
+const wordsOf = (text) => String(text).toUpperCase().replace(/['.]/g, "").split(/[^A-Z0-9]+/).filter(Boolean).map((w) => SIDES[w] || w);
+export function isTyped(address, typed) {
+  const [street, ...rest] = address.split(", "), last = rest.pop() || "", zip = (last.match(/\d{5}$/) || [""])[0];
+  const said = wordsOf(typed), found = wordsOf(street);
+  const zipSaid = said.slice(1).find((w) => /^\d{5}$/.test(w));
+  if (zipSaid && zip && zipSaid !== zip) return false;
+  // The kind of street is often left out or written in full, so "St" for "Street" is not asked
+  // about. It is the last plain word, unless it is the only name there, as in "W Broadway".
+  const names = found.slice(1).filter((w) => !SIDE.test(w)), kind = names.length > 1 && names.findLast((w) => !/\d/.test(w));
+  const words = [...found.filter((w) => w !== kind), ...(zipSaid ? [] : rest.flatMap(wordsOf))];
+  return words.every((w) => said.includes(w)) && wordsOf(String(typed).replace(UNIT, " ")).every((w) => !SIDE.test(w) || found.includes(w) || rest.flatMap(wordsOf).includes(w));
+}
+
 // The Census Bureau finds the building and drops the unit, so the typed one is put back:
 // ("400 S Pointe Dr, Miami Beach, FL 33139", "400 s pointe dr apt 4b") → "400 S Pointe Dr Apt 4B, Miami …"
 const UNIT = /(?:\b(unit|apt|apartment|suite|ste)\b\.?|#)\s*#?\s*([a-z]{0,2}\d[\w-]*|ph|[a-z])(?![\w'])/gi;
@@ -85,10 +104,14 @@ export function withPlace(attrs, place) {
   const next = { ...(attrs || {}) }, uw = { ...(next.uw || {}) };
   next.uw = uw;
   const old = uw.place, before = floodAnswer(old && old.flood);
-  // The client's own answer from before any address, put back when the map's no longer holds.
-  const said = old ? old.said : next.floodZone;
-  if (place) uw.place = { ...place, ...(said === undefined ? {} : { said }) };
+  // The client's own answers from before any address, put back when the address's no longer hold.
+  const said = old ? old.said : next.floodZone, saidState = old ? old.saidState : uw.state;
+  if (place) uw.place = { ...place, ...(said === undefined ? {} : { said }), ...(saidState ? { saidState } : {}) };
   else delete uw.place;
+  if (!place && old && uw.state === old.state) {
+    if (saidState) uw.state = saidState;
+    else delete uw.state;
+  }
   // The other forms list the states only, so a territory is no answer to theirs.
   if (place && LISTED.includes(place.state)) uw.state = place.state;
   else if (place && place.state) delete uw.state;
