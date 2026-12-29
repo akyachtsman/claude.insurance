@@ -108,23 +108,38 @@ revoke all on function public.lead_invited(uuid, uuid) from public, anon;
 grant execute on function public.lead_invited(uuid, uuid) to authenticated;
 
 -- ── 4. Telling the broker ────────────────────────────────────────────────────
--- Takes every real lead nobody has been emailed about and returns it, so each is announced
--- once at most. Anyone can send leads, so an hour gets 6 emails and a day 30: past that a
--- lead waits here for the next one. The lock keeps two calls from both counting 5.
+-- The real leads nobody has been emailed about. Anyone can send leads, so an hour gets 6
+-- emails and a day 30: past that a lead waits here for the next one.
+create function private.leads_due() returns setof uuid
+language sql stable set search_path = ''
+as $$
+  select w.id from public.leads w
+   where w.notified_at is null and not w.sample
+     and (select count(distinct l.notified_at) filter (where l.notified_at > now() - interval '1 hour') < 6
+             and count(distinct l.notified_at) < 30
+            from public.leads l where l.notified_at > now() - interval '1 day' and not l.sample)
+   order by w.created_at limit 20
+$$;
+revoke all on function private.leads_due() from public, anon, authenticated, service_role;
+
+-- Is there anything to send? Asked first, so that only a waiting lead opens the mailbox.
+create function public.new_leads_waiting() returns boolean
+language sql stable security definer set search_path = ''
+as $$ select exists (select 1 from private.leads_due()) $$;
+revoke all on function public.new_leads_waiting() from public, anon, authenticated;
+grant execute on function public.new_leads_waiting() to service_role;
+
+-- Takes them, so each is announced once at most. The lock keeps two calls from both
+-- counting 5 emails, or both taking the same lead.
 create function public.claim_new_leads()
 returns table (contact_name text, contact_email text, contact_phone text, domain text, needs jsonb)
 language plpgsql security definer set search_path = ''
 as $$
 begin
   perform pg_advisory_xact_lock(hashtext('claim_new_leads'));
-  if (select count(distinct l.notified_at) filter (where l.notified_at > now() - interval '1 hour') >= 6
-          or count(distinct l.notified_at) >= 30
-        from public.leads l where l.notified_at > now() - interval '1 day' and not l.sample) then
-    return;
-  end if;
   return query
     update public.leads l set notified_at = now()
-     where l.id in (select w.id from public.leads w where w.notified_at is null and not w.sample order by w.created_at limit 20)
+     where l.id in (select private.leads_due())
     returning l.contact_name, l.contact_email, l.contact_phone, l.domain, l.needs;
 end $$;
 revoke all on function public.claim_new_leads() from public, anon, authenticated;
@@ -147,7 +162,7 @@ insert into public.leads (domain, profile, needs, contact_name, contact_email, s
 
 -- ── Inverse ──────────────────────────────────────────────────────────────────
 --   delete from public.leads where sample;
---   drop function public.claim_new_leads(), public.lead_invited(uuid, uuid);
+--   drop function public.claim_new_leads(), public.new_leads_waiting(), private.leads_due(), public.lead_invited(uuid, uuid);
 --   drop policy "leads select broker", "leads update broker" and "second_step" on public.leads;
 --   revoke select, update on public.leads from authenticated;
 --   drop the columns and constraints added to public.leads, then private.reads_leads(boolean);

@@ -28,6 +28,7 @@ import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
 import { renderPipeline } from "./desk/views/pipeline.js";
 import { renderRequest } from "./desk/views/request.js";
+import { renderLeads, renderLead } from "./desk/views/leads.js";
 import { renderUnderwriters, renderUnderwriter, renderFinder } from "./desk/views/underwriters.js";
 import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
@@ -267,7 +268,7 @@ function viewerPage([sub]) {
 }
 
 // The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,
-// /request/:id (one request and its messages), /underwriters, /underwriter/:id,
+// /request/:id (one request and its messages), /leads, /lead/:id, /underwriters, /underwriter/:id,
 // /underwriter/new, /underwriter/:id/edit, /finder, /clients, /client/:id,
 // /outreach (with /draft, /write, /messages, /standard, /updates), /settings, /cover/:policyId
 // (record what a policy covers), /client-list (the rows clients see). Same guard
@@ -302,6 +303,8 @@ async function dispatchDesk(rest, params, gen) {
     case "asset": return renderAssetFile(id, alive);
     case "pipeline": return renderPipeline(alive);
     case "request": return renderRequest(id, alive);
+    case "leads": return renderLeads(alive);
+    case "lead": return renderLead(id, alive);
     case "underwriters": return renderUnderwriters(alive);
     case "underwriter": return id === "new" ? renderUnderwriterForm(null, alive) : act === "edit" ? renderUnderwriterForm(id, alive) : renderUnderwriter(id, alive);
     case "finder": return renderFinder(params, alive);

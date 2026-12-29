@@ -83,12 +83,15 @@ select pg_temp.check_as('b', 'without the second step the broker reads none', 's
 
 -- The email's claim.
 select pg_temp.check_as('b', 'a broker cannot claim the emails', 'select * from public.claim_new_leads()', '42501');
+select pg_temp.check_as('s', 'the function sees one is waiting', 'select 1 where public.new_leads_waiting()', '1');
+select pg_temp.check_as('0', 'a visitor cannot ask', 'select public.new_leads_waiting()', '42501');
 select pg_temp.check_as('s', 'the function claims the one real lead', 'select * from public.claim_new_leads()', '1');
 select pg_temp.check_as('s', 'once', 'select * from public.claim_new_leads()', '0');
 select pg_temp.check_as('s', 'and reads no table', 'select id from public.leads', '42501');
 insert into public.leads (domain, contact_name, contact_email, notified_at) select 'residential', 'n', 'n@person.test', now() - make_interval(mins => n) from generate_series(1, 5) n;
 insert into public.leads (domain, contact_name, contact_email) values ('residential', 'late', 'late@person.test');
 select pg_temp.check_as('s', 'six emails in an hour is the most, so the next lead waits', 'select * from public.claim_new_leads()', '0');
+select pg_temp.check_as('s', 'and the mailbox is not opened', 'select 1 where public.new_leads_waiting()', '0');
 update public.leads set notified_at = notified_at - interval '2 hours' where not sample;
 select pg_temp.check_as('s', 'and goes out later', 'select * from public.claim_new_leads()', '1');
 rollback;
