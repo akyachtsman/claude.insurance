@@ -299,9 +299,8 @@ export async function ensureData(user) {
   if (cache && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
   const gen = cacheGen;
   const tree = await loadTree(user);
-  // A read that outlived its login is never cached, or the next person to sign in would
-  // be served the last one's records. It is still returned, but callers
-  // read the cache instead, which is then empty.
+  // Not cached if the login changed or something was saved while this was read: the cache
+  // would hold another person's records, or old ones.
   if (cacheGen !== gen) return tree;
   cache = tree;
   cachedAt = Date.now();
