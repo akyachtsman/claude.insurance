@@ -5,7 +5,7 @@ import { getCoverageParameters } from "../../content.js";
 import { getEntities, loadClients, refreshData } from "../../supabase.js";
 import { listOf } from "../../keep/logic/coverage-details.js";
 import { policyRows } from "../../keep/logic/policies.js";
-import { coverChanges, percentText, renewalRows, risePercent, rosePast } from "../../keep/logic/terms.js";
+import { compareTerms, percentText, renewalRows, risePercent, rosePast } from "../../keep/logic/terms.js";
 import { dollars } from "../logic/markets.js";
 import { dataTable, dayText, deskPage, emptyState, loadFailed, pill, rowLink, selectField, textField, viewState } from "./shell.js";
 
@@ -20,9 +20,9 @@ export async function renderRenewals(alive) {
   if (!ok || !tree.ok || !defs) { deskPage(page, [loadFailed(() => renderRenewals(alive))]); return; }
   const nameOf = new Map(clients.map((c) => [c.id, c.name]));
   const all = renewalRows(policyRows(getEntities())).map((r) => {
-    const changes = coverChanges(r.was, r.now, r.asset.type, defs[listOf(r.asset.type)] || []);
-    const n = (kind) => changes.filter((c) => c.kind === kind).length;
-    return { ...r, client: nameOf.get(r.entity.owner) || "", dropped: n("dropped"), less: n("less"), changed: n("changed") };
+    const { covers, denied } = compareTerms(r.was, r.now, r.asset.type, defs[listOf(r.asset.type)] || []);
+    const n = (kind) => covers.filter((c) => c.kind === kind).length;
+    return { ...r, client: nameOf.get(r.entity.owner) || "", dropped: n("dropped"), less: n("less"), changed: n("changed"), denied: denied.length };
   });
   if (!all.length) {
     deskPage(page, [emptyState({ title: "No renewals yet.", text: "File a policy's next term with Renew, on its asset's page. It is then compared here with the term before it." })]);
@@ -63,7 +63,7 @@ function table(rows, limit) {
     { label: "Last premium", sort: (r) => r.premium && r.premium.was, cell: (r) => (r.premium ? `${dollars(r.premium.was)} / yr` : "") },
     { label: "New premium", sort: (r) => r.premium && r.premium.now, cell: (r) => (r.premium ? `${dollars(r.premium.now)} / yr` : "") },
     { label: "Term starts", sort: (r) => r.now.effectiveInDays, cell: (r) => dayText(r.now.effectiveInDays) },
-    { label: "Cover", sort: (r) => r.dropped * 100 + r.less, cell: (r) => (lost(r) ? pill(lost(r), "pill-warning") : r.changed ? pill(`${r.changed} changed`, "") : r.now.termsCheckedAt ? "No loss" : "No loss on file") },
+    { label: "Cover", sort: (r) => r.dropped * 100 + r.less, cell: (r) => (lost(r) ? pill(lost(r), "pill-warning") : r.changed ? pill(`${r.changed} changed`, "") : r.denied ? pill(`${r.denied} not covered`, "") : r.now.termsCheckedAt ? "No loss" : "No loss on file") },
     { label: "Insurer", sort: (r) => r.now.carrier, cell: (r) => (r.was.carrier && r.was.carrier !== r.now.carrier ? `${r.now.carrier}, was ${r.was.carrier}` : r.now.carrier || "") },
   ], rows, "Renewals");
 }

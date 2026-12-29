@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, outOfOrder, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
+import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, outOfOrder, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
 import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
 import { askedAbout, requestFor, reviewAsset, reviewEntities } from "./standards.js";
@@ -194,6 +194,20 @@ test("collision or comprehensive dropped from a car's policy is a loss, though a
   assert.deepEqual(coverChanges(less, full, "auto", DEFS.auto).map((r) => [r.kind, r.name]), [["added", "Collision"]]);
   const said = (has) => car([], [], { "auto.comprehensive": { has, value: has ? "$500" : "" } });
   assert.deepEqual(coverChanges(said(true), said(false), "auto", DEFS.auto).map((r) => [r.kind, r.name, r.now]), [["dropped", "Comprehensive", "Not covered"]]);
+});
+
+test("a cover the new term turns down, which the last one never mentioned, is named", () => {
+  const recorded = (terms) => home({ terms }), no = { has: false, value: "" }, yes = { has: true, value: "$10,000" };
+  const named = (a, b) => newlyDenied(a, b, "home", DEFS.home);
+  assert.deepEqual(named(home({}), recorded({ "home.water_backup": no })), ["Water backup"]);
+  assert.deepEqual([named(recorded({ "home.water_backup": yes }), recorded({ "home.water_backup": no })), named(recorded({ "home.water_backup": no }), recorded({ "home.water_backup": no })), named(home({}), recorded({ "home.water_backup": yes }))], [[], [], []]);
+  assert.deepEqual(compareTerms(home({}), recorded({ "home.water_backup": no }), "home", DEFS.home).denied, ["Water backup"]);
+});
+
+test("cents in a monthly premium count", () => {
+  const of = (was, now) => premiumChange({ premiumAmount: was, premiumPeriod: "mo" }, { premiumAmount: now, premiumPeriod: "mo" });
+  assert.deepEqual([percentText(of(20.5, 20.49)), of(199.5, 219.49).pct, rosePast({ premium: of(199.5, 219.49) }, 10)], ["No change", 10.03, true]);
+  assert.equal(percentText({ pct: 0.04, diff: 1 }), "Under 0.1%");
 });
 
 test("a deductible only one term lists is a difference, and one where there was none is less cover", () => {

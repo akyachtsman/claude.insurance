@@ -237,8 +237,7 @@ export function policyType(policy) {
 export function annualPremium(policy) {
   if (policy == null) return null;
   if (policy.premiumAmount != null && Number.isFinite(policy.premiumAmount)) {
-    const amt = Math.round(policy.premiumAmount);
-    return /mo|month/i.test(policy.premiumPeriod || "") ? amt * 12 : amt;
+    return Math.round(policy.premiumAmount * (/mo|month/i.test(policy.premiumPeriod || "") ? 12 : 1));
   }
   const raw = policy.premium;
   if (raw == null) return null;

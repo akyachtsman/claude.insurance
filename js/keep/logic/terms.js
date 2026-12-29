@@ -62,12 +62,13 @@ export const latestTerm = (policy) => (policy.next && statusIsAffirmative(policy
 export function premiumChange(was, now) {
   const a = annualPremium(was), b = annualPremium(now);
   if (a == null || b == null) return null;
-  return { was: a, now: b, diff: b - a, pct: a > 0 ? Math.round(((b - a) / a) * 1000) / 10 : null };
+  return { was: a, now: b, diff: b - a, pct: a > 0 ? Math.round(((b - a) / a) * 10000) / 100 : null };
 }
 // "+14.8%", "−3%", "No change"
 export function percentText(change) {
   if (!change || change.pct == null) return "";
-  return change.pct === 0 ? (change.diff ? "Under 0.1%" : "No change") : `${change.pct > 0 ? "+" : "−"}${Math.abs(change.pct)}%`;
+  const pct = Math.round(Math.abs(change.pct) * 10) / 10;
+  return pct === 0 ? (change.diff ? "Under 0.1%" : "No change") : `${change.pct > 0 ? "+" : "−"}${pct}%`;
 }
 
 const plain = (text) => String(text || "").toLowerCase().replace(/[^a-z0-9%$./]+/g, " ").trim();
@@ -120,12 +121,20 @@ export function coverChanges(was, now, type, defs = []) {
   return rows.sort((x, y) => ORDER.indexOf(x.kind) - ORDER.indexOf(y.kind));
 }
 
+// Covers the new term says it leaves out, on which the last one was silent: not a loss that
+// is known, and not "the same" either. → names
+export function newlyDenied(was, now, type, defs = []) {
+  const before = new Set(policySays(was, type, defs).map((s) => s.key));
+  return policySays(now, type, defs).filter((s) => !s.carries && !s.fact && !before.has(s.key)).map((s) => s.name);
+}
+
 export function compareTerms(was, now, type, defs) {
   const said = (label, key) => (plain(was[key]) !== plain(now[key]) ? [{ name: label, was: was[key] || "Not on file", now: now[key] || "Not on file", kind: "changed" }] : []);
   return {
     premium: premiumChange(was, now),
     facts: [...said("Insurer", "carrier"), ...said("Policy form", "form"), ...said("Named insured", "namedInsured")],
     covers: coverChanges(was, now, type, defs),
+    denied: newlyDenied(was, now, type, defs),
   };
 }
 

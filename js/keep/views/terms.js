@@ -46,11 +46,12 @@ export function comparisonGroup(policy, compare) {
   const was = policy.previous;
   if (!was) return null;
   const c = compare && compare(was, policy);
-  const same = c && !c.covers.length;
+  const same = c && !c.covers.length && !c.denied.length;
   return detailGroup("clipboard", "Compared with the term before", [
     el("p", { class: "k-note" }, [ilink(`#/keep/policy/${was.id}`, datesOf(was))]),
     c ? el("ul", { class: "k-terms" }, [premiumRow(c), ...c.facts.map(changeRow), ...c.covers.map(changeRow)])
       : el("p", { text: "The comparison couldn't be loaded. Reload the page to try again." }),
+    c && c.denied.length ? el("p", { class: "k-note", text: `Not covered in this term, and not mentioned in the one before: ${c.denied.join(", ")}.` }) : null,
     same ? el("p", { class: "k-note", text: policy.termsCheckedAt ? "The limits, covers and deductibles on file are the same."
       : "No difference in limits, covers or deductibles is on file. Your broker has not confirmed this term's cover yet." }) : null,
   ].filter(Boolean));
