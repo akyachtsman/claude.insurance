@@ -9631,7 +9631,11 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   // An empty desk says how to start.
   await page.goto('./#/desk');
   await expect(page.locator('.empty-state')).toContainText('No clients yet.', { timeout: 15_000 });
-  await page.goto('./#/desk/clients');
+  for (const to of ['outreach', 'outreach/write', 'clients']) {
+    await page.goto(`./#/desk/${to}`);
+    await expect(deskH1(page)).toHaveText({ outreach: 'Outreach', clients: 'Clients' }[to] || 'Write to all clients', { timeout: 15_000 });
+    await expect(page.locator('.empty-state')).toContainText('No clients yet.');
+  }
   await page.getByRole('button', { name: 'New client' }).click();
   await expect(deskH1(page)).toHaveText('New client');
 

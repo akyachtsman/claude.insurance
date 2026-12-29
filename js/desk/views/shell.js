@@ -198,6 +198,15 @@ export function emptyState(opts) {
   return host;
 }
 
+// A desk with no clients: none added yet (`then` says what comes once there is one), or
+// none this database lets it read.
+export function noClients(what, shared, then = "Their assets and policies then appear here.") {
+  return shared ? emptyState({ title: "No clients yet.", text: `Add your first client. ${then}`, action: { label: "New client", onClick: () => go("#/desk/client/new") } }) : emptyState({
+    title: `${what} are not shared with the desk yet.`,
+    text: "They appear here once the brokerage is given access to its clients' records.",
+  });
+}
+
 // For a page whose records could not be read: an empty list would be a lie.
 export function loadFailed(retry) {
   return emptyState({ title: "This could not be loaded.", text: "Check your connection and try again. Nothing has been changed.", action: { label: "Try again", onClick: retry } });
