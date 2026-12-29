@@ -3,10 +3,12 @@
 // its own address, menu and look, and none of the Keep's screens. It is built on
 // the house components (styles/components.css), so its screens never take the
 // `legacy-screen` class; css/desk.css holds only the frame and layout.
-import { el, mount } from "../../dom.js";
+import { el, labelled, mount } from "../../dom.js";
 import { go, previousRoute, replaceRoute } from "../../main.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUser, signOut } from "../../supabase.js";
+import { shortDay } from "../../keep/logic/format.js";
+import { RENEWAL_WINDOW } from "../logic/coverage.js";
 import { TERRITORY, deskState, setDeskState, withState } from "../logic/territory.js";
 import "../../../styles/components.js"; // sets window.House
 
@@ -68,7 +70,7 @@ export function deskPage({ active, title, sub, back, actions = [], states }, chi
 
   const menuId = "desk-menu";
   const menuBtn = el("button", {
-    class: "btn menu-btn d-top__menu", attrs: { type: "button", "aria-controls": menuId, "aria-expanded": "false" },
+    class: "btn menu-btn", attrs: { type: "button", "aria-controls": menuId, "aria-expanded": "false" },
   }, [icon("menu", { size: 18 }), el("span", { text: "Menu" })]);
   const menuPop = el("div", { class: "menu-pop", attrs: { id: menuId, hidden: "hidden" } }, [
     ...navLinks(user.role, active, "menu-item d-menuitem"), signOutBtn("menu-item"),
@@ -199,7 +201,7 @@ export function selectField(label, options, value, onChange) {
   const sel = el("select", { class: "input", attrs: { id } }, options.map(([v, t]) => el("option", { attrs: { value: v }, text: t })));
   sel.value = value;
   sel.addEventListener("change", () => onChange(sel.value));
-  return el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: id }, text: label }), sel]);
+  return labelled(label, sel);
 }
 
 // columns: { label, sort?: (row) => value, cell: (row) => Node | string }
@@ -226,13 +228,11 @@ export function rowLink(href, text) { return el("a", { class: "row-open", attrs:
 export function dayText(days) {
   if (days == null) return "";
   const d = new Date(); d.setDate(d.getDate() + days);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return shortDay(d);
 }
 // The day of an instant, given in milliseconds.
-export function dateOf(at) {
-  return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
+export const dateOf = shortDay;
 export function renewText(days) {
   if (days == null) return "";
-  return days >= 0 && days <= 60 ? `${dayText(days)} (${days} day${days === 1 ? "" : "s"})` : dayText(days);
+  return days >= 0 && days <= RENEWAL_WINDOW ? `${dayText(days)} (${days} day${days === 1 ? "" : "s"})` : dayText(days);
 }
