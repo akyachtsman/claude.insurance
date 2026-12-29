@@ -17,7 +17,7 @@
   - `#/keep/login/broker` is the same sign-in with the broker card; `profiles.role`, not the page used,
     decides what opens. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
     route goes through the route guard, which sends an unauthenticated visitor to login.
-  - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/leads`, `/lead/:id`, `/underwriters`,
+  - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/packet/:assetId` (`?cover=&to=<underwriter id>`), `/pipeline`, `/leads`, `/lead/:id`, `/placements`, `/placement/:id`, `/underwriters`,
     `/underwriter/:id` (`/edit`, and `/underwriter/new`), `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
     `/outreach` (with `/draft?asset=&about=`, `/write`, `/messages`, `/standard`, `/updates`), `/settings`,
     `/policy/new` (add a policy, and its asset and owner when new; `?asset=`, or `?client=`, and `line`, `carrier`, `premium`, `period`, `effective`, `renewal` fill it in),
@@ -84,7 +84,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   property/land/valuables do not depreciate; shown as an Assets-table column and a "Value &
   depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
   `analysis`'s `markReplaced` runs as records load, so "in force" is one answer; `days` (calendar days on the reader's own calendar: a timestamp is UTC, never slice its date out), `format` (dollars and days as text), `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
-  `docfile`, `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
+  `docfile` (the kinds of policy document, which files may be added, the name one is saved under), `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
   `life-events` (what each event asks, what it changes in the records, the request it sends),
   `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
@@ -110,14 +110,17 @@ The staff portal: its own frame, menu and pages, sharing no screen with the Keep
 components (`styles/components.css`, `window.House`); `css/desk.css` only places them (`d-` prefixed).
 - `js/desk/views/`: `shell.js` (frame, `DESK_NAV`, `mayOpen`, one back control, remembered filters, table and
   field helpers), `coverage.js` (board, asset file, clients), `pipeline.js`, `request.js` (one request, with the
-  Keep's `messageThread`), `leads.js` (the website's questionnaires, and one of them), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
+  Keep's `messageThread`), `leads.js` (the website's questionnaires, and one of them), `packet.js` (the submission packet for one asset: print, copy, write the email), `placements.js` (every placement, one with its
+  underwriters side by side, and the parts the asset page, finder and pipeline show), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
-  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `policy-form.js` (add a policy, or correct one), `client-list.js` (the
+  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `policy-form.js` (add a policy, or correct one), `documents.js` (the files kept under an
+  asset's policies: add, download, remove), `file-box.js` (the one upload box), `client-list.js` (the
   brokerage's checklist of the rows clients see, a panel for each state), `storms.js` (Storm watch: who is inside a
   weather warning, and the line about it on the board).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
-  `pipeline` (stage columns, who may move what), `leads` (a stranger's row in the questionnaire's own words), `markets` (network status, matching with reasons),
+  `pipeline` (stage columns, who may move what), `leads` (a stranger's row in the questionnaire's own words), `packet` (what an underwriter is told: only what it names leaves the brokerage), `placements` (a line's stages,
+  what each one asks for, the furthest stage, the best price), `markets` (network status, matching with reasons),
   `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
   message, lists the blanks left, and picks who a message to many goes to), `cover-entry` (the form's rows, what a typed amount becomes, what is
@@ -137,6 +140,11 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `loadDirectory()`). `content/markets.json` is an invented sample (`sample: true` shows the banner), shown while
   the list is empty. Never put a real
   insurer or underwriter in it: the repo is public.
+- A placement is one cover being shopped for one asset (`placements`), with a line for each underwriter approached
+  (`placement_lines`): stage, dates, premium, limits, deductible, what it leaves out. Broker only. A line keeps the
+  underwriter's name as sent, so it outlives a change to the list. Once somebody is approached, the board shows the
+  placement's furthest stage. `loadPlacements()` answers `shared: false` on a database without the tables, and the
+  desk then shows no sign of placements.
 - The list shows approved, through a partner and not approved as separate parts (`byApproval`); all three are the
   company's `network` answer.
 - A page that differs by state passes `deskPage({ states: (code) => content })` and gets the California / Florida switch
@@ -199,6 +207,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `entity_relationships` (directed owner/trustee links), `assets`, `policies`,
   `enhancement_requests` (the Keep, auth-keyed); `help_queries` (Help desk throttle log, server-only);
   `outreach_campaigns`, `outreach_messages`, `outreach_decisions` (broker messages and settled gaps);
+  `placements`, `placement_lines` (what was sent to underwriters, and their quotes);
   `help_settings` (singleton model tier); `enhancement_notifications` and `renewal_reminders` (server-only claim tables).
   RLS on every table, default-deny. Grants and policies: [SECURITY.md](SECURITY.md).
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).

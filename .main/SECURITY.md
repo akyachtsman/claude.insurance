@@ -49,6 +49,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_companies` and `desk_underwriters` hold the names and contact details of real people: only the
   brokers of that brokerage read or change them (`20261225184704_underwriter_list.sql`). Anyone can
   change the demo brokerage's list, so no real person goes in it.
+  `placements` and `placement_lines` (`20261229014631_placements.sql`): only the brokers of
+  the brokerage read or write them, with the second step where it is set up; no client or underwriter reads
+  them. The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
   A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
   `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
   `change_policy`: what a policy says about itself, never its loan number or documents. `rename_client`: the client's
@@ -76,6 +79,12 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   where the client uses two-step sign-in. A column is shared only once its function names it. Never shared:
   `policies.interests`, all but the last four of `number`, `assets.attrs.uw`, requests, messages, profiles. The demo
   client may name only `example.com` addresses. Matching by address rests on public sign-up being off (below).
+- **Policy documents** (`policy_documents`, the private `policy-files` bucket): the client reads a document of their own
+  policy once it is filed and until it is removed; a broker of their brokerage adds, reads and removes; nobody else,
+  people under *Shared access* included, because the pages print the whole policy number and often a loan number. A file goes
+  only to the path the database gave that broker, once, and is deleted only after its row is removed. At most 20 files a
+  policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
+  The demo broker login is published: it reads and downloads, and may not add or remove (`20261229041837_demo_documents.sql`). Made-up documents only.
 - **Leads** (`supabase/migrations/20261229015306_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
   marked `takes_leads`; a check refuses the mark on a `demo` brokerage, so the published login can never read one. It
   reads `sample` leads, which are invented (`example.com`, no phone; no visitor can make one). With no brokerage

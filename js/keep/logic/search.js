@@ -2,7 +2,9 @@
 // No DOM, no globals: takes data in, returns ranked results. Unit-tested
 // (js/keep/logic/search.test.mjs). Powers both the top-nav search box and the
 // "what would you like to accomplish?" command input on the landing page.
-import { docName } from "./docfile.js";
+import { entitySubtype } from "./entity-display.js";
+
+const typeOf = (entity) => { const type = entitySubtype(entity); return type === "—" ? "Entity" : type; };
 
 // Action catalogue — the "intelligent" command box maps free text to one of
 // these. `keywords` are the phrases we match against; `href` is where it goes.
@@ -89,16 +91,13 @@ export function searchRecords(query, entities, limit = 8) {
   const push = (type, label, sub, href, icon, score) => { if (score > 0) out.push({ type, label, sub, href, icon, score }); };
 
   for (const e of entities || []) {
-    push("entity", e.name, e.label || "Entity", `#/keep/entity/${e.id}`, "briefcase", scoreText(e.name, q));
+    push("entity", e.name, typeOf(e), `#/keep/entity/${e.id}`, "briefcase", scoreText(e.name, q));
     for (const a of e.assets || []) {
       push("asset", a.name, `${e.name} · asset`, `#/keep/asset/${a.id}`, "home", scoreText(a.name, q));
       for (const p of a.policies || []) {
         const pScore = Math.max(scoreText(p.line, q), scoreText(p.carrier, q), scoreText(p.number, q));
         push("policy", p.line, `${a.name}${p.carrier ? ` · ${p.carrier}` : ""}`, `#/keep/policy/${p.id}`, "shield", pScore);
-        for (const d of p.documents || []) {
-          const dn = docName(d);
-          push("document", dn, `${p.line} · document`, `#/keep/policy/${p.id}`, "doc", scoreText(dn, q));
-        }
+        for (const d of p.documents || []) push("document", d.name, `${p.line} · document`, `#/keep/policy/${p.id}`, "doc", scoreText(d.name, q));
       }
     }
   }

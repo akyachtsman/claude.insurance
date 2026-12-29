@@ -13,12 +13,12 @@ import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
-import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
+import { placementsFrom } from "./desk/logic/placements.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -160,7 +160,10 @@ supabase.auth.onAuthStateChange((event, session) => {
 
 export async function signIn(email, password) {
   const { data, error } = await supabase.auth.signInWithPassword({ email: normalizeLogin(email), password });
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    console.warn("signIn failed —", error.message);
+    return { ok: false, error: error.name === "AuthRetryableFetchError" ? "We couldn't reach the sign-in service. Check your connection and try again." : error.message };
+  }
   // Announced here rather than left to the event, so `authEpoch()` is already
   // correct when this returns. The event then finds the same key and is a no-op.
   announceLogin(loginKeyOf(data.session));
@@ -289,29 +292,47 @@ let cachedAt = 0;
 // Moves on every invalidation, a login change included; `ensureData` compares it so that a
 // load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
-// After a save: the next `ensureData` reads again. Until then the rows stay, because a page
-// that is being drawn at that moment reads them.
-export function invalidate() { cachedAt = 0; cacheGen += 1; }
-// After a change of login, or of whose records are open: those rows are never shown again.
+// The records on file changed, or may have (a save with no answer): the next `ensureData` reads them again. Until then the ones
+// held stay, because another page may be loading and about to draw from them.
+let stale = false;
+export function invalidate() { stale = true; cacheGen += 1; }
+// The records held are someone else's now: a login change, or another person's records opened.
 function forget() { cache = null; invalidate(); }
-// A save went without an answer, or was refused as stale: the rows stay on screen, and the
-// next page reads them again.
-function expire() { cachedAt = 0; }
 
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
 export async function ensureData(user) {
   // Dates are kept as days from the day they were read, so a tab left open
   // overnight reads them again.
-  if (cache && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
-  const gen = cacheGen, epoch = loginEpoch;
+  if (cache && !stale && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
+  const gen = cacheGen, login = loginEpoch;
   const tree = await loadTree(user);
   // Not cached if the login changed or something was saved while this was read: the cache
-  // would hold another person's records, or old ones. After a save it is read again.
-  if (cacheGen !== gen) return loginEpoch === epoch ? ensureData(user) : tree;
-  cache = tree;
-  cachedAt = Date.now();
+  // would hold another person's records, or old ones. After a save this page still needs
+  // them, so they are read again; after a login change they are the next person's to load.
+  if (cacheGen !== gen) return loginEpoch === login ? ensureData(user) : tree;
+  store(tree);
   return cache;
+}
+// Where the documents alone could not be read, the ones already here stay, if nothing was
+// saved since and they are known for every policy, and the next page asks again.
+function store(tree) {
+  const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies));
+  const had = new Map(cache && !stale && !cache.failed && cache.documents === "ok" ? policies(cache).map((p) => [p.id, p.documents]) : []);
+  const kept = tree.documents === "failed" && !tree.failed && had.size > 0 && policies(tree).every((p) => had.has(p.id));
+  if (kept) {
+    for (const p of policies(tree)) p.documents = had.get(p.id);
+    tree.documents = "ok";
+  }
+  cache = tree;
+  stale = false;
+  cachedAt = kept ? 0 : Date.now();
+}
+
+// After a save, before the next page: what was saved stays saved when this fails, so the
+// failure is for that page to say.
+export async function rereadData() {
+  try { await ensureData(); } catch (e) { console.warn("records not read again —", e && e.message); }
 }
 
 // Load the tree again once it is older than `maxAge`: the desk watches its clients'
@@ -319,13 +340,13 @@ export async function ensureData(user) {
 // the rows on screen and says so, and a tree that failed to load is never fresh: "Try
 // again" must read it again.
 export async function refreshData(maxAge = 60_000) {
-  if (!cache || (!cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
-  const gen = cacheGen;
+  if (!cache || (!stale && !cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
+  const gen = cacheGen, login = loginEpoch;
   let tree;
   try { tree = await loadTree(); } catch { return { ok: false }; }
+  if (cacheGen !== gen && loginEpoch === login) return refreshData(maxAge); // as in ensureData
   if (tree.failed || cacheGen !== gen) return { ok: !tree.failed };
-  cache = tree;
-  cachedAt = Date.now();
+  store(tree);
   return { ok: true };
 }
 
@@ -347,7 +368,7 @@ async function loadTree(knownUser) {
   const user = knownUser || (await supabase.auth.getUser()).data.user;
   const uid = user ? user.id : null;
 
-  let [profileRes, entRes, assetRes, polRes, relRes, unreadRes, sharedRes] = await Promise.all([
+  let [profileRes, entRes, assetRes, polRes, relRes, unreadRes, sharedRes, docRes] = await Promise.all([
     supabase.from("profiles").select("full_name, role, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
     allRows(() => supabase.from("entities").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("assets").select("*").order("created_at").order("id")),
@@ -356,10 +377,13 @@ async function loadTree(knownUser) {
     // A broker reads their clients' messages too, so this names the owner.
     supabase.from("outreach_messages").select("id, subject").eq("owner", uid).is("read_at", null).order("sent_at", { ascending: false }).order("id").limit(50),
     supabase.from("shared_owners").select("*").order("owner_name").order("owner"),
+    allRows(() => supabase.from("policy_documents").select("*").is("removed_at", null).order("added_at", { ascending: false }).order("id")),
   ]);
 
+  // Until its migration is applied there is nowhere to keep a document.
+  const documents = notShared(docRes.error) ? "off" : docRes.error ? "failed" : "ok";
   // Surface query failures (e.g. an RLS denial) instead of rendering silently empty.
-  for (const [label, res] of [["profiles", profileRes], ["entities", entRes], ["assets", assetRes], ["policies", polRes], ["entity_relationships", relRes], ["outreach_messages", unreadRes]]) {
+  for (const [label, res] of [["profiles", profileRes], ["policy_documents", documents === "failed" ? docRes : {}], ["entities", entRes], ["assets", assetRes], ["policies", polRes], ["entity_relationships", relRes], ["outreach_messages", unreadRes]]) {
     if (res.error) console.warn(`loadTree: ${label} query failed —`, res.error.message);
   }
 
@@ -405,7 +429,8 @@ async function loadTree(knownUser) {
   const typeOf = new Map(assetRows.map((a) => [a.id, a.type]));
 
   // Index policies under their asset, assets under their entity.
-  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
+  const docsByPolicy = groupBy((docRes.data || []).map(adaptDocument), (d) => d.policyId);
+  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r, docsByPolicy[r.id]), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
   const entities = markReplaced(entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed))));
@@ -423,6 +448,7 @@ async function loadTree(knownUser) {
     // ones again. ensureData reads such a tree again.
     linksFailed: Boolean(relRes.error),
     viewing: viewed,
+    documents,
     shared,
     user: {
       name,
@@ -481,7 +507,7 @@ function adaptAsset(row, policies) {
   };
 }
 
-function adaptPolicy(row) {
+function adaptPolicy(row, documents = []) {
   // Card icon + tile colour come from the single policy-line source (keep/
   // policies.js), the same map the Policies table + type label read from.
   const pres = policyPresentation(row.line);
@@ -513,13 +539,18 @@ function adaptPolicy(row) {
     deductibles: row.deductibles || [],
     discounts: row.discounts || [],
     interests: row.interests || [],
-    documents: row.documents || [],
+    documents, // files, from policy_documents; the policies.documents column holds names with no file
     details: row.details || [],
     claims: row.claims,
     // What the broker recorded for each coverage parameter, and when.
     terms: row.terms || {},
     termsCheckedAt: row.terms_checked_at || null,
   };
+}
+
+// `filed`: the file is there. A broker also sees one whose upload never finished.
+function adaptDocument(row) {
+  return { id: row.id, policyId: row.policy_id, kind: row.kind, name: row.name, type: row.file_type, path: row.file_path, at: Date.parse(row.added_at), filed: Boolean(row.filed_at) };
 }
 
 // ── Accessors over the loaded cache (sync; call ensureData() first) ──────────
@@ -597,12 +628,12 @@ export async function loadDirectory() {
 }
 
 // Add an entry, or change the one `entry` was read as. `stale`: someone else has
-// changed or removed it since, and nothing was written.
+// changed or removed it since, and nothing was written. `missing`: a record it names is gone.
 async function saveListed(table, row, entry) {
   const { data, error } = entry
     ? await supabase.from(table).update(row).eq("id", entry.id).eq("updated_at", entry.seen).select("*")
     : await supabase.from(table).insert(row).select("*");
-  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505" }; }
+  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505", missing: error.code === "23503" }; }
   return (data || []).length ? { ok: true, row: data[0] } : { ok: false, stale: true };
 }
 export const saveCompany = (row, entry) => saveListed("desk_companies", row, entry);
@@ -631,7 +662,7 @@ export async function savePolicyRecord(policy, terms, facts) {
     p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
     p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(sent.map(([column, was, now]) => [column, { was: was ?? null, now: now ?? was ?? null }])) },
   });
-  if (res.ok) invalidate(); else expire();
+  invalidate();
   return res;
 }
 // One policy PDF, as base64, read by Claude for the Record cover form. Nothing is kept.
@@ -676,12 +707,11 @@ const notSaved = ({ code }) => ({ ok: false, refused: code === "42501", invalid:
 // same form twice adds it once. → { ok, asset, policy } | { ok: true, again } | { ok: false, refused, invalid }
 export async function addClientRecord({ id, clientId, entity = null, asset, policy = null }) {
   const { data, error } = await supabase.rpc("add_client_record", { p_client: clientId, p_id: id, p_entity: entity, p_asset: asset, p_policy: policy });
+  invalidate();
   if (error && error.code !== "23505") {
     console.warn("addClientRecord failed —", error.message);
-    expire();
     return notSaved(error);
   }
-  invalidate();
   return error ? { ok: true, again: true } : { ok: true, ...data };
 }
 // The last change of a policy's number, or null. The desk sees only its last four
@@ -709,6 +739,48 @@ export async function removeUnderwriter({ underwriter, company, last }) {
   // Refused by the database when somebody has been added there since.
   if (last) await supabase.from("desk_companies").delete().eq("id", company.id);
   return { ok: true };
+}
+
+// ── Placements (js/desk/views/placements.js): who an asset was sent to, and each answer ──
+// `shared: false` means the database cannot keep them yet, so the desk leaves them out.
+export async function loadPlacements() {
+  const none = { ok: true, shared: false, placements: [] };
+  if (getUser()?.role !== "broker") return none;
+  const [p, l] = await Promise.all([
+    allRows(() => supabase.from("placements").select("*").order("created_at", { ascending: false }).order("id")),
+    allRows(() => supabase.from("placement_lines").select("*").order("created_at").order("id")),
+  ]);
+  const error = p.error || l.error;
+  if (notShared(error)) return none;
+  if (error) { console.warn("loadPlacements failed —", error.message); return { ok: false, shared: true, placements: [] }; }
+  return { ok: true, shared: true, placements: placementsFrom(p.data, l.data) };
+}
+// → { ok, row } ; `taken` is the same cover already open on this asset, or the same
+// underwriter already on this placement ; `stale` a change made since by someone else.
+export const startPlacement = ({ assetId, requestId, cover }) => saveListed("placements", { asset_id: assetId, request_id: requestId || null, cover });
+export const closePlacement = (placement, closed) => saveListed("placements", { closed_at: closed ? new Date().toISOString() : null }, placement);
+// `closed`, `gone`: another broker closed or removed the placement while this page was open.
+export async function addPlacementLine(placementId, underwriterId) {
+  const { data, error } = await supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle();
+  if (error) return { ok: false };
+  if (!data) return { ok: false, gone: true };
+  if (data.closed_at) return { ok: false, closed: true };
+  return saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
+}
+export const savePlacementLine = (row, line) => saveListed("placement_lines", row, line);
+// Once one is bound, the `lines` still waiting are not taken. Only as they were read: one
+// that was added or changed since is left alone, and `ok` is false.
+export async function endWaitingLines(lines) {
+  const { data, error } = await supabase.from("placement_lines").update({ stage: "not_taken" })
+    .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
+  if (error) console.warn("endWaitingLines failed —", error.message);
+  return { ok: !error && (data || []).length === lines.length };
+}
+// Only what was never sent can go; the database refuses the rest.
+export async function removePlaced(table, id) {
+  const { data, error } = await supabase.from(table).delete().eq("id", id).select("id");
+  if (error) console.warn("removePlaced failed —", error.message);
+  return { ok: !error && (data || []).length > 0 };
 }
 
 // True when the entities, assets or policies could not be read, so a view that
@@ -750,19 +822,11 @@ export function findPolicy(policyId) {
   return null;
 }
 
-// Relationship-map data: every entity referenced by a relationship, plus edges.
+// Relationship-map data: every entity on file, plus the edges between them. One with no
+// relationship yet is on the map too, with no lines, so nothing is missing from it.
 export function getMapData() {
   if (!cache) return { nodes: [], edges: [] };
-  const ids = new Set();
-  // The graph shows every individual — "You" (personal) plus all the people you've
-  // added (spouse, partners…), even those with no relationship yet, so no one is
-  // missing from the flowchart — plus any entity that appears in a relationship
-  // edge. Unlinked people simply sit in the top band with no connectors.
-  cache.entities.forEach((e) => { if (isIndividual(e)) ids.add(e.id); });
-  cache.relationships.forEach((r) => { ids.add(r.from); ids.add(r.to); });
-  const nodes = [...ids].map((id) => {
-    const e = cache.entityById.get(id);
-    if (!e) return null;
+  const nodes = cache.entities.map((e) => {
     return {
       id: e.id,
       kind: e.kind,
@@ -776,7 +840,7 @@ export function getMapData() {
       assetIcons: (e.assets || []).map((a) => assetMeta(a.type).icon),
       href: `#/keep/entity/${e.id}`,
     };
-  }).filter(Boolean);
+  });
   // Only keep edges whose endpoints both survived (a relationship to an entity
   // that didn't load would otherwise crash the map renderer).
   const present = new Set(nodes.map((n) => n.id));
@@ -817,7 +881,7 @@ export async function getHelpModel() {
   const { data, error } = await supabase.from("help_settings").select("model").maybeSingle();
   // Three outcomes: `ok: false` could not be read, which must never be shown as the default
   // tier; a null `model` with `ok: true` is an empty table.
-  if (error) return { ok: false, error: error.message, model: null };
+  if (error) { console.warn("getHelpModel failed —", error.message); return { ok: false, model: null }; }
   return { ok: true, model: data ? data.model : null };
 }
 
@@ -828,17 +892,21 @@ export async function setHelpModel(model) {
     .eq("id", true)
     .select("model")
     .maybeSingle();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("setHelpModel failed —", error.message); return { ok: false }; }
   // No row back is a refusal: an UPDATE the row policy matches nothing for answers 204.
   if (!data) return { ok: false, error: "No settings row was updated." };
   return { ok: true, model: data.model };
 }
 
 // ── Writes (clients have CRUD on their own entities/assets) ──────────────────
+// A failed write answers `{ ok: false }` and logs why; the screen says it in its own
+// words. `error` is only ever a sentence written for the person reading it.
+const NOT_CONFIRMED = "We couldn't confirm that you are signed in. Check your connection and try again.";
+
 // `epoch`, when given: refuse any other login than the one the form was drawn for.
 export async function addEntity({ kind, name, typeLabel, industry, epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in" };
+  if (!user) return { ok: false, error: NOT_CONFIRMED };
   if (epoch !== undefined && loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   // Don't store a free-text identity ("You · personal", "Company") — all labels
   // derive from `kind` + `subtype` via entity-display. `subtype` is the one
@@ -846,7 +914,7 @@ export async function addEntity({ kind, name, typeLabel, industry, epoch }) {
   const { data, error } = await supabase.from("entities")
     .insert({ owner: user.id, kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) })
     .select().single();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("addEntity failed —", error.message); return { ok: false }; }
   invalidate();
   return { ok: true, id: data.id, owner: user.id };
 }
@@ -858,7 +926,7 @@ export async function addEntity({ kind, name, typeLabel, industry, epoch }) {
 export async function addRelationship({ owner, fromEntity, toEntity, role, stake }) {
   const { error } = await supabase.from("entity_relationships")
     .insert({ owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null });
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("addRelationship failed —", error.message); return { ok: false }; }
   invalidate();
   return { ok: true };
 }
@@ -868,11 +936,11 @@ export function getOwners(entityId) {
   return cache ? cache.relationships.filter((r) => r.to === entityId) : [];
 }
 export function ownersKnown() { return Boolean(cache && !cache.linksFailed); }
-// Are the ownership links on hand, reading them again when the last read failed or a save
-// came after it?
+// Are the ownership links as stored on hand, reading them again when the last read failed
+// or something was saved since?
 export async function loadOwners() {
-  if (!ownersKnown() || !cachedAt) await ensureData().catch(() => null);
-  return ownersKnown() && cachedAt > 0;
+  if (stale || !ownersKnown()) await rereadData();
+  return !stale && ownersKnown() && !cache.failed;
 }
 export function getRelationships() { return cache ? cache.relationships : []; }
 
@@ -904,7 +972,7 @@ export async function addAsset({ entityId, type, name, meta, value, facts = [], 
       facts, attrs, held: [],
     })
     .select().single();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("addAsset failed —", error.message); return { ok: false }; }
   invalidate();
   return { ok: true, id: data.id };
 }
@@ -1006,7 +1074,7 @@ async function userSince(epoch) {
 }
 export async function addEnhancementRequest({ subject, message, policyId, assetId, entityId, context, kind = "change", epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in" };
+  if (!user) return { ok: false, error: NOT_CONFIRMED };
   if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   // It would be filed under the viewer, about the client's policy.
   if (viewing()) return { ok: false, error: "These records are read only." };
@@ -1017,12 +1085,12 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
       context: context || null, kind,
     })
     .select().single();
-  if (error) return { ok: false, error: error.message };
+  if (error) { console.warn("addEnhancementRequest failed —", error.message); return { ok: false }; }
   return { ok: true, id: data.id };
 }
 
 // ── The conversation on a request ───────────────────────────────────────────
-// `loadEnhancementRequests` and this read what RLS lets the caller see: their own
+// `loadRequests` and this read what RLS lets the caller see: their own
 // requests, or every request for a broker or an underwriter.
 const FILE_BUCKET = "request-files";
 const adaptMessage = (row) => ({
@@ -1070,10 +1138,72 @@ export async function sendMessage(requestId, { body, file, epoch }) {
 }
 
 // A link to one file that works for a minute, and downloads it under its own name.
-export async function fileLink(path, name) {
-  const { data, error } = await supabase.storage.from(FILE_BUCKET).createSignedUrl(path, 60, { download: name });
+export async function fileLink(path, name, bucket = FILE_BUCKET) {
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60);
   if (error) { console.warn("fileLink failed —", error.message); return null; }
-  return data.signedUrl;
+  // Not the client library's `download` option: it encodes the name twice, so a comma saves as "%2C".
+  return `${data.signedUrl}&download=${encodeURIComponent(name)}`;
+}
+
+// ── Policy documents (policy_documents, the policy-files bucket) ─────────────
+export const DOC_BUCKET = "policy-files";
+// "ok", "failed" (could not be read) or "off" (the database has nowhere to keep them yet).
+export function documentsState() { return cache ? cache.documents : "failed"; }
+
+// The row comes first because the database picks where the file goes, and the client
+// sees neither until the last step says the file is there. A failure on the way takes
+// back what was started. `epoch` as in sendMessage.
+export async function addDocument({ policyId, kind, name, type, file, epoch }) {
+  const offline = "That was not saved. Check your connection and try again.";
+  const { user } = (await supabase.auth.getUser()).data;
+  if (!user && authEpoch() === epoch) return { ok: false, error: offline }; // no answer, the same login
+  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
+  const { data: row, error } = await supabase.from("policy_documents")
+    .insert({ policy_id: policyId, kind, name, file_type: type }).select().single();
+  if (error) {
+    console.warn("addDocument failed —", error.message);
+    return { ok: false, error: error.code === "54000" ? "This policy is full: it holds 20 documents at a time, and 300 over its life." : offline };
+  }
+  const doc = adaptDocument(row);
+  const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank
+  const filed = up.error ? up : await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single();
+  if (!filed.error) { invalidate(); return { ok: true }; }
+  console.warn("addDocument upload failed —", filed.error.message);
+  const back = await takeBack(doc);
+  invalidate();
+  if (back.ok) return { ok: false, error: "That file could not be sent. Please try again." };
+  return { ok: false, unsure: true, error: "The connection dropped, so this file may have been saved. Close this and check the list before you try again." };
+}
+
+// The client loses it with the first step. The file goes with the second; one left behind
+// is unreadable to them and is deleted by the next clearRemoved(). `stale`: it was
+// already removed.
+export async function removeDocument(doc) {
+  const res = await takeBack(doc);
+  invalidate(); // even with no answer it may have gone through
+  return res;
+}
+async function takeBack(doc) {
+  const { data, error } = await supabase.from("policy_documents").update({ removed_at: new Date().toISOString() }).eq("id", doc.id).select("id");
+  if (error) { console.warn("removeDocument failed —", error.message); return { ok: false }; }
+  if (!(data || []).length) return { ok: false, stale: true };
+  await deleteFiles([doc.path]);
+  return { ok: true };
+}
+async function deleteFiles(paths) {
+  const { error } = await supabase.storage.from(DOC_BUCKET).remove(paths);
+  if (error) console.warn("deleting a removed document's file failed —", error.message);
+}
+// Files whose document was removed but which could not be deleted at the time.
+export async function clearRemoved(policyIds) {
+  if (!policyIds.length) return;
+  const { data } = await supabase.from("policy_documents").select("policy_id, file_path").in("policy_id", policyIds).not("removed_at", "is", null);
+  const gone = new Set((data || []).map((r) => r.file_path));
+  const left = await Promise.all([...new Set((data || []).map((r) => r.policy_id))].map(async (id) => {
+    const listed = await supabase.storage.from(DOC_BUCKET).list(id, { limit: 100 });
+    return (listed.data || []).map((f) => `${id}/${f.name}`).filter((path) => gone.has(path));
+  }));
+  if (left.flat().length) await deleteFiles(left.flat());
 }
 
 // Calls back when a request or a message the caller can see is added or changed.
@@ -1225,10 +1355,8 @@ export async function loadHelpGuide() {
   }
 }
 
-export async function loadEnhancementRequests() { return (await loadRequests()).requests; }
-
-// The same list, saying whether it could be read: an empty pipeline and an
-// unreadable one look alike otherwise.
+// `ok` says whether the list could be read. Every page must look at it: "none yet" and
+// "could not be read" are different things to tell someone.
 // Requests, their messages and decisions are not shared, and a viewer's own are about
 // other records: while someone else's records are open these three read nothing.
 export async function loadRequests() {
@@ -1243,11 +1371,11 @@ export async function loadRequests() {
 export async function notifyEnhancement(requestId, event) {
   try {
     const { data, error } = await supabase.functions.invoke("notify-enhancement", { body: { requestId, event } });
-    if (error) { console.warn("notifyEnhancement failed —", error.message); return { ok: false, error: error.message }; }
+    if (error) { console.warn("notifyEnhancement failed —", error.message); return { ok: false }; }
     return { ok: true, result: data };
   } catch (e) {
     console.warn("notifyEnhancement threw —", e.message);
-    return { ok: false, error: e.message };
+    return { ok: false };
   }
 }
 
@@ -1260,7 +1388,7 @@ export async function advanceRequest(requestId, status, from) {
   const patch = { status };
   if (status === "approved") patch.approved_at = new Date().toISOString();
   const { data, error } = await supabase.from("enhancement_requests").update(patch).eq("id", requestId).eq("status", from).select("id");
-  if (error) { console.warn("advanceRequest failed —", error.message); return { ok: false, error: error.message }; }
+  if (error) { console.warn("advanceRequest failed —", error.message); return { ok: false }; }
   if (!(data || []).length) return { ok: false, stale: true };
   notifyEnhancement(requestId, status);
   return { ok: true };

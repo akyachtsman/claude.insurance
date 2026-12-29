@@ -127,3 +127,14 @@ test("the list comes in parts, approved first, and an unknown status is not appr
   const parts = byApproval([row("a", "none"), row("b", "in"), row("c", "constructor"), row("d", "partner")]);
   assert.deepEqual(parts.map((p) => [p.key, p.rows.map((r) => r.underwriter.id)]), [["in", ["b"]], ["partner", ["d"]], ["none", ["a", "c"]]]);
 });
+
+test("equal matches run by who answers fastest, no time on file last, then by name; near misses by fewest reasons", () => {
+  const u = (id, over) => ({ id, company: "c", name: id, writes: ["home"], ...over });
+  const d = { companies: [{ id: "c", name: "C", kind: "insurer", network: "in", states: ["CA"] }, { id: "o", name: "O", kind: "insurer", network: "in", states: ["AZ"] }],
+    underwriters: [u("unknown"), u("Bea", { days: 3 }), u("Abe", { days: 3 }), u("quick", { days: 1 }),
+      u("two", { company: "o", max: 5 }), u("one", { max: 5 }), u("also", { max: 5 })] };
+  const { matches, ruledOut } = findMarkets(d, { type: "home", state: "CA", value: 100 });
+  assert.deepEqual(ids(matches), ["quick", "Abe", "Bea", "unknown"]);
+  assert.deepEqual(ids(ruledOut), ["also", "one", "two"]);
+  assert.deepEqual(matches[0].goods, [], "no value range on file is not a point in favour");
+});

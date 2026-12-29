@@ -14,7 +14,7 @@ export const relationLabel = (key) => (RELATIONS.find(([k]) => k === key) || REL
 // here, and its links drop out of theirs. "" is the home page.
 const VIEWER_ROUTES = new Set([
   "", "insurance", "summary", "what-if", "list", "grid", "entities", "entity", "assets", "asset",
-  "policy", "documents", "review", "updates", "account", "security", "shared",
+  "policy", "review", "updates", "account", "security", "shared",
 ]);
 export const viewerMayOpen = (sub) => VIEWER_ROUTES.has(sub || "");
 // The ones about the signed-in person, open even when the client's records are not.

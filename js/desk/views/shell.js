@@ -7,11 +7,13 @@ import { el, labelled, mount } from "../../dom.js";
 import { go, previousRoute, replaceRoute } from "../../main.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUser, signOut } from "../../supabase.js";
+import { linkParts } from "../logic/directory.js";
 import { shortDay } from "../../keep/logic/format.js";
 import { RENEWAL_WINDOW } from "../logic/coverage.js";
 import { TERRITORY, deskState, setDeskState, withState } from "../logic/territory.js";
 import "../../../styles/components.js"; // sets window.House
 
+export const BROKERAGE = "Harborline";
 const BROKER = ["broker"];
 const STAFF = ["broker", "underwriter"];
 
@@ -31,9 +33,9 @@ export const DESK_NAV = [
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", policy: "", client: "clients", request: "pipeline", lead: "leads", "client-list": "settings" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", packet: "", policy: "", client: "clients", request: "pipeline", lead: "leads", placements: "pipeline", placement: "pipeline", "client-list": "settings" };
 // Detail pages that fewer people may open than the menu entry above them.
-const DETAIL_ROLES = { "client-list": BROKER };
+const DETAIL_ROLES = { "client-list": BROKER, placements: BROKER, placement: BROKER };
 
 export function menuKeyFor(sub) {
   const s = sub || "";
@@ -79,7 +81,7 @@ export function deskPage({ active, title, sub, back, actions = [], states }, chi
 
   const node = el("div", { class: "d-frame" }, [
     el("aside", { class: "d-side" }, [
-      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 26 }), el("span", {}, [el("b", { text: "Harborline" }), el("span", { text: "Broker desk" })])]),
+      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 26 }), el("span", {}, [el("b", { text: BROKERAGE }), el("span", { text: "Broker desk" })])]),
       el("nav", { class: "d-nav", attrs: { "aria-label": "Broker desk" } }, navLinks(user.role, active, "d-nav__link")),
       el("div", { class: "d-who" }, [
         el("b", { text: user.name }),
@@ -88,7 +90,7 @@ export function deskPage({ active, title, sub, back, actions = [], states }, chi
       ]),
     ]),
     el("header", { class: "d-top" }, [
-      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 24 }), el("span", {}, [el("b", { text: "Harborline" }), el("span", { text: "Broker desk" })])]),
+      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 24 }), el("span", {}, [el("b", { text: BROKERAGE }), el("span", { text: "Broker desk" })])]),
       menuBtn, menuPop,
     ]),
     el("div", { class: "d-main" }, [
@@ -135,8 +137,10 @@ function backControl({ href, label }) {
   const [, root, sub = "", deeper] = (prev || "").split("?")[0].split("/"); // "#/desk/finder?asset=1"
   const from = root === "desk" && prev !== location.hash ? prev : null;
   const to = from || href;
-  // A list is named; another detail page, such as "#/desk/outreach/draft", is just "Back".
-  const known = from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null;
+  // A list is named, the page's own list as the page names it; another detail page,
+  // such as "#/desk/outreach/draft", is just "Back".
+  const own = from && from.split("?")[0] === href ? { label } : null;
+  const known = own || (from && !deeper ? DESK_NAV.find((n) => n.key === sub) : null);
   const link = el("a", { class: "link-action d-back", attrs: { href: to } }, [
     el("span", { attrs: { "aria-hidden": "true" }, text: "←" }),
     el("span", { text: from ? (known ? known.label : "Back") : label }),
@@ -176,6 +180,16 @@ export function section(title, children, { sub, id } = {}) {
 export function facts(rows) {
   return el("dl", { class: "d-facts" }, rows.filter(([, v]) => v !== "" && v != null).map(([dt, dd]) =>
     el("div", {}, [el("dt", { text: dt }), el("dd", {}, [dd instanceof Node ? dd : el("span", { text: String(dd) })])])));
+}
+
+// A broker's note, with the web addresses in it as links.
+export const linked = (note) => (note ? el("span", {}, linkParts(note).map((p) => (p.href
+  ? el("a", { attrs: { href: p.href, target: "_blank", rel: "noopener noreferrer" }, text: p.text })
+  : el("span", { text: p.text })))) : "");
+
+// Puts text on the clipboard. Where the browser refuses, `field` is selected to copy by hand.
+export async function copyText(text, field) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { if (field) { field.focus(); field.select(); } return false; }
 }
 
 export function emptyState(opts) {

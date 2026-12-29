@@ -4,7 +4,7 @@
 import { el, labelled, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, getRelationships, getUser, invalidate, loadRequests, notifyEnhancement, ownersKnown, recordsFailed, saveAssetAttrs, updateAsset } from "../../supabase.js";
+import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, getEntities, getRelationships, getUser, invalidate, loadRequests, notifyEnhancement, ownersKnown, recordsFailed, refreshData, saveAssetAttrs, updateAsset } from "../../supabase.js";
 import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { isoDay } from "../logic/days.js";
 import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "../logic/life-events.js";
@@ -33,8 +33,8 @@ const STEPS = {
 // What is on file now, read again, or null when what the event needs could not be read.
 async function readRecords(event) {
   invalidate();
-  try { await ensureData(); } catch { return null; }
-  return getUser() && !recordsFailed() && (ownersKnown() || !event.links) ? { entities: getEntities(), relationships: getRelationships() } : null;
+  const { ok } = await refreshData();
+  return ok && getUser() && !recordsFailed() && (ownersKnown() || !event.links) ? { entities: getEntities(), relationships: getRelationships() } : null;
 }
 
 const CUT_OFF = "Not everything was saved. Check your connection and press the button again: what is saved already is not added twice.";

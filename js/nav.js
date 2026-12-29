@@ -13,6 +13,7 @@ export function createNavStack() {
   // hash (visit a route, go deeper, click its breadcrumb), and every version of
   // this module that resolved a traversal by hash picked the wrong one of them.
   const stack = [];
+  let byLink = false; // the current entry is a new one, not one Back or Forward landed on
   return {
     // Reconcile the stack with a navigation to `fullHash`.
     //
@@ -42,6 +43,7 @@ export function createNavStack() {
     track(fullHash, signal) {
       const sig = signal && typeof signal === "object" ? signal : null;
       const top = stack[stack.length - 1];
+      byLink = !!sig && !sig.traversal;
 
       // In-place re-render: the same hash, and not a traversal onto a DIFFERENT
       // entry that happens to share it. Keying this on the hash alone would
@@ -56,7 +58,8 @@ export function createNavStack() {
       // if it did). Observing it needs a `popstate` listener, which would
       // double-fire every hash navigation and is out of scope here.
       const sameEntry = !(sig && sig.traversal && sig.id != null && sig.id !== top?.id);
-      if (top && fullHash === top.hash && sameEntry) return;
+      // A redirect onto the page we came from is that page again, on a new entry.
+      if (top && fullHash === top.hash && sameEntry) { if (sig && !sig.traversal) top.id = sig.id; return; }
 
       if (sig && sig.traversal) {
         // Resolve by entry identity. A Forward onto an entry an earlier unwind
@@ -79,6 +82,10 @@ export function createNavStack() {
     // The current entry's address changed in place (a filter chosen), without a
     // navigation: what comes after must return to the new address.
     replaceTop(fullHash) { const top = stack[stack.length - 1]; if (top) top.hash = fullHash; },
+    // The current entry only sent the visitor on (`redirect` in js/main.js): it is not a
+    // page to return to. Answers the address a link to it was followed from: after a Back
+    // or Forward, going back would cut off the entries beyond it.
+    dropTop() { stack.pop(); return byLink && stack.length ? stack[stack.length - 1].hash : null; },
     // The route to return to (one below the top), or null at the root.
     previous() { return stack.length >= 2 ? stack[stack.length - 2].hash : null; },
     get depth() { return stack.length; },
