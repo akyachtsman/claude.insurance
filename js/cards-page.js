@@ -44,7 +44,7 @@ async function draw() {
   drawn = now;
   urls.forEach((url) => URL.revokeObjectURL(url));
   urls = [];
-  cards.sort((a, b) => a.asset.localeCompare(b.asset) || a.name.localeCompare(b.name));
+  cards.sort((a, b) => a.asset.localeCompare(b.asset) || a.name.localeCompare(b.name) || (a.starts || "").localeCompare(b.starts || ""));
   document.getElementById("cards").replaceChildren(...cards.map((c) => card(c, today)));
   document.getElementById("none").hidden = cards.length > 0;
 }

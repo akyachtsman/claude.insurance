@@ -16,6 +16,14 @@ test("cardsOf: only ID cards of policies not ended, each with its policy and ass
   ]);
 });
 
+test("cardsOf: a renewal's card is kept before it starts, a past term's is not", () => {
+  const term = (id, over) => ({ id, line: "Auto", status: "active", documents: [doc(id)], ...over });
+  const now = term("now"), next = term("next", { effectiveInDays: 20 }), later = term("later", { effectiveInDays: 385 }), before = term("before");
+  Object.assign(now, { next, later: [later], past: [before] });
+  for (const t of [now, next, later, before]) t.current = now;
+  assert.deepEqual(cardsOf([{ assets: [{ name: "Model Y", policies: [now] }] }]).map((c) => c.id), ["now", "next", "later"]);
+});
+
 test("cardChanges: a replaced card is fetched, the old one dropped, a kept one relabelled with its file", () => {
   const changes = cardChanges(cardsOf(entities), [{ id: "a", name: "Old name", data: "file" }, { id: "x", data: "gone" }]);
   assert.deepEqual(changes.fetch.map((c) => c.id), ["c"]);
