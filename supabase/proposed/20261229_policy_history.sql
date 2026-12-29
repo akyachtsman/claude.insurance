@@ -4,9 +4,9 @@
 -- before merging the app and the help-ask function that read `renews`.
 --
 -- What it does:
---   1. public.policies.renews: the term this one follows. At most one that was not
---      called off follows another, so the terms of a policy are a chain, and which of them is
---      in force is a matter of their dates. No existing row changes.
+--   1. public.policies.renews: the term this one follows. A trigger keeps the ones
+--      that were not called off in one line, so which of them is in force is a matter of
+--      their dates. No existing row changes.
 --   2. desk_policies and shared_policies pass `renews` on. Who reads which row, and which
 --      columns, is otherwise as before.
 --   3. renew_policy: a broker files the next term of one of their own clients' policies. The
@@ -23,10 +23,43 @@ begin;
 -- ── 1. The chain ─────────────────────────────────────────────────────────────
 alter table public.policies add column renews uuid references public.policies(id) on delete set null
   constraint policies_renews_other check (renews <> id);
--- The words are ENDED_STATUS in js/keep/logic/policies.js. renew_policy repeats them.
-create unique index policies_renews_once on public.policies (renews)
-  where coalesce(lower(btrim(status)), '') not in ('cancelled', 'canceled', 'lapsed', 'expired', 'void', 'voided', 'terminated', 'non-renewed', 'nonrenewed', 'non renewed', 'rescinded');
+create index policies_renews_idx on public.policies (renews);
 comment on column public.policies.renews is 'The term before this one. Written only by renew_policy.';
+
+-- One term may have several after it, all but one called off. Whichever way it is written (a
+-- renewal filed, or one that was called off brought back), the terms that stand form one
+-- line, each reached from the one before. The asset is locked, so two at once take turns.
+create function private.one_line_of_terms() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  -- ENDED_STATUS in js/keep/logic/policies.js.
+  ended constant text[] := array['cancelled', 'canceled', 'lapsed', 'expired', 'void', 'voided', 'terminated', 'non-renewed', 'nonrenewed', 'non renewed', 'rescinded'];
+begin
+  if coalesce(lower(btrim(new.status)), '') = any (ended) then return null; end if;
+  perform 1 from public.assets a where a.id = new.asset_id for no key update;
+  if exists (
+    with recursive before as (
+      select new.id, new.renews
+      union select p.id, p.renews from public.policies p join before b on p.id = b.renews),
+    after as (
+      select new.id
+      union select p.id from public.policies p join after a on p.renews = a.id),
+    every as (
+      select b.id from before b
+      union select p.id from public.policies p join every e on p.renews = e.id)
+    select 1 from public.policies p join every e on e.id = p.id
+     where coalesce(lower(btrim(p.status)), '') <> all (ended)
+       and p.id not in (select b.id from before b) and p.id not in (select a.id from after a)
+  ) then
+    raise exception 'another term already stands in its place' using errcode = '23505', constraint = 'policies_one_line', table = 'policies';
+  end if;
+  return null;
+end
+$$;
+revoke all on function private.one_line_of_terms() from public, anon, authenticated;
+create trigger policies_one_line after insert or update of status, renews on public.policies
+  for each row when (new.renews is not null) execute function private.one_line_of_terms();
 
 -- ── 2. The views ─────────────────────────────────────────────────────────────
 create function private.policy_links() returns table (id uuid, renews uuid)
@@ -56,7 +89,7 @@ create or replace view public.shared_policies with (security_invoker = true) as
 --   p_seen   { "status", "line", "form", "carrier", "effective_date", "renewal_date", "premium_amount",
 --              "premium_period", "named_insured", "auto_renew", "terms_checked_at" }: the term on
 --              file as the broker's page read it
--- False: the term on file is not as read, or a next one is on file and was not called off.
+-- False: the term on file is not as read. The trigger above refuses a second next term.
 create function private.renew_policy(p_policy uuid, p_id uuid, p_new jsonb, p_terms jsonb, p_seen jsonb) returns boolean
 language plpgsql security definer set search_path = ''
 as $$
@@ -74,8 +107,6 @@ begin
   where x.id = p_policy and private.broker_for(e.owner)
   for update of x;
   if not found then raise exception 'not a policy of this brokerage' using errcode = '42501'; end if;
-  if exists (select 1 from public.policies n where n.renews = p_policy and n.id <> p_id
-      and coalesce(lower(btrim(n.status)), '') not in ('cancelled', 'canceled', 'lapsed', 'expired', 'void', 'voided', 'terminated', 'non-renewed', 'nonrenewed', 'non renewed', 'rescinded')) then return false; end if;
   -- Sent twice, the first try is the answer (23505), whatever has changed since.
   if not exists (select 1 from public.policies n where n.id = p_id) and (
       exists (select 1 from unnest(array['status', 'line', 'form', 'carrier', 'effective_date', 'renewal_date', 'premium_period', 'named_insured', 'auto_renew']) k
@@ -179,4 +210,5 @@ commit;
 --     20261226222340_coverage_values.sql and 20261227201441_shared_access.sql, grants included;
 --   drop function private.policy_links();
 --   restore private.renewals_due() from 20261227195119_renewal_reminders.sql;
+--   drop trigger policies_one_line on public.policies; drop function private.one_line_of_terms();
 --   alter table public.policies drop column renews;

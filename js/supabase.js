@@ -739,7 +739,7 @@ export async function renewPolicy({ policy, id, row, terms = null }) {
   if (error && error.code !== "23505") { console.warn("renewPolicy failed —", error.message); expire(); return notSaved(error); }
   invalidate();
   // The same id again is this form, filed by an earlier try; a second renewal of the term is not.
-  if (error) return /policies_renews_once/.test(error.message) ? { ok: false, taken: true } : { ok: true, again: true };
+  if (error) return /another term already stands/.test(error.message) ? { ok: false, taken: true } : { ok: true, again: true };
   return data ? { ok: true } : { ok: false, taken: true };
 }
 

@@ -7499,7 +7499,8 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         const { p_policy: old, p_id: id, p_new: n, p_terms: terms } = body;
         if (tables.policies.some((x) => x.id === id)) return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'duplicate key' }) });
         const was = tables.policies.find((x) => x.id === old), seen = body.p_seen;
-        if (tables.policies.some((x) => x.renews === old && x.status !== 'cancelled') || ['line', 'carrier', 'effective_date', 'renewal_date', 'premium_amount', 'premium_period'].some((k) => !(k in seen)) || Object.entries(seen).some(([k, v]) => (was[k] ?? '') !== (v ?? ''))) return answer(false);
+        if (tables.policies.some((x) => x.renews === old && x.status !== 'cancelled')) return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'another term already stands in its place' }) });
+        if (['line', 'carrier', 'effective_date', 'renewal_date', 'premium_amount', 'premium_period'].some((k) => !(k in seen)) || Object.entries(seen).some(([k, v]) => (was[k] ?? '') !== (v ?? ''))) return answer(false);
         if (!n.carrier || !(n.renewal_date > n.effective_date && n.effective_date > was.effective_date)) return route.fulfill({ status: 400, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '22023', message: 'dates' }) });
         tables.policies.push({ ...was, ...n, id, renews: old, status: 'active', number: n.number ? `…${n.number.slice(-4)}` : was.number, terms: terms || was.terms, terms_checked_at: terms ? stamp : null });
         if (tables.lose) return route.abort();
@@ -10556,6 +10557,12 @@ test('S131: a broker files the next term beside the one in force, and lists the 
   await field('Start date').fill(end);
   await field('Premium (optional)').fill('$2,500');
 
+  // Someone else has filed the next term by now.
+  tables.policies.push({ ...tables.policies.find((p) => p.id === 'p1'), id: 'theirs', renews: 'p1' });
+  await file.click();
+  await expect(form).toContainText('Someone has changed this policy or filed its next term since you opened the page. Nothing was saved.');
+  tables.policies.pop();
+  sent.length = 0;
   // An answer that never came: trying again files it once.
   tables.lose = true;
   await file.click();

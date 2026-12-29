@@ -53,8 +53,8 @@ export function comparisonGroup(policy, compare, listed) {
       : el("p", { text: "The comparison couldn't be loaded. Reload the page to try again." }),
     names("Not covered in this term, and not mentioned in the one before", c ? c.denied : []),
     names("On file for this term, and not known for the one before", c ? c.first : []),
-    same ? el("p", { class: "k-note", text: policy.termsCheckedAt ? "The limits, covers and deductibles on file are the same."
-      : `No difference in limits, covers or deductibles is on file.${listed ? " Your broker has not confirmed this term's cover yet." : ""}` }) : null,
+    same ? el("p", { class: "k-note", text: policy.termsCheckedAt ? "The limits, covers and deductibles on file are the same." : "No difference in limits, covers or deductibles is on file." }) : null,
+    listed && c && !policy.termsCheckedAt ? el("p", { class: "k-note", text: "Your broker has not confirmed this term's cover yet." }) : null,
   ].filter(Boolean));
 }
 

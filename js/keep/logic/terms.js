@@ -3,7 +3,7 @@
 // today, with the earlier terms and the next one behind it.
 import { limitAmounts } from "./standards.js";
 import { policySays } from "./coverage-details.js";
-import { annualPremium, isPastTerm, policyKind, statusIsAffirmative, statusIsEnded, statusIsNotRenewed, statusIsStopped, termsOf } from "./policies.js";
+import { annualPremium, isCarriedOver, isPastTerm, policyKind, statusIsAffirmative, statusIsEnded, statusIsNotRenewed, statusIsStopped, termsOf } from "./policies.js";
 
 // Which term counts today: the newest in force; with none, the newest that has begun; and
 // before any has, the first. A term that ran its course ended the ones before it, whatever
@@ -185,7 +185,12 @@ export function firstRecorded(was, now, type, defs = [], shown = null) {
   return policySays(now, type, defs).filter((s) => !before.has(s.key) && isFirst(was, null, s) && (!shown || shown.has(s.key))).map((s) => s.name);
 }
 
-export function compareTerms(was, now, type, defs, shown = null) {
+// What was recorded for a term nobody has confirmed is a copy of the last one's, taken when
+// it was filed, so a difference there only says that the last one was updated since. Such a
+// pair is compared by what the policies' own text says.
+const asTyped = (policy) => ({ ...policy, ...policy.typed, terms: {} });
+export function compareTerms(before, after, type, defs, shown = null) {
+  const [was, now] = isCarriedOver(after) ? [asTyped(before), asTyped(after)] : [before, after];
   const said = (label, key) => (plain(was[key]) !== plain(now[key]) ? [{ name: label, was: was[key] || "Not on file", now: now[key] || "Not on file", kind: "changed" }] : []);
   return {
     premium: premiumChange(was, now),

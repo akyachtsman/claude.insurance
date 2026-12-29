@@ -325,6 +325,20 @@ test("a new insurer or form is part of the comparison", () => {
   assert.deepEqual([c.facts.map((f) => [f.name, f.was, f.now]), c.premium.pct], [[["Insurer", "Acme", "Other Co"]], 10]);
 });
 
+test("a term nobody has confirmed yet loses nothing when the one before it is updated", () => {
+  const yes = (value) => ({ "home.water_backup": { has: true, value } }), at = { termsCheckedAt: "2026-12-01T00:00:00Z" };
+  const covers = (was, now) => {
+    const [p] = foldTerms([withRecorded(term("a", -300, 65, was), DEFS.home), withRecorded({ ...term("b", 65, 430, now), renews: "a" }, DEFS.home)]);
+    const c = compareTerms(p, p.next, "home", DEFS.home);
+    return [...c.covers.map((x) => x.kind), ...c.first, ...c.denied];
+  };
+  assert.deepEqual(covers({ ...at, terms: yes("$10,000") }, {}), [], "recorded after the renewal was filed");
+  assert.deepEqual(covers({ ...at, terms: yes("$20,000") }, { terms: yes("$10,000") }), [], "raised after it");
+  assert.deepEqual(covers({ ...at, terms: yes("$20,000") }, { ...at, terms: yes("$10,000") }), ["less"], "confirmed, it is a real difference");
+  const typed = (limit) => ({ coverages: [{ tag: "A", label: "Dwelling", limit }] });
+  assert.deepEqual(covers(typed("$500,000"), typed("$400,000")), ["less"], "what the policies' own text says still counts");
+});
+
 test("a recorded cover is held against the last term's once, under whatever title it was typed", () => {
   const typed = { coverages: [{ label: "Mold", limit: "$10,000" }, { label: "Dwelling", limit: "$500,000" }] };
   const recorded = (value) => withRecorded(term("x", -5, 360, { ...typed, terms: value ? { "home.mold": value } : {} }), DEFS.home);

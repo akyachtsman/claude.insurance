@@ -10,7 +10,7 @@ import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
 import { formatPremium, policyStatusLabel, statusIsStopped } from "../../keep/logic/policies.js";
 import { isNextTerm } from "../../keep/logic/terms.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, termBefore, yearAfter } from "../logic/policy-form.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
 import { choiceField, dayText, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
@@ -56,11 +56,12 @@ function policyFields(v, { type, insurers, number, status }) {
     showOther();
   }
   setType(type);
-  // A new policy is offered a year, which follows the start date until the broker types
+  // A new policy is offered a year, and a renewal the length of the last term, which follows the start date until the broker types
   // another day. One on file keeps the dates it has.
-  let offered = status ? null : yearAfter(v.effective);
+  const until = (day) => monthsAfter(day, v.months || 12);
+  let offered = status ? null : until(v.effective);
   f.effective.input.addEventListener("change", () => {
-    if (f.renewal.input.value === offered) f.renewal.input.value = offered = yearAfter(f.effective.input.value);
+    if (f.renewal.input.value === offered) f.renewal.input.value = offered = until(f.effective.input.value);
   });
   const node = section("Policy", [
     grid(f.line, f.other, f.carrier, f.number, ...(status ? [f.status] : []), f.effective, f.renewal, f.premium, f.period, f.insured, f.form),

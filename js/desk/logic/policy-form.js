@@ -134,11 +134,20 @@ export function statusOptions(status) {
 }
 
 // ── Starting the form ───────────────────────────────────────────────────────
-// A year on, which is how long most policies run. "" when the day is not one.
-export function yearAfter(day) {
+// The same day so many months on, or that month's last. "" when the day is not one.
+export function monthsAfter(day, months) {
   if (!isTermDay(day)) return "";
-  const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
-  return isDay(next) && new Date(`${next}T12:00Z`).toISOString().startsWith(next) ? next : `${next.slice(0, 8)}28`;
+  const [y, m, d] = day.split("-").map(Number), last = new Date(Date.UTC(y, m - 1 + months + 1, 0));
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last.getUTCDate()))).toISOString().slice(0, 10);
+}
+// A year on, which is how long most policies run.
+export const yearAfter = (day) => monthsAfter(day, 12);
+// How many months a term runs, by its dates on file; a year when they don't say, or are
+// not whole months apart.
+export function termMonths({ effectiveDate: from, renewalDate: to }) {
+  if (!isTermDay(from) || !isTermDay(to)) return 12;
+  const n = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
+  return n > 0 && monthsAfter(from, n) === to ? n : 12;
 }
 // A renewal that was cancelled, or not taken up, may have run for a while or never begun,
 // which the records don't say, so the form asks first. One that expired ran its course. The new term then follows it, or takes its place after the one before.
@@ -146,11 +155,11 @@ export const mayNotHaveRun = (policy) => Boolean(statusIsEnded(policy.status) &&
 export const termBefore = (policy, ran) => (!mayNotHaveRun(policy) || ran === "yes" ? policy : ran === "no" ? policy.previous : null);
 // The next term, before anything is typed: it starts the day this one ends, or, when this
 // one was cancelled, on a day only the broker knows. The premium is left blank, since last
-// year's would pass for the new one.
+// year's would pass for the new one. It runs as long as this one, a six-month policy too.
 export function prefillRenewal(params, policy) {
-  const said = prefill(params), effective = said.effective || (statusIsStopped(policy.status) ? "" : policy.renewalDate) || "";
+  const said = prefill(params), months = termMonths(policy), effective = said.effective || (statusIsStopped(policy.status) ? "" : policy.renewalDate) || "";
   return {
-    line: policy.line, carrier: said.carrier || policy.carrier, effective, renewal: said.renewal || yearAfter(effective), autoRenew: policy.autoRenew,
+    line: policy.line, carrier: said.carrier || policy.carrier, effective, renewal: isDay(text(params.get("renewal"))) ? said.renewal : monthsAfter(effective, months), months, autoRenew: policy.autoRenew,
     premium: said.premium, period: said.premium ? said.period : policy.premiumPeriod || "yr", insured: policy.namedInsured, form: policy.form,
   };
 }

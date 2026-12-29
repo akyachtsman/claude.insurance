@@ -74,7 +74,7 @@ select pg_temp.check_as('c', 'nothing was', 'select count(*) from public.desk_po
 -- ── An early renewal ──
 select pg_temp.check_as('c', 'the broker files the next term', pg_temp.renew(1, 2, pg_temp.new()), 'true');
 select pg_temp.check_as('c', 'the same form sent twice files it once', pg_temp.renew(1, 2, pg_temp.new()), '23505');
-select pg_temp.check_as('c', 'a second next term is not filed', pg_temp.renew(1, 3, pg_temp.new()), 'false');
+select pg_temp.check_as('c', 'a second next term is not filed', pg_temp.renew(1, 3, pg_temp.new()), '23505');
 select pg_temp.check_as('a', 'the term in force is untouched', $$select concat_ws(' ', premium_amount, billing_status, renews is null, terms_checked_at is not null, status) from public.policies where id::text like '%1'$$, '2400 Paid in full t t active');
 select pg_temp.check_as('a', 'the new one carries over what was not said, unchecked', $$select concat_ws(' ', carrier, naic, number, premium_amount, payment_plan is null, discounts, billing_status is null, coverages #>> '{0,limit}', interests #>> '{0,1}', documents, terms ? 'home.flood', terms_checked_at is null, renews) from public.policies where id::text like '%2'$$,
   'Gulf mutual. 12345 HO-123456789 2700 t ["Loyalty"] t $500,000 99887766 [] t t 50000000-0000-0000-0000-000000000001');
@@ -87,7 +87,7 @@ select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'brings t
 select pg_temp.check_as('c', 'the same form again still answers for the first try', pg_temp.renew(1, 2, pg_temp.new(), null, '{"carrier": "Other"}'), '23505');
 savepoint called_off;
 select pg_temp.check_as('c', 'one that was called off can be filed anew', pg_temp.renew(1, 3, pg_temp.new()), 'true');
-select pg_temp.check_as('c', 'once', pg_temp.renew(1, 5, pg_temp.new()), 'false');
+select pg_temp.check_as('c', 'once', pg_temp.renew(1, 5, pg_temp.new()), '23505');
 select pg_temp.check_as('c', 'and the first can then not be brought back beside it', $$select public.change_policy('50000000-0000-0000-0000-000000000002', '{"status": {"was": "cancelled", "now": "active"}}')$$, '23505');
 select pg_temp.check_as('c', 'both stay on file', $$select string_agg(status, ' ' order by id) from public.desk_policies where renews is not null$$, 'cancelled active');
 select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'and the reminder stops again [' || pg_temp.due() || ']';
@@ -105,6 +105,17 @@ select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'and no
 update public.policies set status = 'cancelled' where id::text like '%2';
 select pg_temp.check_as('c', 'another follows the stopped one', pg_temp.renew(2, 6, pg_temp.new(jsonb_build_object('effective_date', pg_temp.today() - 10))), 'true');
 select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'no reminder about a term replaced two terms ago [' || pg_temp.due() || ']';
+-- The stopped one, 2, has 6 after it: nothing may stand beside 6, whichever comes last.
+select pg_temp.check_as('c', 'the first is not renewed past the stopped one', pg_temp.renew(1, 3, pg_temp.new()), '23505');
+select pg_temp.check_as('c', 'the one after the stopped one is called off', $$select public.change_policy('50000000-0000-0000-0000-000000000006', '{"status": {"was": "active", "now": "cancelled"}}')$$, 'true');
+select pg_temp.check_as('c', 'then the first is', pg_temp.renew(1, 3, pg_temp.new()), 'true');
+select pg_temp.check_as('c', 'and that one can not come back beside it', $$select public.change_policy('50000000-0000-0000-0000-000000000006', '{"status": {"was": "cancelled", "now": "active"}}')$$, '23505');
+select pg_temp.check_as('c', 'the term after goes on being filed', pg_temp.renew(3, 7, pg_temp.new(jsonb_build_object('effective_date', pg_temp.today() + 377, 'renewal_date', pg_temp.today() + 742))), 'true');
+update public.policies set status = 'active' where id::text like '%3';
+select case when count(*) = 3 then 'ok   ' else 'FAIL ' end || 'a term is still written with one before it and one after' from public.policies where status = 'active' and id::text similar to '%(1|3|7)' and asset_id::text like '%1';
+rollback to savepoint called_off;
+update public.policies set effective_date = pg_temp.today() - 60 where id::text like '%2';
+select pg_temp.check_as('c', 'another follows the stopped one again', pg_temp.renew(2, 6, pg_temp.new(jsonb_build_object('effective_date', pg_temp.today() - 10))), 'true');
 update public.policies set status = 'non-renewed' where renews is not null;
 select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'nor when both after it were not renewed, since the first had one after it [' || pg_temp.due() || ']';
 rollback to savepoint called_off;

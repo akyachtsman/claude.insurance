@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ASSET_META } from "../../keep/logic/asset-meta.js";
 import { policyPresentation } from "../../keep/logic/policies.js";
-import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termBefore, termOnFile, yearAfter } from "./policy-form.js";
+import { termMonths, monthsAfter, KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termBefore, termOnFile, yearAfter } from "./policy-form.js";
 import { factsToSave, needsRenewForm } from "./policy-read.js";
 
 const typed = { line: "Homeowners (HO-3)", other: "", form: "", carrier: " Example Mutual ", number: "HO-778812", insured: "", effective: "2026-03-01", renewal: "2027-03-01", autoRenew: true, premium: "$2,400", period: "yr", status: "active" };
@@ -82,6 +82,12 @@ test("a renewal starts the day this term ends, and never shows last year's premi
   assert.deepEqual([v.line, v.carrier, v.effective, v.renewal, v.premium, v.period, v.autoRenew], ["Homeowners (HO-3)", "Example Mutual", "2027-03-01", "2028-03-01", "", "yr", true]);
   const quoted = of("carrier=Other&premium=210&period=mo&effective=2027-03-05");
   assert.deepEqual([quoted.carrier, quoted.effective, quoted.renewal, quoted.premium, quoted.period], ["Other", "2027-03-05", "2028-03-05", "210", "mo"]);
+  // As long as the last term ran, where its dates say so in whole months.
+  const six = { effectiveDate: "2026-07-15", renewalDate: "2027-01-15" };
+  assert.deepEqual([of("", six), of("effective=2027-02-01", six), of("renewal=2028-01-15", six)].map((r) => [r.effective, r.renewal]),
+    [["2027-01-15", "2027-07-15"], ["2027-02-01", "2027-08-01"], ["2027-01-15", "2028-01-15"]]);
+  assert.deepEqual([["2026-08-31", "2027-02-28"], ["2026-03-10", "2026-07-01"], ["2026-07-01", "2026-07-01"], [null, "2027-01-01"]].map(([effectiveDate, renewalDate]) => termMonths({ effectiveDate, renewalDate })), [6, 12, 12, 12]);
+  assert.equal(monthsAfter("2027-10-31", 4), "2028-02-29");
   assert.deepEqual([of("", { renewalDate: null }).effective, of("", { premiumPeriod: "mo" }).period], ["", "mo"]);
 });
 
