@@ -91,10 +91,10 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
 - The exact answer needs a billing-line marker column on `help_queries` ([OPEN.md](OPEN.md)).
 
 ## Model tier
-- Precedence: the `help_settings` row, then the `HELP_MODEL` secret (break-glass), then
+- Precedence: the caller's own `brokerages.help_model`, then the `HELP_MODEL` secret (break-glass), then
   `claude-opus-5-6`. When row and secret disagree the ignored one is logged (`where: "model"`,
-  `ignoredSecret`). The row is read fresh on every ask through the `admin` client (its policies are
-  broker-only and a client must still get an answer); never cached.
+  `ignoredSecret`). The row is read fresh on every ask as the caller, whose row
+  policy shows them their own brokerage only; never cached. Someone in no brokerage gets the fallback.
 - Allowed ids, in this order, and nothing else:
 
   | value | $/1M in | $/1M out |
@@ -104,7 +104,7 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
   | `claude-haiku-5-5` | $0.10 | $0.50 |
 
   Three copies that cannot import each other: the SQL CHECK on
-  `help_settings` (the last migration that touches it wins), `HELP_MODELS` in `handler.ts`, `HELP_MODEL_CHOICES` in
+  `brokerages.help_model` (the last migration that touches it wins), `HELP_MODELS` in `handler.ts`, `HELP_MODEL_CHOICES` in
   `js/keep/logic/help-model.js`. `help-model.test.mjs` asserts them identical in order, scoping each
   source to its declaration before stripping comments (the migrations name
   refused and replaced ids in prose) and asserting no comment marker sits inside a string there.

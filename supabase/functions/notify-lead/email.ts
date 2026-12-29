@@ -42,19 +42,23 @@ export function leadEmail(leads: Lead[]): { subject: string; title: string; line
 
 export type Deps = {
   waiting(): Promise<boolean>;
+  /** The brokers of the brokerage that takes the website's leads. */
+  recipients(): Promise<string[]>;
   mailboxReady(): Promise<boolean>;
   claim(): Promise<Lead[]>;
-  send(email: ReturnType<typeof leadEmail>): Promise<{ sent: boolean; reason?: string }>;
+  send(to: string[], email: ReturnType<typeof leadEmail>): Promise<{ sent: boolean; reason?: string }>;
 };
 
 // A claim is never undone, because undoing one could send without end. So nothing is
-// claimed until the mailbox has accepted the login, and a lead that is not reached waits
+// claimed until there is somebody to tell and the mailbox has accepted the login, and a lead that is not reached waits
 // for the next visitor's call.
 export async function announceLeads(deps: Deps): Promise<{ leads: number; reason?: string }> {
   if (!await deps.waiting()) return { leads: 0 };
+  const to = await deps.recipients();
+  if (!to.length) return { leads: 0, reason: "no_recipient" };
   if (!await deps.mailboxReady()) return { leads: 0, reason: "mailbox" };
   const leads = await deps.claim();
   if (!leads.length) return { leads: 0 };
-  const { sent, reason } = await deps.send(leadEmail(leads));
+  const { sent, reason } = await deps.send(to, leadEmail(leads));
   return sent ? { leads: leads.length } : { leads: 0, reason: reason ?? "not_sent" };
 }

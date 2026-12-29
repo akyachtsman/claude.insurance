@@ -28,14 +28,11 @@ import { buildPrompt, cleanHistory, splitTrailer, recordIndex, clipField, FACT_L
 export type Db = any;
 
 export interface Deps {
-  /** Service-role client. ⚠️ USE IT FOR `help_queries` AND `help_settings` ONLY.
+  /** Service-role client. ⚠️ USE IT FOR `help_queries` ONLY.
    *
-   *  BOTH are reachable for the same reason and no other: their own migrations
-   *  grant `service_role` explicitly. That grant is load-bearing, not tidiness.
-   *  ⚠️ This doc said "AND NOTHING ELSE" while naming one table, and the second
-   *  arrived in the change that made this sentence false — which is the
-   *  comment-overclaims-code defect CLAUDE.md records half a dozen times. Any
-   *  third table needs a grant of its own AND a line here.
+   *  It is reachable because its own migration grants `service_role` explicitly.
+   *  That grant is load-bearing, not tidiness. Any other table needs a grant of
+   *  its own AND a line here.
    *
    *  Measured on this project 2026-10-06:
    *    has_table_privilege('service_role','public.profiles','SELECT') -> FALSE
@@ -315,11 +312,11 @@ export function resolveSupabaseKey(
 
 // ── THE STORED TIER, AND WHY IT IS READ ON EVERY ASK ─────────────────────────
 //
-// `help_settings` is the broker-facing half of the allow-list above: one row,
-// `model` constrained by a CHECK to the same three ids, broker-writable from the
-// Security page. Read through `admin` because the policies on it are broker-only
-// — a client's own session can see nothing there, and a client must still get an
-// answer.
+// `brokerages.help_model` is the broker-facing half of the allow-list above:
+// constrained by a CHECK to the same three ids, and set by that brokerage's own
+// brokers on their Settings page. Read as the CALLER, whose row policy shows them
+// their own brokerage and no other, so one brokerage's choice can't reach another's
+// clients. Someone who belongs to none has no row, and gets the fallback.
 //
 // ⚠️ NOT CACHED IN THE ISOLATE, deliberately, and this is the one place the
 // corpus's `guideCache` is the wrong model to copy. A cached tier would take
@@ -334,18 +331,18 @@ export function resolveSupabaseKey(
 // a correct answer without it — the same reasoning that keeps `HELP_MODEL` out
 // of `HAS_KEYS`. It IS logged, because a silently-not-applied setting is the
 // thing a log line should be shouting about.
-export async function storedModel(admin: Db): Promise<{ raw: string | null; failed: boolean }> {
+export async function storedModel(caller: Db): Promise<{ raw: string | null; failed: boolean }> {
   try {
-    const { data, error } = await admin.from("help_settings").select("model").maybeSingle();
+    const { data, error } = await caller.from("brokerages").select("help_model").maybeSingle();
     if (error) {
-      // 42501 here means the explicit grant in the migration was lost or never
-      // applied; anything else is a transient. Both are config, not spend.
+      // 42703 here means the column's migration was never applied; anything else is
+      // a transient. Both are config, not spend.
       console.error(JSON.stringify({ where: "settings", code: error.code ?? null, message: error.message ?? "unknown" }));
       return { raw: null, failed: true };
     }
-    // No row is not a failure: the table can legitimately be empty before the
-    // migration's seed, and the fallback chain covers it.
-    return { raw: typeof data?.model === "string" ? data.model : null, failed: false };
+    // No row is not a failure: a person named by a client belongs to no brokerage,
+    // and the fallback chain covers it.
+    return { raw: typeof data?.help_model === "string" ? data.help_model : null, failed: false };
   } catch (e) {
     console.error(JSON.stringify({ where: "settings", message: (e as Error)?.message ?? "unknown" }));
     return { raw: null, failed: true };
@@ -1267,7 +1264,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // its job as the owner's break-glass for when the row is unreadable, and when
   // both are set and disagree the ignored one is NAMED in the log rather than
   // silently dropped.
-  const stored = await storedModel(deps.admin);
+  const stored = await storedModel(caller);
   const source = stored.raw ? "settings" : (stored.failed ? "secret_after_settings_error" : "secret_or_default");
   const { model, rejected } = resolveModel(stored.raw ?? deps.helpModel);
   if (rejected !== null) {

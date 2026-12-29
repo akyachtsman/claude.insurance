@@ -77,7 +77,8 @@
 // Email is sent over SMTP from a mailbox. Secrets (set in the Supabase dashboard):
 //   SMTP_USER     — the mailbox (required for email to actually send)
 //   SMTP_PASS     — its password; for Gmail, an app password (required, as above)
-//   BROKER_EMAIL  — where broker notifications go
+//   BROKER_EMAIL  — where the DEMO brokerage's broker notifications go; a private one's go to
+//                   its own brokers (request_broker_emails)
 //   SMTP_HOST     — optional, default smtp.gmail.com
 //   FROM_EMAIL    — optional, default "The Keep <SMTP_USER>"
 // SUPABASE_URL and both generations of the API keys (SUPABASE_SECRET_KEYS /
@@ -102,7 +103,8 @@
 //      client tables, through the caller under RLS: enhancement_requests, profiles,
 //      and the view desk_clients
 //      the service-role surface, and the whole of it: claim_notification, which
-//      is the only writer of enhancement_notifications
+//      is the only writer of enhancement_notifications, and request_broker_emails, which reads
+//      the sign-in addresses of one brokerage's brokers
 //   2. run the Supabase MCP `list_migrations` and confirm, for each of them,
 //      every migration that CREATES it or REVOKES on it is present. These are
 //      the boundary, not housekeeping:
@@ -133,6 +135,9 @@
 //          HANDLER READS to authorize the approved path — so they gain approval
 //          capability, and er_underwriter_select gives them every client's
 //          requests. Codex #256 round 9.
+//        20261229215635 — request_broker_emails, who a brokerage's brokers are. Skipped: every
+//          request and approval answers `broker_lookup_failed` and nothing is sent. It revokes
+//          on no table, so the derived line below cannot name it either.
 //        20261225184155 — creates the view desk_clients, where staff read the client's
 //          name. Skipped: emails greet the client by address instead of by name.
 //      ⚠️ Unlike the claim table, the three REVOKE migrations are NOT
@@ -352,7 +357,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
 // functions-deploy.yml watches that directory, so a change to it redeploys this
 // function too; a new shared directory would not be watched.
 import { resolveSupabaseKey } from "../help-ask/handler.ts";
-import { dayBefore, EVENTS, isReservedAddress, overLimit, REQUEST_EMAILS, stepEmail } from "./emails.ts";
+import { brokerAddresses, dayBefore, EVENTS, isReservedAddress, overLimit, REQUEST_EMAILS, sendEach, stepEmail } from "./emails.ts";
 import { esc, escLines } from "./escape.ts";
 import { shell } from "./frame.ts";
 import { mailer, sendEmail } from "./mail.ts";
@@ -421,10 +426,11 @@ function missingRecipients(parts: Record<string, string>): Response | null {
   return json({ error: "no_recipient", missing }, 502);
 }
 
-// THE CLAIM CLIENT — service-role, and its whole surface is ONE call:
-// `claim_notification`, which writes only the server-only dedup log. It must
-// never read or write a CLIENT table; `privilege.test.mjs` fails on any other
-// `.from()` or `.rpc()` under this client, the same way it already pins
+// THE CLAIM CLIENT — service-role, and its whole surface is TWO calls:
+// `claim_notification`, which writes only the server-only dedup log, and
+// `request_broker_emails` (brokersOf, below), which answers with addresses and nothing
+// else. It must never read or write a CLIENT table; `privilege.test.mjs` fails on any
+// other `.from()` or `.rpc()` under this client, the same way it already pins
 // `authAdmin` to the Auth admin API.
 //
 // Why a service-role client is correct here and nowhere else in this file: the
@@ -463,6 +469,17 @@ async function claimNotification(requestId: string, event: string) {
   const { data, error } = await claims.rpc("claim_notification", { p_request: requestId, p_event: event });
   if (error) return { claimed: null as string | null, error };
   return { claimed: (data as string | null) ?? null, error: null };
+}
+
+// The brokers of the brokerage whose client made this request. Asked by the request's id, so
+// nothing the caller sends can name a brokerage. Read before the claim, like every recipient.
+async function brokersOf(requestId: string) {
+  const { data, error } = await claims.rpc("request_broker_emails", { p_request: requestId });
+  if (error) {
+    console.error(JSON.stringify({ where: "broker_lookup", code: error.code, message: error.message }));
+    return { lookupFailed: json({ error: "broker_lookup_failed" }, 502), brokers: [] as string[] };
+  }
+  return { lookupFailed: null, brokers: brokerAddresses(data, BROKER_EMAIL) };
 }
 
 Deno.serve(async (req: Request) => {
@@ -591,12 +608,13 @@ Deno.serve(async (req: Request) => {
     // 3. EVERY RECIPIENT, BEFORE THE CLAIM. The caller's own address comes from
     //    their OWN session — no admin lookup, because on this path the caller
     //    IS the recipient — so this is a read of the JWT and cannot double-send.
-    //    BROKER_EMAIL is checked here too: it is a secret this repo cannot
-    //    verify is set (see the header), so "configured but empty" is the
-    //    likely shape, not an exotic one. Codex #256 round 11.
+    //    The brokers' addresses are checked here too: a brokerage may have no
+    //    broker with a confirmed address. Codex #256 round 11.
     const clientEmail = user.email || "";
     const clientName = me.full_name || clientEmail;
-    const badRecipients = missingRecipients({ broker: BROKER_EMAIL, client: clientEmail });
+    const { lookupFailed, brokers } = await brokersOf(requestId);
+    if (lookupFailed) return lookupFailed;
+    const badRecipients = missingRecipients({ broker: brokers.join(), client: clientEmail });
     if (badRecipients) return badRecipients;
 
     // Only so many of one client's requests send an email (emails.ts).
@@ -634,8 +652,8 @@ Deno.serve(async (req: Request) => {
 
     // (Both addresses were resolved and validated above, before the claim.)
     // From the demo login, nothing that was typed: its password is published.
-    const brokerMail = await sendEmail(
-      BROKER_EMAIL,
+    const brokerMail = await sendEach(brokers, (to) => sendEmail(
+      to,
       demo ? "New request: from the demo client" : `New request: ${row.subject}`,
       shell("New request from a client", demo ? [
         `The demo client has sent a request. Open The Keep to read it.`,
@@ -645,7 +663,7 @@ Deno.serve(async (req: Request) => {
         `<b>Details:</b><br>${escLines(row.message)}`,
         `Open The Keep to review it and reply.`,
       ]),
-    );
+    ));
     const clientMail = await sendEmail(
       clientEmail,
       `We received your request: ${row.subject}`,
@@ -856,10 +874,12 @@ Deno.serve(async (req: Request) => {
   // and two concurrent invocations still resolve to one claim and one refusal.
   const { failed, clientEmail, clientName } = await lookUpClient(row.owner);
   if (failed) return failed;
-  // BROKER_EMAIL is in the same gate as the client address — round 10 validated
-  // only the client here, and an unset BROKER_EMAIL burns the claim exactly the
+  // The brokers are in the same gate as the client address — round 10 validated
+  // only the client here, and no broker address burns the claim exactly the
   // same way. Codex #256 round 11.
-  const badRecipients = missingRecipients({ broker: BROKER_EMAIL, client: clientEmail });
+  const { lookupFailed, brokers } = await brokersOf(requestId);
+  if (lookupFailed) return lookupFailed;
+  const badRecipients = missingRecipients({ broker: brokers.join(), client: clientEmail });
   if (badRecipients) return badRecipients;
 
   // THE CLAIM. Same primary-key atomicity as the requested branch.
@@ -885,14 +905,14 @@ Deno.serve(async (req: Request) => {
   // (The client's address was resolved above, before the claim — the one place
   // the service key is still needed, and not a table read. See the header.)
   // A demo client's approval is a visitor's: the broker is not told.
-  const brokerMail = isReservedAddress(clientEmail) ? { sent: false, reason: "demo_address" } : await sendEmail(
-    BROKER_EMAIL,
+  const brokerMail = isReservedAddress(clientEmail) ? { sent: false, reason: "demo_address" } : await sendEach(brokers, (to) => sendEmail(
+    to,
     `Enhancement approved: ${row.subject}`,
     shell("Enhancement approved", [
       `The enhancement request from <b>${esc(clientName)}</b>${ctx} has been marked approved.`,
       `<b>Subject:</b> ${esc(row.subject)}`,
     ]),
-  );
+  ));
   const clientMail = await sendEmail(
     clientEmail,
     `Approved: ${row.subject}`,

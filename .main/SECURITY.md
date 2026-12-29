@@ -119,7 +119,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - **`service_role` holds no table privileges here** (only REFERENCES/TRIGGER/TRUNCATE); `BYPASSRLS` skips policies, not privileges. It works only where a
   migration grants it explicitly: `help_queries` (select, insert, delete), `help_settings`
   (select), `enhancement_notifications` (select, insert), and EXECUTE on `claim_notification`,
-  `renewal_reminder_clients`, `claim_renewal_reminders`, `new_leads_waiting`, `claim_new_leads` and `add_client`.
+  `renewal_reminder_clients`, `claim_renewal_reminders`, `new_leads_waiting`, `claim_new_leads`, `request_broker_emails`,
+  `lead_broker_emails` and `add_client`.
   Edge Functions read client tables as the caller (publishable key + their JWT). A new server-only
   table needs its own explicit grant **and** a line in `handler.ts`'s doc comment.
 - **Permissive policies OR their `using` and their `with check` independently.** For an UPDATE one
@@ -139,9 +140,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - **When narrowing a column, check every statement type that can write it** (INSERT and UPDATE at
   least) and make its default the safe value.
 - `help_queries`: `authenticated` holds nothing; no UPDATE at grant or policy level.
-- `help_settings`: a singleton; `authenticated` holds SELECT + UPDATE (model) only, broker-only
-  policies `hs_broker_select`/`hs_broker_update`, and a demo broker changes nothing (one row serves every brokerage); `service_role` SELECT; `anon` nothing; nobody
-  holds INSERT or DELETE; `updated_at`/`updated_by` stamped by an INVOKER trigger.
+- `brokerages`: a person reads their own brokerage's row. `authenticated` may UPDATE only `help_model`, and the policy lets
+  only its brokers, never the demo's. `help_settings`, one model for every brokerage, is unused since 2026-12-29.
 - `enhancement_notifications`: `anon`/`authenticated` hold nothing, RLS on with zero policies.
 - `renewal_reminders`: nobody holds anything, `service_role` included; only its definer function writes.
 - `stamp_requested_notified` / `stamp_approved_notified` (SECURITY DEFINER) remain but EXECUTE is
@@ -215,7 +215,7 @@ A session asks the owner for the reading and never claims the setting from this 
 
 ## Invite runbook
 A broker adds and invites their own clients on the desk: New client, through the `client-invite` function
-([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). By hand only for staff, or when the desk cannot be used:
+([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). By hand only for staff, for a person who already has a login with no profile, or when the desk cannot be used:
 1. Create the auth user through the dashboard or the Admin API. Never a hand-written
    `insert into auth.users`: NULL `confirmation_token`, `recovery_token`, `email_change_token_new`
    or `email_change` make GoTrue answer HTTP 500 "Database error querying schema".

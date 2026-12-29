@@ -27,3 +27,4 @@ One line each: what is wrong, where, what decides it.
 - **Sprite-reference guard not built:** 87 literal and 33 variable `icon()` call sites; a guard must resolve `ASSET_META`, `entityAvatarIcon()`, `KEEP_NAV` and `content/*.json` icons and fail by name on what it cannot read.
 - **Home command box** keeps its own list; moving it onto `House.typeahead` is the follow-up.
 - **`help-ask` CORS** could echo one origin; allowed now that a real answer is proven. Change it separately from any gateway flag.
+- **`help_settings` is unused** since each brokerage has its own Help desk model. Dropping it needs the owner (migration), and `20261229172305_help_model_not_demo.sql` guards it meanwhile.

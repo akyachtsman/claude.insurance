@@ -2829,18 +2829,16 @@ const sessionFor = (u) => ({
   user: userObj(u),
 });
 
-// `help_settings` is the ONE table in this fixture that is WRITTEN, so it needs
+// `brokerages` is the ONE table in this fixture that is WRITTEN, so it needs
 // state that outlives a request — `keepRows()` builds a fresh object per call,
 // so a PATCH against it would be discarded and the control would appear to save
 // while reading back the old value. Returned to the test so it can assert what
 // the row actually holds, rather than only what the screen says.
 //   · `model: null`  → the table is readable and EMPTY (a legitimate state)
-//   · `deny: true`   → every help_settings read and write answers 403, which is
-//                      what a lost `grant select … to service_role` would look
-//                      like, and the state the control must report honestly
-//                      instead of showing a default as though it were stored.
+//   · `deny: true`   → every brokerages read and write answers 403, the state the
+//                      control must report honestly instead of showing a default as though it were stored.
 function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
-  return { row: model === null ? null : { id: true, model, updated_at: '2026-10-14T00:00:00Z', updated_by: null }, deny, patches: [] };
+  return { row: model === null ? null : { id: 'b-1', help_model: model }, deny, patches: [] };
 }
 
 // The smallest a button or field may be on this screen: 30px where a mouse or trackpad
@@ -2866,24 +2864,19 @@ async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore()
     const table = (req.url().match(/\/rest\/v1\/([A-Za-z_]+)/) || [])[1];
 
     // The written table, handled before the read-only ones.
-    if (table === 'help_settings') {
+    if (table === 'brokerages') {
       if (settings.deny) {
         return route.fulfill({
           status: 403, headers: { ...CORS, 'content-type': 'application/json' },
-          body: JSON.stringify({ code: '42501', message: 'permission denied for table help_settings' }),
+          body: JSON.stringify({ code: '42501', message: 'permission denied for table brokerages' }),
         });
       }
       if (req.method() === 'PATCH') {
         let body = {};
         try { body = JSON.parse(req.postData() || '{}'); } catch { /* ignore */ }
         settings.patches.push(body);
-        // Mirrors the real table: `model` is the only column `authenticated` may
-        // write, and the stamps are set by a trigger. A fixture that echoed a
-        // client-supplied `updated_by` would let a test pass against code that
-        // sends one, which the live grant refuses with 42501.
-        if (settings.row && typeof body.model === 'string') {
-          settings.row = { ...settings.row, model: body.model, updated_at: new Date().toISOString(), updated_by: u.uid };
-        }
+        // Mirrors the real table: `help_model` is the only column `authenticated` may write.
+        if (settings.row && typeof body.help_model === 'string') settings.row = { ...settings.row, help_model: body.help_model };
         const patched = settings.row ? [settings.row] : [];
         return route.fulfill({
           status: 200, headers: { ...CORS, 'content-type': 'application/json' },
@@ -4344,15 +4337,13 @@ test('S25: a Help render parked on the corpus does not mount after a sign-out', 
 // S26 — THE HELP-DESK MODEL TIER CONTROL (broker only, offline harness).
 //
 // WHAT IT CAN AND CANNOT PROVE, stated up front because the distinction is the
-// whole value of the scenario. The real boundary on `help_settings` is in
-// Postgres — `hs_broker_select` / `hs_broker_update` keyed on the caller's own
-// `profiles.role`, plus `grant update (model)` and no INSERT or DELETE — and no
-// browser fixture can exercise a policy. Those denials are measured in the
-// migration's own probe footer, as real `authenticated` sessions.
+// whole value of the scenario. The real boundary is in Postgres: a
+// row policy on `brokerages`, plus `grant update (help_model)`. No browser fixture can
+// exercise a policy; supabase/proposed/tests/help_model_per_brokerage.sql does.
 //
 // This proves the things only a browser can: that the control renders for a
 // broker and NOT for a client, that it reports a tier it has actually read
-// rather than a default it assumed, that moving it SENDS exactly `{ model }` and
+// rather than a default it assumed, that moving it SENDS exactly `{ help_model }` and
 // nothing the live grant would refuse, and that a refused write REVERTS the
 // selection instead of leaving the screen claiming a tier the row does not hold.
 // ⚠️ That last one is the "appears to work" failure in its smallest form, and it
@@ -4395,18 +4386,18 @@ test('S26: the model tier control is broker-only, reports what it read, and reve
   await expect(broker.locator('.k-tier__opt.is-on')).toHaveCount(1);
   await expect(broker.locator('.k-tier__opt.is-on b')).toHaveText('Sonnet');
 
-  // ── MOVING IT SENDS EXACTLY `{ model }`.
+  // ── MOVING IT SENDS EXACTLY `{ help_model }`.
   await tierOpt(broker, 'Haiku').click();
   await expect(broker.locator('.k-tier__status')).toContainText(/Haiku is now the stored tier/i, { timeout: 15_000 });
   await expect(broker.locator('.k-tier__opt.is-on b')).toHaveText('Haiku');
   expect(settings.patches, 'the write did not reach the endpoint').toHaveLength(1);
-  // ⚠️ EXACT KEYS, not "contains model". `authenticated` holds UPDATE on `model`
-  // ALONE, so sending `updated_at` or `updated_by` would be refused with 42501
-  // by the live grant while passing against any fixture that ignores extra keys.
+  // ⚠️ EXACT KEYS, not "contains model". `authenticated` holds UPDATE on `help_model`
+  // ALONE, so sending another column would be refused with 42501 by the live grant
+  // while passing against any fixture that ignores extra keys.
   expect(Object.keys(settings.patches[0]).sort(), 'the write carried columns the live grant refuses')
-    .toEqual(['model']);
-  expect(settings.patches[0].model).toBe('claude-haiku-5-5');
-  expect(settings.row.model, 'the stored row did not move').toBe('claude-haiku-5-5');
+    .toEqual(['help_model']);
+  expect(settings.patches[0].help_model).toBe('claude-haiku-5-5');
+  expect(settings.row.help_model, 'the stored row did not move').toBe('claude-haiku-5-5');
 
   // ── A REFUSED WRITE REVERTS. Haiku is stored and showing; deny the table and
   // click Opus. The screen must go back to Haiku, because that is what is stored.
@@ -4415,7 +4406,7 @@ test('S26: the model tier control is broker-only, reports what it read, and reve
   await expect(broker.locator('.k-tier__status')).toContainText(/Could not switch tier/i, { timeout: 15_000 });
   await expect(broker.locator('.k-tier__opt.is-on b'), 'a refused write left the screen claiming a tier the row does not hold')
     .toHaveText('Haiku');
-  expect(settings.row.model, 'a denied write still changed the row').toBe('claude-haiku-5-5');
+  expect(settings.row.help_model, 'a denied write still changed the row').toBe('claude-haiku-5-5');
 
   // ── AN UNREADABLE TIER IS REPORTED, NOT GUESSED. A fresh page with the table
   // denied from the start: nothing may be selected, because nobody has read it.
@@ -4428,7 +4419,7 @@ test('S26: the model tier control is broker-only, reports what it read, and reve
   // And every option stays disabled, so nothing can be "confirmed" against it.
   await expect(blind.locator('.k-tier__opt[disabled]')).toHaveCount(3);
 
-  // ── THE DEMO BROKER READS IT AND CHANGES NOTHING: anyone can sign in as them, and the row serves every brokerage.
+  // ── THE DEMO BROKER READS IT AND CHANGES NOTHING: anyone can sign in as them.
   const demo = await page.context().newPage();
   demo.on('pageerror', e => pageErrors.push(e.message));
   await seedKeepSession(demo, 'k', { settings: helpSettingsStore({ model: 'claude-sonnet-5-5' }) });
@@ -10046,7 +10037,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await page.getByLabel("Client's name").fill('Dana Example');
   await page.getByLabel('Email', { exact: true }).fill('Dana@Example.com');
   await add.click();
-  await expect(form).toContainText('This address already belongs to a client or to someone on your team.');
+  await expect(form).toContainText('This address already has a login');
 
   // Added, but the email did not go: the client is there, and their page can send it.
   reply = { ok: true, clientId: ID, invited: false, unsent: 'not_sent' };

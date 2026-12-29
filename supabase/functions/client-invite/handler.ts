@@ -79,9 +79,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   async function add() {
     const name = typeof body.name === "string" ? body.name.trim() : "", email = address(body.email);
     if (!name || name.length > NAME_MAX || !email || typeof body.invite !== "boolean") return refuse("invalid");
-    // A login may be there already: an earlier try that stopped halfway, or a person
-    // another client lets view their records. add_client decides whether it is free.
-    // `added_by` is for the server to read: nobody can change it on their own login.
+    // A login may be there already. add_client takes one only when somebody of this
+    // brokerage added it: an earlier try that stopped halfway, not a stranger's login.
+    // It reads `added_by`, which nobody can change on their own login.
     const made = await admin.auth.admin.createUser({ email, email_confirm: false, app_metadata: { added_by: staff } });
     if (made.error && !taken(made.error)) { log("login", made.error); return refuse("unavailable"); }
     const { data, error } = await admin.rpc("add_client", { p_broker: staff, p_email: email, p_name: name });

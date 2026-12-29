@@ -65,6 +65,8 @@ function tableAccesses() {
 // whole of it.
 const CLAIM_TABLE = "enhancement_notifications";
 const CLAIM_RPC = "claim_notification";
+// The one other call: the addresses of the brokers of the request's own brokerage.
+const BROKERS_RPC = "request_broker_emails";
 // Signature, because Postgres identifies a function by name AND argument types.
 const CLAIM_RPC_ARGS = ["uuid", "text"];
 
@@ -363,7 +365,7 @@ test("every CLIENT table goes through the caller's client, and the claim table o
   const accesses = tableAccesses();
   assert.ok(accesses.length >= 4, `expected at least 4 table/RPC accesses, found ${accesses.length}`);
 
-  const claimTargets = new Set([CLAIM_TABLE, CLAIM_RPC]);
+  const claimTargets = new Set([CLAIM_TABLE, CLAIM_RPC, BROKERS_RPC]);
   const wrong = accesses.filter((a) =>
     claimTargets.has(a.target) ? a.client !== "claims" : a.client !== "caller");
   assert.deepEqual(
@@ -377,9 +379,22 @@ test("every CLIENT table goes through the caller's client, and the claim table o
   // touches exactly one table" is the claim a reader needs to be able to trust.
   const claimsTargets = [...new Set(accesses.filter((a) => a.client === "claims").map((a) => a.target))];
   assert.deepEqual(
-    claimsTargets, [CLAIM_RPC],
-    `the \`claims\` service-role client must call ${CLAIM_RPC} and nothing else — not even ${CLAIM_TABLE} directly, because a direct insert carries no status predicate and that is the P1 this design exists to close; found: ${claimsTargets.join(", ")}`,
+    claimsTargets.sort(), [CLAIM_RPC, BROKERS_RPC].sort(),
+    `the \`claims\` service-role client must call ${CLAIM_RPC} and ${BROKERS_RPC} and nothing else — not even ${CLAIM_TABLE} directly, because a direct insert carries no status predicate and that is the P1 this design exists to close; found: ${claimsTargets.join(", ")}`,
   );
+});
+
+test("the shared mailbox is the demo's alone, and no email about a private brokerage can reach it", () => {
+  // Its two uses: read from the environment, and handed to brokerAddresses, which gives it out
+  // for the demo only (emails.test.mjs).
+  assert.equal([...code.matchAll(/\bBROKER_EMAIL\b/g)].length, 3, "BROKER_EMAIL is used somewhere new");
+  assert.match(code, /const BROKER_EMAIL = Deno\.env\.get\("BROKER_EMAIL"\)/);
+  assert.match(code, /brokers: brokerAddresses\(data, BROKER_EMAIL\)/);
+  assert.equal([...code.matchAll(/await sendEach\(brokers, /g)].length, 2, "a broker's copy is not sent to `brokers`");
+  for (const name of ["notify-lead", "notify-renewal"]) {
+    const src = readFileSync(join(here, "..", name, "index.ts"), "utf8");
+    assert.ok(!src.includes("BROKER_EMAIL"), `${name} sends to one mailbox for every brokerage`);
+  }
 });
 
 test("the service-role client is used for the Auth admin API and nothing else", () => {
@@ -1632,7 +1647,7 @@ test("EVERY recipient is resolved and validated before either claim", () => {
     // BOTH recipients, in the one call. A gate that checks the client and not
     // the broker is the round-11 finding.
     const call = branch.slice(callAt, branch.indexOf("}", callAt) + 1);
-    for (const who of ["broker: BROKER_EMAIL", "client:"]) {
+    for (const who of ["broker: brokers.join()", "client:"]) {
       assert.ok(
         call.includes(who),
         `the ${g.name} branch's recipient gate does not cover \`${who}\` — it reads \`${call}\``,

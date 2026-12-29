@@ -130,7 +130,7 @@ function seed(extra = {}) {
     help_queries: [],
     // Empty by default ON PURPOSE, so every pre-existing test keeps exercising
     // the `HELP_MODEL`-or-default path. The stored-tier tests seed a row.
-    help_settings: [],
+    brokerages: [],
     entities: [
       { id: "e1", owner: OWNER, name: "Me", kind: "personal" },
       { id: "e9", owner: OTHER, name: "Someone Else", kind: "personal" },
@@ -148,12 +148,9 @@ function seed(extra = {}) {
 }
 
 // The live ACL, encoded. `service_role` holds no SELECT/INSERT on any of these.
-// ⚠️ `help_queries` and `help_settings` are DELIBERATELY ABSENT: those two are
-// the only tables whose migrations grant `service_role` explicitly, which is the
-// whole reason the function may touch them with `admin`. Measured end state for
-// help_settings, 2026-10-14: anon nothing, service_role SELECT, authenticated
-// SELECT + UPDATE(model).
-const SERVICE_ROLE_DENIED = ["profiles", "entities", "assets", "policies", "enhancement_requests"];
+// ⚠️ `help_queries` is DELIBERATELY ABSENT: its migration grants `service_role`
+// explicitly, which is the whole reason the function may touch it with `admin`.
+const SERVICE_ROLE_DENIED = ["profiles", "brokerages", "entities", "assets", "policies", "enhancement_requests"];
 
 function deps(over = {}) {
   const tables = over.tables ?? seed();
@@ -162,15 +159,13 @@ function deps(over = {}) {
   // ⚠️ `denied` SITS AFTER THE SPREAD, so `dbOpts: { denied: [...] }` is silently
   // DISCARDED here — a trap this file's first stored-tier test fell into, where
   // the denial never engaged and the test read as a wrong fallback rather than
-  // as a harness error. `adminDenied` is the composable door, and it is
-  // admin-only on purpose: the two clients have different ACLs, and widening the
-  // CALLER's denials would break the invite read and fail the ask for an
-  // unrelated reason.
+  // as a harness error. `adminDenied` and `callerDenied` are the composable doors,
+  // one for each client, because the two have different ACLs.
   const admin = over.db ?? fakeDb(tables, {
     ...(over.dbOpts ?? {}),
     denied: [...SERVICE_ROLE_DENIED, ...(over.adminDenied ?? [])],
   });
-  const caller = fakeDb(tables, { ...(over.dbOpts ?? {}), denied: ["help_queries"] });
+  const caller = fakeDb(tables, { ...(over.dbOpts ?? {}), denied: ["help_queries", ...(over.callerDenied ?? [])] });
   return {
     // `rows(t)` rather than a captured array: the fake replaces the array on a
     // delete, so a captured reference would report the pre-delete length and
@@ -1488,7 +1483,7 @@ test("the model is never taken from the request body", async () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// THE STORED TIER (`help_settings`) — the broker's switch, and its precedence.
+// THE STORED TIER (`brokerages.help_model`) — the broker's switch, and its precedence.
 //
 // ⚠️ EVERY ONE OF THESE ASSERTS WHAT REACHED `messages.create`, not what
 // `resolveModel` returned. A resolver nobody calls is a resolver nobody checked:
@@ -1509,9 +1504,9 @@ const sentModel = async (over) => {
 
 test("the STORED tier reaches the provider, for every tier a broker can pick", async () => {
   for (const m of HELP_MODELS) {
-    const got = await sentModel({ tables: seed({ help_settings: [{ id: true, model: m }] }) });
+    const got = await sentModel({ tables: seed({ brokerages: [{ id: "b1", help_model: m }] }) });
     assert.equal(got.status, 200, m);
-    assert.equal(got.model, m, `help_settings.model=${m} did not reach messages.create`);
+    assert.equal(got.model, m, `brokerages.help_model=${m} did not reach messages.create`);
   }
 });
 
@@ -1520,7 +1515,7 @@ test("the STORED tier WINS over the HELP_MODEL secret, and the ignored one is na
   // overrode the row would let a broker move the switch, watch it save, and
   // change nothing — which FR-17 renders as indistinguishable from working.
   const [got, lines] = await capturingConsoleError(() => sentModel({
-    tables: seed({ help_settings: [{ id: true, model: "claude-haiku-5-5" }] }),
+    tables: seed({ brokerages: [{ id: "b1", help_model: "claude-haiku-5-5" }] }),
     d: { helpModel: "claude-opus-5-6" },
   }));
   assert.equal(got.model, "claude-haiku-5-5", "the secret overrode the stored tier");
@@ -1533,20 +1528,18 @@ test("the STORED tier WINS over the HELP_MODEL secret, and the ignored one is na
 });
 
 test("no stored row falls through to the secret, then to the default", async () => {
-  const withSecret = await sentModel({ tables: seed({ help_settings: [] }), d: { helpModel: "claude-sonnet-5-5" } });
+  const withSecret = await sentModel({ tables: seed({ brokerages: [] }), d: { helpModel: "claude-sonnet-5-5" } });
   assert.equal(withSecret.model, "claude-sonnet-5-5", "an empty settings table did not fall through to the secret");
 
-  const bare = await sentModel({ tables: seed({ help_settings: [] }) });
+  const bare = await sentModel({ tables: seed({ brokerages: [] }) });
   assert.equal(bare.model, DEFAULT_HELP_MODEL, "no row and no secret did not reach the default");
 });
 
 test("a DENIED settings read is not fatal — it logs and falls back to the secret", async () => {
-  // This is the shape that would be live if the migration's explicit
-  // `grant select … to service_role` were ever lost: 42501 on every ask. The
-  // desk must keep answering, because a missing tier has a correct answer.
+  // The desk must keep answering, because a missing tier has a correct answer.
   const [got, lines] = await capturingConsoleError(() => sentModel({
-    adminDenied: ["help_settings"],
-    tables: seed({ help_settings: [{ id: true, model: "claude-haiku-5-5" }] }),
+    callerDenied: ["brokerages"],
+    tables: seed({ brokerages: [{ id: "b1", help_model: "claude-haiku-5-5" }] }),
     d: { helpModel: "claude-sonnet-5-5" },
   }));
   assert.equal(got.status, 200, "a settings read failure took the desk down");
@@ -1563,7 +1556,7 @@ test("a stored value outside the allow-list falls back to the default and says s
   // function must not assume a constraint it does not own, and a row written as
   // `postgres` bypasses nothing else either.
   const [got, lines] = await capturingConsoleError(() => sentModel({
-    tables: seed({ help_settings: [{ id: true, model: "claude-opus-4-1" }] }),
+    tables: seed({ brokerages: [{ id: "b1", help_model: "claude-opus-4-1" }] }),
   }));
   assert.equal(got.model, DEFAULT_HELP_MODEL, "an unlisted stored tier reached the provider");
 
@@ -1593,7 +1586,7 @@ test("the answer names the model to EVERY caller, whatever their role", async ()
   // default would read that way).
   for (const role of ["broker", "client", "underwriter", undefined]) {
     const r = await sentModel({
-      tables: seed({ profiles: [{ id: OWNER, role }], help_settings: [{ id: true, model: "claude-haiku-5-5" }] }),
+      tables: seed({ profiles: [{ id: OWNER, role }], brokerages: [{ id: "b1", help_model: "claude-haiku-5-5" }] }),
     });
     assert.equal(r.body.model, "claude-haiku-5-5", `role=${String(role)} was NOT told which tier answered`);
     // …and it still answered. Naming the tier must not cost anyone the answer.
@@ -1618,11 +1611,11 @@ test("the stored tier is read FRESH on every ask, never cached in the isolate", 
   // A cached tier would take effect whenever the isolate happened to recycle, so
   // a broker who moved the switch and then asked would get the old one with
   // nothing saying so. One backing store, mutated between two asks.
-  const tables = seed({ help_settings: [{ id: true, model: "claude-opus-5-6" }] });
+  const tables = seed({ brokerages: [{ id: "b1", help_model: "claude-opus-5-6" }] });
   const first = await sentModel({ tables });
   assert.equal(first.model, "claude-opus-5-6");
 
-  tables.help_settings[0].model = "claude-haiku-5-5";
+  tables.brokerages[0].help_model = "claude-haiku-5-5";
   const second = await sentModel({ tables });
   assert.equal(second.model, "claude-haiku-5-5", "the tier was cached across asks");
 });

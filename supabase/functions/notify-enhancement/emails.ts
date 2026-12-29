@@ -54,3 +54,19 @@ export function overLimit(filed: string[], at: string, demo: boolean): boolean {
   const { hour, day } = demo ? REQUEST_EMAILS.demo : REQUEST_EMAILS.client;
   return filed.length > day || filed.filter((t) => Date.parse(at) - Date.parse(t) < HOUR).length > hour;
 }
+
+// Who gets the broker's copy. `found` is request_broker_emails()'s answer: the brokers of the
+// client's own brokerage. BROKER_EMAIL is the demo's mailbox alone, because its logins have
+// none. A private brokerage without an address gets nothing: never somebody else's mailbox.
+export function brokerAddresses(found: { demo?: boolean; emails?: string[] } | null, demoMailbox: string): string[] {
+  return (found?.demo === true ? [demoMailbox] : found?.emails ?? []).filter((a) => a?.trim());
+}
+
+// One email each, so no broker sees another's address. `sent` only when every one went.
+export async function sendEach(
+  to: string[], send: (to: string) => Promise<{ sent: boolean; reason?: string }>,
+): Promise<{ sent: boolean; reason?: string }> {
+  if (!to.length) return { sent: false, reason: "no_recipient" };
+  const results = await Promise.all(to.map(send));
+  return results.find((r) => !r.sent) ?? { sent: true };
+}

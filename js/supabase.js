@@ -986,35 +986,34 @@ export async function savePrefs(prefs, epoch) {
   return { ok: true };
 }
 
-// ── The Help desk's model tier (help_settings) ──────────────────────────────
+// ── The Help desk's model tier (brokerages.help_model) ──────────────────────
 //
-// Broker-only, in the database and not only in the UI: `hs_broker_select` and
-// `hs_broker_update` key on the caller's `profiles.role`, so a client's read
-// returns zero rows and their write matches none. The role check in the view is
-// for what to RENDER; this is where the boundary actually is.
+// Each brokerage has its own. The boundary is in the database: a person reads their own
+// brokerage's row, and only its brokers may change this one column of it. The role check
+// in the view is for what to RENDER.
 //
 // Not part of `cache`, which lives as long as the login: a tier a broker just changed must
 // not be read back from an earlier snapshot.
 
 export async function getHelpModel() {
-  const { data, error } = await supabase.from("help_settings").select("model").maybeSingle();
+  const { data, error } = await supabase.from("brokerages").select("help_model").maybeSingle();
   // Three outcomes: `ok: false` could not be read, which must never be shown as the default
-  // tier; a null `model` with `ok: true` is an empty table.
+  // tier; a null `model` with `ok: true` is a login with no brokerage.
   if (error) { console.warn("getHelpModel failed —", error.message); return { ok: false, model: null }; }
-  return { ok: true, model: data ? data.model : null };
+  return { ok: true, model: data ? data.help_model : null };
 }
 
 export async function setHelpModel(model) {
-  // One row. `authenticated` may update `model` alone; a trigger stamps the rest.
-  const { data, error } = await supabase.from("help_settings")
-    .update({ model })
-    .eq("id", true)
-    .select("model")
+  // PostgREST refuses an update with no filter. The row policy is what limits it to their own.
+  const { data, error } = await supabase.from("brokerages")
+    .update({ help_model: model })
+    .not("id", "is", null)
+    .select("help_model")
     .maybeSingle();
   if (error) { console.warn("setHelpModel failed —", error.message); return { ok: false }; }
   // No row back is a refusal: an UPDATE the row policy matches nothing for answers 204.
   if (!data) return { ok: false, error: "No settings row was updated." };
-  return { ok: true, model: data.model };
+  return { ok: true, model: data.help_model };
 }
 
 // ── Writes (clients have CRUD on their own entities/assets) ──────────────────

@@ -97,7 +97,9 @@ and checks its caller itself.
   request is at it. For `message` it stores `message:<id>` of the newest staff message, so each
   message is announced once at most.
 - Email goes over SMTP on port 465 (Edge Functions cannot use 25 or 587) from the mailbox in
-  `SMTP_USER` / `SMTP_PASS`, to `BROKER_EMAIL` and the client. Optional: `SMTP_HOST` (default Gmail)
+  `SMTP_USER` / `SMTP_PASS`, to the client and to the brokers of the client's own brokerage, one email each
+  (`request_broker_emails`, asked before the claim; ten at most, confirmed addresses only). The demo's go to `BROKER_EMAIL`;
+  a private brokerage's never do. With no broker to tell, nothing is claimed (`no_recipient`). Optional: `SMTP_HOST` (default Gmail)
   and `FROM_EMAIL`. A move to a verified domain is a change of these secrets, not of code.
 - Order: return before claiming when the mailbox is unset; take the claim before any
   `sendEmail`. A configured-but-erroring provider leaves the claim taken with nothing delivered
@@ -117,8 +119,9 @@ and checks its caller itself.
 ## notify-lead
 - `submitLead` calls it with the publishable key after a lead is saved. The caller is anyone, so the body is never read
   and the answer is always `{ok:true}`; why nothing was sent is in the function's log (`where: "notify_lead"`).
-- `new_leads_waiting()` is asked first, then the mailbox, then `claim_new_leads()` takes up to 20 leads for one email to
-  `BROKER_EMAIL`. A claim is never undone. At most 6 emails an hour and 30 a day; past that a lead waits for a later
+- `new_leads_waiting()` is asked first, then who to tell (`lead_broker_emails()`: the brokers of the brokerage that takes
+  leads), then the mailbox, then `claim_new_leads()` takes up to 20 leads for one email to
+  each. A claim is never undone. At most 6 emails an hour and 30 a day; past that a lead waits for a later
   visitor's call, and is on the Leads page meanwhile. Samples are never sent.
 - The email carries the name, email, phone and cover names, because the broker needs them to call back.
 
@@ -202,6 +205,8 @@ and checks its caller itself.
   client has signed in. An address whose emailed link was opened is not changed: shared access trusts a confirmed address.
   Moving a login cancels every link sent before (Supabase Auth since 2.196.0; live ran 2.201.0 on 2026-12-29).
 - A login it makes carries `app_metadata.added_by`, the broker's id. Its owner cannot change that field.
+  `add_client` makes a client only of a login that its own brokerage's broker added. Anyone else with a login and no profile, such as
+  a person who views a relative's records, is made a client by hand ([SECURITY.md](SECURITY.md), *Invite runbook*).
 - Who may: a caller to whom `may_add_clients()` says yes. The brokerage whose login is published is refused, or anyone could email
   any address through it. Whose client it is comes from `desk_client_logins`, read as the caller.
 - `service_role` reaches the Auth admin API and `add_client` only, no table. Logs hold a cause, never a name or an address.
