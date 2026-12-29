@@ -4,7 +4,7 @@
 // come from the catalog below. Pure + deterministic, so it's unit-testable.
 
 import { computeNeeds } from "../../rules.js";
-import { policyKind, policyPresentation, renews } from "./policies.js";
+import { daysToNext, policyKind, policyPresentation, renews } from "./policies.js";
 
 // How a policy on file proves a cover. `keys` are policy lines
 // (policyPresentation's key) that can carry it. Where the line alone does not
@@ -81,10 +81,11 @@ export const isUmbrella = (policy) => policyPresentation(policy).key === "umbrel
 // An automatic renewal usually happens before anyone records the new dates, so
 // for a month past its date such a policy still counts, and the review asks the
 // client to confirm it (standards.js). Not once another policy has taken over from
-// it (`replaced`, from markReplaced): then it ended on its date.
+// it (`replaced`, from markReplaced), or its next term is on file and still to start: then
+// it ended on its date.
 const RENEWAL_GRACE_DAYS = 30;
 export function awaitingRenewal(policy) {
-  return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && !policy.replaced && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
+  return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && !policy.replaced && !(daysToNext(policy) > 0) && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
 }
 
 export const inForce = (policy) => renews(policy) || awaitingRenewal(policy);
@@ -93,6 +94,10 @@ export function hasEnded(policy) {
   const k = policyKind(policy);
   return (k === "exp" || k === "ended") && !awaitingRenewal(policy);
 }
+
+// Is there a policy that is running, or may be? One whose status or dates are not on file
+// may be, so its asset is not called uninsured.
+export const insured = (asset) => (asset.policies || []).some((p) => !hasEnded(p) && policyKind(p) !== "pending");
 
 // Is this cover in place, and on whose word? The policies on file decide; the
 // hand-kept `held` list only fills in where they are silent.

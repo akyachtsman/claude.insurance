@@ -7,11 +7,13 @@ import { el, labelled, mount } from "../../dom.js";
 import { go, previousRoute, replaceRoute } from "../../main.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUser, signOut } from "../../supabase.js";
+import { linkParts } from "../logic/directory.js";
 import { shortDay } from "../../keep/logic/format.js";
 import { RENEWAL_WINDOW } from "../logic/coverage.js";
 import { TERRITORY, deskState, setDeskState, withState } from "../logic/territory.js";
 import "../../../styles/components.js"; // sets window.House
 
+export const BROKERAGE = "Harborline";
 const BROKER = ["broker"];
 const STAFF = ["broker", "underwriter"];
 
@@ -22,6 +24,7 @@ const STAFF = ["broker", "underwriter"];
 export const DESK_NAV = [
   { key: "", label: "Coverage", icon: "shield", roles: BROKER },
   { key: "pipeline", label: "Pipeline", icon: "clipboard", roles: STAFF },
+  { key: "renewals", label: "Renewals", icon: "swap", roles: BROKER },
   { key: "leads", label: "Leads", icon: "bell", roles: BROKER },
   { key: "underwriters", label: "Underwriters", icon: "user", roles: BROKER },
   { key: "finder", label: "Market finder", icon: "search", roles: BROKER },
@@ -31,7 +34,7 @@ export const DESK_NAV = [
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", policy: "", client: "clients", request: "pipeline", lead: "leads", placements: "pipeline", placement: "pipeline", "client-list": "settings" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", packet: "", policy: "", client: "clients", request: "pipeline", lead: "leads", placements: "pipeline", placement: "pipeline", "client-list": "settings" };
 // Detail pages that fewer people may open than the menu entry above them.
 const DETAIL_ROLES = { "client-list": BROKER, placements: BROKER, placement: BROKER };
 
@@ -79,7 +82,7 @@ export function deskPage({ active, title, sub, back, actions = [], states }, chi
 
   const node = el("div", { class: "d-frame" }, [
     el("aside", { class: "d-side" }, [
-      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 26 }), el("span", {}, [el("b", { text: "Harborline" }), el("span", { text: "Broker desk" })])]),
+      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 26 }), el("span", {}, [el("b", { text: BROKERAGE }), el("span", { text: "Broker desk" })])]),
       el("nav", { class: "d-nav", attrs: { "aria-label": "Broker desk" } }, navLinks(user.role, active, "d-nav__link")),
       el("div", { class: "d-who" }, [
         el("b", { text: user.name }),
@@ -88,7 +91,7 @@ export function deskPage({ active, title, sub, back, actions = [], states }, chi
       ]),
     ]),
     el("header", { class: "d-top" }, [
-      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 24 }), el("span", {}, [el("b", { text: "Harborline" }), el("span", { text: "Broker desk" })])]),
+      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 24 }), el("span", {}, [el("b", { text: BROKERAGE }), el("span", { text: "Broker desk" })])]),
       menuBtn, menuPop,
     ]),
     el("div", { class: "d-main" }, [
@@ -185,6 +188,16 @@ export function facts(rows) {
     el("div", {}, [el("dt", { text: dt }), el("dd", {}, [dd instanceof Node ? dd : el("span", { text: String(dd) })])])));
 }
 
+// A broker's note, with the web addresses in it as links.
+export const linked = (note) => (note ? el("span", {}, linkParts(note).map((p) => (p.href
+  ? el("a", { attrs: { href: p.href, target: "_blank", rel: "noopener noreferrer" }, text: p.text })
+  : el("span", { text: p.text })))) : "");
+
+// Puts text on the clipboard. Where the browser refuses, `field` is selected to copy by hand.
+export async function copyText(text, field) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { if (field) { field.focus(); field.select(); } return false; }
+}
+
 export function emptyState(opts) {
   const host = el("div", {});
   window.House.empty(host, opts);
@@ -222,6 +235,38 @@ export function textField(label, value, { rows, hint, type = "text", mode, max }
   const input = rows ? el("textarea", { class: "input", attrs: { ...attrs, rows: String(rows) } }) : el("input", { class: "input", attrs: { ...attrs, type } });
   input.value = value ?? "";
   return { input, node: labelled(label, input, hint ? el("p", { class: "card-sub", attrs: { id: `${id}-hint` }, text: hint }) : null) };
+}
+
+// ── Forms ────────────────────────────────────────────────────────────────────
+export const typedIn = (fields) => Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, x.input.value]));
+// Shows each mistake beside its field and goes to the first; true when there is none.
+export function clean(pairs) {
+  const all = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, x]) => [x.input, res.errors[k] || ""]));
+  for (const [input, words] of all) window.House.message(input, words, { after: input });
+  const first = all.find(([, words]) => words);
+  if (first) first[0].focus();
+  return !first;
+}
+
+export function savingParts(label, home) {
+  const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: label });
+  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
+    e.preventDefault();
+    cancelTo(home);
+  } } })]);
+  return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
+}
+// Back skips the finished form.
+export const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
+// Why this login cannot add or change a client's records, said before anything is typed;
+// null when it can. `access`: mayAddClients().
+export function lockedNote(access, save) {
+  if (access.may) return null;
+  save.disabled = true;
+  return el("p", { class: "banner d-banner", text: !access.ready ? "Saving here is not turned on yet."
+    : access.ok ? "This is the shared demo login, so it cannot add or change clients' records. Sign in with your own broker login to save."
+      : "We could not check whether you may save here. Reload the page to try again." });
 }
 
 // columns: { label, sort?: (row) => value, cell: (row) => Node | string }

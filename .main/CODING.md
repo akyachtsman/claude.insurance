@@ -18,8 +18,8 @@
 ## Back controls
 - One predicate, `originRoute()` in `shell.js`, decides every origin; `originHref()` (the `backLink`
   call sites and `kProgress`'s cancel) and `originBackRow()` both go through it.
-- It reads an allow-list, `BACK_ELIGIBLE`, keyed on the Keep sub-route: 18 routes, 14 eligible.
-  Not eligible: `login` and the single-use forms `add-asset`, `add-entity`, `request` (matched
+- It reads an allow-list, `BACK_ELIGIBLE`, keyed on the Keep sub-route.
+  Not eligible: `login` and the single-use forms `add-asset`, `changed`, `add-entity`, `request` (matched
   bare, so the general form is covered). `requests` (the list) stays eligible. Forgetting a route
   costs a missing back control, never one pointing at a login card or a submitted form.
 - `keepSubRoute()` mirrors `main.js`'s parse (strip query, split, drop empties), so `…/login/` and
@@ -49,10 +49,14 @@ owner-scoping cannot fence them apart.
 ## Router and data cache
 - `route()` bumps `dispatchGen` immediately before its `try` (after `nav.track` and the hash
   parse); `dispatchKeep` checks it after every await, `route()`'s `catch` checks it, and so do
-  `setActiveNav`/`focusMain`. One counter per layer; an auth change supersedes by calling `route()`.
-- `ensureData()` stamps each fill with `cacheGen`, which every `invalidate()` moves, and refuses to
-  store a fill whose stamp changed; it still returns the tree, and all three callers
-  (`dispatchKeep`, `renderKeepAddEntity`, the add-asset submit) discard it.
+  `setActiveNav`/`arrive`. One counter per layer; an auth change supersedes by calling `route()`.
+- `ensureData()` stamps each fill with `cacheGen` and refuses to store one whose stamp changed:
+  under the same login it reads again, after a login change it returns the tree, and every caller
+  discards it. `invalidate()` (a write) moves the stamp and leaves the old records readable until
+  the new ones arrive; `forget()` (a login change) also clears them.
+- After a write call `rereadData()`, not `ensureData()`: it does not throw. A page that
+  says itself when the read failed calls `refreshData()` and looks at `ok`. Code that must see what
+  is stored after a write that failed checks its answer (`loadOwners`).
 - The generation check after `getSession()` is kept for an expired session, which goes to the network.
 - Every client write path clears or refreshes the cache: `addEntity`, `addRelationship`, `addAsset`
   call `invalidate()`; `savePrefs` updates `cache.prefs`. The cache otherwise lives for the login:

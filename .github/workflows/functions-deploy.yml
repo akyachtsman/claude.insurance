@@ -67,6 +67,7 @@ on:
       - "supabase/functions/help-ask/**"
       - "supabase/functions/notify-enhancement/**"
       - "supabase/functions/policy-read/**"
+      - "supabase/functions/client-invite/**"
       - "supabase/functions/find-address/**"
       - "supabase/functions/notify-renewal/**"
       - "supabase/functions/notify-lead/**"
@@ -144,6 +145,9 @@ jobs:
             probe: '{"requestId":"00000000-0000-0000-0000-000000000000","event":"requested"}'
           # It reads Authorization before the body, so any body will do.
           - fn: policy-read
+            probe: '{}'
+          # The same: Authorization first, and nobody is invited.
+          - fn: client-invite
             probe: '{}'
           # The same: Authorization first, and nothing is asked of the Census Bureau.
           - fn: find-address

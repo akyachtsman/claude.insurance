@@ -5,7 +5,7 @@ import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUnread, loadMessages, loadOutreachPrefs, markMessagesRead, saveOutreachPref } from "../../supabase.js";
 import { longDay } from "../logic/format.js";
-import { BROKER_NAME, detailGroup, ilink, originBackRow, page, renderGuard } from "./shell.js";
+import { brokerName, detailGroup, ilink, originBackRow, page, renderGuard } from "./shell.js";
 
 function replyHref(m) {
   const q = new URLSearchParams({ message: `About your message "${m.subject}":\n\n` });
@@ -33,7 +33,7 @@ export async function renderKeepMessages() {
   mount(page("messages", [
     originBackRow(),
     el("h1", { class: "k-h1", text: "Messages" }),
-    el("p", { class: "k-sub", text: `What ${BROKER_NAME} has written to you.` }),
+    el("p", { class: "k-sub", text: `What ${brokerName()} has written to you.` }),
     ok ? null : el("div", { class: "k-empty", text: "Your messages couldn't be loaded. Please reload the page." }),
     ok && !messages.length ? el("div", { class: "k-empty", text: "No messages yet." }) : null,
     messages.length ? el("div", { class: "k-list" }, messages.map(messageCard)) : null,
@@ -51,7 +51,7 @@ export function newMessages() {
   return el("a", { class: "k-newmsg", attrs: { href: "#/keep/messages" } }, [
     icon("mail", { size: 20 }),
     el("span", {}, [
-      el("b", { text: `${n} new message${n === 1 ? "" : "s"} from ${BROKER_NAME}` }),
+      el("b", { text: `${n} new message${n === 1 ? "" : "s"} from ${brokerName()}` }),
       el("span", { text: n === 1 ? unread[0].subject : `Latest: ${unread[0].subject}` }),
     ]),
   ]);
@@ -95,7 +95,7 @@ export function outreachSettings() {
     box.replaceChildren(...(prefs ? KINDS.map((k) => prefSwitch(k, prefs, epoch))
       : [el("p", { class: "k-setnote", text: "Your choices couldn't be loaded. Please reload the page." })]));
   });
-  return detailGroup("mail", `Messages from ${BROKER_NAME}`, [
+  return detailGroup("mail", `Messages from ${brokerName()}`, [
     box,
     el("p", { class: "k-setnote", text: "Notices about a policy you already have, such as one that is ending, always reach you." }),
   ]);

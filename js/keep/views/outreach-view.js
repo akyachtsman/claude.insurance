@@ -5,14 +5,14 @@
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getBriefings } from "../../content.js";
-import { authEpoch, fetchRules, getEntities, loadDecisions, loadEnhancementRequests, recordsFailed, saveDecisions } from "../../supabase.js";
+import { authEpoch, fetchRules, getEntities, loadDecisions, loadRequests, recordsFailed, saveDecisions } from "../../supabase.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { issueDate, issuesFor } from "../logic/briefings.js";
 import { decisionOn, decisionRow } from "../logic/decisions.js";
 import { longDay } from "../logic/format.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities, standardRows } from "../logic/standards.js";
-import { BROKER_NAME, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, statTile } from "./shell.js";
+import { brokerName, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, statTile } from "./shell.js";
 
 const GROUPS = {
   missing: { pill: "pill-danger", label: "Missing cover" },
@@ -56,7 +56,7 @@ function findingRow(item, f, { open, decisions, decide }) {
       el("div", { class: "k-find__main" }, [
         pill("", settled.decision === "declined" ? "Keeping as it is" : "Not needed"),
         el("h3", { class: "k-find__t", text: f.title }),
-        el("p", { class: "k-find__why", text: settled.decision === "declined" ? `You chose this on ${on}.` : `${BROKER_NAME}, ${on}: ${settled.reason}` }),
+        el("p", { class: "k-find__why", text: settled.decision === "declined" ? `You chose this on ${on}.` : `${brokerName(true)}, ${on}: ${settled.reason}` }),
         status,
       ]),
       choice("Look at this again", "reopened", about),
@@ -105,6 +105,8 @@ function section(title, sub, children) {
   ]) : null;
 }
 
+// Shown where a page offers to ask for something and cannot tell whether it was asked.
+export const ASKED_UNKNOWN = "What you have already asked your broker couldn't be loaded, so a button here may offer something you asked for. Reload the page to check.";
 const FAILED = "Your records couldn't be loaded, so your cover can't be checked. Please reload the page.";
 
 export async function renderKeepReview() {
@@ -112,8 +114,8 @@ export async function renderKeepReview() {
     return mount(page("review", [originBackRow(), el("h1", { class: "k-h1", text: "Coverage review" }), el("div", { class: "k-empty", text: FAILED })].filter(Boolean)));
   }
   const current = renderGuard();
-  const epoch = authEpoch();
-  const [settings, requests, settled] = await Promise.all([fetchRules(), loadEnhancementRequests(), loadDecisions()]);
+  const epoch = authEpoch(), here = location.hash;
+  const [settings, { ok, requests }, settled] = await Promise.all([fetchRules(), loadRequests(), loadDecisions()]);
   if (!current()) return;
   const { items, totals } = reviewEntities(getEntities(), settings);
   const open = requests.filter((r) => isPending(r.status));
@@ -122,7 +124,12 @@ export async function renderKeepReview() {
     btn.disabled = true;
     const res = await saveDecisions([row], epoch);
     if (!current()) return;
-    if (res.ok) return renderKeepReview();
+    if (res.ok) {
+      const at = window.scrollY;
+      await renderKeepReview();
+      if (location.hash === here) window.scrollTo(0, at);
+      return;
+    }
     btn.disabled = false;
     status.textContent = res.error;
   };
@@ -145,6 +152,7 @@ export async function renderKeepReview() {
     originBackRow(),
     el("h1", { class: "k-h1", text: "Coverage review" }),
     el("p", { class: "k-sub", text: "Each asset, checked against the minimum cover it should carry, using the policies on file." }),
+    ok ? null : el("p", { class: "k-note", attrs: { role: "status" }, text: ASKED_UNKNOWN }),
     items.length ? el("div", { class: "k-astats" }, [
       statTile("Missing cover", String(totals.missing), totals.missing ? "not in place" : "none"),
       statTile("Needs fixing", String(totals.fix), totals.fix ? "ended, ending or too low" : "none"),
@@ -153,11 +161,11 @@ export async function renderKeepReview() {
     ]) : el("div", { class: "k-empty", text: "Nothing to check yet. Add an asset and it will be reviewed here." }),
     section("Needs attention", "The most urgent first.", checked.filter((i) => !i.met).map(card)),
     section("Meets the standard", "Nothing missing. Anything listed is optional.", checked.filter((i) => i.met).map(card)),
-    section("Not checked", `There is no standard for these. Ask ${BROKER_NAME} what they need.`, unchecked.map(card)),
+    section("Not checked", `There is no standard for these. Ask ${brokerName()} what they need.`, unchecked.map(card)),
     el("section", { class: "k-sec" }, disclosure("How we check", standard)),
     el("div", { class: "k-disc" }, [
       el("span", { text: "This is educational guidance, " }), el("b", { text: "not a quote, price or bound policy" }),
-      el("span", { text: `. ${BROKER_NAME} confirms what's available and what it costs.` }),
+      el("span", { text: `. ${brokerName(true)} confirms what's available and what it costs.` }),
     ]),
   ].filter(Boolean)));
 }

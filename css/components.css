@@ -114,6 +114,7 @@
   background: linear-gradient(135deg, #1F52D6 0%, #3D78F7 55%, #46c2ff 150%);
   color: #fff;
 }
+.band--deep :focus-visible { outline-color: #fff; }
 .band--deep .section-head__title, .band--deep h2, .band--deep h3 { color: #fff; }
 .band--deep .lede, .band--deep p { color: rgba(255, 255, 255, 0.82); }
 .band--deep .eyebrow { color: #9ec5f3; }

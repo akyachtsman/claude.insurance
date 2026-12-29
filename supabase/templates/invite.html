@@ -18,7 +18,7 @@
      itself is fingerprinted.
 
      What this version changes, and why each part is there:
-       - a named sender and product in the subject and the body, rather than an
+       - a sender and product in the subject and the body, rather than an
          anonymous "you've been invited";
        - a stated REASON the message exists, which transactional mail has and
          phishing usually does not;
@@ -35,17 +35,17 @@
      spam-folder delivery is the evidence that a personal Gmail is not a
      client-facing sender for this product.
      ============================================================ -->
-<h2>Rosa has invited you to Harborline</h2>
+<h2>Your broker has invited you to Harborline</h2>
 
 <p>Hello,</p>
 
-<p>Your broker has set up a Harborline account for you — a private portal
+<p>There is a Harborline account for you — a private portal
 where you can see your policies, their renewal dates, and the assets they
 cover, all in one place.</p>
 
 <p><a href="{{ .ConfirmationURL }}">Set up your account</a></p>
 
 <p>This link is for {{ .Email }} and can only be used once. If you weren't
-expecting this, you can ignore this email and no account will be created.</p>
+expecting this, you can ignore this email.</p>
 
 <p>— Harborline</p>

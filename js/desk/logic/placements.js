@@ -4,7 +4,8 @@
 // Pure (placements.test.mjs).
 import { money } from "./directory.js";
 import { networkInfo } from "./markets.js";
-import { formatPremium } from "../../keep/logic/policies.js";
+import { isoDay } from "../../keep/logic/days.js";
+import { quotedPremium } from "../../keep/logic/format.js";
 import { OTHER, lineOptions } from "./policy-form.js";
 
 // In order: a placement stands where its furthest line does. The database holds the
@@ -37,7 +38,16 @@ export function lineFrom(row) {
     leavesOut: row.leaves_out, validUntil: row.valid_until || "", reason: row.reason, note: row.note, seen: row.updated_at,
   };
 }
-export function placementsFrom(rows, lineRows) {
+// `choiceRows` (public.quote_choices) oldest first: the newest of a placement is what the
+// client wants now, with the premium they agreed to. `changed`: the terms are others since.
+function choiceFrom(row, choiceRows, lines) {
+  const c = choiceRows.filter((r) => r.placement_id === row.id).at(-1);
+  const line = c && lines.find((l) => l.id === c.line_id);
+  if (!line) return null;
+  const then = { premium: Number(c.premium), period: c.premium_period, limits: c.limits, deductible: c.deductible, leavesOut: c.leaves_out, validUntil: c.valid_until || "" };
+  return { lineId: line.id, at: Date.parse(c.chosen_at), premium: then.premium, period: then.period, changed: c.cover !== row.cover || Object.keys(then).some((k) => then[k] !== line[k]) };
+}
+export function placementsFrom(rows, lineRows, choiceRows = []) {
   const lines = new Map(rows.map((r) => [r.id, []]));
   for (const l of lineRows) if (lines.has(l.placement_id)) lines.get(l.placement_id).push(lineFrom(l));
   return rows.map((r) => ({
@@ -45,6 +55,7 @@ export function placementsFrom(rows, lineRows) {
     openedAt: Date.parse(r.created_at), closedAt: r.closed_at ? Date.parse(r.closed_at) : null, seen: r.updated_at,
     // Furthest first, then who was approached first.
     lines: lines.get(r.id).sort((a, b) => rank(b) - rank(a) || a.stageAt - b.stageAt),
+    choice: choiceFrom(r, choiceRows, lines.get(r.id)),
   }));
 }
 // How far along a stage is, for sorting: what ended comes before what is still going.
@@ -53,8 +64,12 @@ export const stageRank = (key) => PROGRESS.indexOf(key);
 const rank = (line) => stageRank(line.stage);
 
 // Where a placement stands, in the words of its furthest line.
-export function placementStage({ lines }) {
+export function placementStage({ lines, choice }, today = isoDay(new Date())) {
   const live = lines.filter(isLive).sort((a, b) => rank(b) - rank(a))[0];
+  // The broker's turn: the client has said which one they want.
+  if (live && live.stage === "offered" && choice && !choice.changed && lines.some((l) => l.id === choice.lineId && l.stage === "offered" && !isExpired(l, today))) {
+    return { key: "offered", label: "Client chose", pill: "pill-warning", since: choice.at };
+  }
   if (live) return { key: live.stage, ...stageOf(live.stage), since: live.stageAt };
   if (!lines.length) return { key: "none", label: "Nobody approached", pill: "", since: null };
   const since = Math.max(...lines.map((l) => l.stageAt));
@@ -83,7 +98,7 @@ export function tallyText(lines) {
 }
 
 const yearly = (line) => (line.period === "mo" ? line.premium * 12 : line.premium);
-export const premiumText = (line) => (line.premium == null ? "" : formatPremium({ premiumAmount: line.premium, premiumPeriod: line.period }));
+export const premiumText = (line) => (line.premium == null ? "" : quotedPremium(line));
 export const yearlyPremium = (line) => (line.premium == null ? null : yearly(line));
 export const isExpired = (line, today) => ["quoted", "offered"].includes(line.stage) && Boolean(line.validUntil) && line.validUntil < today;
 // The price to show for a placement: what was bound, else the lowest quote still good.

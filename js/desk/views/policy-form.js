@@ -1,22 +1,24 @@
 // desk/views/policy-form.js — file a policy under a client's asset (#/desk/policy/new,
 // from an asset, a client, or a link that fills some of it in), adding the asset and its
-// owner when they are new; and correct one on file (#/desk/policy/:id). What the policy
-// covers comes after, on Record cover (cover-entry.js).
+// owner when they are new; correct one on file (#/desk/policy/:id); and file its next term
+// (#/desk/policy/:id/renew). What the policy covers comes after, on Record cover
+// (cover-entry.js).
 import { el } from "../../dom.js";
-import { go, previousRoute, replaceRoute } from "../../main.js";
-import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData } from "../../supabase.js";
+import { addClientRecord, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, renewPolicy, rereadData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "../logic/policy-form.js";
+import { formatPremium, policyStatusLabel, statusIsStopped } from "../../keep/logic/policies.js";
+import { isNextTerm } from "../../keep/logic/terms.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
-import { cancelTo, choiceField, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
+import { choiceField, clean, dayText, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const NEW = "new";
 const FAILED = "That may not have been saved. Check your connection and try again.";
 const REFUSED = "This was not saved: your login may not change this client's records.";
 const INVALID = "This was not saved: one of these details was refused. Check the lengths, dates and amounts.";
-const problem = (res) => (res.refused ? REFUSED : res.invalid ? INVALID : FAILED);
+export const problem = (res) => (res.refused ? REFUSED : res.invalid ? INVALID : FAILED);
 const grid = (...fields) => el("div", { class: "d-formgrid d-formgrid--tight" }, fields.map((f) => f.node));
 const half = (field) => { field.node.classList.add("d-half"); return field; }; // two to a line on a phone
 const optionsOf = (pairs) => pairs.map(([value, text]) => el("option", { attrs: { value }, text }));
@@ -53,11 +55,12 @@ function policyFields(v, { type, insurers, number, status }) {
     showOther();
   }
   setType(type);
-  // A new policy is offered a year, which follows the start date until the broker types
+  // A new policy is offered a year, and a renewal the length of the last term, which follows the start date until the broker types
   // another day. One on file keeps the dates it has.
-  let offered = status ? null : yearAfter(v.effective);
+  const until = (day) => monthsAfter(day, v.months || 12);
+  let offered = status ? null : until(v.effective);
   f.effective.input.addEventListener("change", () => {
-    if (f.renewal.input.value === offered) f.renewal.input.value = offered = yearAfter(f.effective.input.value);
+    if (f.renewal.input.value === offered) f.renewal.input.value = offered = until(f.effective.input.value);
   });
   const node = section("Policy", [
     grid(f.line, f.other, f.carrier, f.number, ...(status ? [f.status] : []), f.effective, f.renewal, f.premium, f.period, f.insured, f.form),
@@ -65,39 +68,6 @@ function policyFields(v, { type, insurers, number, status }) {
   ]);
   return { f, node, setType, typed: () => ({ ...typedIn(f), autoRenew: auto.checked }) };
 }
-const typedIn = (fields) => Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, x.input.value]));
-
-// Shows each mistake beside its field and goes to the first; true when there is none.
-function clean(pairs) {
-  const all = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, x]) => [x.input, res.errors[k] || ""]));
-  for (const [input, words] of all) window.House.message(input, words, { after: input });
-  const first = all.find(([, words]) => words);
-  if (first) first[0].focus();
-  return !first;
-}
-
-function savingParts(label, home) {
-  const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: label });
-  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
-    e.preventDefault();
-    cancelTo(home);
-  } } })]);
-  return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
-}
-// Why this login cannot save, said before anything is typed; null when it can.
-function shut(access, save) {
-  if (access.may) return null;
-  save.disabled = true;
-  return el("p", { class: "banner d-banner", text: !access.ready ? "Saving policies here is not turned on yet."
-    : access.ok ? "This is the shared demo login, so it cannot add or change policies. Sign in with your own broker login to save."
-      : "We could not check whether you may save here. Reload the page to try again." });
-}
-// Back skips the finished form.
-const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
-
-// After a save. If this fails, the next page says so: the save itself went through.
-const reload = () => ensureData().catch(() => null);
 
 async function loadForm(maxAge) {
   const [access, { ok, clients }, saved, tree] = await Promise.all([mayAddClients(), loadClients(), loadDirectory(), refreshData(maxAge)]);
@@ -194,7 +164,7 @@ export async function renderNewPolicy(params, alive) {
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
     if (!alive()) return;
     if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried.add(JSON.stringify(record)); return; }
-    await reload();
+    await rereadData();
     if (!alive()) return;
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
@@ -204,13 +174,77 @@ export async function renderNewPolicy(params, alive) {
     leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : cover ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
   }
 
+  // What a link filled in here, a bound quote's terms for one, goes along to the renewal.
+  const terms = new URLSearchParams(["carrier", "premium", "period", "effective"].filter((k) => params.get(k)).map((k) => [k, params.get(k)])).toString();
+  const renewable = fixed && d.access.may ? fixed.asset.policies.filter((p) => !p.next) : [];
   page([
-    shut(d.access, save),
+    lockedNote(d.access, save),
+    renewable.length ? el("p", { class: "banner d-banner" }, [
+      el("span", { text: "Is it a renewal of a policy already here? File it as the next term instead: " }),
+      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, el("a", { attrs: { href: `#/desk/policy/${p.id}/renew${terms ? `?${terms}` : ""}` }, text: p.line || "Policy" })]),
+    ]) : null,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
       fixed ? null : section("What it insures", [grid(who.client, who.asset), details]),
       policy.node, acts,
     ]),
   ], fixed ? [known && known.name, fixed.asset.name].filter(Boolean).join(" · ") : "");
+}
+
+const keepNumber = (policy) => (policy.number ? `On file: ${policy.number}. Leave this blank to keep it.` : "Not on file, or too short to show here.");
+const NOT_THERE = { title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." };
+
+export async function renderRenewPolicy(policyId, params, alive) {
+  const d = await loadForm();
+  if (!alive()) return;
+  const found = findPolicy(policyId);
+  const home = found ? `#/desk/asset/${found.asset.id}` : "#/desk";
+  const client = found && d.clients.find((c) => c.id === found.entity.owner);
+  const page = (children) => deskPage({ active: "", title: found ? `Renew: ${found.policy.line || "Policy"}` : "Policy not found",
+    sub: found ? [client && client.name, found.asset.name].filter(Boolean).join(" · ") : "", back: { href: home, label: found ? found.asset.name : "Coverage" } }, children);
+  if (!d.ok) return page([loadFailed(() => renderRenewPolicy(policyId, params, alive))]);
+  if (!found) return page([emptyState(NOT_THERE)]);
+  const { policy, asset } = found;
+  if (isNextTerm(policy)) return page([emptyState({ title: "This term has not started yet.", text: "It can be renewed once it is the term in force." })]);
+  const later = policy.next || (policy.current !== policy && policy.current);
+  if (later) return page([el("p", { class: "banner d-banner" }, [
+    el("span", { text: "A later term is already on file. " }), el("a", { attrs: { href: `#/desk/policy/${later.id}` }, text: "Open it" }),
+  ])]);
+
+  // Everything on the form follows the term it renews, so it is drawn once that is known.
+  const id = crypto.randomUUID(), body = el("div");
+  const show = (before) => body.replaceChildren(...(before ? renewForm({ before, id, d, params, asset, home, alive }) : []));
+  const ran = mayNotHaveRun(policy) ? choiceField("Did this term ever start?", [["", "Choose one"], ["no", "No, it was called off before its first day"], ["yes", "Yes, and it was stopped later"]], "", (v) => show(termBefore(policy, v))) : null;
+  show(termBefore(policy, ""));
+  page([
+    ran ? section(`The term from ${policy.effectiveDate ? dayText(policy.effectiveInDays) : "an unknown date"} is ${policyStatusLabel(policy).toLowerCase()}`, ran.node, { sub: "The new term is compared with the last one that ran." }) : null,
+    body,
+  ].filter(Boolean));
+}
+function renewForm({ before, id, d, params, asset, home, alive }) {
+  const { save, acts, say } = savingParts("File the next term", home);
+  const form = policyFields(prefillRenewal(params, before), {
+    type: asset.type, insurers: d.insurers, number: before.number ? `${keepNumber(before)} With a new insurer it is left empty.` : "",
+  });
+  async function submit(e) {
+    e.preventDefault();
+    say("");
+    const res = nextTerm(form.typed(), before);
+    if (!clean([[form.f, res]])) return;
+    const done = window.House.busy(save, "Saving…");
+    const saved = await renewPolicy({ policy: before, id, row: res.row });
+    if (!alive()) return;
+    if (!saved.ok) { done(); say(saved.taken ? "Someone has changed this policy or filed its next term since you opened the page. Nothing was saved. Reload to see it." : problem(saved)); return; }
+    await rereadData();
+    if (!alive()) return;
+    window.House.toast(saved.again ? "An earlier try was saved, perhaps without your last changes. Check it here."
+      : isListed(asset) ? "The next term is on file. Now check what it covers." : "The next term is on file.");
+    leaveTo(saved.again ? `#/desk/policy/${id}` : isListed(asset) ? `#/desk/cover/${id}` : home);
+  }
+  return [
+    lockedNote(d.access, save),
+    el("p", { class: "d-lead", text: `The term on file${before.premiumAmount == null ? "" : `, at ${formatPremium(before)},`} stays as it is${statusIsStopped(before.status) ? "" : " until this one starts"}. Its cover is carried over for you to check next.` }),
+    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [form.node, acts]),
+  ].filter(Boolean);
 }
 
 export async function renderEditPolicy(policyId, alive) {
@@ -223,7 +257,7 @@ export async function renderEditPolicy(policyId, alive) {
   const home = found ? `#/desk/asset/${found.asset.id}` : "#/desk";
   const page = (title, children, sub = "") => deskPage({ active: "", title, sub, back: { href: home, label: found ? found.asset.name : "Coverage" } }, children);
   if (!d.ok || (found && !last.ok)) return page("Edit policy", [loadFailed(() => renderEditPolicy(policyId, alive))]);
-  if (!found) return page("Policy not found", [emptyState({ title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
+  if (!found) return page("Policy not found", [emptyState(NOT_THERE)]);
   const { policy, asset, entity } = found;
   const { save, acts, say } = savingParts("Save changes", home);
   const form = policyFields({
@@ -231,7 +265,7 @@ export async function renderEditPolicy(policyId, alive) {
     premium: policy.premiumAmount == null ? "" : String(policy.premiumAmount), period: policy.premiumPeriod || (policy.premiumAmount == null ? "yr" : ""), insured: policy.namedInsured, form: policy.form,
   }, {
     type: asset.type, insurers: d.insurers, status: { options: statusOptions(policy.status), value: policy.status || "" },
-    number: policy.number ? `On file: ${policy.number}. Leave this blank to keep it.` : "Not on file, or too short to show here.",
+    number: keepNumber(policy),
   });
 
   let tried = false, owed = ""; // a save went without an answer, so it may have gone through
@@ -254,22 +288,22 @@ export async function renderEditPolicy(policyId, alive) {
     if (!alive()) return;
     if (!saved.ok) {
       done();
-      say(!saved.stale ? problem(saved) : tried ? `An earlier try may have been saved. Reload to see what is on file, then make any change still missing.${owed}`
+      say(saved.taken ? "Another renewal has taken this one's place, so it can't be brought back." : !saved.stale ? problem(saved) : tried ? `An earlier try may have been saved. Reload to see what is on file, then make any change still missing.${owed}`
         : "Someone changed this policy since you opened the page. Nothing was saved. Reload to see the latest.");
-      if (!saved.stale && !saved.refused && !saved.invalid) {
+      if (!saved.stale && !saved.refused && !saved.invalid && !saved.taken) {
         tried = true;
         if (recheck) owed = " Then check the recorded cover too.";
       }
       return;
     }
-    await reload();
+    await rereadData();
     if (!alive()) return;
     window.House.toast(recheck ? "Changes saved. Now check the cover." : "Changes saved. The client's page shows them now.");
     if (recheck) leaveTo(`#/desk/cover/${policyId}`); else finishAt(home);
   }
   const client = d.clients.find((c) => c.id === entity.owner);
   page("Edit policy", [
-    shut(d.access, save),
+    lockedNote(d.access, save),
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [form.node, acts]),
   ], [client && client.name, asset.name].filter(Boolean).join(" · "));
 }

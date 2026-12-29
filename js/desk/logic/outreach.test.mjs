@@ -37,7 +37,7 @@ test("everything the coverage review finds has a message, written out with no bl
 test("each kind of finding gets the message about it", () => {
   const id = (f, group = "fix", title = "") => messageIdFor({ id: f, group, title });
   assert.equal(id("ended-p1"), "ended");
-  assert.equal(id("renew-p1"), "lapse");
+  assert.deepEqual([id("renew-p1"), id("gap-p2")], ["lapse", "lapse"]);
   assert.equal(id("limit-hull"), "below-value");
   assert.equal(id("limit-liability", "fix", "Auto liability is too low for the umbrella"), "umbrella-hole");
   assert.equal(id("limit-liability", "fix", "Auto liability is below our minimum"), "low-limit");

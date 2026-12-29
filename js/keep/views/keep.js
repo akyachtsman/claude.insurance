@@ -7,14 +7,15 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
-  ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests, loadRequestMessages,
-  documentsState, recordsFailed, viewing,
+  rereadData, DEMO_CREDENTIAL, addRelationship, loadQuotes, loadRequestMessages, loadRequests,
+  documentsState, recordsFailed, viewing, authEpoch,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
 import { shortDay } from "../logic/format.js";
-import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
+import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium, termsOf } from "../logic/policies.js";
 import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
+import { isDemoAddress } from "../logic/auth-link.js";
 import { stageInfo, isPending } from "../logic/requests.js";
 import { validateOwnership, stakeLabel } from "../logic/ownership.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
@@ -24,7 +25,8 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
-import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
+import { quotesToChoose } from "./quotes-view.js";
+import { brokerName, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -94,7 +96,7 @@ export function renderKeepLogin(audience) {
   ]);
   form.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
 
-  mount(el("div", {}, [ribbon(), el("div", { class: "k-authwrap" }, [form])]));
+  mount(el("div", { class: "k-authwrap" }, [form]));
 }
 
 // Renewal urgency band → display treatment (colour escalates as the date nears).
@@ -112,7 +114,7 @@ const POLICY_COLUMN = { label: "Policy", get: (r) => r.policy.line, cell: (r) =>
 ] };
 
 // Requests in progress, with their live stage. Links through to the full list.
-function pendingRequestsReport(requests) {
+function pendingRequestsReport({ ok, requests }) {
   const pending = requests.filter((r) => isPending(r.status));
   const rows = pending.length
     ? pending.slice(0, 4).map((r) => {
@@ -123,7 +125,7 @@ function pendingRequestsReport(requests) {
           el("div", { class: "k-prq__wait", text: info.wait }),
         ]);
       })
-    : [el("div", { class: "k-report__empty", text: "No requests in progress — start one from the prompt above." })];
+    : [el("div", { class: "k-report__empty", text: ok ? "No requests in progress — start one from the prompt above." : "Your requests couldn't be loaded. Reload the page to try again." })];
 
   return reportCard("spark", "Request status",
     el("a", { class: "k-report__count", attrs: { href: "#/keep/requests" }, text: pending.length ? `${pending.length} in progress →` : "View all →" }),
@@ -149,6 +151,14 @@ function attentionRow({ policy, asset, gaps, title, kind }) {
   ]);
 }
 
+// In place of any page drawn from the records, when they could not be read.
+export function renderKeepUnread() {
+  mount(page("list", [
+    el("h1", { class: "k-h1", text: viewing() ? "Records" : "Your records" }),
+    failedBox(viewing() ? "These records" : "Your records", () => go(location.hash)),
+  ], { read: true }));
+}
+
 const ATTENTION_SHOWN = 6;
 
 // The home page's first list. Past ATTENTION_SHOWN rows the rest wait behind a
@@ -171,7 +181,7 @@ function attentionReport(entities, settings) {
   }
   const unchecked = uncheckedAssets(entities, settings);
   const caveat = unchecked
-    ? `${unchecked} asset${unchecked === 1 ? " has" : "s have"} no standard to check against. Ask ${BROKER_NAME} what ${unchecked === 1 ? "it needs" : "they need"}.` : "";
+    ? `${unchecked} asset${unchecked === 1 ? " has" : "s have"} no standard to check against. Ask ${brokerName()} what ${unchecked === 1 ? "it needs" : "they need"}.` : "";
   if (!items.length) {
     return reportCard("check", "Needs your attention", review,
       [el("div", { class: "k-report__empty", text: unchecked ? `Nothing to fix in the assets we checked. ${caveat}`
@@ -197,7 +207,7 @@ function attentionReport(entities, settings) {
 export async function renderKeepLanding() {
   const current = renderGuard();
   // Independent reads, so they go out together rather than one after the other.
-  const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
+  const [settings, asked, { sets }] = await Promise.all([fetchRules(), loadRequests(), loadQuotes()]);
   if (!current()) return;
   const user = getUser(), theirs = viewing();
   const first = user.name.split(" ")[0];
@@ -227,11 +237,12 @@ export async function renderKeepLanding() {
     ]),
     homeStorms(),
     newMessages(),
+    ...quotesToChoose(sets),
     theirs ? attentionReport(entities, settings) : el("div", { class: "k-home-cols" }, [
       attentionReport(entities, settings),
-      pendingRequestsReport(requests),
+      pendingRequestsReport(asked),
     ]),
-    el("section", {}, [
+    recordsFailed() ? null : el("section", {}, [
       el("h2", { class: "k-lbl", text: "At a glance" }),
       el("div", { class: "k-stats" }, [
         statTile("Entities", entities.length, null, "#/keep/list"),
@@ -254,7 +265,7 @@ export function renderKeepInsurance(params) {
 
   const columns = [
     // Leading column: the detailed, frame-less policy-type picture. No `get` → not sortable.
-    { label: "", cell: (r) => policyTypeIcon(r.policy) },
+    { label: "", name: "Picture", cell: (r) => policyTypeIcon(r.policy) },
     POLICY_COLUMN,
     ENTITY_COLUMN,
     ASSET_COLUMN,
@@ -299,6 +310,7 @@ export function renderKeepInsurance(params) {
 
 // Add entity: a small form to create a business or trust you manage.
 export function renderKeepAddEntity() {
+  const current = renderGuard(), login = authEpoch();
   const nameInput = el("input", { attrs: { type: "text", placeholder: "e.g. Coastal Cafe LLC" } });
   // Type picker: specific US entity types grouped by colour category.
   const typeSelect = el("select", {}, ENTITY_TYPE_GROUPS.map((g) =>
@@ -344,16 +356,20 @@ export function renderKeepAddEntity() {
     const typeLabel = typeSelect.value;
     const res = await addEntity({ kind: kindForType(typeLabel), name, typeLabel });
     if (!res.ok) {
-      error.textContent = res.error || "Could not add the entity.";
+      error.textContent = res.error || "Could not add the entity. Please try again.";
+      tellIfLeft(current, login, `${name} was not added. Please try again.`);
       done();
       return;
     }
-    // Record ownership edges (best-effort; the entity is already created).
+    // The entity is saved by now, so an owner that is not is said, not undone.
+    let unsaved = 0;
     for (const r of rows) {
-      await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      const owner = await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      if (!owner.ok) unsaved += 1;
     }
-    await ensureData();
-    go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
+    if (unsaved && authEpoch() === login) await window.House.notice({ title: `${name} is added, but not ${unsaved === rows.length ? "its owners" : "every owner"}`, body: "The owners couldn't all be saved. Check them with Edit owners on its page.", opener: submit });
+    await rereadData();
+    saved(current, login, res.id ? `#/keep/entity/${res.id}` : "#/keep/list", `${name} was added.`);
   }
 
   const form = el("form", {}, [
@@ -373,8 +389,8 @@ export function renderKeepAddEntity() {
 
 // Every document flattened to one row, with its policy/asset/entity context.
 function collectDocuments() {
-  return collectPolicies().flatMap(({ policy: p, asset: a, entity: ent }) =>
-    p.documents.map((d) => ({ doc: d, entity: ent, asset: a, policy: p, hay: `${d.name} ${p.line} ${a.name} ${ent.name}`.toLowerCase() })));
+  return collectPolicies().flatMap(({ policy, asset: a, entity: ent }) => termsOf(policy).flatMap((p) =>
+    p.documents.map((d) => ({ doc: d, entity: ent, asset: a, policy: p, hay: `${d.name} ${p.line} ${a.name} ${ent.name}`.toLowerCase() }))));
 }
 
 // Documents — a flat table: one row per document, with the entity, asset and
@@ -382,7 +398,7 @@ function collectDocuments() {
 export async function renderKeepDocuments() {
   const current = renderGuard();
   const rows = collectDocuments();
-  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadRequestMessages()]);
+  const [{ ok, requests }, messages] = await Promise.all([loadRequests(), loadRequestMessages()]);
   if (!current()) return;
   const files = (messages || []).filter((m) => m.filePath).reverse();
 
@@ -413,11 +429,12 @@ export async function renderKeepDocuments() {
   const view = page("documents", [
     originBackRow(),
     el("h1", { class: "k-h1", text: "Documents" }),
-    el("p", { class: "k-sub", text: rows.length ? `Every document across your policies — ${rows.length} on file.` : `The policies, declarations pages and ID cards ${BROKER_NAME} adds appear here.` }),
+    el("p", { class: "k-sub", text: rows.length ? `Every document across your policies — ${rows.length} on file.` : `The policies, declarations pages and ID cards ${brokerName()} adds appear here.` }),
     rows.length ? search : null,
     rows.length ? table.wrap : el("div", { class: "k-empty", text: documentsState() === "failed" ? "Your documents couldn't be loaded. Reload the page to try again." : "No documents on file yet." }),
     empty,
     files.length ? sentFiles(files, requests) : null,
+    messages && (ok || !files.length) ? null : el("p", { class: "k-note", text: `${messages ? "The requests these files belong to" : "Files sent on your requests"} couldn't be loaded. Reload the page to try again.` }),
   ]);
   mount(view);
 }
@@ -450,7 +467,7 @@ export function renderKeepAccount() {
     detailGroup("user", "Profile", [
       // No "Member since": profiles exposes no created_at the client can read.
       defList([["Name", user.name], ["Email", user.email],
-          ...(user.isClient ? [["Role", roleLabel(user.role)]] : []), ["Broker", BROKER_NAME]]),
+          ...(user.isClient ? [["Role", roleLabel(user.role)]] : []), ...(isDemoAddress(user.email) ? [["Broker", brokerName()]] : [])]),
     ]),
     ...(user.isClient ? [peopleSection(), outreachSettings(), buildReminderSettings()] : []),
     installSection(),
@@ -489,12 +506,12 @@ export function renderKeepSecurity() {
     el("div", { class: "sgrid" }, SECURITY_CARDS.map((c) =>
       el("div", { class: "scard" }, [
         el("span", { class: "k-cic" }, [icon(c.ic, { size: 24 })]),
-        el("h3", { text: c.t }),
+        el("h2", { text: c.t }),
         el("p", { text: c.b }),
       ]))),
     el("div", { class: "snote" }, [
       icon("shield", { size: 14 }),
-      el("span", {}, [el("b", { text: " Questions about how your data is handled? " }), el("span", { text: `Your licensed broker (${BROKER_NAME}) can walk you through it, or see our privacy policy.` })]),
+      el("span", {}, [el("b", { text: " Questions about how your data is handled? " }), el("span", { text: `${brokerName(true)} can walk you through it, or see our privacy policy.` })]),
     ]),
   ], { read: true });
   mount(view);

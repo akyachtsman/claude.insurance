@@ -64,6 +64,25 @@ test("counts say who was approached and how they answered", () => {
   assert.equal(tallyText([]), "");
 });
 
+test("what the client chose is the broker's turn, until the terms change or it is bound", () => {
+  const quote = { premium: "4200", limits: "L", deductible: "D", leaves_out: "Flood" };
+  const choice = (id, line_id, more = {}) => ({ id, placement_id: "p1", line_id, chosen_at: "2026-12-28T00:00:00Z", premium_period: "yr", valid_until: null, cover: "Homeowners", ...quote, ...more });
+  const placed = (lines, choices) => placementsFrom([{ id: "p1", cover: "Homeowners", created_at: "2026-12-01T00:00:00Z" }], lines, choices)[0];
+  const offered = [row("a", "offered", quote), row("b", "offered", quote)];
+  const p = placed(offered, [choice(1, "a"), choice(2, "b")]);
+  assert.deepEqual([p.choice.lineId, p.choice.changed, placementStage(p).label], ["b", false, "Client chose"], "the newest choice counts");
+  const moved = placed(offered, [choice(1, "a", { premium: "3900" })]);
+  assert.deepEqual([premiumText(moved.choice), moved.choice.changed, placementStage(moved).label], ["$3,900 / yr", true, "With client"]);
+  assert.equal(placementStage(placed([row("a", "bound", quote)], [choice(1, "a")])).label, "Bound");
+  assert.equal(placementStage(placed([row("a", "declined", quote), row("b", "offered", quote)], [choice(1, "a")])).label, "With client", "the one they chose has gone");
+  assert.equal(placed(offered, [choice(1, "a", { valid_until: "2027-01-31" })]).choice.changed, true, "its last day is a term too");
+  assert.equal(placed(offered, [choice(1, "a", { cover: "Flood" })]).choice.changed, true, "and so is the cover");
+  const ended = placed([row("a", "offered", { ...quote, valid_until: "2026-12-28" })], [choice(1, "a", { valid_until: "2026-12-28" })]);
+  assert.deepEqual([placementStage(ended, "2026-12-28").label, placementStage(ended, "2026-12-29").label], ["Client chose", "With client"], "until its last day has gone");
+  assert.equal(placed(offered, []).choice, null);
+  assert.equal(placed(offered, [choice(1, "gone")]).choice, null);
+});
+
 test("the price shown is the bound one, else the lowest still good, compared by the year", () => {
   const { lines } = one(row("a", "quoted", { premium: "4200" }), row("b", "quoted", { premium: "300", premium_period: "mo" }), row("c", "declined", { premium: "10" }),
     row("d", "quoted", { premium: "900", valid_until: "2026-12-28" }));

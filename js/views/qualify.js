@@ -16,8 +16,9 @@ import { progress } from "../components/progress.js";
 import { withGlossary } from "../components/glossary.js";
 import { eyebrow } from "../components/ui.js";
 
-export async function renderQualify(params) {
+export async function renderQualify(params, alive) {
   const data = await getQuestionnaire();
+  if (!alive()) return;
   const glossary = data.glossary || {};
 
   const settingsReady = fetchRules();
@@ -160,7 +161,7 @@ export async function renderQualify(params) {
       ]),
     ]));
     const delay = prefersReduced() ? 0 : 900;
-    setTimeout(() => go("#/summary"), delay);
+    setTimeout(() => { if (alive()) go("#/summary"); }, delay);
   }
 
   render();

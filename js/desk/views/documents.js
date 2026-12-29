@@ -6,7 +6,7 @@ import { addDocument, authEpoch, clearRemoved, documentsState, getUser, removeDo
 import { DOC_KINDS, DOC_NAME_MAX, DOC_TYPES, documentProblem, kindLabel, typeOfFile } from "../../keep/logic/docfile.js";
 import { isDemoAddress } from "../../keep/logic/auth-link.js";
 import { inForce } from "../../keep/logic/analysis.js";
-import { policyKind, policyStatusLabel } from "../../keep/logic/policies.js";
+import { isPastTerm, policyKind, policyStatusLabel, termsOf } from "../../keep/logic/policies.js";
 import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { documentButton } from "../../keep/views/shell.js";
 import { fileBox } from "./file-box.js";
@@ -16,8 +16,9 @@ const headOf = async (file) => new Uint8Array(await file.slice(0, 12).arrayBuffe
 
 // A policy by its line, with what tells it apart where the asset has another of that line,
 // such as last year's.
+const allTerms = (asset) => asset.policies.flatMap(termsOf);
 function policyName(p, asset) {
-  if (asset.policies.filter((q) => q.line === p.line).length < 2) return p.line;
+  if (allTerms(asset).filter((q) => q.line === p.line).length < 2) return p.line;
   return [p.line, p.number, p.renewalInDays == null ? "" : `to ${dayText(p.renewalInDays)}`, policyStatusLabel(p)].filter(Boolean).join(" · ");
 }
 
@@ -29,14 +30,14 @@ export function documentsSection(asset, redraw) {
   if (state === "failed") return section("Documents", el("p", { text: "The documents couldn't be loaded. Reload the page to try again." }));
   // Its login is public, so the database takes nothing from it (demo_documents.sql).
   const demo = isDemoAddress(getUser().email);
-  if (!demo) clearRemoved(asset.policies.map((p) => p.id)); // nobody waits for it
+  if (!demo) clearRemoved(allTerms(asset).map((p) => p.id)); // nobody waits for it
   const add = el("button", { class: "btn", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add a document" })]);
   add.addEventListener("click", async () => {
     const { added, unsure } = await addDialog(asset, add);
     if (added || unsure) await redraw();
     if (added) window.House.toast("Added. The client can download it now.");
   });
-  const rows = asset.policies.flatMap((policy) => policy.documents.map((doc) => ({ doc, on: policyName(policy, asset) })));
+  const rows = allTerms(asset).flatMap((policy) => policy.documents.map((doc) => ({ doc, on: policyName(policy, asset) })));
   return section("Documents", [
     rows.length ? el("ul", { class: "d-list d-docs" }, rows.map((r) => el("li", {}, [
       el("div", {}, [el("b", { text: r.doc.name }), el("span", { class: "card-sub", text: about(r) })]),
@@ -64,9 +65,10 @@ function removeButton({ doc, on }, redraw) {
 
 function addDialog(asset, opener) {
   const epoch = authEpoch();
-  const policy = el("select", {}, asset.policies.map((p) => el("option", { attrs: { value: p.id }, text: policyName(p, asset) })));
-  const rank = (p) => (inForce(p) ? 0 : ["ended", "exp"].includes(policyKind(p)) ? 2 : 1); // the one in force first, one that is over last
-  policy.value = [...asset.policies].sort((a, b) => rank(a) - rank(b))[0].id;
+  const terms = allTerms(asset);
+  const policy = el("select", {}, terms.map((p) => el("option", { attrs: { value: p.id }, text: policyName(p, asset) })));
+  const rank = (p) => (isPastTerm(p) ? 3 : inForce(p) ? 0 : ["ended", "exp"].includes(policyKind(p)) ? 2 : 1); // the one in force first, one that is over last
+  policy.value = [...terms].sort((a, b) => rank(a) - rank(b))[0].id;
   let unsure = false;
   const kind = el("select", {}, Object.entries(DOC_KINDS).map(([k, text]) => el("option", { attrs: { value: k }, text })));
   const name = el("input", { attrs: { type: "text", maxlength: String(DOC_NAME_MAX), autocomplete: "off", value: kindLabel(kind.value) } });
@@ -80,7 +82,7 @@ function addDialog(asset, opener) {
   });
   return formDialog({
     title: "Add a document", submit: "Add", busy: "Uploading…", opener,
-    body: [pick.node, asset.policies.length > 1 ? dialogField("Policy", policy) : null, dialogField("What it is", kind), dialogField("Name the client sees", name, { required: true })].filter(Boolean),
+    body: [pick.node, terms.length > 1 ? dialogField("Policy", policy) : null, dialogField("What it is", kind), dialogField("Name the client sees", name, { required: true })].filter(Boolean),
     save: async () => {
       const file = pick.file();
       if (!file) return "Choose a file.";
