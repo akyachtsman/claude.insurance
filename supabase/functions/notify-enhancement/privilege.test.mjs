@@ -2379,3 +2379,11 @@ test("the deploy header's EXPECTed trigger rows match what the migrations declar
     }
   }
 });
+
+test("a client's name and standing come from the record, never from what they can edit", () => {
+  assert.ok(!code.includes("user_metadata"), "user_metadata is editable by the person it describes, so an email must not carry it");
+  const a = code.indexOf('if (event === "requested")');
+  const role = code.indexOf('if (me?.role !== "client")', a);
+  const claim = code.indexOf('claimNotification(requestId, "requested")', a);
+  assert.ok(a > 0 && role > a && role < claim, "the requested email must be refused for anyone but a client, before the claim");
+});
