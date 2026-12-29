@@ -175,8 +175,9 @@ async function choose({ asset, open, free, opener, missing, requestId }) {
 // ── One placement: its underwriters side by side ─────────────────────────────
 const input = (attrs, value) => { const i = el(attrs.rows ? "textarea" : "input", { attrs: { autocomplete: "off", ...attrs } }); i.value = value ?? ""; return i; };
 
-// Whether the client can still choose among its quotes.
-const canSee = (p) => Boolean(p.assetId) && !p.closedAt && !p.lines.some(isBound);
+// The client sees its "With client" quotes, and can choose among them until one is bound.
+const canSee = (p) => Boolean(p.assetId) && !p.closedAt;
+const canStillChoose = (p) => canSee(p) && !p.lines.some(isBound);
 
 // Moves a line to a stage and asks only what that stage needs.
 async function updateLine({ line, placement, opener }) {
@@ -405,7 +406,7 @@ export async function renderPlacement(id, alive) {
     });
   }
 
-  const quoted = res.canShow && canSee(p) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
+  const quoted = res.canShow && canStillChoose(p) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
   const showBtn = quoted.length ? el("button", { class: "btn btn-primary", attrs: { type: "button", id: "d-show" }, text: "Show quotes to client" }) : null;
   if (showBtn) showBtn.addEventListener("click", async () => { if (await showToClient({ p, quoted, opener: showBtn })) redraw("#d-show"); });
 

@@ -11465,7 +11465,7 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   Object.assign(choices[0], { premium: ended.premium, valid_until: ended.valid_until });
   await page.reload();
   await expect(line('Bo')).toContainText('It is past its date', { timeout: 15_000 });
-  // Bound on other terms: that is said, and there is nothing more to show them.
+  // Bound on other terms: that is said, and nothing more is offered to them, though one set by hand is still seen.
   choices[0].premium = 5000;
   tables.placement_lines.find((l) => l.id === 'bo').stage = 'bound';
   tables.placement_lines.find((l) => l.id === 'una').stage = 'quoted';
@@ -11473,7 +11473,7 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   await expect(line('Bo')).toContainText('The terms have changed since.', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Update Una' }).click();
   await dialog.getByLabel('Stage').selectOption('offered');
-  await expect(dialog.getByText('The client sees this quote')).toBeHidden();
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(show).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
