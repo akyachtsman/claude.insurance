@@ -111,7 +111,7 @@ export async function renderCoverEntry(policyId, alive) {
     const row = choice === "renew" ? termOnFile(policy, dates.facts) : null, gap = row && (read && needsRenewForm(read, policy) ? "The PDF names another insurer or policy number, which this page can't record. File the next term with Renew on the asset's page, then record its cover." : termGap(row, policy));
     if (gap) { say(gap); return; }
     const done = window.House.busy(save, "Saving…");
-    const saved = row ? await renewPolicy({ policy, id: nextId, row, terms: res.terms }) : await savePolicyRecord(policy, res.terms, dates.facts);
+    const saved = row ? await renewPolicy({ policy, id: nextId, row, terms: Object.keys(res.terms).length || policy.termsCheckedAt ? res.terms : null }) : await savePolicyRecord(policy, res.terms, dates.facts);
     if (!alive()) return;
     if (!saved.ok) {
       done();

@@ -8,12 +8,12 @@ import { go, previousRoute, replaceRoute } from "../../main.js";
 import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, renewPolicy } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
-import { formatPremium } from "../../keep/logic/policies.js";
+import { formatPremium, policyStatusLabel } from "../../keep/logic/policies.js";
 import { isNextTerm } from "../../keep/logic/terms.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termBefore, yearAfter } from "../logic/policy-form.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, ranAnswer, statusOptions, mayNotHaveRun, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
-import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
+import { choiceField, dayText, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
 
 const NEW = "new";
 const FAILED = "That may not have been saved. Check your connection and try again.";
@@ -246,11 +246,12 @@ export async function renderRenewPolicy(policyId, params, alive) {
   const form = policyFields(prefillRenewal(params, policy), {
     type: asset.type, insurers: d.insurers, number: policy.number ? `${keepNumber(policy)} With a new insurer it is left empty.` : "",
   });
+  const ran = choiceField("Did the cancelled term ever start?", [["", "Choose one"], ["no", "No, it was cancelled before its first day"], ["yes", "Yes, and it was stopped later"]], "");
   async function submit(e) {
     e.preventDefault();
     say("");
-    const typed = form.typed(), before = termBefore(policy, typed.effective), res = nextTerm(typed, before);
-    if (!clean([[form.f, res]])) return;
+    const before = termBefore(policy, ran.input.value), res = nextTerm(form.typed(), before);
+    if (!clean([[{ ran }, ranAnswer(policy, ran.input.value)], [form.f, res]])) return;
     const done = window.House.busy(save, "Saving…");
     const saved = await renewPolicy({ policy: before, id, row: res.row });
     if (!alive()) return;
@@ -264,7 +265,7 @@ export async function renderRenewPolicy(policyId, params, alive) {
   page([
     shut(d.access, save),
     el("p", { class: "d-lead", text: `The term on file${policy.premiumAmount == null ? "" : `, at ${formatPremium(policy)},`} stays as it is until this one starts. Its cover is carried over for you to check next.` }),
-    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [form.node, acts]),
+    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [mayNotHaveRun(policy) ? section(`The term from ${policy.effectiveDate ? dayText(policy.effectiveInDays) : "an unknown date"} is ${policyStatusLabel(policy).toLowerCase()}`, ran.node) : null, form.node, acts]),
   ]);
 }
 

@@ -53,7 +53,7 @@ create or replace view public.shared_policies with (security_invoker = true) as
 --              "renewal_date", "auto_renew", "premium_amount", "premium_period" }. Without
 --              "number" the number on file is kept: the desk never sees the whole of it.
 --   p_terms  the cover the broker recorded for the new term, or null for "not checked yet".
---   p_seen   { "line", "form", "carrier", "effective_date", "renewal_date", "premium_amount",
+--   p_seen   { "status", "line", "form", "carrier", "effective_date", "renewal_date", "premium_amount",
 --              "premium_period", "named_insured", "auto_renew", "terms_checked_at" }: the term on
 --              file as the broker's page read it
 -- False: the term on file is not as read, or a next one is on file and was not called off.
@@ -78,7 +78,7 @@ begin
       and coalesce(lower(btrim(n.status)), '') not in ('cancelled', 'canceled', 'lapsed', 'expired', 'void', 'voided', 'terminated', 'non-renewed', 'nonrenewed', 'non renewed', 'rescinded')) then return false; end if;
   -- Sent twice, the first try is the answer (23505), whatever has changed since.
   if not exists (select 1 from public.policies n where n.id = p_id) and (
-      exists (select 1 from unnest(array['line', 'form', 'carrier', 'effective_date', 'renewal_date', 'premium_period', 'named_insured', 'auto_renew']) k
+      exists (select 1 from unnest(array['status', 'line', 'form', 'carrier', 'effective_date', 'renewal_date', 'premium_period', 'named_insured', 'auto_renew']) k
                where coalesce(btrim(to_jsonb(old) ->> k), '') <> coalesce(btrim(p_seen ->> k), ''))
       or old.premium_amount is distinct from (p_seen ->> 'premium_amount')::numeric
       or old.terms_checked_at is distinct from (p_seen ->> 'terms_checked_at')::timestamptz) then return false; end if;

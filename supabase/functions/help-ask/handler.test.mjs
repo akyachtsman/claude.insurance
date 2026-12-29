@@ -1004,12 +1004,16 @@ test("a term begins on its day in the client's part of the world, not in UTC", a
 
 test("the facts of a term still to come can't pass for the policy's own", async () => {
   const { withoutPastTerms } = await import("./handler.ts");
-  const term = (id, renews, effective_date, status = "active") => ({ id, renews, line: "Home", status, effective_date });
+  const term = (id, renews, effective_date, status = "active", renewal_date = null) => ({ id, renews, line: "Home", status, effective_date, renewal_date });
   const names = (...rows) => withoutPastTerms(rows, "2026-06-01").map((r) => [r.id, r.name]);
   assert.deepEqual(names(term("b", "a", "2026-07-01"), term("a", null, "2025-07-01")), [["b", "Home, later term from 2026-07-01"], ["a", "Home"]]);
   assert.deepEqual(names(term("a", null, "2024-07-01"), term("b", "a", "2025-07-01")), [["b", "Home"]]);
   assert.deepEqual(names(term("a", null, "2025-07-01"), term("b", "a", "2026-07-01", "cancelled"), term("c", "a", "2026-07-02")).map(([, n]) => n),
     ["Home", "Home, later term from 2026-07-01", "Home, later term from 2026-07-02"]);
+  // Cancelled part way: the term before it has ended and is not the policy's own again.
+  assert.deepEqual(names(term("a", null, "2024-12-01", "active", "2025-12-01"), term("b", "a", "2025-12-01", "cancelled", "2026-12-01")), [["b", "Home"]]);
+  // Called off while the term before it still runs.
+  assert.deepEqual(names(term("b", "a", "2026-05-01", "cancelled", "2027-05-01"), term("a", null, "2025-07-01", "active", "2026-07-01")), [["b", "Home, later term from 2026-05-01"], ["a", "Home"]]);
   assert.deepEqual(names(term("a", null, "2025-07-01"), { ...term("z", null, "2025-07-01"), line: "Auto" }), [["a", "Home"], ["z", "Auto"]]);
 });
 

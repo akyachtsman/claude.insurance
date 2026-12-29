@@ -707,7 +707,7 @@ export async function changePolicy(id, changes) {
 // → { ok, again } | { ok: false, taken, refused, invalid }
 export async function renewPolicy({ policy, id, row, terms = null }) {
   const seen = {
-    line: policy.line, form: policy.form, carrier: policy.carrier, effective_date: policy.effectiveDate, renewal_date: policy.renewalDate,
+    status: policy.status, line: policy.line, form: policy.form, carrier: policy.carrier, effective_date: policy.effectiveDate, renewal_date: policy.renewalDate,
     premium_amount: policy.premiumAmount, premium_period: policy.premiumPeriod,
     named_insured: policy.namedInsured, auto_renew: policy.autoRenew, terms_checked_at: policy.termsCheckedAt,
   };

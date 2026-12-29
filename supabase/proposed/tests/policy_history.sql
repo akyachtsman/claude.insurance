@@ -52,7 +52,7 @@ create function pg_temp.new(over jsonb default '{}') returns text language sql a
 -- The term on file as the page would have read it, changed by `over`.
 create function pg_temp.renew(policy int, id int, new text, terms text default null, over jsonb default '{}') returns text language sql as $$
   select format('select public.renew_policy(%L, %L, %L, %s, %L)', '50000000-0000-0000-0000-00000000000' || policy, '50000000-0000-0000-0000-00000000000' || id, new, quote_nullable(terms),
-    coalesce((select jsonb_build_object('line', p.line, 'form', p.form, 'carrier', p.carrier, 'effective_date', p.effective_date, 'renewal_date', p.renewal_date,
+    coalesce((select jsonb_build_object('status', p.status, 'line', p.line, 'form', p.form, 'carrier', p.carrier, 'effective_date', p.effective_date, 'renewal_date', p.renewal_date,
       'premium_amount', p.premium_amount, 'premium_period', p.premium_period, 'named_insured', p.named_insured, 'auto_renew', p.auto_renew, 'terms_checked_at', p.terms_checked_at) from public.policies p where p.id::text like '%' || policy), '{}') || over) $$;
 create function pg_temp.due() returns text language sql as $$ select coalesce(string_agg(d.days_left::text, ','), 'none') from private.renewals_due() d where d.client::text like '%a' $$;
 
@@ -68,7 +68,7 @@ select pg_temp.check_as('c', 'refused: ' || n::text, pg_temp.renew(1, 2, pg_temp
   jsonb_build_object('effective_date', pg_temp.today() - 400), jsonb_build_object('renewal_date', pg_temp.today() + 12), '{"carrier": " "}', '{"premium_amount": -1}']) n;
 select pg_temp.check_as('c', 'terms that hold an account number are refused, and nothing is filed', pg_temp.renew(1, 2, pg_temp.new(), '{"home.dwelling": {"has": true, "value": "1234567"}}'), '23514');
 select pg_temp.check_as('c', 'nor over a term that is not as the page read it: ' || o::text, pg_temp.renew(1, 2, pg_temp.new(), null, o), 'false')
-  from unnest(array['{"line": "Flood"}', '{"form": null}', '{"carrier": "Other"}', '{"effective_date": "2020-01-01"}', '{"renewal_date": null}', '{"premium_amount": 2401}', '{"premium_amount": null}', '{"premium_period": "mo"}', '{"named_insured": "B"}', '{"auto_renew": true}', '{"terms_checked_at": null}']::jsonb[]) o;
+  from unnest(array['{"status": "quoted"}', '{"line": "Flood"}', '{"form": null}', '{"carrier": "Other"}', '{"effective_date": "2020-01-01"}', '{"renewal_date": null}', '{"premium_amount": 2401}', '{"premium_amount": null}', '{"premium_period": "mo"}', '{"named_insured": "B"}', '{"auto_renew": true}', '{"terms_checked_at": null}']::jsonb[]) o;
 select pg_temp.check_as('c', 'nothing was', 'select count(*) from public.desk_policies', '1');
 
 -- ── An early renewal ──

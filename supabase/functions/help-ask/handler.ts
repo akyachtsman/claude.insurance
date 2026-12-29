@@ -483,23 +483,24 @@ const CONTENTS = ["contents", "personal property", "business personal property"]
 // in UTC the next day, and with it the next term, would begin in the afternoon.
 export const todayInUS = (now = new Date()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(now);
 
-// Each renewal is a row of its own that names the term before it. Once a term in force has
-// begun, the ones that began before it go: their dates and limits would pass for today's.
-// One still to come, or called off, is named as a later term, so its facts can't pass for the
-// policy's own. (The app's own rule: js/keep/logic/terms.js.)
-export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date">>(rows: T[], today: string): (T & { name: string })[] {
+// Each renewal is a row of its own that names the term before it. The policy's own is the
+// newest term that is running, or else the newest that has begun; the ones that began before
+// it go, since their dates and limits would pass for today's. One still to come, or called
+// off, is named as a later term. (The app's own rule: js/keep/logic/terms.js, `currentOf`.)
+export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date" | "renewal_date">>(rows: T[], today: string): (T & { name: string })[] {
   const byId = new Map(rows.map((r) => [r.id, r] as const));
   const before = (r: T) => (r.renews ? byId.get(r.renews) : undefined);
   const firstOf = (r: T) => { let p = r; for (let b = before(p); b; b = before(p)) p = b; return p.id; };
-  const inForce = new Map<string, T>();
-  for (const r of rows) {
-    const last = inForce.get(firstOf(r));
-    if ((r.status ?? "").trim().toLowerCase() === "active" && r.effective_date != null && r.effective_date <= today
-      && (!last || r.effective_date > last.effective_date!)) inForce.set(firstOf(r), r);
+  const from = (r: T) => r.effective_date ?? "";
+  const runs = (r: T) => (r.status ?? "").trim().toLowerCase() === "active" && (r.renewal_date == null || r.renewal_date > today);
+  const own = new Map<string, T>();
+  for (const r of rows.filter((r) => from(r) <= today)) {
+    const last = own.get(firstOf(r));
+    if (!last || (runs(r) === runs(last) ? from(r) > from(last) : runs(r))) own.set(firstOf(r), r);
   }
   return rows.flatMap((r) => {
-    const now = inForce.get(firstOf(r));
-    if (now && now !== r && (r.effective_date ?? "") <= now.effective_date!) return [];
+    const now = own.get(firstOf(r));
+    if (now && now !== r && from(r) <= from(now)) return [];
     return [{ ...r, name: r === now || !before(r) ? r.line : `${r.line}, later term from ${r.effective_date ?? "a date not on file"}` }];
   });
 }
