@@ -39,5 +39,6 @@ export function signInStatus(login, dateOf) {
   if (!login) return null;
   if (login.joined) return { text: "Has signed in", cls: "pill-success", send: "" };
   if (login.invitedAt) return { text: `Invited ${dateOf(Date.parse(login.invitedAt))}, not signed in yet`, cls: "pill-warning", send: "Send it again" };
-  return { text: "Not invited yet", cls: "pill-warning", send: "Send the invitation" };
+  // A login made by hand has no invitation and works all the same.
+  return { text: "No invitation sent, not signed in yet", cls: "pill-warning", send: "Send the invitation" };
 }

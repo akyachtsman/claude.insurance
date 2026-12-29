@@ -51,8 +51,10 @@ export async function renderNewClient(params, alive) {
     }));
     const linked = link ? await leadInvited(lead.id, made.clientId) : null;
     if (!alive()) return;
-    if (already) window.House.toast("This address is already one of your clients. Their page says whether they were invited."); else told(made);
-    if (linked && !linked.ok) window.House.toast("The lead could not be linked to this client. Open the lead and try again.", { error: true });
+    // One toast shows at a time, so both halves go in it.
+    const news = already ? "This address is already one of your clients. Their page says whether they were invited." : sentText(made);
+    if (linked && !linked.ok) window.House.toast(`${news} The lead could not be linked to this client. Open the lead and try again.`, { error: true });
+    else if (already) window.House.toast(news); else told(made);
     leaveTo(`#/desk/client/${made.clientId}`);
   }
   page([

@@ -9650,7 +9650,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await add.click();
   await expect(deskH1(page)).toHaveText('Dana Example', { timeout: 15_000 });
   expect(calls.at(-1)).toEqual({ name: 'Dana Example', email: 'dana@example.com', invite: true });
-  await expect(signIn).toContainText('Not invited yet');
+  await expect(signIn).toContainText('No invitation sent, not signed in yet');
   reply = { ok: true, clientId: ID, invited: true, unsent: '' };
   await signIn.getByRole('button', { name: 'Send the invitation' }).click();
   await expect(signIn).toContainText('Invited Dec 20, 2026, not signed in yet');
