@@ -1,5 +1,11 @@
--- The leads inbox: brokers read what visitors send from the public questionnaire. PROPOSED,
--- not applied.
+-- The leads inbox: brokers read what visitors send from the public questionnaire. APPLIED
+-- 2026-12-29 (UTC) as version 20261229015306, with the owner's approval; this header and the footer were left out
+-- of the call. Read back afterwards: the five functions' text is this file's, and the grants, policies and checks are
+-- as written. Probed live and rolled back: with a real lead in the table the demo broker reads the four samples and
+-- no real one, and the lead is claimed for an email once. The advisors add one warning, that a signed-in person can
+-- call lead_invited(): intended, it checks the caller itself.
+--
+-- Access checks: supabase/proposed/tests/leads_inbox.sql.
 --
 -- A lead holds a real person's name, email and phone, and the demo broker login is
 -- published, so who may read one is decided here and never by the page:

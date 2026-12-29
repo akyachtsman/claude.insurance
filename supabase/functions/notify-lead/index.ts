@@ -6,7 +6,7 @@
 // the leads, each once, and holds the limit on how many emails a day can cause
 // (claim_new_leads). The service key is used for that function and new_leads_waiting only.
 //
-// It needs migration leads_inbox. Without it every call logs a failure and sends nothing.
+// It needs migration 20261229015306. Without it every call logs a failure and sends nothing.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
 import { resolveSupabaseKey } from "../help-ask/handler.ts";

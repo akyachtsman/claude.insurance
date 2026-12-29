@@ -35,7 +35,7 @@ test("only a plain address or number becomes a link", () => {
 });
 
 test("the statuses and steps are the database's", () => {
-  const sql = readFileSync(new URL("../../../supabase/proposed/20261229_leads_inbox.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../../supabase/migrations/20261229015306_leads_inbox.sql", import.meta.url), "utf8");
   const kept = sql.match(/check \(status in \(([^)]+)\)\)/)[1].match(/\w+/g);
   assert.deepEqual(Object.keys(LEAD_STATUS), kept);
   assert.deepEqual(leadActions("client"), []);

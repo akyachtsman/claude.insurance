@@ -28,7 +28,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_policies` are covered inside `private.staff_for`. A new table a signed-in person can
   reach needs the same policy (`supabase/proposed/tests/second_step.sql` fails without it). A lost phone: the owner
   removes the factor in the dashboard (Authentication → Users) after checking who is asking. Demo logins are refused in the app only.
-  The advisors warn that `second_step_done()` is callable when signed in: intended, it answers only about the caller.
+  The advisors warn that `second_step_done()` and `lead_invited()` are callable when signed in: intended, the first answers
+  only about the caller and the second checks them.
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
   read-only to clients (broker-written, the system of record). Deleting an asset or entity cascades to
   its policies, so the app refuses while any is on file, and so does the database (`keep_asset_with_policy`).
@@ -65,7 +66,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   where the client uses two-step sign-in. A column is shared only once its function names it. Never shared:
   `policies.interests`, all but the last four of `number`, `assets.attrs.uw`, requests, messages, profiles. The demo
   client may name only `example.com` addresses. Matching by address rests on public sign-up being off (below).
-- **Leads** (`supabase/proposed/20261229_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
+- **Leads** (`supabase/migrations/20261229015306_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
   marked `takes_leads`; a check refuses the mark on a `demo` brokerage, so the published login can never read one. It
   reads `sample` leads, which are invented (`example.com`, no phone; no visitor can make one). With no brokerage
   marked, nobody signed in reads a real lead. A broker changes `status` alone; `lead_invited` makes one a client. What a

@@ -1,4 +1,4 @@
--- Access checks for the leads inbox (20261229_leads_inbox.sql). Run on a LOCAL copy of the schema only:
+-- Access checks for the leads inbox (migrations/20261229015306_leads_inbox.sql). Run on a LOCAL copy of the schema only:
 -- it writes rows. Every line of output must start with "ok".
 insert into public.brokerages (id, name, demo, takes_leads) values
   ('20000000-0000-0000-0000-000000000001', 'Real', false, false), ('20000000-0000-0000-0000-000000000002', 'Demo', true, false),
