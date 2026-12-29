@@ -116,6 +116,7 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 | S85 | People who can view (offline) | On Account: a blank name, an address already listed and a mistake send nothing; the address is read back as it will be used; adding posts only name, email and relation; Remove asks first and sends only `ended_at`; past access folds below; with no table yet it says sharing isn't available and the page still works. |
 | S86 | A named person reads and changes nothing (offline) | A login with no profile opens the client's home; every record page names the client, holds no link to a closed route and only buttons on an allow-list; the summary carries the client's name; a typed address of a form goes home; nothing is sent but the opened stamp; once access ends no record is left. |
 | S87 | Switching, locked records, the desk's list (offline) | A client opens their own records first and switches to shared ones, which survive a reload; a client with two-step sign-in shows how to turn it on instead of records; the desk's client page lists open access and "Not opened yet". |
+| S88 | A policy that renews by itself (offline) | Five days past its date, with no new dates on file: the bell says it was due to renew, its page asks to confirm it, and "What if" counts it and says so. A policy ending tomorrow reads "1 day", and one that lapsed still reads "has lapsed". |
 
 ## Running the suite locally
 - Webkit and firefox run here after one `playwright install --with-deps webkit` (firefox:

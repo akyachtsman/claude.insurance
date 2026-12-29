@@ -12,6 +12,7 @@
 // their Keep session. js/vendor/README.md carries the version, the regenerate
 // command, the sha256 and the revisit trigger a pinned copy obliges us to keep.
 import { createClient } from "./vendor/supabase-js.js";
+import { markReplaced } from "./keep/logic/analysis.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
@@ -19,6 +20,7 @@ import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js"
 import { isIndividual } from "./keep/logic/entity-display.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
+import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
 
@@ -504,7 +506,7 @@ async function loadTree(knownUser) {
   const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
-  const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed)));
+  const entities = markReplaced(entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed))));
 
   const entityById = new Map(entities.map((e) => [e.id, e]));
   const relationships = relRows.map((r) => ({
@@ -999,7 +1001,7 @@ function adaptRequest(row) {
     context: row.context || "",
     status: row.status,
     kind: row.kind || "change",
-    createdInDays: daysFromToday((row.created_at || "").slice(0, 10)),
+    createdInDays: daysSince(row.created_at),
   };
 }
 
@@ -1283,14 +1285,6 @@ export async function advanceRequest(requestId, status, from) {
 // ── helpers ──────────────────────────────────────────────────────────────────
 function initialsOf(name) {
   return (name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
-}
-
-function daysFromToday(dateStr) {
-  if (!dateStr) return null;
-  const d = new Date(`${dateStr}T00:00:00`);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((d - today) / 86400000);
 }
 
 function groupBy(arr, keyFn) {

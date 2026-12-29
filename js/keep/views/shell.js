@@ -9,7 +9,8 @@ import { el } from "../../dom.js";
 import { go, previousRoute } from "../../main.js";
 import { icon } from "../../icons.js";
 import { assetMeta } from "../logic/asset-meta.js";
-import { policyKind, policyType, policyRows, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
+import { renewalNotices } from "../logic/attention.js";
+import { policyKind, policyType, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
 import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { buildPdf, docLines, docName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
@@ -543,12 +544,7 @@ function popover(trigger, panel) {
 // A message from the broker comes first.
 function buildNotifications() {
   const out = getUnread().map((m) => ({ kind: "msg", icon: "mail", text: m.subject, sub: `New message from ${BROKER_NAME}`, href: "#/keep/messages" }));
-  for (const { policy: p, asset: a } of policyRows(getEntities())) {
-    const k = policyKind(p);
-    if (k === "warn") out.push({ kind: "warn", text: `${p.line} expires in ${p.renewalInDays} days`, sub: `${a.name} · renew soon`, href: `#/keep/policy/${p.id}` });
-    else if (k === "exp") out.push({ kind: "exp", text: `${p.line} has lapsed`, sub: `${a.name} · action needed`, href: `#/keep/policy/${p.id}` });
-  }
-  return out;
+  return [...out, ...renewalNotices(getEntities()).map((n) => ({ ...n, href: `#/keep/policy/${n.policy.id}` }))];
 }
 
 function notifMenu() {
