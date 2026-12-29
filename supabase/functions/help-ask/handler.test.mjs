@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   coverWords, handle, recordedOn, separateKind, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
-  resolveSupabaseKey, DEFAULT_API_KEY_NAME, HOURLY_CAP, DAILY_TOTAL_CAP,
+  resolveSupabaseKey, DEFAULT_API_KEY_NAME, HOURLY_CAP, DAILY_TOTAL_CAP, toldApart, wordsFor,
 } from "./handler.ts";
 
 // ── A PostgREST-shaped fake. It records every query it is asked to run, so a
@@ -722,10 +722,58 @@ test("exactly the documented columns cross to the provider — no more, no less"
     `documented columns did NOT reach the provider: ${missing.join(", ")} — the constraint over-states what is sent`);
 
   // The numeric fields have no sentinel, so assert them by value.
-  for (const [label, v] of [["asset value", "4242"], ["premium", "2400"], ["renewal date", "2027-03-12"],
+  for (const [label, v] of [["asset value", "$4,242"], ["premium", "$2,400"], ["renewal date", "2027-03-12"],
                             ["effective date", "2026-03-12"]]) {
     assert.ok(sent.includes(v), `${label} did not reach the prompt`);
   }
+});
+
+test("two policies on the same line are told apart, so a limit belongs to one of them", async () => {
+  const names = new Map([["a1", "Tesla"], ["a2", "Honda"], ["a3", "x".repeat(300)]]);
+  const row = (asset_id, number, more = {}) => ({ line: "Personal auto", name: "Personal auto", asset_id, number, ...more });
+  const named = (rows) => toldApart(rows, names).map((p) => p.name);
+  assert.deepEqual(named([row("a1", "1")]), ["Personal auto"], "a policy alone on its line keeps its plain name");
+  assert.deepEqual(named([row("a1", "1"), row("a2", "2")]), ["Personal auto on Tesla", "Personal auto on Honda"]);
+  assert.deepEqual(named([row("a1", "1"), row("a1", "2")]), ["Personal auto (1)", "Personal auto (2)"]);
+  assert.deepEqual(named([row("a1", "1"), row("a1", "1", { name: "Personal auto, later term from 2027-02-11" }), row("a2", null)]),
+    ["Personal auto on Tesla", "Personal auto on Tesla, later term from 2027-02-11", "Personal auto on Honda"]);
+  assert.ok(named([row("a1", "1"), row("a3", "3", { name: "Personal auto, later term from 2027-02-11" })])[1].length <= 120, "a long asset name would cut the later term off");
+
+  // Through the desk: every limit line names its own car.
+  let sent = "";
+  const policy = (id, asset_id, status, limit) => ({ id, asset_id, line: "Personal auto", status, coverages: [{ label: "Collision deductible", limit }] });
+  const { d } = deps({
+    tables: seed({ entities: [{ id: "e1", owner: OWNER, name: "Blue LLC", kind: "business" }],
+      assets: [{ id: "a1", entity_id: "e1", name: "Tesla", type: "auto", value: 41000 }, { id: "a2", entity_id: "e1", name: "Honda", type: "auto", value: null }],
+      policies: [policy("p1", "a1", "active", "$500"), policy("p2", "a2", "cancelled", "$1,000")] }),
+    anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } },
+  });
+  await ask(d);
+  for (const line of ['policy "Personal auto on Tesla" "Collision deductible": "$500"', 'policy "Personal auto on Honda" "status": "cancelled"',
+    'asset "Tesla" "held by": "Blue LLC"', 'asset "Tesla" "value on file": "$41,000"']) assert.ok(sent.includes(line), `missing: ${line}`);
+});
+
+test("a word in the question brings the app's own description of it, and nothing typed", async () => {
+  const names = [
+    { key: "home.loss_of_use", name: "Loss of use", pays: "Hotel, rent and extra meals." },
+    { key: "home.deductible", name: "Deductible", pays: "What you pay first on a claim." },
+    { key: "auto.deductible", name: "Deductible", pays: "What you pay first on a claim." },
+    { key: "home.flood", name: "Flood" },
+  ];
+  const got = (q) => wordsFor(q, names).map((w) => w.name);
+  assert.deepEqual(got("what is loss of use"), ["Loss of use"]);
+  assert.deepEqual(got("What are deductibles?"), ["Deductible"], "the same description twice");
+  assert.deepEqual(got("Is flood insurance on my policy?"), [], "a row with no description has nothing to say");
+  assert.deepEqual(got("How do I add a car?"), []);
+  assert.ok(wordsFor("deductible ".repeat(5000), Array.from({ length: 40 }, (_, i) => ({ key: `k.${i}`, name: `Deductible ${i}`, pays: "x" }))).length <= 8);
+
+  let sent = "";
+  const { d } = deps({ anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } } });
+  await ask({ ...d, loadCoverNames: async () => names }, { question: "what is loss of use" });
+  assert.ok(sent.includes("COVER WORDS\n- Loss of use (home): Hotel, rent and extra meals."));
+  const failed = await ask({ ...d, loadCoverNames: async () => { throw new Error("down"); } }, { question: "what is loss of use" });
+  assert.equal((await failed.json()).answer, "ok", "a list that cannot be read must not cost the answer");
+  assert.ok(!sent.includes("COVER WORDS\n"));
 });
 
 test("row ids never cross the boundary", async () => {

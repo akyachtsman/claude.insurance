@@ -20,7 +20,7 @@
 // trick prompt.node.test.mjs already proved for the prompt builder.
 //
 // `test.md`: "Stub the collaborators, never the subject."
-import { buildPrompt, cleanHistory, splitTrailer, recordIndex, clipField, type HelpTopic, type RecordFact } from "./prompt.ts";
+import { buildPrompt, cleanHistory, splitTrailer, recordIndex, clipField, type CoverWord, type HelpTopic, type RecordFact } from "./prompt.ts";
 
 /** The slice of PostgREST this handler uses. Structural, not the SDK's type, so
  *  a fake satisfies it without pulling in `jsr:`. */
@@ -423,7 +423,7 @@ const unavailable = (reason: string, extra: Record<string, unknown> = {}) =>
 // client's records read as empty. Verified against supabase/migrations/.
 interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
-export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean; items?: boolean }
+export interface CoverName { key: string; name: string; pays?: string;value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean; items?: boolean }
 interface PolicyRow {
   id: string;
   renews: string | null;
@@ -524,6 +524,51 @@ export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "li
   });
 }
 
+// Two policies on the same line ("Personal auto" on each of two cars) are told apart by what
+// they are on, then by their number: each fact carries only its policy's name, so a limit
+// under a shared name belongs to nobody. The asset's name is cut short so that "later term
+// from …", which comes after it, is never the part the prompt's own limit cuts off.
+export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { name: string }>(policies: T[], assetName: Map<string, string>): T[] {
+  const on = (p: T) => (assetName.get(p.asset_id) ?? "an asset").slice(0, 50);
+  const spot = (p: T) => JSON.stringify([p.line, on(p)]);
+  const assetsOf = new Map<string, Set<string>>(), numbersAt = new Map<string, Set<string>>();
+  const note = (m: Map<string, Set<string>>, key: string, v: string) => m.set(key, (m.get(key) ?? new Set<string>()).add(v));
+  for (const p of policies) {
+    note(assetsOf, p.line, p.asset_id);
+    note(numbersAt, spot(p), p.number ?? "no number");
+  }
+  return policies.map((p) => {
+    const where = assetsOf.get(p.line)!.size > 1 ? ` on ${on(p)}` : "";
+    const which = numbersAt.get(spot(p))!.size > 1 ? ` (${(p.number ?? "no number").slice(0, 30)})` : "";
+    return { ...p, name: `${p.line}${where}${which}${p.name.slice(p.line.length)}` };
+  });
+}
+
+// The app's own description of each cover the question names, best match first. Picked from
+// the served list by the words typed, so nothing a client writes becomes part of one.
+const WORDS_MAX = 8;
+const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit"];
+const wordsIn = (v: string) => coverWords(v).split(" ").filter((w) => w.length > 2 && !COMMON.includes(w)).map((w) => w.replace(/s$/, ""));
+export function wordsFor(question: string, names: CoverName[]): CoverWord[] {
+  const asked = wordsIn(question), seen = new Set<string>();
+  const share = (label: string) => {
+    const own = wordsIn(label);
+    return own.length ? own.filter((w) => asked.includes(w)).length / own.length : 0;
+  };
+  return names.filter((n) => n.pays)
+    .map((n) => ({ n, match: Math.max(...[n.name, ...(n.labels ?? [])].map(share)) }))
+    .filter(({ match }) => match >= 0.5)
+    .sort((a, b) => b.match - a.match)
+    .filter(({ n }) => {
+      const said = `${n.name}|${n.pays}`;
+      return seen.has(said) ? false : Boolean(seen.add(said));
+    })
+    .slice(0, WORDS_MAX)
+    .map(({ n }) => ({ name: n.name, of: n.key.split(".")[0], pays: n.pays! }));
+}
+
+const dollars = (n: number) => `$${Number(n).toLocaleString("en-US")}`;
+
 export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names: CoverName[]) {
   const saved = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
   const known = names.filter((n) => saved.includes(n.key));
@@ -572,7 +617,7 @@ export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names
 }
 
 async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCoverNames"]): Promise<RecordFact[]> {
-  const facts: RecordFact[] = [], covers: RecordFact[] = [];
+  const facts: RecordFact[] = [], covers: RecordFact[] = [], holders: RecordFact[] = [];
   const read = <T>(res: { data: T[] | null; error: { message: string } | null }, what: string): T[] => {
     if (res.error) throw new Error(`${what}: ${res.error.message}`);
     return res.data ?? [];
@@ -634,17 +679,22 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
 
   const assets = await inChunks<AssetRow>(ids, (chunk) =>
     db.from("assets").select("id, name, type, value, entity_id").in("entity_id", chunk), "assets");
+  const entityName = new Map(entities.map((e) => [e.id, e.name] as const));
   for (const a of assets) {
     facts.push({ kind: "asset", name: a.name, label: "type", value: String(a.type) });
-    if (a.value != null) facts.push({ kind: "asset", name: a.name, label: "value on file", value: `$${a.value}` });
+    const holder = entityName.get(a.entity_id);
+    // Sent last of all: the prompt has a total bound, and who holds an asset must not push
+    // out a policy's dates or limits.
+    if (holder) holders.push({ kind: "asset", name: a.name, label: "held by", value: holder });
+    if (a.value != null) facts.push({ kind: "asset", name: a.name, label: "value on file", value: dollars(a.value) });
   }
   const assetIds = assets.map((a) => a.id);
-  if (!assetIds.length) return facts;
+  if (!assetIds.length) return [...facts, ...holders];
 
-  const policies = withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
-    .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, terms_checked_at, asset_id")
-    .in("asset_id", chunk), "policies"), todayInUS());
   const assetName = new Map(assets.map((a) => [a.id, a.name] as const));
+  const policies = toldApart(withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
+    .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, terms_checked_at, asset_id")
+    .in("asset_id", chunk), "policies"), todayInUS()), assetName);
   // Without the names the facts are still right, named by their keys.
   let names: CoverName[] = [];
   if (loadCoverNames && policies.some((p) => Object.keys(p.terms ?? {}).length)) {
@@ -703,7 +753,7 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
       // The period is carried because "$2,400" alone is ambiguous between a year
       // and a month, and a client reading a premium back needs to know which.
       const per = p.premium_period ? ` / ${p.premium_period}` : "";
-      facts.push({ kind: "policy", name: p.name, label: "premium", value: `$${p.premium_amount}${per}` });
+      facts.push({ kind: "policy", name: p.name, label: "premium", value: `${dollars(p.premium_amount)}${per}` });
     }
     // COVERAGE LIMITS. `policies.coverages` is the system of record the policy
     // view renders from, and without it the feature could not answer its own
@@ -727,11 +777,11 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     for (const f of recorded.facts) covers.push({ kind: "policy", name: p.name, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null) {
-        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: `${label} limit`, value: String(c.limit) });
+        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: /deductible/i.test(`${label} ${c.limit}`) ? label : `${label} limit`, value: String(c.limit) });
       }
     }
   }
-  return [...facts, ...covers];
+  return [...facts, ...covers, ...holders];
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
@@ -1121,7 +1171,10 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // my policy still active?" and "what renews soon?" from its own guess at the
   // date, against renewal dates it had been given in full. Passed separately so
   // it does not take a record tag or make a record-less client look stocked.
-  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, today: todayInUS() });
+  // Without the list a word is left to the broker to explain: never a reason to fail the ask.
+  const coverNames = await loadCoverNames?.().catch(() => null) ?? [];
+  const words = wordsFor(`${history.at(-1)?.question ?? ""} ${question}`, coverNames);
+  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, words, today: todayInUS() });
 
   // Resolved before the billing line because it is configuration, not spend. A
   // rejected value is logged on every ask that uses the fallback, deliberately:

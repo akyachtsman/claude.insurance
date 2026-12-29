@@ -28,7 +28,7 @@ const coverNames = Object.values(JSON.parse(readFileSync(join(root, "content/cov
   .filter(Array.isArray).flat().filter((d) => d && d.key && d.name);
 
 const today = todayInUS(), people = personas(today);
-let list = cases(today).filter((c) => !only || c.id.includes(only) || c.cat === only || c.p === only);
+let list = cases(today).filter((c) => !only || only.split(",").some((o) => c.id.includes(o) || c.cat === o || c.p === o));
 if (limit) list = list.slice(0, limit);
 
 const file = join(out, "answers.jsonl");

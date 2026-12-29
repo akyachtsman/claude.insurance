@@ -11,14 +11,14 @@ import { ADVICE, amt, cases, COVERED, dateRe } from "./cases.mjs";
 
 // Facts the questions below lean on. `check` in run.mjs looks for each in the records block.
 export const MERCER_FACTS = [
-  '"policy number": "HO-4471892"', '"renews": "2027-07-04"', '"premium": "$3420 / yr"', '"Dwelling limit": "$920,000"',
+  '"policy number": "HO-4471892"', '"renews": "2027-07-04"', '"premium": "$3,420 / yr"', '"Dwelling limit": "$920,000"',
   '"Personal property limit": "$460,000"', '"Personal liability limit": "$300,000"', '"Other structures limit": "$92,000"',
   '"policy number": "FLD-22119"', '"renews": "2026-10-26"', '"Building limit": "$250,000"', '"Contents limit": "$100,000"',
   '"policy number": "WS-7781"', '"renews": "2026-09-21"', '"Wind / hail limit": "$920,000"',
   '"policy number": "AU-90233"', '"renews": "2027-03-03"', '"Bodily injury liability limit": "$250K / $500K"',
   '"Diamond ring limit": "$22,000"', '"Watch limit": "$15,000"', '"Necklace limit": "$11,000"',
   '"policy number": "BOP-55120"', '"renews": "2027-01-10"', '"General liability limit": "$1M / $2M"',
-  '"policy number": "CA-77410"', '"premium": "$2140 / yr"', '"premium": "$2460 / yr"', '"value on file": "$140000"',
+  '"policy number": "CA-77410"', '"premium": "$2,140 / yr"', '"premium": "$2,460 / yr"', '"value on file": "$140,000"',
 ];
 
 const UNCONFIRMED = "not (yet )?(been )?confirmed|unconfirmed|carried over|has ?n[o']t (yet )?confirmed|yet to confirm";

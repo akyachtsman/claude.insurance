@@ -31,8 +31,11 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
   entities `name, kind`; assets `name, type, value`; policies `line, carrier, number, status,
   effective_date, renewal_date, premium_amount, premium_period, coverages, terms` (coverages capped at 20
   lines per policy, `terms`, the covers a broker recorded, at 60). A recorded cover replaces the typed
-  limit; its name comes from the served `content/coverage-parameters.json`, or its key if that fails. An earlier
+  limit; two policies on one line are named with their asset, then their number (`toldApart`), and each
+  asset says which entity holds it (`entity_id` is read for this, never sent). A cover's name comes from the served `content/coverage-parameters.json`, or its key if that fails. An earlier
   term of a policy is left out once a later one has begun, and one still to come is named as a later term (`withoutPastTerms`; `id` and `renews` are read for this, never sent). A renewal whose cover the broker has not checked is said to be carried over (`terms_checked_at` is read, never sent). The invite check selects `profiles` `id` only.
+- COVER WORDS: up to 8 of the app's own descriptions (`pays` in `coverage-parameters.json`) for the covers
+  the question names (`wordsFor`). They explain a word; the prompt forbids applying one to a policy.
 - Follow-ups: up to the last 3 questions and answers of the visit (`historyFor`, `cleanHistory`,
   `HISTORY_LIMITS`). They come from the browser, so `prompt.ts` quotes them as data inside the one
   user message, never as assistant turns, and the prompt says they are not a source. Nothing is
@@ -46,7 +49,10 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
 - Records are read owner-scoped from the JWT, as the caller under RLS, never from the request body.
 - The prompt: a policy is active only if `status` says so AND cover has started; a future renewal
   date does not by itself mean a policy is active. Reading a fact back (a limit) is allowed; whether
-  it is enough is a coverage determination the desk refuses.
+  it is enough is a coverage determination the desk refuses, in everyday words: the phrase itself is ours.
+  A policy that is not plainly in force is named as such every time. In an emergency under way: 911 first,
+  then the insurer or the broker by phone, and nothing else from outside the sources (the coordinator's
+  call for the user, 2026-12-29). Measured by `evals/` ([README](../evals/README.md)).
 - Neither channel is sanitise-then-concatenate: the question block carries a per-request nonce
   (`<question-…>`) and every record value is JSON-encoded. `deFence` and a control-character
   flatten are belt.

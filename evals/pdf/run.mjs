@@ -27,7 +27,7 @@ const expected = JSON.parse(readFileSync(join(dir, "expected.json"), "utf8"));
 
 const file = join(out, "readings.jsonl");
 const done = new Set(existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); return `${r.file}#${r.rep}`; }) : []);
-const jobs = Object.keys(expected).filter((f) => !only || f.includes(only))
+const jobs = Object.keys(expected).filter((f) => !only || only.split(",").some((o) => f.includes(o)))
   .flatMap((f) => Array.from({ length: reps }, (_, rep) => ({ f, rep }))).filter(({ f, rep }) => !done.has(`${f}#${rep}`));
 console.log(`${jobs.length} to read (${done.size} already saved) on ${model}${stub ? ", stubbed" : ""}`);
 
