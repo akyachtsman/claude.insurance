@@ -587,13 +587,13 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
 // the words typed, so nothing a client writes becomes part of one. A question names a cover
 // when it has every word of one of its names ("UM", "no fault", "deductible"), or two telling
 // words that are at least half of one ("employee theft" for "Theft by employees"). So "my home
-// policy" is not "Home business"; "sign in" can still bring "Outdoor signs", and a description
-// the desk has no use for costs a line.
+// policy" is not "Home business". A question can still bring one it did not mean, which costs a
+// line: the prompt has the desk use a description only to explain a word it was asked about.
 const WORDS_MAX = 8;
 const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit",
   "what", "when", "where", "which", "who", "why", "how", "does", "did", "are", "was", "has", "have", "can", "will", "any"];
 // Labels that name a line of a schedule and are everyday words in a question.
-const EVERYDAY = ["total", "property", "item", ...COMMON];
+const EVERYDAY = ["total", "property", "item", "money", "income", "sign", ...COMMON];
 const telling = (w: string) => w.length > 2 && !COMMON.includes(w);
 // Told in the singular. "Workman's comp" and "work comp" are the workers' kind; "comp" with no
 // worker near it is the car's.
