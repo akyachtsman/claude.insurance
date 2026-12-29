@@ -249,15 +249,21 @@ function responding(asset, entity, event) {
 }
 
 // The deductible a storm meets, for a warning to state before one arrives:
-// { policy, ended, refused, deductible }. `deductible` is null when the policy has none
-// for wind of its own: the general one is not said to be the hurricane's.
+// { policy, ended, refused, name, deductible }. A policy may list one for wind and hail
+// and another for hurricanes: the hurricane's comes first, and `name` says which it is.
+// `deductible` is null when the policy has none for wind of its own.
 export function stormDeductible(asset, entity) {
   const event = eventsFor(asset).find((e) => e.id === "storm");
   if (!event) return null;
   const { policy, ended, refused } = responding(asset, entity, event);
-  const own = policy && (isLine("windstorm")(policy) || deductibleRow(policy, STORM));
+  const rows = ((policy && policy.deductibles) || []).filter((r) => deductibleRow({ deductibles: [r] }, STORM));
+  const named = (re) => rows.find(([label]) => re.test(label));
+  const mine = named(/hurricane/i) || named(/named storm/i) || rows[0];
+  const own = policy && (isLine("windstorm")(policy) || mine);
+  const name = !own || (mine && /hurricane/i.test(mine[0])) ? "Hurricane" : mine && /named storm/i.test(mine[0]) ? "Named storm" : "Wind";
   const row = own && coverRow(policy, event);
-  return { policy, ended, refused, deductible: own ? deductibleFor(policy, event, row ? limitAmount(row.limit) : null, null) : null };
+  const only = mine ? { ...policy, deductibles: [mine] } : policy;
+  return { policy, ended, refused, name, deductible: own ? deductibleFor(only, event, row ? limitAmount(row.limit) : null, null) : null };
 }
 
 // Where the slider starts and ends for this asset.

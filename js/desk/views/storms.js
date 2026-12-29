@@ -52,7 +52,7 @@ function eventSection(group) {
   write.addEventListener("click", () => {
     const only = new Map();
     for (const r of group.rows) only.set(r.client.id, [...(only.get(r.client.id) || []), r.asset.name]);
-    viewState("storm-letter", {}).letter = { ...stormMessage(group), event: group.event, only };
+    viewState("storm-letter", {}).letter = { ...stormMessage(group), event: group.event, only, at: Date.now() };
     go("#/desk/outreach/write?storm=1");
   });
   const box = section(group.event, [

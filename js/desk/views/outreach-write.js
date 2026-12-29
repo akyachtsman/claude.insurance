@@ -13,7 +13,8 @@ import { dateOf, deskPage, emptyState, loadFailed, section, selectField, viewSta
 // (storms.js): only the clients inside it are listed, and {items} is what each has there.
 export async function renderWrite(params, alive) {
   const storm = params.get("storm") ? viewState("storm-letter", {}).letter : null;
-  if (params.get("storm") && !storm) { location.replace("#/desk/storms"); return; } // reloaded: ask again who is inside
+  // Reloaded, or left for half an hour: the warning may be over, so ask again who is inside.
+  if (params.get("storm") && !(storm && Date.now() - storm.at < 30 * 60000)) { location.replace("#/desk/storms"); return; }
   const [library, briefings, { ok: clientsOk, clients }, sent, tree] = await Promise.all([
     getOutreachMessages().catch(() => null), getBriefings().catch(() => null), loadClients(), loadMessages(), refreshData(),
   ]);

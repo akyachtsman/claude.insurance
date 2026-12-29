@@ -42,6 +42,7 @@ test("one line an event, warnings first, and no watch beside its own warning", (
   // 10 PM Central is after 10:30 PM Eastern.
   const central = feature("Flood Warning", { id: "central", ends: "2026-12-31T22:00:00-06:00" }), eastern = feature("Flood Warning", { id: "eastern", ends: "2026-12-31T22:30:00-05:00" });
   assert.equal(alertsAt(read(central, eastern), NAPLES)[0].id, "central");
+  assert.deepEqual(alertsAt(read(feature("Red Flag Warning"), feature("Fire Weather Watch")), NAPLES).map((a) => a.event), ["Red Flag Warning"]);
   assert.ok(endOrder("") > endOrder("2026-12-31T22:00:00-06:00"), "no end yet is the last to end");
 });
 
@@ -65,6 +66,11 @@ test("a home in a hurricane warning sees its deductible, and what is missing", (
   assert.deepEqual(lines({ policies: asset.policies.slice(0, 2) })[0], { label: "Wind cover", text: "The Homeowners (HO-3) policy leaves wind out.", ok: false });
   assert.equal(lines({ policies: set("wind-marina", { renewalInDays: -5, autoRenew: true }) })[0].text, "2% ($18,400), renewal not confirmed");
   assert.equal(lines({ policies: set("flood-marina", { renewalInDays: -5, autoRenew: true }) })[1].text, "$250,000, $2,000 deductible, renewal not confirmed");
+  // The hurricane's own comes before one for wind and hail, and each keeps its name.
+  const rows = (...deductibles) => { const l = lines({ policies: [{ ...asset.policies[0], endorsements: [], deductibles }] })[0]; return `${l.label}: ${l.text}`; };
+  assert.equal(rows(["Wind/hail", "$2,500"], ["Hurricane", "5%"]), "Hurricane deductible: $46,000 (5%)");
+  assert.equal(rows(["Wind/hail", "$2,500"], ["Named storm", "$9,000"]), "Named storm deductible: $9,000");
+  assert.equal(rows(["All-peril", "$5,000"], ["Wind/hail", "$2,500"]), "Wind deductible: $2,500");
   // Not in force is not always ended.
   assert.equal(lines({ policies: set("flood-marina", { effectiveInDays: 10 }) })[1].text, "The Flood (NFIP) policy has not started yet.");
   assert.equal(lines({ policies: set("flood-marina", { status: "" }) })[1].text, "The Flood (NFIP) policy isn't confirmed as in force.");
@@ -88,6 +94,7 @@ test("every event has steps, and the message leaves only the blanks the desk fil
     assert.ok(stepsFor(a.kind).length > 3);
     const m = stormMessage(a, new Date(2026, 11, 28));
     assert.equal(m.subject, `${a.event}, December 28: what to do now`);
+    assert.ok(!/ a [AEIOU]/.test(m.body));
     assert.deepEqual(blanksIn(m.subject + m.body).sort(), ["broker", "first_name", "items"]);
     assert.ok(m.body.length < 2000);
   }

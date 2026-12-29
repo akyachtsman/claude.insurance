@@ -60,6 +60,7 @@ export function covers(alert, place) {
 
 // The alerts over one place, one for each event, warnings first.
 const RANK = (a) => EVENTS_WATCHED.indexOf(a.event) + (a.level === "watch" ? 100 : 0);
+const warningFor = (watch) => (watch === "Fire Weather Watch" ? "Red Flag Warning" : watch.replace(/Watch$/, "Warning"));
 export function alertsAt(alerts, place) {
   const found = new Map();
   for (const a of alerts.filter((x) => covers(x, place))) {
@@ -67,7 +68,7 @@ export function alertsAt(alerts, place) {
     if (!had || endOrder(a.ends) > endOrder(had.ends)) found.set(a.event, a);
   }
   // A watch adds nothing beside the warning for the same thing.
-  return [...found.values()].filter((a) => a.level === "warning" || !found.has(a.event.replace(/Watch$/, "Warning")))
+  return [...found.values()].filter((a) => a.level === "warning" || !found.has(warningFor(a.event)))
     .sort((a, b) => RANK(a) - RANK(b));
 }
 
@@ -106,8 +107,8 @@ function notCovered(label, { ended, refused }, what, none) {
 }
 
 function hurricaneLine(asset, entity) {
-  const { policy, deductible, ...other } = stormDeductible(asset, entity);
-  if (policy) return line("Hurricane deductible", (deductible ? deductibleText(deductible) : "Not on file") + unconfirmed(policy), Boolean(deductible));
+  const { policy, name, deductible, ...other } = stormDeductible(asset, entity);
+  if (policy) return line(`${name} deductible`, (deductible ? deductibleText(deductible) : "Not on file") + unconfirmed(policy), Boolean(deductible));
   return notCovered("Wind cover", other, "wind", "No policy on file covers wind.");
 }
 
@@ -151,7 +152,7 @@ export function stormMessage({ event, kind }, now = new Date()) {
   const day = now.toLocaleDateString("en-US", { month: "long", day: "numeric" });
   return {
     subject: `${event}, ${day}: what to do now`,
-    body: ["Hello {first_name},", `The National Weather Service has issued a ${event} that covers:\n{items}`,
+    body: ["Hello {first_name},", `The National Weather Service has issued ${/^[AEIOU]/.test(event) ? "an" : "a"} ${event} that covers:\n{items}`,
       `What to do:\n${stepsFor(kind).map((s) => `- ${s}`).join("\n")}`,
       ...(kind === "hurricane" ? [LOCKED] : []),
       "Open the property in your account to see what your policies say about this. Reply here if you need me.",
