@@ -3,14 +3,13 @@
 // owner when they are new; and correct one on file (#/desk/policy/:id). What the policy
 // covers comes after, on Record cover (cover-entry.js).
 import { el } from "../../dom.js";
-import { go, previousRoute, replaceRoute } from "../../main.js";
 import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
 import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
-import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
+import { choiceField, clean, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const NEW = "new";
 const FAILED = "That may not have been saved. Check your connection and try again.";
@@ -65,36 +64,6 @@ function policyFields(v, { type, insurers, number, status }) {
   ]);
   return { f, node, setType, typed: () => ({ ...typedIn(f), autoRenew: auto.checked }) };
 }
-const typedIn = (fields) => Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, x.input.value]));
-
-// Shows each mistake beside its field and goes to the first; true when there is none.
-function clean(pairs) {
-  const all = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, x]) => [x.input, res.errors[k] || ""]));
-  for (const [input, words] of all) window.House.message(input, words, { after: input });
-  const first = all.find(([, words]) => words);
-  if (first) first[0].focus();
-  return !first;
-}
-
-function savingParts(label, home) {
-  const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: label });
-  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
-    e.preventDefault();
-    finishAt(home);
-  } } })]);
-  return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
-}
-// Why this login cannot save, said before anything is typed; null when it can.
-function shut(access, save) {
-  if (access.may) return null;
-  save.disabled = true;
-  return el("p", { class: "banner d-banner", text: !access.ready ? "Saving policies here is not turned on yet."
-    : access.ok ? "This is the shared demo login, so it cannot add or change policies. Sign in with your own broker login to save."
-      : "We could not check whether you may save here. Reload the page to try again." });
-}
-// Back skips the finished form.
-const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
 
 // After a save. If this fails, the next page says so: the save itself went through.
 const reload = () => ensureData().catch(() => null);
@@ -205,7 +174,7 @@ export async function renderNewPolicy(params, alive) {
   }
 
   page([
-    shut(d.access, save),
+    lockedNote(d.access, save),
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
       fixed ? null : section("What it insures", [grid(who.client, who.asset), details]),
       policy.node, acts,
@@ -269,7 +238,7 @@ export async function renderEditPolicy(policyId, alive) {
   }
   const client = d.clients.find((c) => c.id === entity.owner);
   page("Edit policy", [
-    shut(d.access, save),
+    lockedNote(d.access, save),
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [form.node, acts]),
   ], [client && client.name, asset.name].filter(Boolean).join(" · "));
 }

@@ -15,6 +15,7 @@ import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { buildPdf, docLines, docName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityAvatarIcon } from "../logic/entity-display.js";
+import { isDemoAddress } from "../logic/auth-link.js";
 import { viewerMayOpen } from "../logic/sharing.js";
 import { authEpoch, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
@@ -616,7 +617,7 @@ function page(active, contentChildren, opts = {}) {
   // list would land offset by the bar's own position. So it hangs from the
   // page instead, beside the bar, and goes with the page on the next route.
   const list = bar.querySelector(".k-search__panel");
-  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [ribbon(), bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
+  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [isDemoAddress(getUser()?.email) ? ribbon() : null, bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
 }
 
 // For a view that awaits before it mounts: call at the start, then mount only if
@@ -1013,7 +1014,7 @@ function requestStepper(status, kind) {
 
 export {
   BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
-  money, saveFile, downloadButton, docItem, docDownloadMenu, ribbon, landingCommand, page, renderGuard,
+  money, saveFile, downloadButton, docItem, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,

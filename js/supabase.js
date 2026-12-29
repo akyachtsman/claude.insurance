@@ -531,12 +531,13 @@ export function isStaff() { return STAFF.includes(getUser()?.role); }
 // yet: nothing is shared, which is not a failure.
 const notShared = (error) => Boolean(error) && ["PGRST205", "42P01"].includes(error.code);
 
-// The clients this login may see, by name. The view decides who they are.
+// The clients this login may see, by name. The view decides who they are; `shared` is
+// false on a database without it.
 export async function loadClients() {
   const { data, error } = await allRows(() => supabase.from("desk_clients").select("id, full_name").order("full_name").order("id"));
-  if (notShared(error)) return { ok: true, clients: [] };
+  if (notShared(error)) return { ok: true, shared: false, clients: [] };
   if (error) { console.warn("loadClients failed —", error.message); return { ok: false, clients: [] }; }
-  return { ok: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client", named: Boolean(c.full_name) })) };
+  return { ok: true, shared: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client", named: Boolean(c.full_name) })) };
 }
 
 // Leads from the public questionnaire, newest first, or the one named. The row policy
@@ -666,6 +667,27 @@ export async function mayAddClients() {
   if (error && error.code === "PGRST202") return { ok: true, ready: false, may: false };
   if (error) console.warn("mayAddClients failed —", error.message);
   return { ok: !error, ready: true, may: data === true };
+}
+// A new client, with their login: { name, email, invite }; or, for one who has not signed
+// in yet, the invitation again: { clientId } and a corrected `email`.
+// → { ok, clientId, invited, unsent } | { ok: false, reason }
+export async function inviteClient(body) {
+  const { data, error } = await supabase.functions.invoke("client-invite", { body });
+  if (error) console.warn("inviteClient failed —", error.message);
+  else invalidate(); // a new client comes with an entity of their own
+  return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
+}
+// → { email, invitedAt, joined }, or null when it cannot be read or there is none
+export async function loadClientLogin(id) {
+  const { data, error } = await supabase.from("desk_client_logins").select("email, invited_at, joined").eq("id", id).maybeSingle();
+  if (error && !notShared(error)) console.warn("loadClientLogin failed —", error.message);
+  return data ? { email: data.email, invitedAt: data.invited_at, joined: data.joined } : null;
+}
+export async function renameClient(id, name) {
+  const { error } = await supabase.rpc("rename_client", { p_client: id, p_name: name });
+  if (error) { console.warn("renameClient failed —", error.message); return { ok: false }; }
+  invalidate();
+  return { ok: true };
 }
 const notSaved = ({ code }) => ({ ok: false, refused: code === "42501", invalid: /^2[23]/.test(code || "") }); // 22, 23: a value it will not take
 // An asset, a policy or both, in one step. `id` is the new record's own, so sending the

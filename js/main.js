@@ -34,6 +34,7 @@ import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
 import { renderStorms } from "./desk/views/storms.js";
 import { renderSettings } from "./desk/views/settings.js";
+import { renderEditClient, renderNewClient } from "./desk/views/client-form.js";
 import { renderCoverEntry } from "./desk/views/cover-entry.js";
 import { renderEditPolicy, renderNewPolicy } from "./desk/views/policy-form.js";
 import { renderClientList } from "./desk/views/client-list.js";
@@ -288,7 +289,7 @@ async function dispatchDesk(rest, params, gen) {
     case "underwriter": return id === "new" ? renderUnderwriterForm(null, alive) : act === "edit" ? renderUnderwriterForm(id, alive) : renderUnderwriter(id, alive);
     case "finder": return renderFinder(params, alive);
     case "clients": return renderClients(alive);
-    case "client": return renderClient(id, alive);
+    case "client": return id === "new" ? renderNewClient(params, alive) : act === "edit" ? renderEditClient(id, alive) : renderClient(id, alive);
     case "outreach": return renderOutreach(id, params, alive);
     case "storms": return renderStorms(alive);
     case "settings": return renderSettings();
