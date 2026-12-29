@@ -11,7 +11,7 @@ import { isCarriedOver } from "../logic/policies.js";
 import { PANEL_STATES, assetState, attrsInState, bandTitle, coverageDetails, isListed, listOf, plainPanel, shownPanel } from "../logic/coverage-details.js";
 import { shortDay } from "../logic/format.js";
 import { US_STATES, stateName } from "../logic/underwriting.js";
-import { expiryBadge, ilink, renderGuard } from "./shell.js";
+import { expiryBadge, ilink, renderGuard, tellIfLeft } from "./shell.js";
 
 // The list for this asset, with the rows its brokerage shows clients (every row with
 // `all`, for the broker's own screens): null for an asset that has none, `{ failed: true }`
@@ -124,6 +124,7 @@ function stateQuestion(asset) {
     const done = window.House.busy(save, "Saving…");
     const res = await saveAssetAttrs(asset.id, (attrs) => attrsInState(attrs, pick.value));
     if (res.ok) await rereadData();
+    else tellIfLeft(current, current.epoch, `The state for ${asset.name} was not saved. Please try again.`);
     if (!current()) return;
     if (res.ok) { go(location.hash); return; }
     done();
