@@ -5,7 +5,7 @@
       "title": "Your home screen",
       "route": "#/keep",
       "nav": "The Keep \u2192 home",
-      "body": "The first screen after you sign in. It opens with what needs your attention: cover that has lapsed or expires soon, assets with no cover or with gaps, limits that are too low, and renewals in the next 60 days. Below that are the status of any requests you have open and totals for your entities, assets and policies. Tap any of them to open it.",
+      "body": "The first screen after you sign in. It opens with what needs your attention: cover that has lapsed or expires soon, assets with no cover or with gaps, limits that are too low, and renewals in the next 60 days. If a hurricane, flood or wildfire warning covers one of your properties, it is said above all of that. Below are the status of any requests you have open and totals for your entities, assets and policies. Tap any of them to open it.",
       "ask": "What's on my home screen?"
     },
     {
@@ -53,7 +53,7 @@
       "title": "An asset's detail",
       "route": "#/keep/assets",
       "nav": "Assets \u2192 open one",
-      "body": "Everything about one asset. Coverage possibilities, in the box with its name, drops down to everything it can be insured for and what you carry. Below that is any cover that is missing, each with a button to request it, then the policies on file, a check of the cover in place, and the value and depreciation schedule. The pencil and bin at the top edit or remove it, and What if shows who would pay for a loss.",
+      "body": "Everything about one asset. Coverage possibilities, in the box with its name, drops down to everything it can be insured for and what you carry. Below that is any cover that is missing, each with a button to request it, then the policies on file, a check of the cover in place, and the value and depreciation schedule. The pencil and bin at the top edit or remove it, and What if shows who would pay for a loss. Add address, under the name, looks up its FEMA flood zone and watches for National Weather Service warnings: when one covers it, this page says what to do and what your policies say about it. Warnings show when you open the Keep; they are not emailed.",
       "ask": "How do I check one asset?"
     },
     {
@@ -173,7 +173,7 @@
       "title": "Security and privacy",
       "route": "#/keep/security",
       "nav": "Account menu \u2192 Security & privacy",
-      "body": "How your account is protected and who can see your records: your entities, assets and policies are visible to you, your licensed broker and anyone you have named under People who can view on your Account page, where you also add or remove them. They can read but not change anything. No one else can see your records. Three things leave the Keep. When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records go to our AI provider (Anthropic) to answer it. Your broker can have the same provider read a policy document, to fill in what your policy covers: your broker checks every answer before it is saved, the document is not kept here, and the provider deletes it within 30 days. When you send a request, its details are emailed to your broker and to you, and as it moves on you get short emails that name it. What you and your broker write on it afterwards stays in the Keep. Two-step sign-in is also turned on here: it asks for a code from an authenticator app on your phone after your password.",
+      "body": "How your account is protected and who can see your records: your entities, assets and policies are visible to you, your licensed broker and anyone you have named under People who can view on your Account page, where you also add or remove them. They can read but not change anything. No one else can see your records. Four things leave the Keep. When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records go to our AI provider (Anthropic) to answer it. Your broker can have the same provider read a policy document, to fill in what your policy covers: your broker checks every answer before it is saved, the document is not kept here, and the provider deletes it within 30 days. When you send a request, its details are emailed to your broker and to you, and as it moves on you get short emails that name it. What you and your broker write on it afterwards stays in the Keep. When you add an address to a property, we look it up with the Census Bureau, FEMA and the National Weather Service, without your name. Two-step sign-in is also turned on here: it asks for a code from an authenticator app on your phone after your password.",
       "ask": "Who can see my information?"
     }
   ]

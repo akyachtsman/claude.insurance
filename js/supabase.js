@@ -642,6 +642,14 @@ export async function readPolicyPdf({ policyId, keys, pdf }) {
   if (error) console.warn("readPolicyPdf failed —", error.message);
   return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
 }
+// An address as typed → the ones the Census Bureau knows it as: { ok, matches: [{ address,
+// state, lat, lng }] } or { ok: false, reason }. It is asked by our server, which is all
+// the Census Bureau sees: nothing about who is asking.
+export async function findAddress(address) {
+  const { data, error } = await supabase.functions.invoke("find-address", { body: { address } });
+  if (error) console.warn("findAddress failed —", error.message);
+  return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
+}
 export const saveChecklist = (state, seen, choices) => saveSeen("save_coverage_checklist", { p_state: state, p_seen: seen, p_choices: choices });
 
 // The brokerage's checklist of coverage rows, for its brokers and its clients alike.
