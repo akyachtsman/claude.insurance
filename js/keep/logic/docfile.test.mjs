@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DOC_KINDS, DOC_MAX, DOC_NAME_MAX, DOC_TYPES, documentProblem, downloadName, kindLabel, typeOfFile } from "./docfile.js";
+import { DOC_KINDS, DOC_MAX, DOC_NAME_MAX, DOC_TYPES, documentProblem, downloadName, savedName, storedPath, kindLabel, typeOfFile } from "./docfile.js";
 
 const bytes = (...parts) => Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : [p])));
 const PDF = bytes("%PDF-1.7");
@@ -39,4 +39,19 @@ test("the page's kinds, types and limits are the database's", () => {
   assert.deepEqual(list(/array\[([^\]]+)\]/), Object.keys(DOC_TYPES).sort());
   assert.ok(sql.includes(`false, ${DOC_MAX},`), "the size limit");
   assert.ok(sql.includes(`between 1 and ${DOC_NAME_MAX})`), "the name length");
+});
+
+test("a sent file is saved under a name whose ending it may carry", () => {
+  for (const ok of ["Claim photo.jpg", "IMG_1.HEIC", "a.b.pdf", "scan.jfif"]) assert.equal(savedName(ok), ok);
+  assert.equal(savedName("Claim.pdf.exe"), "Claim.pdf.exe.pdf");
+  assert.equal(savedName("form.html"), "form.html.pdf");
+  assert.equal(savedName("Claim\u202efdp.exe"), "Claim fdp.exe.pdf", "nothing turns the ending around");
+  assert.equal(savedName("../x.pdf"), "x.pdf");
+  assert.equal(savedName(""), "document.pdf");
+});
+
+test("a stored path never leaves its folder", () => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  assert.ok(storedPath(`${id}/${id}/Claim..photo-1.jpg`));
+  for (const bad of ["", null, id, `${id}/../../auth/v1/logout`, `${id}/./x.pdf`, `${id}//x.pdf`, `${id}/x.pdf?scope=global`, `${id}/x#y`, `${id}/%2e%2e/x`, `${id}/..\\x`]) assert.equal(storedPath(bad), false, String(bad));
 });

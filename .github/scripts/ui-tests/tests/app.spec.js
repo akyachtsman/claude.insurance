@@ -5705,7 +5705,7 @@ test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw
 // the hash, which the router read as an unknown route. These drive the real
 // link shapes; only the Auth server is answered here.
 // ─────────────────────────────────────────────────────────────────────────────
-async function routeAccountEmails(page) {
+async function routeAccountEmails(page, who = 'b') {
   const sent = { recover: [], password: [] };
   await page.route(/\/auth\/v1\/(recover|user)/, async (route) => {
     const req = route.request();
@@ -5720,9 +5720,9 @@ async function routeAccountEmails(page) {
       const { password } = JSON.parse(req.postData());
       sent.password.push(password);
       if (password === 'password1') return json({ code: 422, error_code: 'weak_password', msg: 'raw server text', weak_password: { reasons: ['pwned'] } }, 422);
-      return json(userObj(KEEP_USERS.b));
+      return json(userObj(KEEP_USERS[who]));
     }
-    return json(userObj(KEEP_USERS.b));
+    return json(userObj(KEEP_USERS[who]));
   });
   return sent;
 }
@@ -5764,17 +5764,17 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
   page.on('pageerror', (e) => pageErrors.push(e.message));
   // Fixtures for the data the Keep loads, without the seeded session: the only
   // way in here is the link.
-  await seedKeepSession(page, 'b');
+  await seedKeepSession(page, 'c');
   await page.addInitScript(([key]) => {
     try { if (!sessionStorage.getItem('kept')) { localStorage.removeItem(key); sessionStorage.setItem('kept', '1'); } } catch { /* about:blank */ }
   }, [`sb-${SB_REF}-auth-token`]);
-  const sent = await routeAccountEmails(page);
+  const sent = await routeAccountEmails(page, 'c');
   const card = page.locator('.k-authcard');
-  const s = sessionFor(KEEP_USERS.b);
+  const s = sessionFor(KEEP_USERS.c);
 
   await page.goto(`./#access_token=${s.access_token}&expires_at=${s.expires_at}&expires_in=3600&refresh_token=${s.refresh_token}&token_type=bearer&type=invite`);
   await expect(card.locator('h1')).toHaveText('Choose your password');
-  await expect(card.locator('.k-asub')).toHaveText('For other@example.com');
+  await expect(card.locator('.k-asub')).toHaveText('For client@harborline.test');
   expect(page.url(), 'the tokens leave the address').not.toContain('access_token');
 
   await page.reload();
@@ -5797,7 +5797,7 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
   await expect(field).toHaveAttribute('type', 'text');
   await field.fill('harbor lantern 9');
   await save.click();
-  await expect(page.locator('.k-welcome__h')).toContainText('Welcome back, Other');
+  await expect(page.locator('.k-welcome__h')).toContainText('Welcome back, Real');
   expect(sent.password).toEqual(['password1', 'harbor lantern 9']);
 
   // The form belongs to the link. Signed in but with no link opened, it stays shut.
@@ -5810,6 +5810,63 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
   await expect(card.locator('h1')).toHaveText('This link has expired');
   await expect(card.getByRole('button', { name: 'Email me a link' })).toBeVisible();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S180: an emailed link never signs anyone in to a demo login, or over another login, unasked', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedKeepSession(page, 'r');
+  // Who a token belongs to is the server's answer, as it is live.
+  await page.route(/\/auth\/v1\/user/, (route) => {
+    const sub = subOf((route.request().headers().authorization || '').replace(/^Bearer\s+/i, ''));
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(userObj(Object.values(KEEP_USERS).find((k) => k.uid === sub))) });
+  });
+  const link = (who, type) => { const s = sessionFor(KEEP_USERS[who]); return `./#access_token=${s.access_token}&expires_at=${s.expires_at}&expires_in=3600&refresh_token=${s.refresh_token}&token_type=bearer&type=${type}`; };
+  const signedInAs = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key))?.user.email, `sb-${SB_REF}-auth-token`);
+  const ask = page.getByRole('dialog', { name: 'Sign in as someone else?' });
+
+  await page.goto(link('a', 'magiclink'));
+  await expect(page).toHaveURL(/#\/desk$/);
+  await expect(ask).toHaveCount(0);
+  expect(await signedInAs(), 'a link to a demo login is refused').toBe('broker@harborline.test');
+
+  // In a tab that already holds the app, only the hash changes.
+  await page.evaluate((to) => { location.hash = to; }, link('c', 'recovery').slice(3));
+  await expect(ask).toContainText('You are signed in as broker@harborline.test. This link signs you in as client@harborline.test.');
+  expect(page.url(), 'the tokens leave the address').not.toContain('access_token');
+  await ask.getByRole('button', { name: 'Stay signed in' }).click();
+  await expect(page).toHaveURL(/#\/desk$/);
+  expect(await signedInAs()).toBe('broker@harborline.test');
+
+  await page.evaluate((to) => { location.hash = to; }, link('c', 'recovery').slice(3));
+  await ask.getByRole('button', { name: 'Switch' }).click();
+  await expect(page.locator('.k-authcard h1')).toHaveText('Choose your password');
+  expect(await signedInAs()).toBe('client@harborline.test');
+
+  // The form stays open for half an hour, not for as long as the tab does.
+  await page.evaluate(() => { const [uid] = sessionStorage.getItem('keep.password-setup').split('|'); sessionStorage.setItem('keep.password-setup', `${uid}|${Date.now() - 31 * 60_000}`); });
+  await page.reload();
+  await expect(page.locator('.k-authcard h1')).toHaveText('Open the link in your email');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S181: signing out leaves nothing on the device, with the session run out and no connection', async ({ page, renderWitness }) => {
+  renderWitness();
+  await seedKeepSession(page, 'c');
+  const key = `sb-${SB_REF}-auth-token`;
+  await page.goto('./#/keep/list');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Entities');
+  await page.route(AUTH_RE, (route) => route.abort());
+  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify({ ...s, expires_at: 1 })); }, key);
+  const left = await page.evaluate(async (k) => {
+    const { signOut } = await import(performance.getEntriesByType('resource').map((r) => r.name).find((n) => /\/js\/supabase\.js/.test(n)));
+    const started = Date.now();
+    await signOut();
+    return { stored: localStorage.getItem(k), quick: Date.now() - started < 5000 };
+  }, key);
+  expect(left).toEqual({ stored: null, quick: true });
+  await expect(page.locator('.k-authcard')).toBeVisible();
 });
 
 // Serve the Keep's own tables from `tables` and apply writes to them, so a test
@@ -7350,7 +7407,7 @@ test('S65: two-step sign-in is set up with an app, asked for at log in, and turn
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/polic/i);
 
   // A reset link asks for the code first, then for the new password.
-  await page.evaluate((uid) => { sessionStorage.removeItem('once'); sessionStorage.setItem('keep.password-setup', uid); }, u.uid);
+  await page.evaluate((uid) => { sessionStorage.removeItem('once'); sessionStorage.setItem('keep.password-setup', `${uid}|${Date.now()}`); }, u.uid);
   await page.goto('./#/keep/set-password');
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter your code');
@@ -7360,7 +7417,16 @@ test('S65: two-step sign-in is set up with an app, asked for at log in, and turn
 
   await page.goto('./#/keep/security');
   await card.getByRole('button', { name: 'Turn off' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
+  // Not without a code: someone at a page left open could turn it off.
+  const off = page.getByRole('dialog', { name: 'Turn off two-step sign-in' });
+  await off.getByRole('button', { name: 'Turn off' }).click();
+  await expect(off.getByRole('alert')).toHaveText('Enter the 6 digits your app shows.');
+  await off.getByLabel(/6-digit code/).fill('111111');
+  await off.getByRole('button', { name: 'Turn off' }).click();
+  await expect(off.getByRole('alert')).toContainText("That code didn't match");
+  expect(state.status).toBe('verified');
+  await off.getByLabel(/6-digit code/).fill('123456');
+  await off.getByRole('button', { name: 'Turn off' }).click();
   await expect(card).toContainText('Off.');
   expect(state.status).toBeNull();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);

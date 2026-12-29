@@ -35,7 +35,7 @@ export function renewalMonths(rows, today) {
 }
 
 // ── Calendar file (RFC 5545) ────────────────────────────────────────────────
-const esc = (s) => String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/([,;])/g, "\\$1");
+const esc = (s) => String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/\r\n?|\n/g, "\\n").replace(/([,;])/g, "\\$1");
 const day = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 const stamp = (d) => `${d.toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`;
 

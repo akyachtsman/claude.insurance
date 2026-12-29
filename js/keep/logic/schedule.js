@@ -25,8 +25,8 @@ export const limitLines = (policy) =>
 // A cell that a spreadsheet would read as a formula is opened as text instead.
 const cell = (v) => {
   let s = v == null ? "" : String(v);
-  if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  if (typeof v !== "number" && /^\s*[=+\-@＝＋－＠]|^[\t\r]/.test(s)) s = `'${s}`;
+  return /[",;\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 // The mark at the start is what makes Excel read accents correctly.

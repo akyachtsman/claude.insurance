@@ -30,8 +30,18 @@ export function documentProblem({ name, size }, bytes) {
   return "";
 }
 
+// Without what a file name can't hold, or what would show its ending somewhere else.
+const cleanName = (name) => String(name || "").replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").replace(/^[ .]+|[ .]+$/g, "") || "document";
+
 // The name the file is saved under: what the page calls it, with its own ending.
-export function downloadName({ name, type }) {
-  const clean = String(name || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").replace(/^[ .]+|[ .]+$/g, "");
-  return `${clean || "document"}.${DOC_TYPES[type] || "pdf"}`;
+export const downloadName = ({ name, type }) => `${cleanName(name)}.${DOC_TYPES[type] || "pdf"}`;
+
+// The same for a file sent on a request. Its sender named it, so an ending a request
+// can't carry never stands last.
+export function savedName(name) {
+  const clean = cleanName(name);
+  return /\.(pdf|jpe?g|jfif|png|hei[cf]|webp)$/i.test(clean) ? clean : `${clean}.pdf`;
 }
+
+// Is this a path a file is stored under, with nothing that would leave its folder?
+export const storedPath = (path) => /^[\w.-]+(\/[\w.-]+)+$/.test(path || "") && !path.split("/").some((part) => /^\.+$/.test(part));
