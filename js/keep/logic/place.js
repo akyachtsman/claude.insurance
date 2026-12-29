@@ -72,14 +72,22 @@ const SPELLED = {
   ALLEY: "ALY", CAUSEWAY: "CSWY", EXPRESSWAY: "EXPY", COVE: "CV", POINT: "PT", HEIGHTS: "HTS", FT: "FORT", MOUNT: "MT",
 };
 const wordsOf = (text) => text.toUpperCase().replace(/['.]/g, "").split(/[^A-Z0-9]+/).filter(Boolean).map((w) => SPELLED[w] || w);
+const SIDE = /^[NS]?[EW]?$/;
 export function isTyped(address, typed) {
   const [street, ...rest] = address.split(", "), [state, zip = ""] = (rest.pop() || "").split(" ");
-  const named = (US_STATES.find(([code]) => code === state) || [])[1];
-  let text = String(typed).trim().replace(/\b(\d{5})-\d{4}$/, "$1");
+  const named = (US_STATES.find(([code]) => code === state) || [])[1], road = wordsOf(street), city = rest.flatMap(wordsOf);
+  let text = String(typed).trim().replace(/\b(\d{5})-\d{4}$/, "$1")
+    .replace(UNIT, (_, kind, n) => (!kind && road.includes(n) ? ` ${n} ` : " "));
   if (named) text = text.replace(new RegExp(`\\b${named}(?=\\W*(\\d{5})?$)`, "i"), state);
-  const said = wordsOf(text), added = wordsOf(text.replace(UNIT, " ")), road = wordsOf(street), city = rest.flatMap(wordsOf);
-  const all = [...road, ...city, state, zip];
-  return road.every((w) => said.includes(w)) && added.every((w) => all.includes(w)) && (said.lastIndexOf(zip) > 0 || city.every((w) => said.includes(w)));
+  const parts = text.split(",").map(wordsOf), said = parts.flat(), withZip = Boolean(zip) && said.length > road.length && said.at(-1) === zip;
+  // In order, and with the commas where they belong: "Dixie Hwy S, Miami" is not "Dixie Hwy, South Miami".
+  const commas = parts.map((_, i) => parts.slice(0, i + 1).flat().length);
+  const same = [city, []].some((c) => [[state], []].some((s) => {
+    const tail = [...c, ...s, ...(withZip ? [zip] : [])], ends = [road.length, road.length + c.length, road.length + c.length + s.length, said.length];
+    return (c.length || withZip) && said.join(" ") === [...road, ...tail].join(" ") && commas.every((at) => ends.includes(at));
+  }));
+  // With no comma and no ZIP, a side of town could be the street's or the city's.
+  return same && (withZip || commas[0] === road.length || !SIDE.test(road.at(-1)));
 }
 
 // The Census Bureau finds the building and drops the unit, so the typed one is put back:
