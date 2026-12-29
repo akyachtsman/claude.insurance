@@ -5,6 +5,7 @@
 import { el, mount } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
 import { getAllAssets, viewing } from "../../supabase.js";
+import { awaitingRenewal } from "../logic/analysis.js";
 import { eventsFor, lossRange, whatIf } from "../logic/what-if.js";
 import { backLink, endDate, page } from "./shell.js";
 
@@ -109,8 +110,11 @@ function outcome({ asset, entity, event, loss }) {
   const askLink = viewing() ? null : el("a", { class: "btn btn-primary", text: "Ask your broker about this",
     attrs: { href: r.policy ? `#/keep/request/${r.policy.id}?${new URLSearchParams({ message: ask })}` : `#/keep/request?${new URLSearchParams({ asset: asset.id, message: ask })}` } });
 
+  const unconfirmed = [r.policy, r.umbrella].filter((p) => p && awaitingRenewal(p)).map((p) => `your ${p.line} policy`);
+  const caveat = unconfirmed.length ? el("p", { text: `This counts ${unconfirmed.join(" and ")} as renewed. The renewal date has come and the new dates are not on file, so confirm it with your broker.` }) : null;
+
   if (r.policy && r.you == null) {
-    return [el("h2", { class: "k-wi__h", text: r.pays != null ? "What your umbrella policy would pay isn't on file" : r.limitText ? "A policy covers this, but the amount isn't on file" : "A policy may cover this, but it isn't on file" }), el("p", {}, [link(r.pays != null ? r.umbrella : r.policy)]), el("p", { text: r.note }), askLink].filter(Boolean);
+    return [el("h2", { class: "k-wi__h", text: r.pays != null ? "What your umbrella policy would pay isn't on file" : r.limitText ? "A policy covers this, but the amount isn't on file" : "A policy may cover this, but it isn't on file" }), el("p", {}, [link(r.pays != null ? r.umbrella : r.policy)]), el("p", { text: r.note }), caveat, askLink].filter(Boolean);
   }
 
   const share = (n) => Math.round((n / loss) * 1000) / 10;
@@ -151,6 +155,7 @@ function outcome({ asset, entity, event, loss }) {
     !r.policy && r.ended ? el("p", {}, [el("span", { text: "Your " }), link(r.ended), el("span", { text: ` policy is no longer in force (${endDate(r.ended)}).` })]) : null,
     !r.policy && r.refused ? el("p", {}, [el("span", { text: "Your " }), link(r.refused), el("span", { text: " policy lists this cover as not carried." })]) : null,
     r.note ? el("p", { text: r.note }) : null,
+    caveat,
     r.you > 0 && !onlyDeductible ? askLink : null,
   ].filter(Boolean);
 }

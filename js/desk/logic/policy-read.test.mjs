@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { isoDay } from "../../keep/logic/days.js";
 import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText, startsEarly } from "./policy-read.js";
 import * as fn from "../../../supabase/functions/policy-read/handler.ts";
 
@@ -79,6 +80,9 @@ test("the wrong document is questioned, the right one is not", () => {
   assert.match(say({}, { last4: "1111" })[0], /ends in 1111, and this policy's ends in 6789/);
   assert.match(say({}, { insurer: "Other Casualty" })[0], /Its insurer is Other Casualty/);
   assert.match(say({}, { renewal: "2020-01-05" })[0], /already ended/);
+  const today = new Date(), day = (n) => isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n));
+  assert.match(say({}, { renewal: day(-1) })[0], /already ended/);
+  assert.deepEqual([say({}, { renewal: day(0) }), say({}, { renewal: day(1) })], [[], []], "it runs until its last day");
   assert.match(say({ rows: [] })[0], /No row could be answered/);
   assert.deepEqual(doubts({ kind: "policy", rows: [{}], facts }, { number: null, carrier: "" }), []);
 });
