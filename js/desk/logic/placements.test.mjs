@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, maybeFiled, placementStage, placementsFrom, policyHref, premiumText,
+  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, policiesFrom, policyHref, premiumText,
   stageChoices, stageOf, stageRank, suggestCover, tally, tallyText,
 } from "./placements.js";
 import { prefill } from "./policy-form.js";
@@ -145,10 +145,10 @@ test("a bound line fills in the policy form, whatever the names hold", () => {
   for (const cover of ["Flood", "Homeowners", "Personal liability", "other", "x".repeat(120)]) assert.equal(filled({ cover })[1].get("line"), null, "a name that is no kind of policy is left to the broker");
 });
 
-test("a policy from the same company since the line was sent may be the one it became", () => {
-  const p = (carrier, effectiveDate) => ({ carrier, effectiveDate });
-  const all = [p("alder ", "2026-12-10"), p("Alder", "2026-12-09"), p("Birch", "2026-12-20"), p("Alder", null)];
-  assert.deepEqual(maybeFiled(line("a", "bound", { premium: 1 }), all), [all[0]]);
+test("policies already on file from the line's company, whatever their dates", () => {
+  const all = ["alder ", "Birch", "Alder"].map((carrier) => ({ carrier }));
+  assert.deepEqual(policiesFrom(line("a", "bound", { premium: 1 }), all), [all[0], all[2]]);
+  assert.deepEqual(policiesFrom(line("a", "bound", { premium: 1 }), undefined), []);
 });
 
 test("days at a stage", () => {

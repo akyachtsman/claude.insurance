@@ -10,7 +10,7 @@ import { entitySubtype } from "../../keep/logic/entity-display.js";
 import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
-import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
+import { cancelTo, choiceField, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
 
 const NEW = "new";
 const FAILED = "That may not have been saved. Check your connection and try again.";
@@ -81,7 +81,7 @@ function savingParts(label, home) {
   const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
     e.preventDefault();
-    finishAt(home);
+    cancelTo(home);
   } } })]);
   return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
 }

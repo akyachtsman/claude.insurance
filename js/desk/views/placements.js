@@ -14,7 +14,7 @@ import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { approvalIn, writingIn } from "../logic/territory.js";
 import {
-  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, maybeFiled, placementStage, policyHref, premiumText, stageChoices, stageOf, stageRank,
+  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, policiesFrom, policyHref, premiumText, stageChoices, stageOf, stageRank,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -243,8 +243,8 @@ function linesTable(p, asset, redraw) {
       });
     }
     const file = asset && isBound(l) ? el("a", { class: "btn", attrs: { href: policyHref(p, l, asset.type) }, text: "File the policy" }) : null;
-    const filed = file ? maybeFiled(l, asset.policies) : [];
-    return el("div", {}, [el("div", { class: "row-actions" }, [btn, file, drop]), sub(filed.length ? `On file: ${filed.map((x) => `${x.line}, from ${dayOf(x.effectiveDate)}`).join("; ")}` : "")]);
+    const filed = file ? policiesFrom(l, asset.policies) : [];
+    return el("div", {}, [el("div", { class: "row-actions" }, [btn, file, drop]), sub(filed.length ? `On file from them: ${filed.map((x) => [x.line, x.effectiveDate && `from ${dayOf(x.effectiveDate)}`].filter(Boolean).join(", ")).join("; ")}` : "")]);
   };
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([

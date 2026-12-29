@@ -128,6 +128,11 @@ function statePanels(build) {
 // Leave a finished form: back when the page before is where this leads, so Back
 // never returns to the form.
 export const finishAt = (href) => ((previousRoute() || "").split("?")[0] === href ? history.back() : go(href));
+// Cancel: the desk page the person came from, whichever it was, else `href`.
+export function cancelTo(href) {
+  const prev = previousRoute();
+  if (prev && prev !== location.hash && prev.split("?")[0].split("/")[1] === "desk") history.back(); else go(href);
+}
 
 // ← back to the desk page the person came from, else to the page's own list.
 function backControl({ href, label }) {

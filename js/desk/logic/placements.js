@@ -175,9 +175,9 @@ export function policyHref(placement, line, type) {
   const about = { asset: placement.assetId, ...(kind ? { line: kind } : {}), carrier: line.company, ...(line.premium == null ? {} : { premium: String(line.premium), period: line.period }) };
   return `#/desk/policy/new?${new URLSearchParams(about)}`;
 }
-// The asset's policies from this company that started since the line was sent: it may be
-// filed already. Nothing on file says which quote a policy came from.
-export const maybeFiled = (line, policies) => (policies || []).filter((p) => same(p.carrier, line.company) && (p.effectiveDate || "") >= line.sentOn);
+// The asset's policies from the line's company. Nothing on file says which quote a policy
+// came from, so the broker is shown them and judges whether this one is filed already.
+export const policiesFrom = (line, policies) => (policies || []).filter((p) => same(p.carrier, line.company));
 
 // Who could still be added, best first: the finder's matches, then everyone else on
 // the list. `rows` are { underwriter, company }.
