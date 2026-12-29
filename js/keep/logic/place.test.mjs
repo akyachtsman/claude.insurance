@@ -21,7 +21,9 @@ test("the unit the client typed is put back on the building's address", () => {
   assert.equal(unit("400 s pointe dr apt 4b, miami beach fl"), "400 S Pointe Dr Apt 4B, Miami Beach, FL 33139");
   assert.equal(unit("400 S Pointe Dr #1204 Miami Beach"), "400 S Pointe Dr #1204, Miami Beach, FL 33139");
   assert.equal(unit("400 S Pointe Dr, Unit PH2, Miami Beach"), "400 S Pointe Dr Unit PH2, Miami Beach, FL 33139");
-  for (const typed of ["400 s pointe dr miami beach fl", "400 Unity Way", "400 Suite Life Rd"]) assert.equal(unit(typed), found);
+  for (const typed of ["400 s pointe dr miami beach fl", "400 Unity Way", "400 Suite Life Rd", "400 US Highway #1, Miami", "400 State Road #7"]) assert.equal(unit(typed), found);
+  assert.equal(unit("400 US Hwy #1 #12, Miami"), "400 S Pointe Dr #12, Miami Beach, FL 33139");
+  assert.equal(unit("400 Ocean Rd #4"), "400 S Pointe Dr #4, Miami Beach, FL 33139");
   assert.equal(withUnit("1 Test Way Unit 3, Naples, FL", "1 test way unit 3"), "1 Test Way Unit 3, Naples, FL");
 });
 

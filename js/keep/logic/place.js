@@ -64,8 +64,9 @@ const floodAnswer = (flood) => ({ high: true, low: false }[flood && flood.risk])
 // The Census Bureau finds the building and drops the unit, so the typed one is put back:
 // ("400 S Pointe Dr, Miami Beach, FL 33139", "400 s pointe dr apt 4b") → "400 S Pointe Dr Apt 4B, Miami …"
 const UNIT = /(?:\b(unit|apt|apartment|suite|ste)\b\.?|#)\s*#?\s*([a-z]{0,2}\d[\w-]*|ph|[a-z])(?![\w'])/i;
+const HIGHWAY = /\b(hwy|highway|route|rte|us|sr|cr|state road|county road)\b\.?\s*#\s*\d+/gi; // "US Highway #1"
 export function withUnit(address, typed) {
-  const [, kind, number] = String(typed).match(UNIT) || [];
+  const [, kind, number] = String(typed).replace(HIGHWAY, "").match(UNIT) || [];
   if (!number || UNIT.test(address)) return address;
   const [street, ...rest] = address.split(", ");
   return [`${street} ${kind ? `${kind[0].toUpperCase()}${kind.slice(1).toLowerCase()} ` : "#"}${number.toUpperCase()}`, ...rest].join(", ");

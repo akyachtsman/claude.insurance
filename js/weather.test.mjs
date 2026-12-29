@@ -50,5 +50,6 @@ test("a warning that has run out is asked about again, not shown from memory", a
 test("no answer about warnings is not an all clear", async () => {
   service(null, null);
   assert.equal((await stormWatch([home("a", 26.1, { state: "AL" })])).ok, false);
+  assert.equal((await stormWatch([home("a", 26.1, { state: "" })])).unchecked, 1, "no state to ask about");
   assert.equal((await stormWatch([{ id: "x", attrs: {} }])).ok, true, "nothing has an address, so there was nothing to ask");
 });

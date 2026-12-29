@@ -16,7 +16,7 @@ const clientsIn = (rows) => [...new Set(rows.map((r) => r.client.id))];
 // A message must not go out about a warning that has since ended, so warnings read this
 // long ago are read again first.
 const OLD = 30 * 60000;
-export const isOld = (letter) => Date.now() - letter.at > OLD || letter.rows.some((r) => r.hit.ends && Date.parse(r.hit.ends) <= Date.now());
+export const isOld = (letter) => Date.now() - letter.at > OLD || letter.rows.some((r) => r.hit.over <= Date.now());
 
 export async function renderStorms(alive) {
   const [{ ok, clients }, tree] = await Promise.all([loadClients(), refreshData()]);
