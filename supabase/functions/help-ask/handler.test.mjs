@@ -992,6 +992,19 @@ test("an earlier term is not read back as cover on file, and one still in force 
   assert.deepEqual(await lines([term("t1", null, -700), term("t2", "t1", -335), term("t3", "t2", 30)]), ["t2", "t3"]);
   assert.deepEqual(await lines([term("t1", null, -335), term("t2", "t1", -5, { status: "cancelled" })]), ["t1", "t2"]);
   assert.deepEqual(await lines([term("t1", null, -700), term("t2", "t1", -335, { status: "cancelled" }), term("t3", "t2", -5)]), ["t3"]);
+  // One that was called off, and the one filed in its place.
+  assert.deepEqual(await lines([term("t1", null, -335), term("t2", "t1", -5, { status: "cancelled" }), term("t3", "t1", -4)]), ["t3"]);
+});
+
+test("the facts of a term still to come can't pass for the policy's own", async () => {
+  const { withoutPastTerms } = await import("./handler.ts");
+  const term = (id, renews, effective_date, status = "active") => ({ id, renews, line: "Home", status, effective_date });
+  const names = (...rows) => withoutPastTerms(rows, "2026-06-01").map((r) => [r.id, r.name]);
+  assert.deepEqual(names(term("b", "a", "2026-07-01"), term("a", null, "2025-07-01")), [["b", "Home, later term from 2026-07-01"], ["a", "Home"]]);
+  assert.deepEqual(names(term("a", null, "2024-07-01"), term("b", "a", "2025-07-01")), [["b", "Home"]]);
+  assert.deepEqual(names(term("a", null, "2025-07-01"), term("b", "a", "2026-07-01", "cancelled"), term("c", "a", "2026-07-02")).map(([, n]) => n),
+    ["Home", "Home, later term from 2026-07-01", "Home, later term from 2026-07-02"]);
+  assert.deepEqual(names(term("a", null, "2025-07-01"), { ...term("z", null, "2025-07-01"), line: "Auto" }), [["a", "Home"], ["z", "Auto"]]);
 });
 
 test("a typed label is read the same way here and in the browser", async () => {

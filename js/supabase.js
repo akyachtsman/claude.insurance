@@ -695,18 +695,24 @@ export async function loadNumberSeen(policyId) {
   return { ok: !error, seen: data && data[0] ? data[0].id : null };
 }
 // `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
+// `taken`: a renewal that was called off can't be brought back beside the one that replaced it.
 export async function changePolicy(id, changes) {
   const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
   invalidate(); // refused as stale, or without an answer, what is on screen is old too
-  if (error) { console.warn("changePolicy failed —", error.message); return notSaved(error); }
+  if (error) { console.warn("changePolicy failed —", error.message); return { ...notSaved(error), taken: error.code === "23505" }; }
   return data ? { ok: true } : { ok: false, stale: true };
 }
 
 // The next term of a policy, beside the one on file. `id` is the new term's own, so
 // sending the same form twice files it once. `terms` is its cover, or null when that is
-// still to be recorded. → { ok, again } | { ok: false, taken, refused, invalid }
-export async function renewPolicy({ policyId, id, row, terms = null }) {
-  const { data, error } = await supabase.rpc("renew_policy", { p_policy: policyId, p_id: id, p_new: row, p_terms: terms });
+// still to be recorded. `policy` is the term on file as the page read it.
+// → { ok, again } | { ok: false, taken, refused, invalid }
+export async function renewPolicy({ policy, id, row, terms = null }) {
+  const seen = {
+    line: policy.line, form: policy.form, carrier: policy.carrier, effective_date: policy.effectiveDate, renewal_date: policy.renewalDate,
+    premium_amount: policy.premiumAmount, premium_period: policy.premiumPeriod,
+  };
+  const { data, error } = await supabase.rpc("renew_policy", { p_policy: policy.id, p_id: id, p_new: row, p_terms: terms, p_seen: seen });
   if (error && error.code !== "23505") { console.warn("renewPolicy failed —", error.message); return notSaved(error); }
   invalidate();
   return error ? { ok: true, again: true } : data ? { ok: true } : { ok: false, taken: true };

@@ -11,7 +11,7 @@ import { awaitingRenewal, entityPolicies } from "../logic/analysis.js";
 import { askAbout, coverageDetails } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { renews } from "../logic/renewals.js";
-import { comingTerm, isNextTerm } from "../logic/terms.js";
+import { isNextTerm } from "../logic/terms.js";
 import { validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
 import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement } from "../../supabase.js";
 import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
@@ -33,7 +33,7 @@ export async function renderKeepPolicy(id) {
   // → the policies list.
   if (!found) return go("#/keep/insurance");
   const { entity, asset, policy } = found;
-  const past = isPastTerm(policy), coming = comingTerm(policy);
+  const past = isPastTerm(policy), coming = policy.next;
   let compare = null;
   if (policy.previous || coming) {
     const current = renderGuard();
@@ -95,7 +95,8 @@ export async function renderKeepPolicy(id) {
     el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
     el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
     el("div", { class: "k-headacts" }, [
-      el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
+      // The Help desk reads the term in force, not this one.
+      past ? null : el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
       renews(policy) && !past ? calendarButton(found) : null,
     ]),
   ])));

@@ -3,10 +3,10 @@
 // today, with the earlier terms and the next one behind it.
 import { limitAmounts } from "./standards.js";
 import { policySays } from "./coverage-details.js";
-import { annualPremium, policyKind, statusIsAffirmative, statusIsEnded } from "./policies.js";
+import { annualPremium, isPastTerm, policyKind, statusIsAffirmative, statusIsEnded, termsOf } from "./policies.js";
 
 // Which term counts today: the newest in force; with none, the newest that has begun; and
-// before any has, the first. A term called off before it began never takes over.
+// before any has, the first.
 function currentOf(chain) {
   const newest = [...chain].reverse();
   const begun = (p) => !(p.effectiveInDays > 0);
@@ -14,28 +14,33 @@ function currentOf(chain) {
 }
 
 // Rows of policies → the ones to show. Each term gets `previous` and `current`, and the one
-// that counts today also `past` (newest first) and `next`.
+// that counts today also `next`, and `past`: every other term, newest first. A renewal that
+// was called off is among those, and a term may have several, beside the one that stood.
 export function foldTerms(policies) {
-  const ids = new Set(policies.map((p) => p.id));
-  const after = new Map(policies.filter((p) => p.renews).map((p) => [p.renews, p]));
-  return policies.filter((p) => !ids.has(p.renews)).map((first) => {
-    const chain = [];
-    for (let p = first; p; p = after.get(p.id)) chain.push(p);
-    const current = currentOf(chain), at = chain.indexOf(current);
-    chain.forEach((p, i) => { p.previous = chain[i - 1] || null; p.current = current; });
-    current.past = chain.slice(0, at).reverse();
-    current.next = chain[at + 1] || null;
+  const byId = new Map(policies.map((p) => [p.id, p])), after = new Map();
+  for (const p of policies) if (byId.has(p.renews)) after.set(p.renews, [...(after.get(p.renews) || []), p]);
+  const started = (p) => p.effectiveInDays ?? -Infinity;
+  return policies.filter((p) => !byId.has(p.renews)).map((first) => {
+    const all = [first], chain = [first];
+    for (const p of all) all.push(...(after.get(p.id) || []));
+    for (const p of chain) {
+      const followers = after.get(p.id) || [];
+      if (followers.length) chain.push(followers.find((f) => !statusIsEnded(f.status)) || followers.reduce((a, b) => (started(b) > started(a) ? b : a)));
+    }
+    const current = currentOf(chain);
+    for (const p of all) { p.previous = byId.get(p.renews) || null; p.current = current; }
+    current.next = chain.slice(chain.indexOf(current) + 1).find((p) => !statusIsEnded(p.status)) || null;
+    current.past = all.filter((p) => p !== current && p !== current.next).sort((a, b) => started(b) - started(a));
     return current;
   });
 }
 
 // The one that counts today and the next: the terms a broker still works on.
 export const openTerms = (policy) => (policy.next ? [policy, policy.next] : [policy]);
-// The term asked for, among those behind the policies shown. Past ones are the way to last year's page.
-export const termById = (policies, id) => policies.flatMap((p) => [p, ...(p.next ? [p.next] : []), ...(p.past || [])]).find((p) => p.id === id) || null;
+export const termById = (policies, id) => policies.flatMap(termsOf).find((p) => p.id === id) || null;
 export const isNextTerm = (policy) => Boolean(policy.current && policy.current.next === policy);
-// The next term, unless it was called off.
-export const comingTerm = (policy) => (policy.next && !statusIsEnded(policy.next.status) ? policy.next : null);
+// A renewal that never took over.
+export const wasCalledOff = (policy) => isPastTerm(policy) && statusIsEnded(policy.status) && policy.effectiveInDays >= policy.current.effectiveInDays;
 // The newest term that stands, which is the one to hold against the term before it.
 export const latestTerm = (policy) => (policy.next && statusIsAffirmative(policy.next.status) ? policy.next : policy);
 
@@ -53,15 +58,25 @@ export function percentText(change) {
 }
 
 const plain = (text) => String(text || "").toLowerCase().replace(/[^a-z0-9%$./]+/g, " ").trim();
-function sameValue(a, b) {
-  const x = limitAmounts(a), y = limitAmounts(b);
-  return plain(a) === plain(b) || (x.length > 0 && String(x) === String(y));
+// A value as its amounts and whatever else it says ("replacement cost"). Two values are
+// alike, or one is above the other, only where the rest agrees. A lone percentage is an amount.
+const SHARE = /^\s*(\d+(?:\.\d+)?)\s*%(?:\s*deductible)?\s*$/i;
+const PAIR = /^\s*\d{2,3}(?:\s*\/\s*\d{2,3}){1,2}\s*$/; // "100/300"
+const AMOUNT = /(?:\$\s*\d[\d,]*(?:\.\d+)?|\d+(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?(?=\s*(?:million|mm|m|thousand|k)\b))\s*(?:(?:million|mm|m|thousand|k)\b)?/g;
+const FRAMING = /\b(?:per|each|person|accident|occurrence|limit|coverage|deductible|and|of)\b/g;
+function valueOf(text) {
+  const share = String(text || "").match(SHARE);
+  const amounts = share ? [Number(share[1])] : limitAmounts(text);
+  const said = share ? "%" : PAIR.test(text) ? "" : String(text || "").toLowerCase().replace(AMOUNT, " ").replace(FRAMING, " ");
+  return { amounts, rest: said.replace(/[^a-z0-9%]+/g, " ").trim() };
 }
-// 1 up, -1 down, 0 when the two can't be put in order.
+// 1 up, -1 down, 0 the same, null when the two can't be put in order.
 function direction(a, b) {
-  const x = limitAmounts(a), y = limitAmounts(b);
-  if (!x.length || x.length !== y.length) return 0;
-  return y.every((n, i) => n >= x[i]) ? 1 : y.every((n, i) => n <= x[i]) ? -1 : 0;
+  if (plain(a) === plain(b)) return 0;
+  const x = valueOf(a), y = valueOf(b);
+  if (!x.amounts.length || x.amounts.length !== y.amounts.length || x.rest !== y.rest) return null;
+  const up = y.amounts.some((n, i) => n > x.amounts[i]), down = y.amounts.some((n, i) => n < x.amounts[i]);
+  return up && down ? null : up ? 1 : down ? -1 : 0;
 }
 const ORDER = ["dropped", "less", "changed", "more", "added"];
 
@@ -77,9 +92,10 @@ export function coverChanges(was, now, type, defs = []) {
     const had = Boolean(a && a.carries), has = Boolean(b && b.carries);
     if (had && has) {
       // "Included" states no amount, so it can't be told from one.
-      if (sameValue(a.value, b.value) || [a.value, b.value].includes("Included")) continue;
-      const way = fact && !deductible ? 0 : direction(a.value, b.value) * (deductible ? -1 : 1);
-      rows.push({ name, was: a.value, now: b.value, kind: ["less", "changed", "more"][way + 1] });
+      const way = direction(a.value, b.value);
+      if (way === 0 || [a.value, b.value].includes("Included")) continue;
+      const better = way === null || (fact && !deductible) ? 0 : deductible ? -way : way;
+      rows.push({ name, was: a.value, now: b.value, kind: ["less", "changed", "more"][better + 1] });
     } else if (had !== has && !(fact || deductible)) {
       const absent = (s) => (s ? "Not covered" : "Not listed");
       rows.push(had ? { name, was: a.value, now: absent(b), kind: "dropped" } : { name, was: absent(a), now: b.value, kind: "added" });

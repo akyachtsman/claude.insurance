@@ -114,7 +114,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   how a gap was settled, for both sides.
 - Each renewal is a `policies` row of its own, and `renews` names the term before it. `foldTerms` (`js/keep/logic/terms.js`)
   runs as the tree loads, so `asset.policies` holds one row for each policy: the newest term in force. The others hang behind it
-  (`past`, `next`, and `previous` on every term), `findPolicy` finds any of them, and nothing in the database rolls over on a date.
+  (`past`, `next`, and `previous` on every term), `findPolicy` finds any of them. A renewal that was called off stays in `past`, beside the one filed in its place, and nothing in the database rolls over on a date.
 - What a broker records sits in `policies.terms`, one `{ has, value }` for each parameter key; a key that is not there
   was never recorded. It outranks the policy's typed text everywhere: `withRecorded` (`logic/coverage-details.js`)
   puts the core covers into `policy.coverages` as the tree loads, and `policy.typed` keeps what was typed. Both

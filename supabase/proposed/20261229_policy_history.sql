@@ -1,13 +1,12 @@
 -- Policy history: each renewal is a policy row of its own, pointing at the term before it.
 --
--- NOT APPLIED YET. Waits for the owner's yes, and for 20261229_desk_records.sql, whose
--- private.adding_brokerage() and private.policy_problem() it uses. Apply it before merging
--- the app and the help-ask function that read `renews`.
+-- NOT APPLIED YET. The owner said yes on 2026-12-28, for once the review has passed. Apply it
+-- before merging the app and the help-ask function that read `renews`.
 --
 -- What it does:
---   1. public.policies.renews: the term this one follows. At most one term follows another,
---      so the terms of a policy are a chain, and which of them is in force is a matter of
---      their dates. No existing row changes.
+--   1. public.policies.renews: the term this one follows. At most one that was not
+--      called off follows another, so the terms of a policy are a chain, and which of them is
+--      in force is a matter of their dates. No existing row changes.
 --   2. desk_policies and shared_policies pass `renews` on. Who reads which row, and which
 --      columns, is otherwise as before.
 --   3. renew_policy: a broker files the next term of one of their own clients' policies. The
@@ -24,7 +23,9 @@ begin;
 -- ── 1. The chain ─────────────────────────────────────────────────────────────
 alter table public.policies add column renews uuid references public.policies(id) on delete set null
   constraint policies_renews_other check (renews <> id);
-create unique index policies_renews_once on public.policies (renews);
+-- The words are ENDED_STATUS in js/keep/logic/policies.js. renew_policy repeats them.
+create unique index policies_renews_once on public.policies (renews)
+  where coalesce(lower(btrim(status)), '') not in ('cancelled', 'canceled', 'lapsed', 'expired', 'void', 'voided', 'terminated', 'non-renewed', 'nonrenewed', 'non renewed', 'rescinded');
 comment on column public.policies.renews is 'The term before this one. Written only by renew_policy.';
 
 -- ── 2. The views ─────────────────────────────────────────────────────────────
@@ -52,8 +53,10 @@ create or replace view public.shared_policies with (security_invoker = true) as
 --              "renewal_date", "auto_renew", "premium_amount", "premium_period" }. Without
 --              "number" the number on file is kept: the desk never sees the whole of it.
 --   p_terms  the cover the broker recorded for the new term, or null for "not checked yet".
--- False: a next term is already on file.
-create function private.renew_policy(p_policy uuid, p_id uuid, p_new jsonb, p_terms jsonb) returns boolean
+--   p_seen   { "line", "form", "carrier", "effective_date", "renewal_date", "premium_amount",
+--              "premium_period" }: the term on file as the broker's page read it
+-- False: the term on file is not as read, or a next one is on file and was not called off.
+create function private.renew_policy(p_policy uuid, p_id uuid, p_new jsonb, p_terms jsonb, p_seen jsonb) returns boolean
 language plpgsql security definer set search_path = ''
 as $$
 declare
@@ -70,7 +73,13 @@ begin
   where x.id = p_policy and private.broker_for(e.owner)
   for update of x;
   if not found then raise exception 'not a policy of this brokerage' using errcode = '42501'; end if;
-  if exists (select 1 from public.policies n where n.renews = p_policy and n.id <> p_id) then return false; end if;
+  if exists (select 1 from public.policies n where n.renews = p_policy and n.id <> p_id
+      and coalesce(lower(btrim(n.status)), '') not in ('cancelled', 'canceled', 'lapsed', 'expired', 'void', 'voided', 'terminated', 'non-renewed', 'nonrenewed', 'non renewed', 'rescinded')) then return false; end if;
+  -- Sent twice, the first try is the answer (23505), whatever has changed since.
+  if not exists (select 1 from public.policies n where n.id = p_id) and (
+      exists (select 1 from unnest(array['line', 'form', 'carrier', 'effective_date', 'renewal_date', 'premium_period']) k
+               where coalesce(btrim(to_jsonb(old) ->> k), '') <> coalesce(btrim(p_seen ->> k), ''))
+      or old.premium_amount is distinct from (p_seen ->> 'premium_amount')::numeric) then return false; end if;
 
   p := old;
   p.id := p_id;
@@ -107,13 +116,13 @@ begin
   return true;
 end
 $$;
-create function public.renew_policy(p_policy uuid, p_id uuid, p_new jsonb, p_terms jsonb) returns boolean
+create function public.renew_policy(p_policy uuid, p_id uuid, p_new jsonb, p_terms jsonb, p_seen jsonb) returns boolean
 language sql security invoker set search_path = ''
-as $$ select private.renew_policy(p_policy, p_id, p_new, p_terms) $$;
-revoke all on function private.renew_policy(uuid, uuid, jsonb, jsonb) from public, anon;
-revoke all on function public.renew_policy(uuid, uuid, jsonb, jsonb) from public, anon;
-grant execute on function private.renew_policy(uuid, uuid, jsonb, jsonb) to authenticated;
-grant execute on function public.renew_policy(uuid, uuid, jsonb, jsonb) to authenticated;
+as $$ select private.renew_policy(p_policy, p_id, p_new, p_terms, p_seen) $$;
+revoke all on function private.renew_policy(uuid, uuid, jsonb, jsonb, jsonb) from public, anon;
+revoke all on function public.renew_policy(uuid, uuid, jsonb, jsonb, jsonb) from public, anon;
+grant execute on function private.renew_policy(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
+grant execute on function public.renew_policy(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
 
 -- ── 4. Reminders ─────────────────────────────────────────────────────────────
 -- As in 20261227195119, plus the last line: the next term is on file and leaves no gap.
@@ -149,7 +158,7 @@ commit;
 -- ── Inverse ──────────────────────────────────────────────────────────────────
 --   Earlier terms first need deleting or keeping as policies of their own: without `renews`
 --   the app shows each as a lapsed policy.
---   drop function public.renew_policy(uuid, uuid, jsonb, jsonb), private.renew_policy(uuid, uuid, jsonb, jsonb);
+--   drop function public.renew_policy(uuid, uuid, jsonb, jsonb, jsonb), private.renew_policy(uuid, uuid, jsonb, jsonb, jsonb);
 --   drop view public.desk_policies, public.shared_policies and restore each from
 --     20261226222340_coverage_values.sql and 20261227201441_shared_access.sql, grants included;
 --   drop function private.policy_links();

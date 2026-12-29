@@ -114,11 +114,13 @@ export async function mayReplaceTerm(effective, policy, opener) {
 }
 // What a save on Record cover should do with these dates.
 // → "save" over the term on file, "renew" beside it, "taken" when the next one is already
-// on file, or null when the broker said no
+// on file, "unsure" when who may file one couldn't be checked, or null when the broker said no
 export async function termChoice({ effective, premium }, policy, opener) {
   if (!isLaterTerm({ effective }, policy)) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
   if (policy.current !== policy || policy.next) return "taken";
-  if (!(await mayAddClients()).may) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
+  const access = await mayAddClients();
+  if (!access.ok) return "unsure";
+  if (!access.may) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
   const same = premium === null && policy.premiumAmount != null ? ` The premium is unchanged at ${formatPremium(policy)}.` : "";
   return (await window.House.confirm({
     title: "File this as the next term?", confirm: "File the next term", opener,

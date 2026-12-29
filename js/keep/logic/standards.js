@@ -7,7 +7,7 @@
 //   fix       cover exists, but it has ended, ends soon, or is below the standard
 //   consider  worth asking about; not a shortfall
 import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
-import { isRenewed, policyPresentation } from "./policies.js";
+import { firstTerm, isRenewed, policyPresentation, termsOf } from "./policies.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
 // `rule_settings.settings.standards.<key>`.
@@ -272,10 +272,11 @@ function liabilityFindings(asset, live, around, s) {
     if (out.length) found.rows.forEach((c) => seen.add(`${found.policy.id}|${c.label}`));
   }
   for (const p of live) {
+    const first = firstTerm(p).id; // a decision about it outlives the term
     rows(p).forEach((c, i) => {
       const want = limitAmounts(c.recommended), have = limitAmounts(c.limit);
       if (!want.length || !have.length || !want.some((w, k) => have[k] != null && have[k] < w) || seen.has(`${p.id}|${c.label}`)) return;
-      out.push(finding("fix", `recommended-${p.id}-${i}`, `${c.label} is below the recommended limit`,
+      out.push(finding("fix", `recommended-${first}-${i}`, `${c.label} is below the recommended limit`,
         `The policy covers ${c.limit}. Your broker recommends ${c.recommended}.`, p));
     });
   }
@@ -344,8 +345,11 @@ export function requestFor(item, findingId) {
 // finding and the request name a policy, it must be the same one.
 export function askedAbout(item, findingId, openRequests) {
   const { context, policyId } = requestFor(item, findingId);
+  // Asked about one term, it is asked about the next.
+  const policy = policyId && item.entity.assets.flatMap((a) => a.policies || []).find((p) => p.id === policyId);
+  const ids = policy ? termsOf(policy).map((p) => p.id) : [policyId];
   return (openRequests || []).some((r) => r.assetId === item.asset.id && r.context === context
-    && (!policyId || !r.policyId || r.policyId === policyId));
+    && (!policyId || !r.policyId || ids.includes(r.policyId)));
 }
 
 // The standard in words, one row per asset type, for the "How we check" table.

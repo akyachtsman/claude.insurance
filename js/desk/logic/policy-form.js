@@ -88,6 +88,12 @@ export const termOnFile = (policy, { effective, renewal, premium, period }) => (
   premium_amount: premium ?? policy.premiumAmount, premium_period: (premium ?? policy.premiumAmount) == null ? null : period || policy.premiumPeriod || "yr",
 });
 
+// What such a term still lacks, in words, or "".
+export function termGap(row) {
+  if (!row.line || !row.carrier) return "This policy has no insurer or kind on file, so its next term can't be filed from here. Use Renew on the asset's page.";
+  return row.renewal_date && row.renewal_date > row.effective_date ? "" : "Set the renewal date to the day the next term ends.";
+}
+
 const ON_FILE = {
   line: "line", form: "form", carrier: "carrier", number: "number", status: "status", named_insured: "namedInsured", effective_date: "effectiveDate",
   renewal_date: "renewalDate", auto_renew: "autoRenew", premium_amount: "premiumAmount", premium_period: "premiumPeriod",

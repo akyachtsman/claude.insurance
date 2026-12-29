@@ -7076,8 +7076,9 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       if (fn === 'renew_policy') {
         const { p_policy: old, p_id: id, p_new: n, p_terms: terms } = body;
         if (tables.policies.some((x) => x.id === id)) return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'duplicate key' }) });
-        if (tables.policies.some((x) => x.renews === old)) return answer(false);
-        const was = tables.policies.find((x) => x.id === old);
+        const was = tables.policies.find((x) => x.id === old), seen = body.p_seen;
+        if (tables.policies.some((x) => x.renews === old && x.status !== 'cancelled') || ['line', 'carrier', 'effective_date', 'renewal_date', 'premium_amount', 'premium_period'].some((k) => !(k in seen)) || Object.entries(seen).some(([k, v]) => (was[k] ?? '') !== (v ?? ''))) return answer(false);
+        if (!n.carrier || !(n.renewal_date > n.effective_date && n.effective_date > was.effective_date)) return route.fulfill({ status: 400, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '22023', message: 'dates' }) });
         tables.policies.push({ ...was, ...n, id, renews: old, status: 'active', number: n.number ? `…${n.number.slice(-4)}` : was.number, terms: terms || was.terms, terms_checked_at: terms ? stamp : null });
         if (tables.lose) return route.abort();
         return answer(true);
@@ -9386,7 +9387,7 @@ test('S130: a client sees this term against the last, and a renewal filed early 
   await page.locator('.k-grp', { hasText: 'Earlier terms' }).last().getByRole('link').first().click();
   await expect(page.locator('.k-notice', { hasText: 'This is an earlier term' })).toBeVisible();
   await expect(page.locator('.k-phead .k-exp')).toContainText('Past term · ended');
-  await expect(page.locator('a[href^="#/keep/request/"]')).toHaveCount(0);
+  await expect(page.locator('a[href^="#/keep/request/"], a[href^="#/keep/help?"]')).toHaveCount(0);
 
   // Called off, the next term no longer hides that this one is ending.
   policies[2].status = 'cancelled';
@@ -9394,6 +9395,8 @@ test('S130: a client sees this term against the last, and a renewal filed early 
   await page.reload();
   await expect(page.locator('.k-phead .k-exp')).toContainText('Expires in 20 days', { timeout: 15_000 });
   await expect(ready).toHaveCount(0);
+  await page.goto('./#/keep/policy/t3');
+  await expect(page.locator('.k-notice', { hasText: 'This renewal did not go ahead' })).toBeVisible();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -9476,27 +9479,46 @@ test('S131b: the dates of a later term typed on Record cover are filed as the ne
   const start = dayOffset(-345), end = dayOffset(20), after = dayOffset(385);
   Object.assign(tables.policies[0], { effective_date: start, renewal_date: end, premium_amount: 2000, premium_period: 'yr', coverages: [{ label: 'Dwelling', limit: '$650,000' }], endorsements: [], deductibles: [], terms: {}, terms_checked_at: null });
   const sent = await seedDesk(page, 'k', { tables });
-  const open = async () => {
+  const open = async (until) => {
     await page.goto('./#/desk/cover/p1');
     await page.reload();
     await page.getByLabel('Start date').fill(end, { timeout: 15_000 });
-    await page.getByLabel('Renewal date').fill(after);
+    await page.getByLabel('Renewal date').fill(until);
     await page.getByRole('button', { name: 'Save cover' }).click();
   };
-  await open();
-  const ask = page.getByRole('dialog', { name: 'File this as the next term?' });
+  const ask = page.getByRole('dialog', { name: 'File this as the next term?' }), form = page.locator('.d-editform');
+  // Who may file one can't be checked: saving over the term in force is not offered instead.
+  await page.route('**/rest/v1/rpc/may_add_clients*', (route) => route.abort(), { times: 1 });
+  await open(after);
+  await expect(form).toContainText("couldn't be checked");
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await open(after);
   await expect(ask).toContainText('The premium is unchanged at $2,000 / yr.');
   await ask.getByRole('button', { name: 'Cancel' }).click();
   await expect(ask).toHaveCount(0);
   expect(sent).toHaveLength(0);
   await page.getByRole('button', { name: 'Save cover' }).click();
+  // The answer never comes: the next try finds the first, and opens it to be checked.
+  tables.lose = true;
   await ask.getByRole('button', { name: 'File the next term' }).click();
-  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
-  expect(sent.map((s) => s.fn)).toEqual(['renew_policy']);
+  await expect(form).toContainText('Check your connection and try again.');
+  tables.lose = false;
+  await page.getByRole('button', { name: 'Save cover' }).click();
+  await ask.getByRole('button', { name: 'File the next term' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/desk/cover/${sent[0].body.p_id}$`), { timeout: 15_000 });
+  expect(sent.map((s) => [s.fn, s.body.p_id === sent[0].body.p_id])).toEqual([['renew_policy', true], ['renew_policy', true]]);
   expect(sent[0].body).toMatchObject({ p_policy: 'p1', p_new: { effective_date: end, renewal_date: after, premium_amount: 2000 }, p_terms: { 'home.dwelling': { has: true, value: '$650,000' } } });
 
   // With that one on file, the same dates have a page of their own.
-  await open();
-  await expect(page.locator('.d-editform')).toContainText('The next term is already on file');
-  expect(sent).toHaveLength(1);
+  await open(after);
+  await expect(form).toContainText('The next term is already on file');
+
+  // Called off, it can be filed anew, and stays on file itself.
+  tables.policies.find((p) => p.renews === 'p1').status = 'cancelled';
+  await open(after);
+  await ask.getByRole('button', { name: 'File the next term' }).click();
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  await expect(page.getByRole('table', { name: 'Policies' })).toContainText('Next term');
+  await expect(page.getByRole('table', { name: 'Earlier terms' })).toContainText('Did not go ahead');
+  expect(sent).toHaveLength(3);
 });

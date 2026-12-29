@@ -3,6 +3,7 @@
 // (js/keep/logic/search.test.mjs). Powers both the top-nav search box and the
 // "what would you like to accomplish?" command input on the landing page.
 import { docName } from "./docfile.js";
+import { termsOf } from "./policies.js";
 
 // Action catalogue — the "intelligent" command box maps free text to one of
 // these. `keywords` are the phrases we match against; `href` is where it goes.
@@ -91,9 +92,9 @@ export function searchRecords(query, entities, limit = 8) {
       for (const p of a.policies || []) {
         const pScore = Math.max(scoreText(p.line, q), scoreText(p.carrier, q), scoreText(p.number, q));
         push("policy", p.line, `${a.name}${p.carrier ? ` · ${p.carrier}` : ""}`, `#/keep/policy/${p.id}`, "shield", pScore);
-        for (const d of p.documents || []) {
+        for (const t of termsOf(p)) for (const d of t.documents || []) {
           const dn = docName(d);
-          push("document", dn, `${p.line} · document`, `#/keep/policy/${p.id}`, "doc", scoreText(dn, q));
+          push("document", dn, `${t.line} · document`, `#/keep/policy/${t.id}`, "doc", scoreText(dn, q));
         }
       }
     }

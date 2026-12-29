@@ -479,15 +479,24 @@ const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [
 // that label still speaks for: a combined limit goes on for the half with no answer. On
 // a separate flood policy "Building" is its flood limit, and "Contents" is another.
 const CONTENTS = ["contents", "personal property", "business personal property"];
-// Each renewal is a row of its own that names the term before it. An earlier term goes once
-// a later one in force has begun: its dates and limits would pass for today's.
-// (The app's own rule: js/keep/logic/terms.js.)
-export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "status" | "effective_date">>(rows: T[], today: string): T[] {
-  const after = new Map(rows.filter((r) => r.renews).map((r) => [r.renews, r] as const));
-  const hasBegun = (r: T) => (r.status ?? "").trim().toLowerCase() === "active" && r.effective_date != null && r.effective_date <= today;
-  return rows.filter((r) => {
-    for (let n = after.get(r.id); n; n = after.get(n.id)) if (hasBegun(n)) return false;
-    return true;
+// Each renewal is a row of its own that names the term before it. Once a term in force has
+// begun, the ones that began before it go: their dates and limits would pass for today's.
+// One still to come, or called off, is named as a later term, so its facts can't pass for the
+// policy's own. (The app's own rule: js/keep/logic/terms.js.)
+export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date">>(rows: T[], today: string): (T & { name: string })[] {
+  const byId = new Map(rows.map((r) => [r.id, r] as const));
+  const before = (r: T) => (r.renews ? byId.get(r.renews) : undefined);
+  const firstOf = (r: T) => { let p = r; for (let b = before(p); b; b = before(p)) p = b; return p.id; };
+  const inForce = new Map<string, T>();
+  for (const r of rows) {
+    const last = inForce.get(firstOf(r));
+    if ((r.status ?? "").trim().toLowerCase() === "active" && r.effective_date != null && r.effective_date <= today
+      && (!last || r.effective_date > last.effective_date!)) inForce.set(firstOf(r), r);
+  }
+  return rows.flatMap((r) => {
+    const now = inForce.get(firstOf(r));
+    if (now && now !== r && (r.effective_date ?? "") <= now.effective_date!) return [];
+    return [{ ...r, name: r === now || !before(r) ? r.line : `${r.line}, later term from ${r.effective_date ?? "a date not on file"}` }];
   });
 }
 
@@ -628,14 +637,14 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // flood policy cover the Tesla?". prompt.ts even uses "covers: the garage" as
     // its example of a FORGED coverage determination. The client sees this string
     // too, under "Based on". The relation is attachment; say attachment.
-    facts.push({ kind: "policy", name: p.line, label: "on asset", value: String(on) });
-    if (p.carrier) facts.push({ kind: "policy", name: p.line, label: "carrier", value: p.carrier });
+    facts.push({ kind: "policy", name: p.name, label: "on asset", value: String(on) });
+    if (p.carrier) facts.push({ kind: "policy", name: p.name, label: "carrier", value: p.carrier });
     // Selected since the first draft and never surfaced, so "what is my policy
     // number?" answered "your records don't say" while CLAUDE.md's Anthropic
     // data-scope paragraph listed it as disclosed. Reading a number back is the
     // plainest FR-8 fact there is, so the fix is to surface it, not to stop
     // selecting it — and the documented scope is now accurate either way.
-    if (p.number) facts.push({ kind: "policy", name: p.line, label: "policy number", value: String(p.number) });
+    if (p.number) facts.push({ kind: "policy", name: p.name, label: "policy number", value: String(p.number) });
     // ⚠️ STATUS AND EFFECTIVE DATE — ADDED 2026-10-09, and they are a
     // CORRECTNESS fix, not an enrichment. The prompt tells the model to work out
     // `"still active"` from today's date, and the only date it had was
@@ -655,22 +664,22 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // data-scope paragraph is updated in the same change — per its own rule that
     // widening the select is a change to that constraint, not an implementation
     // detail.
-    if (p.status) facts.push({ kind: "policy", name: p.line, label: "status", value: String(p.status) });
+    if (p.status) facts.push({ kind: "policy", name: p.name, label: "status", value: String(p.status) });
     facts.push({
-      kind: "policy", name: p.line, label: "cover starts",
+      kind: "policy", name: p.name, label: "cover starts",
       value: p.effective_date ? String(p.effective_date) : "no effective date on file",
     });
     // Absent is stated as absent. `null` renewal is a real state in this schema
     // and the repo's rule is that it is never rendered as a confident value.
     facts.push({
-      kind: "policy", name: p.line, label: "renews",
+      kind: "policy", name: p.name, label: "renews",
       value: p.renewal_date ? String(p.renewal_date) : "no renewal date on file",
     });
     if (p.premium_amount != null) {
       // The period is carried because "$2,400" alone is ambiguous between a year
       // and a month, and a client reading a premium back needs to know which.
       const per = p.premium_period ? ` / ${p.premium_period}` : "";
-      facts.push({ kind: "policy", name: p.line, label: "premium", value: `$${p.premium_amount}${per}` });
+      facts.push({ kind: "policy", name: p.name, label: "premium", value: `$${p.premium_amount}${per}` });
     }
     // COVERAGE LIMITS. `policies.coverages` is the system of record the policy
     // view renders from, and without it the feature could not answer its own
@@ -686,10 +695,10 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // They go last: the prompt has a total bound, and a long list of covers on one policy
     // must not push out another policy's dates.
     const recorded = recordedOn(p, names);
-    for (const f of recorded.facts) covers.push({ kind: "policy", name: p.line, ...f });
+    for (const f of recorded.facts) covers.push({ kind: "policy", name: p.name, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null) {
-        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.line, label: `${label} limit`, value: String(c.limit) });
+        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: `${label} limit`, value: String(c.limit) });
       }
     }
   }

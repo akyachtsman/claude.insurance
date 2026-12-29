@@ -19,7 +19,7 @@ const NEW = "new";
 const FAILED = "That was not saved. Check your connection and try again.";
 const REFUSED = "This was not saved: your login may not change this client's records.";
 const INVALID = "This was not saved: one of these details was refused. Check the lengths, dates and amounts.";
-const problem = (res) => (res.refused ? REFUSED : res.invalid ? INVALID : FAILED);
+export const problem = (res) => (res.refused ? REFUSED : res.invalid ? INVALID : FAILED);
 const grid = (...fields) => el("div", { class: "d-formgrid d-formgrid--tight" }, fields.map((f) => f.node));
 const half = (field) => { field.node.classList.add("d-half"); return field; }; // two to a line on a phone
 const optionsOf = (pairs) => pairs.map(([value, text]) => el("option", { attrs: { value }, text }));
@@ -95,7 +95,7 @@ function shut(access, save) {
       : "We could not check whether you may save here. Reload the page to try again." });
 }
 // Back skips the finished form.
-const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
+export const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
 
 // After a save. If this fails, the next page says so: the save itself went through.
 const reload = () => ensureData().catch(() => null);
@@ -245,9 +245,9 @@ export async function renderRenewPolicy(policyId, params, alive) {
     const res = nextTerm(form.typed(), policy);
     if (!clean([[form.f, res]])) return;
     const done = window.House.busy(save, "Saving…");
-    const saved = await renewPolicy({ policyId, id, row: res.row });
+    const saved = await renewPolicy({ policy, id, row: res.row });
     if (!alive()) return;
-    if (!saved.ok) { done(); say(saved.taken ? "Someone has filed the next term since you opened this page. Nothing was saved. Reload to see it." : problem(saved)); return; }
+    if (!saved.ok) { done(); say(saved.taken ? "Someone has changed this policy or filed its next term since you opened the page. Nothing was saved. Reload to see it." : problem(saved)); return; }
     await ensureData();
     if (!alive()) return;
     window.House.toast(saved.again ? "An earlier try was saved, perhaps without your last changes. Check it here."
@@ -302,9 +302,9 @@ export async function renderEditPolicy(policyId, alive) {
     if (!alive()) return;
     if (!saved.ok) {
       done();
-      say(!saved.stale ? problem(saved) : tried ? "An earlier try may have been saved. Reload to see what is on file, then make any change still missing."
+      say(saved.taken ? "Another renewal has taken this one's place, so it can't be brought back." : !saved.stale ? problem(saved) : tried ? "An earlier try may have been saved. Reload to see what is on file, then make any change still missing."
         : "Someone changed this policy since you opened the page. Nothing was saved. Reload to see the latest.");
-      tried ||= !saved.stale && !saved.refused && !saved.invalid;
+      tried ||= !saved.stale && !saved.refused && !saved.invalid && !saved.taken;
       return;
     }
     await reload();

@@ -11,8 +11,8 @@ import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { answerRows } from "../../keep/logic/underwriting.js";
 import { isPending } from "../../keep/logic/requests.js";
 import { relationLabel } from "../../keep/logic/sharing.js";
-import { formatPremium, policyKind, statusText } from "../../keep/logic/policies.js";
-import { isNextTerm, openTerms } from "../../keep/logic/terms.js";
+import { formatPremium, policyKind, policyStatusLabel, statusText } from "../../keep/logic/policies.js";
+import { isNextTerm, openTerms, wasCalledOff } from "../../keep/logic/terms.js";
 import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
@@ -172,6 +172,7 @@ function earlierTerms({ policies }, role) {
     { label: "Started", sort: (p) => p.effectiveInDays, cell: (p) => dayText(p.effectiveInDays) || "No date" },
     { label: "Ended", sort: (p) => p.renewalInDays, cell: (p) => dayText(p.renewalInDays) || "No date" },
     { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
+    { label: "Status", sort: (p) => p.status, cell: (p) => (wasCalledOff(p) ? "Did not go ahead" : policyStatusLabel(p)) },
   ], past, "Earlier terms")) : null;
 }
 const addPolicy = (about) => el("a", { class: "btn", attrs: { href: `#/desk/policy/new?${about}` } }, [el("span", { text: "Add a policy" })]);

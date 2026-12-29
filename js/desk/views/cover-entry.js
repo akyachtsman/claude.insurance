@@ -8,8 +8,9 @@ import { ensureData, findPolicy, renewPolicy, savePolicyRecord } from "../../sup
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { bandTitle, officialName, stateName } from "../../keep/logic/coverage-details.js";
 import { ANSWERS, VALUE_MAX, entryBands, mayMarkRest, termsFrom, typedValue } from "../logic/cover-entry.js";
-import { termOnFile } from "../logic/policy-form.js";
+import { termGap, termOnFile } from "../logic/policy-form.js";
 import { readRow } from "../logic/policy-read.js";
+import { leaveTo, problem } from "./policy-form.js";
 import { factsCard, pdfCard } from "./policy-read.js";
 import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
 
@@ -101,19 +102,26 @@ export async function renderCoverEntry(policyId, alive) {
     const choice = await facts.choice(dates.facts, save);
     if (!choice || !alive()) return;
     if (choice === "taken") { say("These are the dates of a later term than this page is for. The next term is already on file: record its cover from the asset's page."); return; }
+    if (choice === "unsure") { say("Whether you may file a next term couldn't be checked. Nothing was saved. Check your connection and try again."); return; }
+    const row = choice === "renew" ? termOnFile(policy, dates.facts) : null, gap = row && termGap(row);
+    if (gap) { say(gap); return; }
     const done = window.House.busy(save, "Saving…");
-    const saved = choice === "save" ? await savePolicyRecord(policy, res.terms, dates.facts)
-      : await renewPolicy({ policyId: policy.id, id: nextId, row: termOnFile(policy, dates.facts), terms: res.terms });
+    const saved = row ? await renewPolicy({ policy, id: nextId, row, terms: res.terms }) : await savePolicyRecord(policy, res.terms, dates.facts);
     if (!alive()) return;
     if (!saved.ok) {
       done();
       say(saved.stale || saved.taken ? "This policy has been changed since you opened the page. Nothing was saved. Reload to see the latest."
-        : "That was not saved. Check your connection and try again.");
+        : row ? problem(saved) : "That was not saved. Check your connection and try again.");
       return;
     }
     await ensureData();
     if (!alive()) return;
-    window.House.toast(choice === "save" ? "Saved. The client's page shows it now." : "The next term is on file. The client's page shows both.");
+    if (saved.again) {
+      window.House.toast("An earlier try was saved, perhaps without your last changes. Check it here.");
+      leaveTo(`#/desk/cover/${nextId}`);
+      return;
+    }
+    window.House.toast(!row ? "Saved. The client's page shows it now." : "The next term is on file. The client's page shows both.");
     finishAt(home);
   }
 

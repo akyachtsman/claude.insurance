@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compareTerms, comingTerm, coverChanges, foldTerms, isNextTerm, latestTerm, percentText, premiumChange, renewalRows, risePercent, rosePast, termById } from "./terms.js";
+import { compareTerms, coverChanges, foldTerms, isNextTerm, latestTerm, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
 import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
-import { reviewAsset } from "./standards.js";
+import { askedAbout, requestFor, reviewAsset, reviewEntities } from "./standards.js";
+import { searchRecords } from "./search.js";
+import { renewalMonths, renewalsCalendar } from "./renewals.js";
+import { termGap, termOnFile } from "../../desk/logic/policy-form.js";
 import { coverageBoard } from "../../desk/logic/coverage.js";
 
 const DEFS = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"));
@@ -34,10 +37,10 @@ test("a next term that leaves a gap, was called off or has no date does not hide
     assert.deepEqual([p.id, policyKind(p)], ["a", "warn"]);
   }
   const [off] = chain(term("a", -345, 20), term("b", 20, 385, { status: "cancelled" }));
-  assert.equal(comingTerm(off), null);
+  assert.deepEqual([off.next, ids(off.past), wasCalledOff(off.past[0]), policyStatusLabel(off.past[0])], [null, ["b"], true, "Cancelled"]);
   assert.equal(latestTerm(off).id, "a");
   const [lapsed] = chain(term("a", -375, -10), term("b", 5, 370));
-  assert.deepEqual([lapsed.id, policyKind(lapsed), comingTerm(lapsed).id], ["a", "exp", "b"]);
+  assert.deepEqual([lapsed.id, policyKind(lapsed), lapsed.next.id], ["a", "exp", "b"]);
 });
 
 test("a cancelled renewal leaves the term before it in force; with neither in force the newest shows", () => {
@@ -49,6 +52,55 @@ test("a cancelled renewal leaves the term before it in force; with neither in fo
 test("policies without a term before them stand alone, and one whose earlier term is gone still shows", () => {
   const list = foldTerms([term("a", -10, 355), term("b", -10, 355, { renews: "gone" }), term("c", -10, 355)]);
   assert.deepEqual([ids(list), list[1].past, list[1].next], [["a", "b", "c"], [], null]);
+});
+
+test("a renewal filed in place of one that was called off is the next term, and both stay on file", () => {
+  const [now] = foldTerms([term("c", 20, 385, { renews: "a" }), term("b", 20, 385, { renews: "a", status: "cancelled" }), term("a", -345, 20)]);
+  assert.deepEqual([now.id, now.next.id, ids(now.past), isRenewed(now), now.next.previous.id], ["a", "c", ["b"], true, "a"]);
+  const [then] = foldTerms([term("b", -10, 355, { renews: "a", status: "cancelled" }), term("a", -375, -10), term("c", -10, 355, { renews: "a" })]);
+  assert.deepEqual([then.id, ids(then.past).sort(), then.past.map(wasCalledOff).filter(Boolean).length], ["c", ["a", "b"], 1]);
+  // What followed the called-off one is not lost either.
+  const [odd] = foldTerms([term("a", -345, 20), term("b", 20, 385, { renews: "a", status: "cancelled" }), term("d", 385, 750, { renews: "b", status: "cancelled" }), term("c", 20, 385, { renews: "a" })]);
+  assert.deepEqual(ids(odd.past).sort(), ["b", "d"]);
+});
+
+test("a past term is one by its place, whatever its status", () => {
+  const [p] = chain(term("a", -400, -35, { status: null }), term("b", -35, 330));
+  assert.deepEqual([isPastTerm(p.past[0]), policyStatusLabel(p.past[0]), wasCalledOff(p.past[0])], [true, "Status not on file", false]);
+  assert.equal(wasCalledOff(chain(term("a", -400, -35, { status: "cancelled" }), term("b", -35, 330))[0].past[0]), false);
+});
+
+test("a request and a decision made in one term still stand in the next", () => {
+  const low = { coverages: [{ label: "Dwelling", limit: "$500,000", recommended: "$600,000" }] };
+  const review = (...terms) => reviewEntities([{ id: "e", owner: "c", assets: [{ id: "h", name: "Home", type: "home", meta: "", held: [], policies: chain(...terms) }] }]).items[0];
+  const before = review(term("a", -345, 20, low)), after = review(term("a", -365, 0, low), term("b", 0, 365, low));
+  const idOf = (item) => item.findings.map((f) => f.id).find((id) => id.startsWith("recommended-"));
+  assert.deepEqual([idOf(before), idOf(after)], ["recommended-a-0", "recommended-a-0"]);
+  const { context, policyId } = requestFor(before, idOf(before));
+  assert.equal(policyId, "a");
+  assert.equal(askedAbout(after, idOf(after), [{ assetId: "h", context, policyId }]), true);
+  assert.equal(askedAbout(after, idOf(after), [{ assetId: "h", context, policyId: "other" }]), false);
+});
+
+test("search finds a document of any term, at that term", () => {
+  const policies = chain(term("a", -400, -35, { documents: ["Old declarations"] }), term("b", -35, 330, { documents: ["New declarations"] }));
+  const hrefs = searchRecords("declarations", [{ id: "e", name: "E", assets: [{ id: "h", name: "Home", policies }] }]).filter((r) => r.type === "document").map((r) => r.href);
+  assert.deepEqual(hrefs.sort(), ["#/keep/policy/a", "#/keep/policy/b"]);
+});
+
+test("the year of renewals counts a renewed policy at its new premium, and reminds of nothing", () => {
+  const rows = (policies) => policies.map((policy) => ({ policy, asset: { name: "Home" }, entity: { name: "E" } })), today = new Date(2026, 5, 1, 12);
+  const alone = rows(chain(term("a", -345, 20))), renewed = rows(chain(term("a", -345, 20), term("b", 20, 385, { premiumAmount: 1300 })));
+  assert.deepEqual([alone, renewed].map((r) => renewalMonths(r, today).reduce((n, m) => n + m.premium, 0)), [1000, 1300]);
+  assert.deepEqual([alone, renewed].map((r) => renewalsCalendar(r, today).split("BEGIN:VALARM").length - 1), [2, 0]);
+});
+
+test("a next term filed from Record cover says what it lacks", () => {
+  const on = { ...term("a", -345, 20), effectiveDate: "2026-01-01", renewalDate: "2027-01-01" };
+  const gap = (policy, facts) => termGap(termOnFile(policy, { effective: "2027-01-01", renewal: null, premium: null, period: null, ...facts }));
+  assert.match(gap(on, {}), /renewal date/);
+  assert.match(gap({ ...on, carrier: "" }, { renewal: "2028-01-01" }), /insurer/);
+  assert.equal(gap(on, { renewal: "2028-01-01" }), "");
 });
 
 test("every term can be found by its id", () => {
@@ -94,6 +146,16 @@ test("covers are held against each other whatever they are called, the losses fi
   assert.equal(rows[0].now, "Not listed");
   assert.deepEqual([rows[3].was, rows[3].now], ["$900,000", "$950,000"]);
   assert.deepEqual(coverChanges(was, was, "home", DEFS.home), []);
+});
+
+test("amounts are held against each other only where the rest of the value agrees", () => {
+  const kindOf = (a, b) => coverChanges(home({ line: "Collection", coverages: [cover("X", a)] }), home({ line: "Collection", coverages: [cover("X", b)] }), "other", []).map((r) => r.kind)[0] ?? "same";
+  for (const [a, b, kind] of [
+    ["$500,000 replacement cost", "$500,000 actual cash value", "changed"], ["$500,000 replacement cost", "$600,000 actual cash value", "changed"], ["$500,000 replacement cost", "$600,000 replacement cost", "more"],
+    ["$250,000 per person / $500,000 per accident", "$250K/$500K", "same"], ["$250K/$500K", "$300K/$400K", "changed"], ["2%", "5%", "more"], ["2%", "2.0 %", "same"], ["2%", "$5,000", "changed"], ["$1 million", "$1,000,000", "same"], ["$500 for 2 years", "$500 for 3 years", "changed"], ["100/300", "$100,000 / $300,000", "same"],
+  ]) assert.equal(kindOf(a, b), kind, `${a} to ${b}`);
+  const perils = (a, b) => coverChanges(home({ deductibles: [["Hurricane", a]] }), home({ deductibles: [["Hurricane", b]] }), "home", DEFS.home).map((r) => r.kind);
+  assert.deepEqual([perils("2%", "5%"), perils("5%", "2%"), perils("2% ($500 minimum)", "5% ($500 minimum)")], [["less"], ["more"], ["changed"]]);
 });
 
 test("a cover turned down says so, and an included one is not a changed amount", () => {

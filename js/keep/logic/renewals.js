@@ -1,7 +1,7 @@
 // logic/renewals.js — pure: a year of renewals by month, and the same dates as a
 // calendar file. `today` is passed in, so both are testable.
 
-import { annualPremium, policyKind } from "./policies.js";
+import { annualPremium, isRenewed, policyKind } from "./policies.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const pad = (n) => String(n).padStart(2, "0");
@@ -30,7 +30,7 @@ export function renewalMonths(rows, today) {
     if (!renews(row.policy)) continue;
     const m = months.find((x) => x.key === monthKey(renewalDate(row.policy, today)));
     if (!m) continue;
-    const p = annualPremium(row.policy);
+    const p = annualPremium(isRenewed(row.policy) ? row.policy.next : row.policy);
     m.rows.push(row);
     if (p == null) m.unpriced += 1; else m.premium += p;
   }
@@ -65,7 +65,8 @@ export function renewalsCalendar(rows, today, leadDays = [30, 7]) {
       `DTSTART;VALUE=DATE:${day(on)}`, `DTEND;VALUE=DATE:${day(next)}`, `SUMMARY:${esc(title)}`,
       `DESCRIPTION:${esc([policy.carrier, policy.number ? `Policy ${policy.number}` : "", entity.name].filter(Boolean).join("\n"))}`,
       "TRANSP:TRANSPARENT");
-    for (const d of leadDays) lines.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(title)}`, `TRIGGER:-P${d}D`, "END:VALARM");
+    // Nothing is left to be done about one whose next term is on file.
+    for (const d of isRenewed(policy) ? [] : leadDays) lines.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(title)}`, `TRIGGER:-P${d}D`, "END:VALARM");
     lines.push("END:VEVENT");
   }
   return `${[...lines, "END:VCALENDAR"].map(fold).join("\r\n")}\r\n`;

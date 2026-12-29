@@ -11,7 +11,7 @@ import {
   recordsFailed, viewing,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
-import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium } from "../logic/policies.js";
+import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium, termsOf } from "../logic/policies.js";
 import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { stageInfo, isPending } from "../logic/requests.js";
@@ -378,8 +378,8 @@ export function renderKeepAddEntity() {
 
 // Every document flattened to one row, with its policy/asset/entity context.
 function collectDocuments() {
-  return collectPolicies().flatMap(({ policy: p, asset: a, entity: ent }) =>
-    (p.documents || []).map((d) => ({ doc: d, entity: ent, asset: a, policy: p, hay: `${docName(d)} ${p.line} ${a.name} ${ent.name}`.toLowerCase() })));
+  return collectPolicies().flatMap(({ policy, asset: a, entity: ent }) => termsOf(policy).flatMap((p) =>
+    (p.documents || []).map((d) => ({ doc: d, entity: ent, asset: a, policy: p, hay: `${docName(d)} ${p.line} ${a.name} ${ent.name}`.toLowerCase() }))));
 }
 
 // Documents — a flat table: one row per document, with the entity, asset and

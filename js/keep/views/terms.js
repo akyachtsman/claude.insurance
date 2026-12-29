@@ -3,8 +3,8 @@
 import { el } from "../../dom.js";
 import { getCoverageParameters } from "../../content.js";
 import { listOf } from "../logic/coverage-details.js";
-import { annualPremium, isPastTerm } from "../logic/policies.js";
-import { comingTerm, compareTerms, isNextTerm, percentText } from "../logic/terms.js";
+import { annualPremium, isPastTerm, policyStatusLabel } from "../logic/policies.js";
+import { compareTerms, isNextTerm, percentText, wasCalledOff } from "../logic/terms.js";
 import { detailGroup, endDate, ilink, noticePanel, startDate } from "./shell.js";
 
 const KIND = {
@@ -59,9 +59,10 @@ export function comparisonGroup(policy, compare) {
 // that is waiting when it is.
 export function termNotices(policy, compare) {
   const here = (p, text) => el("div", { class: "k-notice__act" }, [el("a", { class: "btn", attrs: { href: `#/keep/policy/${p.id}` }, text })]);
+  if (wasCalledOff(policy)) return [noticePanel("gap", "This renewal did not go ahead", `It was to run from ${datesOf(policy)}, and is on file as ${policyStatusLabel(policy)}.`, [here(policy.current, "Open the current term")])];
   if (isPastTerm(policy)) return [noticePanel("ok", "This is an earlier term", `It ran from ${datesOf(policy)}.`, [here(policy.current, "Open the current term")])];
   if (isNextTerm(policy)) return [noticePanel("ok", "This is the next term", `It starts on ${startDate(policy)}.`, [here(policy.current, "Open the current term")])];
-  const next = comingTerm(policy);
+  const { next } = policy;
   if (!next) return [];
   const c = compare && compare(policy, next), premium = annualPremium(next);
   const n = (kind) => (c ? c.covers.filter((x) => x.kind === kind).length : 0);
@@ -77,6 +78,6 @@ export function earlierTerms({ past = [] }) {
   if (!past.length) return null;
   return detailGroup("book", "Earlier terms", el("ul", { class: "k-terms" }, past.map((p) => el("li", {}, [
     el("div", { class: "k-terms__h" }, [ilink(`#/keep/policy/${p.id}`, datesOf(p))]),
-    el("span", { text: [p.carrier, annualPremium(p) == null ? "" : yearly(annualPremium(p))].filter(Boolean).join(" · ") }),
+    el("span", { text: [wasCalledOff(p) ? "Did not go ahead" : "", p.carrier, annualPremium(p) == null ? "" : yearly(annualPremium(p))].filter(Boolean).join(" · ") }),
   ]))));
 }
