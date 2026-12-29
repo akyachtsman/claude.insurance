@@ -12,9 +12,9 @@ import { stateName } from "../../keep/logic/underwriting.js";
 import { ANSWERS, VALUE_MAX, entryBands, mayMarkRest, termsFrom, typedValue } from "../logic/cover-entry.js";
 import { termGap, termOnFile } from "../logic/policy-form.js";
 import { needsRenewForm, readRow } from "../logic/policy-read.js";
-import { leaveTo, problem } from "./policy-form.js";
+import { problem } from "./policy-form.js";
 import { factsCard, pdfCard } from "./policy-read.js";
-import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
+import { dateOf, deskPage, emptyState, finishAt, leaveTo, loadFailed, pill, section } from "./shell.js";
 
 const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} answered` : ""}`;
 

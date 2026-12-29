@@ -117,15 +117,29 @@ export function assetPlacements({ asset, placements, missing, requestId }) {
   return section("Placements", [mine.length ? placementTable(mine, null, "Placements") : el("p", { text: "Not sent to any underwriter yet." }), el("div", { class: "d-req__acts" }, [btn])]);
 }
 
+// An asset's open placements, and the one the finder is working on: `chosen`, or the only one.
+function placingNow({ asset, placements, chosen }) {
+  const open = placements.filter((p) => p.assetId === asset.id && !p.closedAt);
+  // One that is over but not closed yet takes nobody new, unless the finder was opened from it.
+  const live = open.filter((p) => !isDone(p));
+  const target = open.find((p) => p.id === chosen) || (live.length === 1 ? live[0] : null);
+  return { open, target, into: target ? [target] : live };
+}
+const isOnFor = (underwriter) => (p) => p.lines.some((l) => l.underwriterId === underwriter.id);
+// The packet for one match, for the cover being placed with them where that is known.
+export function packetLink({ asset, underwriter, placements, chosen }) {
+  const { into, target } = placingNow({ asset, placements, chosen });
+  const on = into.filter(isOnFor(underwriter));
+  const p = target || (on.length === 1 ? on[0] : null);
+  return el("a", { class: "link-action", attrs: { href: packetHref(asset, underwriter.id, p && p.cover), "aria-label": `Submission packet for ${underwriter.name}` }, text: "Submission packet" });
+}
+
 // ── The finder's button on a match, when it was opened from an asset ─────────
 // `placements` is the page's own list, kept up to date here; `redraw(id)` shows every
 // match again, since a placement started on one is where the next should go.
 export function placeButton({ asset, underwriter, placements, chosen, redraw, missing, requestId }) {
-  const open = placements.filter((p) => p.assetId === asset.id && !p.closedAt);
-  // One that is over but not closed yet takes nobody new, unless the finder was opened from it.
-  const live = open.filter((p) => !isDone(p));
-  const target = open.find((p) => p.id === chosen) || (live.length === 1 ? live[0] : null), into = target ? [target] : live;
-  const isOn = (p) => p.lines.some((l) => l.underwriterId === underwriter.id);
+  const { open, into, target } = placingNow({ asset, placements, chosen });
+  const isOn = isOnFor(underwriter);
   const free = into.filter((p) => !isOn(p));
   const host = el("div", { class: "d-req__acts", attrs: { "data-place": underwriter.id } },
     (target ? [target] : open).filter(isOn).map((p) => el("a", { class: "link-action", attrs: { href: hrefOf(p) }, text: `On the ${p.cover} placement` })));
@@ -228,7 +242,12 @@ async function updateLine({ line, placement, opener }) {
   return saved || stale;
 }
 
-function linesTable(p, redraw) {
+// The submission packet for one underwriter, asking for `cover`.
+export const packetHref = (asset, underwriterId, cover) => `#/desk/packet/${asset.id}?${new URLSearchParams({ to: underwriterId, ...(cover ? { cover } : {}) })}`;
+// While there is still something to send them.
+const TO_SEND = ["ready", "sent", "details"];
+
+function linesTable(p, redraw, asset) {
   const act = (l) => {
     const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `Update ${l.name}`, "data-line": l.id }, text: "Update" });
     btn.addEventListener("click", async () => { if (await updateLine({ line: l, placement: p, opener: btn })) redraw(`[data-line="${l.id}"]`); });
@@ -241,7 +260,9 @@ function linesTable(p, redraw) {
         if (res.ok) redraw("#d-add"); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
       });
     }
-    return el("div", { class: "row-actions" }, [btn, drop]);
+    const packet = asset && !p.closedAt && l.underwriterId && TO_SEND.includes(l.stage)
+      ? el("a", { class: "btn", attrs: { href: packetHref(asset, l.underwriterId, p.cover), "aria-label": `Submission packet for ${l.name}` }, text: "Packet" }) : null;
+    return el("div", { class: "row-actions" }, [btn, packet, drop]);
   };
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
@@ -256,10 +277,9 @@ function linesTable(p, redraw) {
   ], p.lines, "Underwriters approached");
 }
 
-// Adds from the brokerage's own list, those who write this asset in its state first.
-function addForm({ p, asset, directory, redraw }) {
-  if (!directory.ok) return el("p", { text: "Your underwriter list could not be loaded. Reload the page to add someone." });
-  if (!directory.underwriters.length) return el("p", {}, [el("a", { attrs: { href: "#/desk/underwriter/new" }, text: "Add your underwriters" }), el("span", { text: " to the list first." })]);
+// What a menu of the brokerage's own list holds: those who write this asset in its state
+// first, leaving out whoever has one of `lines`.
+export function underwriterOptions({ asset, directory, lines = [], blank }) {
   // Without the asset or its state there is nothing to match on, so nobody is called likely.
   const { values, traits } = asset ? answersOf(asset) : { values: {}, traits: [] };
   const state = asset ? values.state || assetState(asset) : "";
@@ -267,13 +287,20 @@ function addForm({ p, asset, directory, redraw }) {
   const { matches } = state ? findMarkets(writingIn(directory, state), { type, value: asset.value, state, traits }) : { matches: [] };
   // Everyone is named with their approval in that state too.
   const everyone = directoryRows({ ...directory, companies: directory.companies.map((c) => approvalIn(c, state)) });
-  const { fits, others } = candidates(matches, everyone, p.lines);
+  const { fits, others } = candidates(matches, everyone, lines);
   const options = (list) => list.map(([v, t]) => el("option", { attrs: { value: v }, text: t }));
-  const pick = el("select", { class: "input", attrs: { id: "d-add" } }, [
-    el("option", { attrs: { value: "" }, text: "Choose an underwriter" }),
+  return [
+    el("option", { attrs: { value: "" }, text: blank }),
     fits.length ? el("optgroup", { attrs: { label: "Likely to take it, best first" } }, options(fits)) : null,
     others.length ? el("optgroup", { attrs: { label: fits.length ? "Others on your list" : "Your list" } }, options(others)) : null,
-  ]);
+  ];
+}
+
+// Adds one of them to a placement.
+function addForm({ p, asset, directory, redraw }) {
+  if (!directory.ok) return el("p", { text: "Your underwriter list could not be loaded. Reload the page to add someone." });
+  if (!directory.underwriters.length) return el("p", {}, [el("a", { attrs: { href: "#/desk/underwriter/new" }, text: "Add your underwriters" }), el("span", { text: " to the list first." })]);
+  const pick = el("select", { class: "input", attrs: { id: "d-add" } }, underwriterOptions({ asset, directory, lines: p.lines, blank: "Choose an underwriter" }));
   const add = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Add" });
   const form = el("form", { class: "d-addline" }, [el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-add" }, text: "Add an underwriter" }), pick]), add]);
   form.addEventListener("submit", async (e) => {
@@ -340,7 +367,7 @@ export async function renderPlacement(id, alive) {
       asset && !p.closedAt ? el("a", { class: "btn", attrs: { href: `#/desk/finder?asset=${asset.id}&placement=${p.id}` }, text: "Market finder" }) : null, removeBtn, closeBtn].filter(Boolean),
   }, [
     el("p", { class: "d-stageline" }, [stageCell(p), el("span", { class: "card-sub", text: tallyText(p.lines) })]),
-    p.lines.length ? linesTable(p, redraw) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
+    p.lines.length ? linesTable(p, redraw, asset) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
     p.closedAt ? null : addForm({ p, asset, directory, redraw }),
   ]);
 }

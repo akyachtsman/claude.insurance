@@ -7,10 +7,10 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { requestPasswordReset, setPassword } from "../../supabase.js";
 import { MIN_PASSWORD, passwordProblem, authProblem, isDemoAddress } from "../logic/auth-link.js";
-import { ribbon, field, formError, setButtonBusy } from "./shell.js";
+import { field, formError, setButtonBusy } from "./shell.js";
 
 export function authPage({ title, sub, body }) {
-  mount(el("div", {}, [ribbon(), el("div", { class: "k-authwrap" }, [
+  mount(el("div", { class: "k-authwrap" }, [
     el("div", { class: "k-authcard" }, [
       el("div", { class: "k-bigshield" }, [icon("lock", { size: 34 })]),
       el("div", { class: "k-abrand" }, [el("span", { text: "Harborline" }), el("span", { class: "k-tag", text: "The Keep" })]),
@@ -18,7 +18,7 @@ export function authPage({ title, sub, body }) {
       el("p", { class: "k-asub", text: sub }),
       ...[].concat(body),
     ]),
-  ])]));
+  ]));
 }
 
 export const submitButton = (label) =>

@@ -3,7 +3,8 @@
 // the client list. All three show what the row policies let this login read:
 // with no access to client records yet, they say so rather than showing zeros.
 import { el } from "../../dom.js";
-import { fetchRules, getEntities, getUser, loadClients, loadGrants, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
+import { go } from "../../main.js";
+import { fetchRules, getEntities, getUser, inviteClient, loadClientLogin, loadClients, loadGrants, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
 import { coverageDetails, isListed } from "../../keep/logic/coverage-details.js";
@@ -14,6 +15,7 @@ import { isPending } from "../../keep/logic/requests.js";
 import { relationLabel } from "../../keep/logic/sharing.js";
 import { formatPremium, policyKind, policyStatusLabel, renews, statusText } from "../../keep/logic/policies.js";
 import { cutShortBy, isNextTerm, openTerms, wasCalledOff } from "../../keep/logic/terms.js";
+import { refusalText, sentText, signInStatus } from "../logic/client-form.js";
 import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
@@ -25,22 +27,25 @@ import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pi
 
 // One read of everything the three pages share.
 async function loadDesk() {
-  const [{ ok: clientsOk, clients }, { ok: requestsOk, requests }, placed, settings, tree] =
+  const [{ ok: clientsOk, shared, clients }, { ok: requestsOk, requests }, placed, settings, tree] =
     await Promise.all([loadClients(), loadRequests(), loadPlacements(), fetchRules(), refreshData()]);
   const { placements } = placed;
   const entities = getEntities();
-  return { ok: clientsOk && requestsOk && tree.ok, clients, requests, placed, settings, rows: coverageBoard({ entities, clients, requests, placements, settings }) };
+  return { ok: clientsOk && requestsOk && tree.ok, shared, clients, requests, placed, settings, rows: coverageBoard({ entities, clients, requests, placements, settings }) };
 }
 // Placements add to these pages; without them the pages still open, and say what is missing.
 const unread = (d) => (d.placed.ok ? null : el("p", { class: "inline-msg err", text: "Placements could not be loaded, so Underwriting shows only what clients asked for. Reload the page to try again." }));
 const failedPage = (page, retry) => deskPage(page, [loadFailed(retry)]);
-const nothingShared = (d) => d.rows.length === 0 && d.clients.length === 0;
+const nobody = (d) => d.rows.length === 0 && d.clients.length === 0;
 
 const STATUS_PILL = { ok: "pill-success", gap: "pill-danger", rec: "pill-info" };
 const coverPill = ({ status }) => pill(status.gaps > 0 && status.label !== "Not insured" ? `${status.gaps} missing` : status.label, STATUS_PILL[status.cls]);
 
-function notShared(what) {
-  return emptyState({
+const newClient = () => el("a", { class: "btn btn-primary", attrs: { href: "#/desk/client/new" } }, [el("span", { text: "New client" })]);
+
+// A desk with no clients: none added yet, or none this database lets it read.
+function noClients(what, { shared }) {
+  return shared ? emptyState({ title: "No clients yet.", text: "Add your first client. Their assets and policies then appear here.", action: { label: "New client", onClick: () => go("#/desk/client/new") } }) : emptyState({
     title: `${what} are not shared with the desk yet.`,
     text: "They appear here once the brokerage is given access to its clients' records.",
   });
@@ -58,9 +63,9 @@ export async function renderCoverage(params, alive) {
   if (!alive()) return;
   if (!d.ok) { failedPage({ active: "", title: "Coverage" }, () => renderCoverage(params, alive)); return; }
   const sub = "Every client asset: what covers it, what is missing, and where it is in underwriting.";
-  if (nothingShared(d)) {
+  if (nobody(d)) {
     deskPage({ active: "", title: "Coverage", sub }, [
-      notShared("Client assets"),
+      noClients("Client assets", d),
       el("h2", { class: "d-h2", text: "In the pipeline now" }), queueCards(d.requests),
     ]);
     return;
@@ -138,6 +143,7 @@ export async function renderAssetFile(id, alive) {
     sub: [client && client.name, entity && entity.name, assetMeta(asset.type).label].filter(Boolean).join(" · "),
     actions: [
       role === "broker" ? addPolicy(`asset=${asset.id}`) : null,
+      el("a", { class: "btn", attrs: { href: `#/desk/packet/${asset.id}` }, text: "Submission packet" }),
       el("a", { class: "btn btn-primary", attrs: { href: `#/desk/finder?asset=${asset.id}` } }, [el("span", { text: "Find an underwriter" })]),
     ],
   }, [
@@ -215,7 +221,7 @@ export async function renderClients(alive) {
   if (!alive()) return;
   if (!d.ok) { failedPage({ active: "clients", title: "Clients" }, () => renderClients(alive)); return; }
   const sub = "Who the brokerage looks after, with the ones missing cover first.";
-  if (nothingShared(d)) { deskPage({ active: "clients", title: "Clients", sub }, [notShared("Clients")]); return; }
+  if (nobody(d)) { deskPage({ active: "clients", title: "Clients", sub }, [noClients("Clients", d)]); return; }
   const st = viewState("clients", { query: "" });
   const all = clientSummaries(d.clients, d.rows);
   const results = el("div", { class: "d-results", attrs: { "aria-live": "polite" } });
@@ -231,7 +237,7 @@ export async function renderClients(alive) {
     ], shown, "Clients") : emptyState({ title: "No clients match your search.", action: { label: "Clear search", onClick: () => { st.query = ""; renderClients(alive); } } }));
   };
   draw();
-  deskPage({ active: "clients", title: "Clients", sub }, [
+  deskPage({ active: "clients", title: "Clients", sub, actions: [newClient()] }, [
     unread(d),
     el("div", { class: "toolbar d-toolbar" }, [searchField("Search clients", st.query, (v) => { st.query = v; draw(); })]), results,
   ]);
@@ -252,17 +258,41 @@ function viewersSection({ ok, available, grants }) {
   { sub: "Read only, chosen by the client. Someone who has not opened it may still need a login set up for that address." });
 }
 
+// Whether the client has signed in, and their invitation until they have.
+function signInSection(client, login, redraw) {
+  if (login && login.failed) return section("Sign-in", el("p", { text: "This could not be loaded. Reload the page to try again." }));
+  const now = signInStatus(login, dateOf);
+  if (!now) return null;
+  const send = now.send ? el("button", { class: "btn", attrs: { type: "button" }, text: now.send }) : null;
+  const row = el("div", { class: "d-signin" }, [pill(now.text, now.cls), el("span", { text: login.email }), send]);
+  if (send) {
+    send.addEventListener("click", async () => {
+      window.House.message(send, "");
+      const done = window.House.busy(send, "Sending…");
+      const res = await inviteClient({ clientId: client.id });
+      done();
+      if (!res.ok || !res.invited) { window.House.message(send, res.ok ? sentText(res) : refusalText(res.reason), { after: row }); return; }
+      window.House.toast(sentText(res));
+      redraw();
+    });
+  }
+  return section("Sign-in", row);
+}
+
 export async function renderClient(id, alive) {
-  const [d, people] = await Promise.all([loadDesk(), loadGrants(id)]);
+  const [d, people, login] = await Promise.all([loadDesk(), loadGrants(id), loadClientLogin(id)]);
   if (!alive()) return;
   const back = { href: "#/desk/clients", label: "Clients" };
   if (!d.ok) { failedPage({ active: "clients", title: "Client", back }, () => renderClient(id, alive)); return; }
   const client = d.clients.find((c) => c.id === id);
   if (!client) { deskPage({ active: "clients", title: "Client not found", back }, [emptyState({ title: "This client is not on your list." })]); return; }
   const rows = d.rows.filter((r) => r.client && r.client.id === id);
-  deskPage({ active: "clients", title: client.name, sub: `${rows.length} asset${rows.length === 1 ? "" : "s"}, most urgent first.`, back, actions: [addPolicy(`client=${id}`)] }, [
+  deskPage({ active: "clients", title: client.name, sub: `${rows.length} asset${rows.length === 1 ? "" : "s"}, most urgent first.`, back, actions: [
+    login ? el("a", { class: "btn", attrs: { href: `#/desk/client/${id}/edit` } }, [el("span", { text: "Edit client" })]) : null, addPolicy(`client=${id}`),
+  ] }, [
     unread(d),
     rows.length ? boardTable(rows, { withClient: false }) : emptyState({ title: "No assets yet.", text: "The client can add them, or you can with Add a policy." }),
+    signInSection(client, login, () => { if (alive()) renderClient(id, alive); }),
     viewersSection(people),
   ].filter(Boolean));
 }

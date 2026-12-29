@@ -164,6 +164,9 @@ verify_jwt = true
 [functions.policy-read]
 verify_jwt = true
 
+[functions.client-invite]
+verify_jwt = true
+
 [functions.find-address]
 verify_jwt = true
 

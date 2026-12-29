@@ -4,7 +4,6 @@
 // (#/desk/policy/:id/renew). What the policy covers comes after, on Record cover
 // (cover-entry.js).
 import { el } from "../../dom.js";
-import { go, previousRoute, replaceRoute } from "../../main.js";
 import { addClientRecord, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, renewPolicy, rereadData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
@@ -13,7 +12,7 @@ import { isNextTerm } from "../../keep/logic/terms.js";
 import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
-import { choiceField, dayText, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
+import { choiceField, clean, dayText, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const NEW = "new";
 const FAILED = "That may not have been saved. Check your connection and try again.";
@@ -69,36 +68,6 @@ function policyFields(v, { type, insurers, number, status }) {
   ]);
   return { f, node, setType, typed: () => ({ ...typedIn(f), autoRenew: auto.checked }) };
 }
-const typedIn = (fields) => Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, x.input.value]));
-
-// Shows each mistake beside its field and goes to the first; true when there is none.
-function clean(pairs) {
-  const all = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, x]) => [x.input, res.errors[k] || ""]));
-  for (const [input, words] of all) window.House.message(input, words, { after: input });
-  const first = all.find(([, words]) => words);
-  if (first) first[0].focus();
-  return !first;
-}
-
-function savingParts(label, home) {
-  const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: label });
-  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
-    e.preventDefault();
-    finishAt(home);
-  } } })]);
-  return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
-}
-// Why this login cannot save, said before anything is typed; null when it can.
-function shut(access, save) {
-  if (access.may) return null;
-  save.disabled = true;
-  return el("p", { class: "banner d-banner", text: !access.ready ? "Saving policies here is not turned on yet."
-    : access.ok ? "This is the shared demo login, so it cannot add or change policies. Sign in with your own broker login to save."
-      : "We could not check whether you may save here. Reload the page to try again." });
-}
-// Back skips the finished form.
-export const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
 
 async function loadForm(maxAge) {
   const [access, { ok, clients }, saved, tree] = await Promise.all([mayAddClients(), loadClients(), loadDirectory(), refreshData(maxAge)]);
@@ -207,7 +176,7 @@ export async function renderNewPolicy(params, alive) {
 
   const renewable = fixed && d.access.may ? fixed.asset.policies.filter((p) => !p.next) : [];
   page([
-    shut(d.access, save),
+    lockedNote(d.access, save),
     renewable.length ? el("p", { class: "banner d-banner" }, [
       el("span", { text: "Is it a renewal of a policy already here? File it as the next term instead: " }),
       ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, el("a", { attrs: { href: `#/desk/policy/${p.id}/renew` }, text: p.line || "Policy" })]),
@@ -270,7 +239,7 @@ function renewForm({ before, id, d, params, asset, home, alive }) {
     leaveTo(saved.again ? `#/desk/policy/${id}` : isListed(asset) ? `#/desk/cover/${id}` : home);
   }
   return [
-    shut(d.access, save),
+    lockedNote(d.access, save),
     el("p", { class: "d-lead", text: `The term on file${before.premiumAmount == null ? "" : `, at ${formatPremium(before)},`} stays as it is${statusIsStopped(before.status) ? "" : " until this one starts"}. Its cover is carried over for you to check next.` }),
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [form.node, acts]),
   ].filter(Boolean);
@@ -332,7 +301,7 @@ export async function renderEditPolicy(policyId, alive) {
   }
   const client = d.clients.find((c) => c.id === entity.owner);
   page("Edit policy", [
-    shut(d.access, save),
+    lockedNote(d.access, save),
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [form.node, acts]),
   ], [client && client.name, asset.name].filter(Boolean).join(" · "));
 }

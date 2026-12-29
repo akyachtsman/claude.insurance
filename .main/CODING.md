@@ -18,8 +18,8 @@
 ## Back controls
 - One predicate, `originRoute()` in `shell.js`, decides every origin; `originHref()` (the `backLink`
   call sites and `kProgress`'s cancel) and `originBackRow()` both go through it.
-- It reads an allow-list, `BACK_ELIGIBLE`, keyed on the Keep sub-route: 18 routes, 14 eligible.
-  Not eligible: `login` and the single-use forms `add-asset`, `add-entity`, `request` (matched
+- It reads an allow-list, `BACK_ELIGIBLE`, keyed on the Keep sub-route.
+  Not eligible: `login` and the single-use forms `add-asset`, `changed`, `add-entity`, `request` (matched
   bare, so the general form is covered). `requests` (the list) stays eligible. Forgetting a route
   costs a missing back control, never one pointing at a login card or a submitted form.
 - `keepSubRoute()` mirrors `main.js`'s parse (strip query, split, drop empties), so `…/login/` and
@@ -49,7 +49,7 @@ owner-scoping cannot fence them apart.
 ## Router and data cache
 - `route()` bumps `dispatchGen` immediately before its `try` (after `nav.track` and the hash
   parse); `dispatchKeep` checks it after every await, `route()`'s `catch` checks it, and so do
-  `setActiveNav`/`focusMain`. One counter per layer; an auth change supersedes by calling `route()`.
+  `setActiveNav`/`arrive`. One counter per layer; an auth change supersedes by calling `route()`.
 - `ensureData()` stamps each fill with `cacheGen` and refuses to store one whose stamp changed:
   under the same login it reads again, after a login change it returns the tree, and every caller
   discards it. `invalidate()` (a write) moves the stamp and leaves the old records readable until

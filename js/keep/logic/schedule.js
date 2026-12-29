@@ -29,6 +29,9 @@ const cell = (v) => {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+// The mark at the start is what makes Excel read accents correctly.
+export const csvFile = (rows) => `\uFEFF${rows.map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
+
 // `text` turns a policy into the words the page shows: { status, from, to }.
 export function scheduleCsv(groups, { premiums, text }) {
   const head = ["Entity", "Insured item", "Coverage", "Carrier", "Policy number", "Status", "From", "To", "Limits", ...(premiums ? ["Annual premium ($)"] : [])];
@@ -37,6 +40,5 @@ export function scheduleCsv(groups, { premiums, text }) {
     return [entity.name, asset.name, policy.line, policy.carrier, policy.number, t.status, t.from, t.to,
       limitLines(policy).map((l) => `${l.label} ${l.limit}`).join("; "), ...(premiums ? [annualPremium(policy)] : [])];
   }));
-  // The mark at the start is what makes Excel read accents correctly.
-  return `\uFEFF${[head, ...body].map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
+  return csvFile([head, ...body]);
 }
