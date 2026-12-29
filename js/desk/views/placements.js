@@ -132,6 +132,8 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw, mi
     const done = window.House.busy(btn, "Adding…");
     const res = await addPlacementLine(p.id, underwriter.id);
     if (!res.ok && !res.taken) {
+      // A changed answer has drawn the matches again meanwhile: the button is gone, the message must not be.
+      if (!started && !host.isConnected) { window.House.toast(`${underwriter.name}: ${notAdded(res)}`, { error: true }); return; }
       if (started) { redraw(underwriter.id); window.House.toast(`The ${p.cover} placement was started, but ${underwriter.name} was not added. Try again.`, { error: true }); return; }
       done(); window.House.message(btn, notAdded(res), { after: host });
       return;
@@ -175,15 +177,15 @@ async function updateLine({ line, placement, opener }) {
   const REQUIRED = ["sentOn", "premium"];
   const fields = Object.fromEntries(Object.keys(LABEL).map((k) => [k, dialogField(LABEL[k], f[k], { required: REQUIRED.includes(k) })]));
   const others = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
-  others.checked = true;
+  // Ticked on the way in only: a bound line edited later must not end what was left open.
+  others.checked = !isBound(line);
   const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting} still waiting as not taken` })]);
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
   const show = () => {
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
-    // Asked once, on the way in: a bound line edited later must not end what was left open.
-    othersRow.hidden = !(waiting && !isBound(line) && isBound({ stage: f.stage.value }));
+    othersRow.hidden = !(waiting && isBound({ stage: f.stage.value }));
   };
   let dated = false;
   f.answeredOn.addEventListener("input", () => { dated = true; });

@@ -9510,7 +9510,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Cy Marsh')).toContainText('Sent', { timeout: 15_000 });
   await line('Una Reed').getByRole('button', { name: 'Update' }).click();
   await field('Stage').selectOption('issued');
-  await expect(field(/still waiting as not taken/)).toBeHidden();
+  await expect(field(/still waiting as not taken/)).not.toBeChecked();
   await save.click();
   await expect(line('Una Reed')).toContainText('Policy issued', { timeout: 15_000 });
   await expect(line('Cy Marsh')).toContainText('Sent');
@@ -9586,6 +9586,10 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   tables.placements[1].closed_at = tables.placements[1].created_at;
   await match('Una Reed').getByRole('button', { name: 'Add to Umbrella' }).click();
   await expect(match('Una Reed')).toContainText('This placement was closed');
+  // Said even when a changed answer has drawn the matches again before the refusal.
+  await page.route(/placements\?select=closed_at/, async (route) => { await page.getByLabel('Near the coast').click(); await route.fallback(); }, { times: 1 });
+  await match('Una Reed').getByRole('button', { name: 'Add to Umbrella' }).click();
+  await expect(page.locator('.toast')).toContainText('This placement was closed');
   tables.placements[1].closed_at = null;
   await match('Una Reed').getByRole('button', { name: 'Add to Umbrella' }).click();
   await expect(match('Una Reed').getByRole('link', { name: 'On the Umbrella placement' })).toBeVisible({ timeout: 15_000 });
@@ -9611,6 +9615,10 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await page.reload();
   await expect(page.locator('.d-section', { hasText: 'Our record with them' })).toContainText('could not be loaded', { timeout: 15_000 });
   await expect(page.getByRole('heading', { name: 'What they write' })).toBeVisible();
+  await page.goto('./#/desk/finder?asset=home1');
+  await expect(match('Una Reed')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.d-results')).toContainText('placements could not be loaded');
+  await expect(page.locator('[data-place]')).toHaveCount(0);
   await page.goto('./#/desk/placements');
   await expect(page.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
