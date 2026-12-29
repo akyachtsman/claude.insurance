@@ -128,6 +128,8 @@ test("what has happened cannot be on a day still to come, but renting can start 
   assert.deepEqual(tell("car", { name: "Kia", owner: "me", date: "2026-12-30" }), { date: "Choose today or an earlier day." });
   assert.deepEqual(Object.keys(tell("driver", { who: "sam", license: "Driver's license", date: "2027-01-01" })), ["date"]);
   assert.deepEqual(Object.keys(tell("company", { name: "X", type: "LLC", does: "holds", date: "2027-01-01" })), ["date"]);
+  // Two digits of a year are not a day long past.
+  assert.deepEqual(Object.keys(tell("rental", { asset: "h1", part: "The whole home", stays: "Both", date: "0027-06-01" })), ["date"]);
   const roof = { asset: "h1", status: "Finished", jobs: ["roof"], roof: "2027" };
   assert.deepEqual(tell("renovation", roof), { roof: "Enter this year or an earlier one." });
   assert.equal(tell("renovation", { ...roof, roof: "2026" }).writes[0].uw.roof, 2026);
@@ -213,6 +215,18 @@ test("finished work changes the value, floor area and roof year; unfinished work
   // A house worth nothing is an answer; a blank one is not.
   assert.deepEqual(tell("renovation", { asset: "h1", status: "Finished", jobs: ["other"], value: "0" }).writes, [{ do: "update", assetId: "h1", patch: { value: 0 } }]);
   assert.deepEqual(tell("renovation", { asset: "h1", status: "Finished", jobs: ["other"], value: "" }).writes, []);
+});
+
+test("the policy named for a building is the one that rebuilds it", () => {
+  const named = (type, ...lines) => {
+    const ctx = CTX();
+    ctx.entities[0].assets.push(asset("x", type, "The place", { policies: lines.map((l) => live(l, l, "Chubb")) }));
+    return tell("renovation", { asset: "x", status: "Planned", jobs: ["roof"] }, ctx).request.policyId;
+  };
+  assert.equal(named("commercial-space", "Commercial earthquake", "Commercial crime", "General liability", "Commercial property"), "Commercial property");
+  for (const line of ["Property", "Business owner's policy (BOP)", "Commercial package"]) assert.equal(named("commercial-space", "Commercial umbrella", line), line);
+  assert.equal(named("commercial-space", "General liability"), null);
+  assert.equal(named("home", "Homeowners earthquake", "Flood (NFIP)", "Homeowners (HO-3)"), "Homeowners (HO-3)");
 });
 
 test("a new driver becomes a person on file, and one already there is not added again", () => {

@@ -10940,6 +10940,9 @@ test('S130: telling the Keep what changed updates the records and sends the brok
     await field('What it does').selectOption('Trades');
     await field('Employees').fill('3');
   };
+  await page.goto('./#/keep/changed');
+  await page.getByRole('link', { name: 'Write to your broker' }).click();
+  await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep/changed');
   await page.goto('./#/keep/changed/company');
   await expect(field('Employees')).toBeHidden();
   await found('Bright Wiring LLC');
@@ -11011,6 +11014,16 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   expect(count()).toEqual(before.map((n) => n + 1));
   await page.unroute(REST_RE, landing);
 
+  // "Is it the same person?" is asked anew for another name.
+  await page.goto('./#/keep/changed/driver');
+  await field('Their name').fill('Ana');
+  const isSame = field('Someone with this name is on file. Is it the same person?');
+  await isSame.selectOption('Yes');
+  await field('Their name').fill('Anab');
+  await expect(isSame).toBeHidden();
+  await field('Their name').fill('Ana');
+  await expect(isSame).toHaveValue('');
+
   // Reading stops working after the car is saved, twice, so the page cannot read the records
   // again either: the third press still finishes it, with one car and one request.
   writes.length = 0;
@@ -11051,6 +11064,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   letGo();
   await expect(page.locator('.toast.err')).toContainText('Fill in Something changed again to finish it');
   await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(page.locator('.k-atable')).toContainText('BMW 2002');
   expect(writes.map((w) => [w.table, w.body.attrs])).toEqual([['assets', {}]]);
   down = '';
 
@@ -11063,12 +11077,12 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   const asked = page.waitForRequest((q) => q.method() === 'POST' && q.url().includes('/entity_relationships'));
   await send.click();
   await asked;
-  await page.goto('./#/keep/insurance');
-  await expect(page.locator('h1')).toHaveText('Policies', { timeout: 15_000 });
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets', { timeout: 15_000 });
   await expect(page.locator('.toast')).toContainText('Your records are updated and your broker has your request.', { timeout: 15_000 });
   await page.waitForTimeout(1_000);
-  await expect(page).toHaveURL(/#\/keep\/insurance$/);
-  await expect(page.locator('h1')).toHaveText('Policies');
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(page.locator('.k-atable')).toContainText('Slow Signal LLC');
   slowly = false;
 
   // A home deleted since the form was opened is not written to: the question is asked again.
@@ -11083,8 +11097,33 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(page.locator('.k-shop')).toContainText('Your records have changed');
   await expect(page.locator('.field').filter({ has: field('Which property') })).toContainText('Choose the property.');
   await expect(field('Solar panels')).toBeChecked();
-  expect(writes).toHaveLength(0);
+  // With no home left there is nothing to ask about, and the page says the press did not end well.
+  const others = tables.assets.filter((a) => a.type === 'home');
+  await page.goto('./#/keep/changed/rental?asset=a9');
+  await field('What you rent out').selectOption('The whole home');
+  await field('Who stays there').selectOption('Both');
+  tables.assets = tables.assets.filter((a) => a.type !== 'home');
+  await send.click();
+  await expect(page.locator('.k-notice')).toContainText('There is no home of yours on file.');
+  await expect(page.locator('main')).toContainText('your update was not finished');
+  tables.assets.push(...others);
   tables.assets.splice(at, 0, home);
+
+  // Leaving while the records are read, which then fails: nothing was saved, and none is claimed.
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('Saab 900');
+  let failRead;
+  const reads = new Promise((r) => { failRead = r; });
+  const unread = async (route) => { await reads; await route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }); };
+  await page.route(/\/rest\/v1\/entities\?/, unread);
+  await send.click();
+  await expect(field('Year, make and model')).toBeDisabled();
+  await page.goto('./#/keep/security');
+  failRead();
+  await expect(page.locator('.toast.err')).toContainText('Your update was not sent.');
+  await page.unroute(/\/rest\/v1\/entities\?/, unread);
+  await page.evaluate(() => document.querySelector('.toast').remove());
+  expect(writes).toHaveLength(0);
 
   // The same person signs in again in another tab while the first save is on its way. The
   // run stops, and telling it again sends only what is left.
