@@ -5233,16 +5233,12 @@ test('S32: the app bar search\'s type-ahead list fits the screen and scrolls by 
 // zoom the page while a mouse wheel still could. Asserted on the computed value
 // of the map AND every ancestor, since `touch-action` is the intersection of
 // the whole chain: an ancestor's `none` would block a finger just the same.
-test('S33: the Relationships map lets a finger scroll and zoom the page', async ({ page, renderWitness, browserName }) => {
+test('S33: the Relationships map lets a finger scroll and zoom the page', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
-  // ⚠️ PRE-EXISTING, and allowed by EXACT string on WebKit only: the map's
-  // ResizeObserver raises this on every load in WebKit (tablet and iphone),
-  // measured with the ORIGINAL `touch-action: none` CSS too, so it is not this
-  // scenario's subject. Recorded as an open finding in the PR rather than
-  // fixed here. Any other error, or this one on Chromium, still fails.
-  const RO_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
+  // Chromium raises "ResizeObserver loop…" on the window only, where `pageerror` never sees it.
+  await page.addInitScript(() => { window.loops = []; window.addEventListener('error', (e) => window.loops.push(e.message)); });
   const u = await seedKeepSession(page, 'a');
   await routeTables(page, { ...browseTables(u.uid), entity_relationships: [] });
   await page.goto('./#/keep/entities');
@@ -5265,8 +5261,11 @@ test('S33: the Relationships map lets a finger scroll and zoom the page', async 
     : route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) })));
   await page.reload();
   await expect(page.locator('#app')).toContainText("The owners couldn't be loaded, so no lines are drawn.", { timeout: 15_000 });
-  const errors = browserName === 'webkit' ? pageErrors.filter((m) => m !== RO_LOOP) : pageErrors;
-  expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
+  await page.setViewportSize({ width: 380, height: 700 });
+  await expect.poll(() => map.evaluate((e) => e.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => window.loops)).toEqual([]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -6235,12 +6234,10 @@ test('S95: files are kept until a deploy, a newer deploy is picked up once, and 
 // SCENARIO 96 — Getting around with a keyboard and a screen reader (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S96)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness, browserName }) => {
+test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
-  // The map's ResizeObserver raises this on every load in WebKit, before this scenario (see S33).
-  const known = (m) => browserName === 'webkit' && m === 'ResizeObserver loop completed with undelivered notifications.';
-  const watch = (p) => p.on('pageerror', (e) => { if (!known(e.message)) pageErrors.push(e.message); });
+  const watch = (p) => p.on('pageerror', (e) => pageErrors.push(e.message));
   const focused = (p) => p.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : e.id || e.className; });
   // "Skip to content" moves to the page's own content, past the menu, and nowhere else.
   const skips = async (p, hash, heading, content) => {
@@ -6564,7 +6561,7 @@ test('S59: the summary of insurance lists every policy, for one entity or all, o
 test('S60: owners are edited from an entity or the map, and the map marks coverage gaps and renewals', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
-  page.on('pageerror', (e) => { if (!/^ResizeObserver loop/.test(e.message)) pageErrors.push(e.message); });
+  page.on('pageerror', (e) => pageErrors.push(e.message));
   const u = await seedKeepSession(page, 'a');
   const tables = browseTables(u.uid);
   const rel = (id, from_entity, to_entity, role, stake) => ({ id, owner: u.uid, from_entity, to_entity, role, stake, created_at: '2026-01-01T00:00:00Z' });
@@ -6993,7 +6990,7 @@ test('S142: a document is found by the entity it belongs to, and downloading one
 // SCENARIO 143 — Moving around the Relationships map (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S143)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S143: the Relationships map zooms, drags and focuses, and a drag does not open an entity', async ({ page, renderWitness, browserName }) => {
+test('S143: the Relationships map zooms, drags and focuses, and a drag does not open an entity', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -7087,9 +7084,7 @@ test('S143: the Relationships map zooms, drags and focuses, and a drag does not 
   await node('Family Trust').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.k-eband h1')).toHaveText('Family Trust');
-  // WebKit raises this on every load of the map (S33).
-  const errors = pageErrors.filter((m) => browserName !== 'webkit' || m !== 'ResizeObserver loop completed with undelivered notifications.');
-  expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -10277,7 +10272,7 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
 }
 const PDF_FILE = { name: 'scan 001.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') };
 
-test('S110b: with a renewal on file, a document goes on the term the broker chooses, never on one chosen for them', async ({ page, renderWitness }) => {
+test('S110c: with a renewal on file, a document goes on the term the broker chooses, never on one chosen for them', async ({ page, renderWitness }) => {
   renderWitness();
   const tables = deskTables();
   const now = Object.assign(tables.policies.find((p) => p.id === 'p1'), { line: 'Homeowners', status: 'active', renews: null, effective_date: dayOffset(-362), renewal_date: dayOffset(3) });
@@ -10856,12 +10851,10 @@ test('S85: a client names someone who can view, sees when they last opened it, a
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S86: someone a client named reads every record and can change nothing', async ({ page, renderWitness, browserName }) => {
+test('S86: someone a client named reads every record and can change nothing', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
-  // One of the pages is the Relationships map: S33 says why WebKit alone may raise this.
-  const RO_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
-  page.on('pageerror', (e) => { if (browserName !== 'webkit' || e.message !== RO_LOOP) pageErrors.push(e.message); });
+  page.on('pageerror', (e) => pageErrors.push(e.message));
   // A login made only for this: no profile, nothing of its own.
   await seedKeepSession(page, 'c');
   const tables = { ...sharedTables(), ...NONE_OF_THEIR_OWN, profiles: [] };
