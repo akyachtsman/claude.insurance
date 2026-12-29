@@ -3,15 +3,17 @@
 // today, with the earlier terms and the next one behind it.
 import { limitAmounts } from "./standards.js";
 import { policySays } from "./coverage-details.js";
-import { annualPremium, isPastTerm, policyKind, statusIsAffirmative, statusIsEnded, statusIsStopped, termsOf } from "./policies.js";
+import { annualPremium, isPastTerm, policyKind, statusIsAffirmative, statusIsEnded, statusIsNotRenewed, statusIsStopped, termsOf } from "./policies.js";
 
 // Which term counts today: the newest in force; with none, the newest that has begun; and
 // before any has, the first. A term that ran its course ended the ones before it, whatever
 // their own dates say, or leave out. After a renewal that was cancelled, one set to renew by
-// itself is not asked about again: the broker has said that the renewal did not hold.
+// itself is not asked about again: the broker has said that the renewal did not hold. A last
+// term that was not renewed was never taken up while the one before it has days left.
 function currentOf(chain) {
   const begun = [...chain].reverse().filter((p) => !(p.effectiveInDays > 0));
-  const standing = begun.find((p) => runs(p) || statusIsAffirmative(p.status) || (statusIsEnded(p.status) && !statusIsStopped(p.status)));
+  const declined = (p, before) => statusIsNotRenewed(p.status) && p === chain.at(-1) && before && before.renewalInDays > 0 && runs(before);
+  const standing = begun.find((p, i) => runs(p) || statusIsAffirmative(p.status) || (statusIsEnded(p.status) && !statusIsStopped(p.status) && !declined(p, begun[i + 1])));
   return (standing && runs(standing) ? standing : begun[0]) || chain[0];
 }
 const runs = (p) => ["ok", "warn", null].includes(policyKind(p));
@@ -49,11 +51,14 @@ export const isNextTerm = (policy) => Boolean(policy.current && policy.current !
 // A renewal called off before its start. Of one whose start has passed the records can't tell
 // whether it ran first, so its status and dates are shown as they are.
 export const wasCalledOff = (policy) => isPastTerm(policy) && statusIsEnded(policy.status) && policy.effectiveInDays > 0;
-// The term that took a policy's place: one that stands or ran its course, or was stopped
-// after it had begun, which is known where another was filed to follow it.
+// Whether a term took the place of the one before it: it stands or ran its course, or was
+// stopped after it had begun, which is known where another was filed to follow it. One that
+// ended while the term before it still counts today did not.
+const tookOver = (p, terms) => terms.some((t) => t.renews === p.id)
+  || !(statusIsStopped(p.status) || (statusIsEnded(p.status) && p.current && p.current === p.previous));
 function followerOf(policy) {
   const terms = policy.current ? termsOf(policy.current) : [], after = terms.filter((p) => p.renews === policy.id);
-  return after.find((p) => !statusIsEnded(p.status)) || after.find((p) => !statusIsStopped(p.status) || terms.some((t) => t.renews === p.id)) || null;
+  return after.find((p) => !statusIsEnded(p.status)) || after.find((p) => tookOver(p, terms)) || null;
 }
 // The term that took over from a past one before its own end date, or null.
 export function cutShortBy(policy) {
@@ -70,7 +75,7 @@ export function outOfOrder(policy, effective) {
 // ended by then or may never have run. `policy` itself when no other fits.
 export function termOn(policy, day) {
   const terms = termsOf(policy);
-  const ran = (p) => p === policy || !statusIsStopped(p.status) || terms.some((t) => t.renews === p.id);
+  const ran = (p) => p === policy || tookOver(p, terms);
   const begun = terms.filter((p) => ran(p) && p.effectiveDate && p.effectiveDate <= day);
   const on = begun.length ? begun.reduce((a, b) => (b.effectiveDate > a.effectiveDate ? b : a)) : policy;
   return !on.renewalDate || day <= on.renewalDate ? on : policy;

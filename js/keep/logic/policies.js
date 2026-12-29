@@ -28,6 +28,8 @@ export function statusIsAffirmative(status) {
 
 // Ended by its date, where the other words mean that it was stopped.
 const RAN_OUT = new Set(["expired", "lapsed", "non-renewed", "nonrenewed", "non renewed"]);
+// "Not renewed" is also what a broker calls a renewal the client did not take up.
+export const statusIsNotRenewed = (status) => /^non[- ]?renewed$/.test(normStatus(status));
 export const statusIsStopped = (status) => statusIsEnded(status) && !RAN_OUT.has(normStatus(status));
 
 export function statusIsEnded(status) {

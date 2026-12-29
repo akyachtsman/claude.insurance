@@ -508,7 +508,9 @@ export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "li
   for (const [id, end] of last) {
     const begun: T[] = [];
     for (let r: T | undefined = end; r; r = before(r)) if (from(r) <= today) begun.push(r);
-    const standing = begun.find((r) => status(r) === "active" || RAN_OUT.includes(status(r)));
+    // Not renewed, with nothing after it and days left on the term before: never taken up.
+    const declined = (r: T, b?: T) => /^non[- ]?renewed$/.test(status(r)) && r === end && !!b?.renewal_date && runs(b);
+    const standing = begun.find((r, i) => status(r) === "active" || (RAN_OUT.includes(status(r)) && !declined(r, begun[i + 1])));
     const now = standing && runs(standing) ? standing : begun[0];
     if (now) own.set(id, now);
   }

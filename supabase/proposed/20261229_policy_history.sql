@@ -155,12 +155,15 @@ as $$
                       where r.policy_id = p.id and r.renewal_date = p.renewal_date and r.days_ahead = chosen.days)
      and not exists (
        with recursive later as (
-         select n.id, n.status, n.effective_date from public.policies n where n.renews = p.id
+         select n.id, n.renews, n.status, n.effective_date from public.policies n where n.renews = p.id
          union
-         select n.id, n.status, n.effective_date from public.policies n join later l on n.renews = l.id)
+         select n.id, n.renews, n.status, n.effective_date from public.policies n join later l on n.renews = l.id)
        select 1 from later l where l.effective_date <= p.renewal_date
           and (lower(trim(l.status)) = 'active' or (l.effective_date <= clock.today
-            and lower(trim(l.status)) in ('expired', 'lapsed', 'non-renewed', 'nonrenewed', 'non renewed'))))
+            and (lower(trim(l.status)) in ('expired', 'lapsed')
+              -- Not renewed, right after this one and with nothing after it: never taken up.
+              or (lower(trim(l.status)) in ('non-renewed', 'nonrenewed', 'non renewed')
+                and (l.renews <> p.id or exists (select 1 from public.policies f where f.renews = l.id)))))))
 $$;
 
 commit;

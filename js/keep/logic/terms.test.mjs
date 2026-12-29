@@ -52,6 +52,21 @@ test("a cancelled renewal leaves the term before it in force; with neither in fo
   assert.equal(chain(term("a", 10, 375), term("b", 375, 740))[0].id, "a");
 });
 
+test("a renewal that was not taken up leaves the term before it in force until its last day", () => {
+  const off = { status: "Non-renewed" };
+  const [p] = chain(term("a", -355, 10), term("b", -3, 362, off));
+  assert.deepEqual([p.id, policyKind(p), p.next, ids(p.past)], ["a", policyKind(term("a", -355, 10)), null, ["b"]]);
+  assert.equal(outOfOrder(p, "2099-01-01"), "", "it holds no place in the order");
+  const day = (id, from, to, d1, d2, over) => term(id, from, to, { effectiveDate: d1, renewalDate: d2, ...over });
+  const [c] = chain(day("a", -355, 10, "2025-06-01", "2026-06-01"), day("b", -3, 362, "2026-05-19", "2027-05-19", off));
+  assert.equal(termOn(c, "2026-05-20").id, "a", "a loss falls under the one that ran");
+  // It ran: the one before has ended, or leaves its end out, or another was filed after it.
+  assert.equal(chain(term("a", -400, -35), term("b", -35, 330, off))[0].id, "b");
+  assert.equal(chain(term("a", -400, null), term("b", -35, 330, off))[0].id, "b");
+  for (const c of [off, { status: "Cancelled" }]) assert.equal(chain(term("a", -355, 10), term("b", -30, 335, off), term("c", -3, 362, c))[0].id, "c");
+  assert.equal(chain(term("a", -355, 10), term("b", -3, 362, { status: "Lapsed" }))[0].id, "b");
+});
+
 test("a renewal that ran its course ended the term before it, whatever that one's dates", () => {
   for (const to of [null, 30]) {
     const open = term("a", -735, to), [p] = chain(open, term("b", -370, -5));

@@ -99,10 +99,14 @@ select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'stopped,
 update public.policies set effective_date = pg_temp.today() + 12, status = 'non-renewed' where id::text like '%2';
 select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'so is one when the renewal was declined before its start [' || pg_temp.due() || ']';
 update public.policies set effective_date = pg_temp.today() - 60 where id::text like '%2';
-select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'and none once it ran [' || pg_temp.due() || ']';
+select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'and when it was declined after its start [' || pg_temp.due() || ']';
+update public.policies set status = 'expired' where id::text like '%2';
+select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'and none once it ran its course [' || pg_temp.due() || ']';
 update public.policies set status = 'cancelled' where id::text like '%2';
 select pg_temp.check_as('c', 'another follows the stopped one', pg_temp.renew(2, 6, pg_temp.new(jsonb_build_object('effective_date', pg_temp.today() - 10))), 'true');
 select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'no reminder about a term replaced two terms ago [' || pg_temp.due() || ']';
+update public.policies set status = 'non-renewed' where renews is not null;
+select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'nor when both after it were not renewed, since the first had one after it [' || pg_temp.due() || ']';
 rollback to savepoint called_off;
 
 -- ── The term after, with its cover and another insurer ──
