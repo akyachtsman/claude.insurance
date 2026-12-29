@@ -1,7 +1,6 @@
 -- A chosen quote that is taken back: the client is told, where today it vanishes.
 --
--- NOT APPLIED. Needs migrations/20261229033658_client_quotes.sql, and the owner's yes.
--- Checks on a local copy of the schema: supabase/proposed/tests/withdrawn_quote.sql.
+-- APPLIED 2026-12-29 with the owner's approval. Checks: supabase/proposed/tests/withdrawn_quote.sql on a local copy.
 --
 -- Why: private.client_quote_rows() returns only the quotes shown now, or bound. When the
 -- broker takes back the one the client chose, or closes the placement, the client's page

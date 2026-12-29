@@ -1,4 +1,4 @@
--- Checks for the withdrawn quote (20261229_withdrawn_quote.sql). Run on a LOCAL copy of the
+-- Checks for the withdrawn quote (migrations/20261229215224_withdrawn_quote.sql). Run on a LOCAL copy of the
 -- schema only: it writes rows. Every line of output must start with "ok".
 insert into auth.users (id, email) select ('00000000-0000-0000-0000-00000000000' || w)::uuid, w || '@example.com' from unnest(array['a', 'b', 'c', 'd', 'e', 'f', '9']) w;
 insert into public.brokerages (id, name) values

@@ -20,4 +20,3 @@ a local copy of the schema.
 | file | why it is waiting |
 |---|---|
 | `20261006_profiles_no_client_insert.sql` | **Its security effect is already LIVE** — the `revoke insert` was applied 2026-10-09 as step 2 of `migrations/20261005120100_profiles_role_not_self_assignable.sql`, and verified as a client session (42501). What is left is its `drop policy` line alone: redundant (the policy is now narrower *and* dormant) and unrunnable through the Supabase MCP, which hangs on any DROP. A one-statement tidy-up for the Dashboard SQL editor, not a gate. |
-| `20261229_withdrawn_quote.sql` | Waits for the owner's yes. A client whose chosen quote is taken back is told, for 30 days, where today it vanishes. Replaces the body of one read function. Checks: `tests/withdrawn_quote.sql`. |
