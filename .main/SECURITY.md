@@ -66,12 +66,13 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   where the client uses two-step sign-in. A column is shared only once its function names it. Never shared:
   `policies.interests`, all but the last four of `number`, `assets.attrs.uw`, requests, messages, profiles. The demo
   client may name only `example.com` addresses. Matching by address rests on public sign-up being off (below).
-- **Home inventory** (`supabase/proposed/20261229_home_inventory.sql`): `inventory_items`, `inventory_files` and the private
-  `inventory-files` bucket are the client's alone: no broker, underwriter or named person reads them, since a list of valuables with
-  photos is what a burglar would want. The client prints it or attaches it to a claim. The database picks each file's path, and an
-  upload needs its row first. JPEG and PDF, 5 MB, 10 files a thing, 600 a client (40 in a demo brokerage, whose login is
-  published). The app removes files before their rows; a client deleted in the dashboard leaves files nobody can open, so empty
-  their folder too.
+- **Home inventory** (`supabase/proposed/20261229_home_inventory.sql`): `inventory_items`, `inventory_files` and the
+  private `inventory-files` bucket are the client's alone: no broker, underwriter or named person reads them, since a
+  list of valuables with photos is what a burglar would want. The client prints it or attaches it to a claim. The
+  database picks each file's path, an upload needs its row first, and signed upload links are refused: they are
+  checked when made, not when used, and would pass the caps. JPEG and PDF, 5 MB, 10 files a thing, 600 a client (40 in
+  a demo brokerage, whose login is published). A home's files are removed once the home is gone; a client deleted in
+  the dashboard leaves files nobody can open, so empty their folder too.
 - **Leads** (`supabase/migrations/20261229015306_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
   marked `takes_leads`; a check refuses the mark on a `demo` brokerage, so the published login can never read one. It
   reads `sample` leads, which are invented (`example.com`, no phone; no visitor can make one). With no brokerage

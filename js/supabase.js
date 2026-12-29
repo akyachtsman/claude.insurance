@@ -894,16 +894,18 @@ async function hasPolicies(query) {
 export async function deleteAsset(id) {
   const p = await hasPolicies(supabase.from("policies").select("id").eq("asset_id", id));
   if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
-  if (!await clearInventoryFiles("inventory_items!inner(asset_id)", "inventory_items.asset_id", id)) return { ok: false };
-  return changed(supabase.from("assets").delete().eq("id", id), "deleteAsset");
+  const files = await inventoryFilesOf("inventory_items!inner(asset_id)", "inventory_items.asset_id", id);
+  if (!files) return { ok: false };
+  return dropAfter(files, await changed(supabase.from("assets").delete().eq("id", id), "deleteAsset"));
 }
 
 export async function deleteEntity(id) {
   // Asked by entity, not by a list of its assets, which the API would cut at one page.
   const p = await hasPolicies(supabase.from("policies").select("id, assets!inner(entity_id)").eq("assets.entity_id", id));
   if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
-  if (!await clearInventoryFiles("inventory_items!inner(assets!inner(entity_id))", "inventory_items.assets.entity_id", id)) return { ok: false };
-  return changed(supabase.from("entities").delete().eq("id", id), "deleteEntity");
+  const files = await inventoryFilesOf("inventory_items!inner(assets!inner(entity_id))", "inventory_items.assets.entity_id", id);
+  if (!files) return { ok: false };
+  return dropAfter(files, await changed(supabase.from("entities").delete().eq("id", id), "deleteEntity"));
 }
 
 // Replace an asset's `attrs`. `change` builds the new value from the row as it is
@@ -1036,11 +1038,12 @@ export async function fileLink(path, name) {
 const INVENTORY_BUCKET = "inventory-files";
 const NOT_SAVED = "That wasn't saved. Check your connection and try again.";
 const inventoryProblem = (error, full) => (error.code === "54000" ? full : NOT_SAVED);
+const adaptFile = (f) => ({ id: f.id, kind: f.kind, type: f.file_type, path: f.file_path });
 const adaptItem = (row, files) => ({
   id: row.id, room: row.room, name: row.name, kind: row.kind, quantity: row.quantity,
   valueEach: row.value_each != null ? Number(row.value_each) : null, year: row.bought_year, notes: row.notes || "",
   apart: row.insured_apart, updatedAt: row.updated_at,
-  files: files.map((f) => ({ id: f.id, kind: f.kind, type: f.file_type, path: f.file_path })),
+  files: files.map(adaptFile),
 });
 
 // { items } of one home, oldest first; { off } where the tables are not there yet;
@@ -1067,16 +1070,17 @@ export async function saveInventoryItem({ id, assetId, row, epoch }) {
   return { ok: true, id: data[0].id };
 }
 
-// The row first: the database picks where the file goes. A file that did not go up takes
-// its row with it, so the list never shows a photo that is not there.
+// → { ok, file } as in the list, or { ok: false, error }. The row first: the database picks
+// where the file goes. One that did not go up takes its row with it, and the file too, since
+// it may have arrived with only the answer lost. A row that stays shows as one to remove.
 export async function addInventoryFile({ itemId, kind, file, epoch }) {
   if (loginChanged((await supabase.auth.getUser()).data.user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   const { data, error } = await supabase.from("inventory_files").insert({ item_id: itemId, kind, file_type: file.type }).select().single();
   if (error) { console.warn("addInventoryFile failed —", error.message); return { ok: false, error: inventoryProblem(error, "There is no room for more photos and receipts here. Remove some first.") }; }
   const up = await supabase.storage.from(INVENTORY_BUCKET).upload(data.file_path, file, { contentType: file.type });
-  if (!up.error) return { ok: true };
+  if (!up.error) return { ok: true, file: adaptFile(data) };
   console.warn("inventory upload failed —", up.error.message);
-  await supabase.from("inventory_files").delete().eq("id", data.id);
+  await removeRow("inventory_files", data.id, [data.file_path]);
   return { ok: false, error: NOT_SAVED };
 }
 
@@ -1096,18 +1100,25 @@ async function removeRow(table, id, paths) {
 }
 export const removeInventoryFile = (file) => removeRow("inventory_files", file.id, [file.path]);
 export const deleteInventoryItem = (item) => removeRow("inventory_items", item.id, item.files.map((f) => f.path));
-// Before a home, or the entity that owns it, is deleted: its rows go by themselves.
-async function clearInventoryFiles(embed, column, id) {
+// Where the files of a home, or of an entity's homes, are; null when that can't be read. The
+// rows go with the home, so the paths are read before it and the files dropped only once it
+// is gone: a delete the database refuses must not cost the photos.
+async function inventoryFilesOf(embed, column, id) {
   const { data, error } = await allRows(() => supabase.from("inventory_files").select(`id, file_path, ${embed}`).eq(column, id).order("id"));
-  if (error) { console.warn("inventory files could not be listed —", error.message); return notShared(error); }
-  return dropInventoryFiles(data.map((f) => f.file_path));
+  if (error) { console.warn("inventory files could not be listed —", error.message); return notShared(error) ? [] : null; }
+  return data.map((f) => f.file_path);
+}
+async function dropAfter(paths, deleted) {
+  if (deleted.ok && !await dropInventoryFiles(paths)) await dropInventoryFiles(paths); // once more, as nothing points at them now
+  return deleted;
 }
 
-// Links that show these files for an hour: path → address. One that is missing has no file.
+// Links that show these files for an hour: path → address. One that is missing has no file;
+// null when the links could not be made.
 export async function inventoryLinks(files) {
   if (!files.length) return new Map();
   const { data, error } = await supabase.storage.from(INVENTORY_BUCKET).createSignedUrls(files.map((f) => f.path), 3600);
-  if (error) { console.warn("inventoryLinks failed —", error.message); return new Map(); }
+  if (error) { console.warn("inventoryLinks failed —", error.message); return null; }
   return new Map(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
 }
 

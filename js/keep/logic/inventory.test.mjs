@@ -94,8 +94,8 @@ test("the kinds and limits are the ones the table takes", () => {
   const sql = at.flatMap((d) => readdirSync(d).filter((f) => f.endsWith("_home_inventory.sql")).map((f) => readFileSync(new URL(f, d), "utf8"))).join("");
   const kinds = sql.match(/kind in \(([^)]*'cash')\)/)[1].match(/'(\w+)'/g).map((k) => k.slice(1, -1));
   assert.deepEqual(kinds.sort(), KINDS.map((k) => k.key).sort());
-  assert.match(sql, new RegExp(`btrim\\(room\\)\\) between 1 and ${LIMITS.room}`));
-  assert.match(sql, new RegExp(`btrim\\(name\\)\\) between 1 and ${LIMITS.name}`));
+  assert.match(sql, new RegExp(`char_length\\(room\\) <= ${LIMITS.room} `));
+  assert.match(sql, new RegExp(`char_length\\(name\\) <= ${LIMITS.name} `));
   assert.match(sql, new RegExp(`char_length\\(notes\\) <= ${LIMITS.notes}`));
   assert.match(sql, new RegExp(`quantity between 1 and ${LIMITS.quantity}`));
   assert.match(sql, new RegExp(`value_each between 0 and ${LIMITS.value}`));

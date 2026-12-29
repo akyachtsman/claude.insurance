@@ -5,6 +5,7 @@
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getCoverageParameters } from "../../content.js";
+import { replaceRoute } from "../../main.js";
 import {
   addInventoryFile, authEpoch, deleteInventoryItem, findAsset, getAllAssets, getHolder, getUser, inventoryLinks,
   loadInventory, removeInventoryFile, saveInventoryItem,
@@ -38,7 +39,11 @@ export async function renderKeepInventory(id, act) {
 // Without a home named: straight to the only one, or a choice.
 function pickHome() {
   const homes = getAllAssets().filter((r) => isHome(r.asset));
-  if (homes.length === 1) return location.replace(`#/keep/inventory/${homes[0].asset.id}`);
+  if (homes.length === 1) {
+    // In place, so Back does not land on the bare address and come straight here again.
+    replaceRoute(`#/keep/inventory/${homes[0].asset.id}`);
+    return renderKeepInventory(homes[0].asset.id);
+  }
   mount(page("assets", [
     backLink("#/keep/assets", "assets"), el("h1", { class: "k-h1", text: "Home inventory" }),
     el("p", { class: "k-sub", text: homes.length ? "Which home?" : "A list of what you own, kept for a claim. Add your home first, then list what is in it." }),
@@ -74,7 +79,7 @@ function listPage(asset, items, cover, current) {
   async function sign() {
     const photos = items.flatMap((i) => i.files.filter((f) => f.kind === "photo").slice(0, 1));
     draw();
-    links = await inventoryLinks(photos);
+    links = await inventoryLinks(photos) || links;
     if (current()) draw();
   }
 
@@ -154,6 +159,10 @@ function figures(items, cover) {
   ]);
 }
 
+// Several amounts in one limit, one for each kind, are shown as the policy has them.
+const specialLimit = ({ amount, status, text }) => (amount != null ? `Yours is ${dollars(amount)}.`
+  : status === "carried" && text ? `Yours reads “${text}”.` : "Yours isn't on file.");
+
 // Only what needs doing: a list that fits its policy says so in the figures above.
 function notices(asset, items, cover) {
   const ask = (row, label) => el("a", { class: "btn", attrs: { href: `#/keep/request?asset=${encodeURIComponent(asset.id)}&row=${row}` }, text: label });
@@ -163,7 +172,7 @@ function notices(asset, items, cover) {
       `After a total loss the policy pays at most ${dollars(over.limit)} for belongings. Yours would cost ${dollars(over.total)} to replace.`,
       [el("p", { class: "k-notice__act" }, [ask("home.personal_property", "Ask about a higher limit")])]) : null,
     capped.length ? noticePanel("gap", capped.some((n) => n.limit != null) ? "Some things are worth more than your policy pays for them" : "Check how much your policy pays for these",
-      `Home policies hold some kinds of things to a special limit, inside the contents limit. ${capped[0].limit != null ? `Yours is ${dollars(capped[0].limit)}.` : "Yours isn't on file."} Listing one by name on the policy insures it for its own value.`, [
+      `Home policies hold some kinds of things to a special limit, inside the contents limit. ${specialLimit(cover.special)} Listing one by name on the policy insures it for its own value.`, [
       el("ul", { class: "k-inv__capped" }, capped.map((n) => el("li", {}, [el("span", { text: kindLabel(n.kind) }), el("b", { text: dollars(n.total) })]))),
       el("p", { class: "k-notice__act k-inv__src" }, [
         ask("home.scheduled_valuables", "Ask about insuring them by name"),
@@ -240,7 +249,8 @@ function filePicker(files) {
       const label = `${f.kind === "photo" ? "Photo" : "Receipt"} ${nth[f.kind] += 1}`;
       const off = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": `Remove ${label.toLowerCase()}`, title: `Remove ${label.toLowerCase()}` } }, [window.House.icon("x")]);
       off.addEventListener("click", () => {
-        if (f.path) { gone.push(f); kept = kept.filter((k) => k !== f); } else { added = added.filter((a) => a !== f); URL.revokeObjectURL(chips.get(f)); chips.delete(f); }
+        if (f.path) { gone.push(f); kept = kept.filter((k) => k !== f); } else added = added.filter((a) => a !== f);
+        if (chips.has(f)) { URL.revokeObjectURL(chips.get(f)); chips.delete(f); }
         draw();
         photo.focus();
       });
@@ -289,6 +299,10 @@ function filePicker(files) {
         const res = await addInventoryFile({ itemId, kind: f.kind, file: f.file, epoch });
         if (!res.ok) return `Saved, but not every photo and receipt went through. ${res.error}`;
         added = added.filter((a) => a !== f);
+        // Stored now, so taking it off after a later one fails takes it out of storage too.
+        kept.push(res.file);
+        if (chips.has(f)) { chips.set(res.file, chips.get(f)); chips.delete(f); }
+        draw();
       }
       for (const url of chips.values()) URL.revokeObjectURL(url);
       return "";
@@ -303,7 +317,7 @@ async function showFiles(item, opener, current) {
   const box = el("dialog", { class: "dialog" }, [el("div", { class: "dialog-header" }, [el("h2", { class: "dialog-title", text: item.name }), close]), body]);
   document.body.append(box);
   const closed = window.House.dialog.open(box, { opener }).then(() => box.remove());
-  const links = await inventoryLinks(item.files);
+  const links = await inventoryLinks(item.files) || new Map();
   if (!current()) return closed;
   const nth = { photo: 0, receipt: 0 };
   body.replaceChildren(...item.files.map((f) => {
@@ -323,13 +337,14 @@ function printPage(asset, items) {
   const sheet = el("div", { class: "k-sched__sheet k-inv__sheet" });
   const photos = items.flatMap((i) => i.files.filter((f) => f.kind === "photo"));
   const current = renderGuard();
-  let links = null;
+  let links = null, loading = null;
   const chosen = () => rooms.filter((r) => !off.has(r.room));
 
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Print or save as PDF" });
   // A picture still on its way would print as a gap.
   print.addEventListener("click", async () => {
     const done = window.House.busy(print, "Getting it ready…");
+    await loading;
     await Promise.all([...sheet.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
     done();
     if (current()) window.print();
@@ -339,10 +354,10 @@ function printPage(asset, items) {
 
   const row = (i) => {
     const has = (kind) => i.files.filter((f) => f.kind === kind).length;
-    const details = [kindLabel(i.kind), i.year ? `Bought ${i.year}` : "", i.notes, i.apart ? "Insured on its own" : "", has("receipt") ? "Receipt kept" : "", has("photo") && !pictures.checked ? "Photo kept" : ""].filter(Boolean);
+    const shots = pictures.checked && links ? i.files.map((f) => links.get(f.path)).filter(Boolean) : [];
+    const details = [kindLabel(i.kind), i.year ? `Bought ${i.year}` : "", i.notes, i.apart ? "Insured on its own" : "", has("receipt") ? "Receipt kept" : "", has("photo") > shots.length ? "Photo kept" : ""].filter(Boolean);
     const total = itemTotal(i);
     const cells = [[i.name], details, [i.quantity.toLocaleString("en-US")], [i.valueEach == null ? "—" : dollars(i.valueEach)], [total == null ? "—" : dollars(total)]];
-    const shots = pictures.checked && links ? i.files.map((f) => links.get(f.path)).filter(Boolean) : [];
     return [el("tr", {}, cells.map((lines, n) => el("td", { attrs: { "data-label": COLUMNS[n] } }, lines.map((t) => el("div", { text: t }))))),
       shots.length ? el("tr", { class: "k-inv__shots" }, [el("td", { attrs: { colspan: "5" } }, shots.map((src, n) => el("img", { attrs: { src, alt: `Photo ${n + 1} of ${i.name}` } })))]) : null].filter(Boolean);
   };
@@ -366,8 +381,17 @@ function printPage(asset, items) {
     ].filter(Boolean));
   }
   pictures.addEventListener("change", async () => {
-    if (pictures.checked && !links) links = await inventoryLinks(photos);
-    if (current()) draw();
+    if (pictures.checked && !links) {
+      loading = loading || inventoryLinks(photos);
+      links = await loading;
+      loading = null;
+      if (!current()) return;
+      if (!links) {
+        pictures.checked = false;
+        window.House.toast("The photos couldn't be loaded. Check your connection and try again.", { error: true });
+      }
+    }
+    draw();
   });
   draw();
   const roomBox = ({ room }) => {

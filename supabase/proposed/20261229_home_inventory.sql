@@ -13,20 +13,22 @@
 --
 -- How a file gets in and out:
 --   1. The client inserts a row. The database picks where the file goes (`file_path`).
---   2. The file is uploaded to exactly that place, once: the bucket has no UPDATE policy.
+--   2. The file is uploaded to exactly that place, once: the bucket has no UPDATE policy. Only
+--      a plain upload is let in. A signed upload link is checked when it is made and not when
+--      it is used, so links made against rows since deleted would pass every count below.
 --   3. The app deletes the file, then its row. A client may always delete a file in their own
 --      folder, so one whose row went with a deleted home can still be removed.
 --
--- Deleting a home, an entity or an account takes the rows with it and leaves any files the
--- app did not remove first in the bucket, where only that client could open them.
+-- Deleting a home, an entity or an account takes the rows with it and leaves in the bucket any
+-- file the app does not then remove, where only that client could open it.
 
 -- ── 1. The list ─────────────────────────────────────────────────────────────
 create table public.inventory_items (
   id            uuid primary key default gen_random_uuid(),
   asset_id      uuid not null references public.assets(id) on delete cascade,
   owner         uuid not null references auth.users(id) on delete cascade,
-  room          text not null check (char_length(btrim(room)) between 1 and 60),
-  name          text not null check (char_length(btrim(name)) between 1 and 120),
+  room          text not null check (char_length(room) <= 60 and btrim(room) <> ''),
+  name          text not null check (char_length(name) <= 120 and btrim(name) <> ''),
   kind          text not null default 'other' check (kind in (
                   'furniture', 'electronics', 'appliances', 'clothing', 'kitchen', 'tools', 'other',
                   'jewelry', 'art', 'collectibles', 'firearms', 'silverware', 'cash')),
@@ -103,7 +105,7 @@ revoke all on function private.stamp_inventory_item() from public, anon, authent
 create trigger inventory_items_stamp before update on public.inventory_items
   for each row execute function private.stamp_inventory_item();
 
--- Definer: counts what is really in the client's folder, files whose row is gone included.
+-- Definer: counts every row, with or without its file yet, and every file whose row is gone.
 create function private.check_new_inventory_file() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
@@ -119,8 +121,10 @@ begin
   select case when b.demo then 40 else 600 end into room_for
   from public.profiles p left join public.brokerages b on b.id = p.brokerage_id where p.id = me;
   if (select count(*) from public.inventory_files f where f.item_id = new.item_id) >= 10
-     or (select count(*) from public.inventory_files f where f.owner = me) >= room_for
-     or (select count(*) from storage.objects o where o.bucket_id = 'inventory-files' and (storage.foldername(o.name))[1] = me::text) >= room_for then
+     or (select count(*) from public.inventory_files f where f.owner = me)
+      + (select count(*) from storage.objects o
+         where o.bucket_id = 'inventory-files' and (storage.foldername(o.name))[1] = me::text
+           and not exists (select 1 from public.inventory_files f where f.file_path = o.name)) >= room_for then
     raise exception 'too many files' using errcode = '54000';
   end if;
   new.id := gen_random_uuid();
@@ -152,7 +156,7 @@ values ('inventory-files', 'inventory-files', false, 5242880, array['image/jpeg'
 create policy "inventory_files_select" on storage.objects for select to authenticated
   using (bucket_id = 'inventory-files' and (storage.foldername(objects.name))[1] = (select auth.uid())::text);
 create policy "inventory_files_insert" on storage.objects for insert to authenticated
-  with check (bucket_id = 'inventory-files' and exists (
+  with check (bucket_id = 'inventory-files' and storage.allow_only_operation('object.upload') and exists (
     select 1 from public.inventory_files f where f.file_path = objects.name and f.owner = (select auth.uid())));
 create policy "inventory_files_delete" on storage.objects for delete to authenticated
   using (bucket_id = 'inventory-files' and (storage.foldername(objects.name))[1] = (select auth.uid())::text);

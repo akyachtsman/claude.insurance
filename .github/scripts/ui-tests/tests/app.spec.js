@@ -9111,7 +9111,7 @@ function inventoryTables(uid) {
 }
 // Private storage: what goes up, what is taken off, and a picture behind every link.
 async function routeInventoryStorage(page) {
-  const store = { up: [], gone: [], failUpload: false };
+  const store = { up: [], gone: [], failUpload: false, failLinks: false };
   const cors = { ...CORS, 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS' };
   const json = (route, body, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   await page.route(/\/storage\/v1\//, async (route) => {
@@ -9119,8 +9119,9 @@ async function routeInventoryStorage(page) {
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (req.method() === 'GET') return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'image/svg+xml' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#8aa"/></svg>' });
     if (req.method() === 'DELETE') { store.gone.push(...req.postDataJSON().prefixes); return json(route, []); }
+    if (store.failLinks) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     if (path.includes('/object/sign/')) return json(route, req.postDataJSON().paths.map((p) => ({ path: p, error: null, signedURL: `/object/sign/inventory-files/${p}?token=t` })));
-    if (store.failUpload) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
+    if (store.failUpload && (store.failUpload === true || store.up.length >= store.failUpload)) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     store.up.push({ path: path.split('/inventory-files/')[1], type: req.headers()['content-type'], size: (req.postDataBuffer() || '').length });
     return json(route, { Key: 'k', Id: 'i' });
   });
@@ -9205,7 +9206,24 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   await expect(dialog).toContainText('Its photos and receipts go with it.');
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
   await expect(rows).toHaveCount(5);
-  expect(store.gone.sort()).toEqual([`${u.uid}/i1/f1.jpg`, `${u.uid}/i1/f2.pdf`]);
+  expect(store.gone.filter((p) => p !== 'picked/by/the-database.jpg').sort()).toEqual([`${u.uid}/i1/f1.jpg`, `${u.uid}/i1/f2.pdf`]);
+
+  // Two photos, the second of which fails: taking the first off again takes it out of storage.
+  store.up.length = 0; store.gone.length = 0; store.failUpload = 1;
+  await page.getByRole('button', { name: 'Edit Dining chair' }).click();
+  await dialog.locator('[data-files="photo"]').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: png }, { name: 'b.png', mimeType: 'image/png', buffer: png }]);
+  await expect(dialog.locator('.k-inv__files li')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).toContainText('not every photo and receipt went through');
+  const held = tables.inventory_files.filter((f) => f.item_id === 'i2');
+  expect(held).toHaveLength(1);
+  store.failUpload = false; store.gone.length = 0;
+  await dialog.getByRole('button', { name: 'Remove photo 1' }).click();
+  await dialog.getByRole('button', { name: 'Remove photo 1' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(store.gone).toEqual([held[0].file_path]);
+  expect(tables.inventory_files.filter((f) => f.item_id === 'i2')).toHaveLength(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -9218,14 +9236,27 @@ test('S130b: the list prints by room for a claim, and goes with its home', async
   await routeTables(page, tables);
   const store = await routeInventoryStorage(page);
 
-  // With one home the address needs no id.
-  await page.goto('./#/keep/inventory');
+  // With one home the address needs no id, and Back leaves rather than coming here again.
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets');
+  await page.evaluate(() => { window.location.hash = '#/keep/inventory'; });
   await expect(page).toHaveURL(/#\/keep\/inventory\/a1$/);
+  await expect(page.locator('.k-inv__row')).toHaveCount(5);
+  await backControl(page).click();
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await page.goto('./#/keep/inventory/a1');
   await page.getByRole('link', { name: 'Print or download' }).click();
   const sheet = page.locator('.k-sched__sheet');
   await expect(sheet).toContainText('Demo Client · Harbour House · prepared');
   await expect(sheet).toContainText('10 things');
   await expect(sheet).toContainText('Photo kept');
+  // Photos that can't be fetched are said, never left off without a word.
+  store.failLinks = true;
+  await page.getByLabel('Show photos').click();
+  await expect(page.locator('.toast')).toContainText("photos couldn't be loaded");
+  await expect(page.getByLabel('Show photos')).not.toBeChecked();
+  await expect(sheet).toContainText('Photo kept');
+  store.failLinks = false;
   await page.getByLabel('Show photos').check();
   await expect(sheet.locator('img')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -9244,10 +9275,18 @@ test('S130b: the list prints by room for a claim, and goes with its home', async
   await expect(page.locator('#app')).toContainText("couldn't be loaded");
   await page.unroute(/\/rest\/v1\/inventory_items/);
 
-  // Deleting the home says so and takes the files.
+  // A home the database will not delete keeps its photos; one that goes takes them.
   tables.policies = tables.policies.filter((p) => p.asset_id !== 'a1');
   await page.goto('./#/keep/asset/a1');
   await page.reload();
+  const refuse = (route) => (route.request().method() === 'DELETE' ? route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"23503","message":"a policy is on file"}' }) : route.fallback());
+  await page.route(/\/rest\/v1\/assets/, refuse);
+  await page.getByRole('button', { name: 'Delete asset' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(page.getByRole('dialog')).toContainText('was not deleted');
+  await page.getByRole('dialog').locator('.dialog-footer').getByRole('button', { name: 'Close' }).click();
+  expect(store.gone).toHaveLength(0);
+  await page.unroute(/\/rest\/v1\/assets/, refuse);
   await page.getByRole('button', { name: 'Delete asset' }).click();
   await expect(page.getByRole('dialog')).toContainText('Its home inventory, if you made one, goes with it.');
   await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();

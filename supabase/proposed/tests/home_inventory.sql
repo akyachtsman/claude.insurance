@@ -39,7 +39,8 @@ create function pg_temp.add_file(who text, type text default 'image/jpeg', cols 
   select format('insert into public.inventory_files (item_id, kind, file_type%s) values (%L, ''photo'', %L%s)', cols, pg_temp.item(who), type, vals) $$;
 create function pg_temp.path(who text) returns text language sql security definer as $$
   select file_path from public.inventory_files where owner::text like '%' || who order by created_at desc, id limit 1 $$;
-create function pg_temp.up(path text) returns text language sql as $$
+create function pg_temp.up(path text, op text default 'storage.object.upload') returns text language sql as $$
+  select set_config('storage.operation', op, true);
   select format('insert into storage.objects (bucket_id, name) values (''inventory-files'', %L)', path) $$;
 
 \t on
@@ -55,6 +56,8 @@ from (values ('owner', '''00000000-0000-0000-0000-00000000000b'''), ('id', 'gen_
 select pg_temp.check_as('a', 'refused: ' || c || ' ' || left(v, 20), pg_temp.add('a', ', ' || c, ', ' || v), want)
 from (values ('kind', '''drugs''', '23514'), ('quantity', '0', '23514'), ('value_each', '-1', '23514'), ('value_each', '100000001', '23514'), ('bought_year', '1500', '23514'), ('notes', 'repeat(''x'', 501)', '23514')) r (c, v, want);
 select pg_temp.check_as('a', 'a blank name is refused', replace(pg_temp.add('a'), 'Table', '  '), '23514');
+select pg_temp.check_as('a', 'spaces do not get a long ' || c || ' in', format($$insert into public.inventory_items (asset_id, room, name) values ('40000000-0000-0000-0000-00000000000a', %L, %L)$$, r, n), '23514')
+from (values ('room', repeat(' ', 60) || 'x', 'Table'), ('name', 'Kitchen', repeat(' ', 120) || 'x')) v (c, r, n);
 select pg_temp.check_as('a', 'the client lists something', pg_temp.add('a'), '1');
 select pg_temp.check_as('b', 'and so does another', pg_temp.add('b'), '1');
 select pg_temp.check_as('6', 'and the demo client', pg_temp.add('6'), '1');
@@ -83,6 +86,8 @@ select pg_temp.check_as('a', 'the client adds one', pg_temp.add_file('a'), '1');
 select pg_temp.check_as('a', 'its place is in their own folder', $$select file_path = owner || '/' || item_id || '/' || id || '.jpg' from public.inventory_files$$, 'true');
 select pg_temp.check_as('a', 'its row is never changed', $$update public.inventory_files set kind = 'receipt'$$, '42501');
 select pg_temp.check_as(w, 'nobody else fills its place: ' || w, pg_temp.up(pg_temp.path('a')), '42501') from unnest(array['b','c','d','e','f','7','0']) w;
+select pg_temp.check_as('a', 'nor the client by ' || op, pg_temp.up(pg_temp.path('a'), op), '42501')
+from unnest(array['storage.object.sign_upload_url', 'storage.object.copy', 'storage.tus.upload.create', '']) op;
 select pg_temp.check_as('a', 'the client does', pg_temp.up(pg_temp.path('a')), '1');
 select pg_temp.check_as('a', 'to no other place', pg_temp.up(pg_temp.path('a') || 'x'), '42501');
 select pg_temp.check_as(w, 'photo rows read by ' || w, 'select count(*) from public.inventory_files', n)
@@ -107,6 +112,12 @@ insert into storage.objects (bucket_id, name) select 'inventory-files', '0000000
 select pg_temp.check_as('6', 'the demo client adds their fortieth', pg_temp.add_file('6'), '1');
 insert into storage.objects (bucket_id, name) values ('inventory-files', pg_temp.path('6'));
 select pg_temp.check_as('6', 'and no more, though only one has a row', pg_temp.add_file('6'), '54000');
+-- Twenty files without a row leave room for twenty rows, not forty.
+delete from public.inventory_files where owner::text like '%6';
+delete from storage.objects where name like '%6/%' and name !~ '/(1?[0-9]|20)\.jpg$';
+select pg_temp.check_as('6', 'the demo client lists two more', $$insert into public.inventory_items (asset_id, room, name) select '40000000-0000-0000-0000-000000000006', 'Hall', 'Box ' || n from generate_series(1, 2) n$$, '2');
+select pg_temp.check_as('6', 'and fills ' || name, format($$insert into public.inventory_files (item_id, kind, file_type) select %L, 'photo', 'image/jpeg' from generate_series(1, 10)$$, id), '10') from public.inventory_items where name like 'Box %' and owner::text like '%6';
+select pg_temp.check_as('6', 'files and rows count together', pg_temp.add_file('6'), '54000');
 insert into storage.objects (bucket_id, name) select 'inventory-files', '00000000-0000-0000-0000-00000000000b/gone/' || n || '.jpg' from generate_series(1, 40) n;
 delete from public.inventory_files where owner::text like '%b';
 select pg_temp.check_as('b', 'a real client has room for far more', pg_temp.add_file('b'), '1');
