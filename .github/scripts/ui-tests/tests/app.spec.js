@@ -8810,6 +8810,7 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
       rows.unshift(row);
       return answer(route, one ? row : [row], 201);
     }
+    if (refuse.change) return answer(route, { message: 'down' }, 500);
     const row = rows.find((r) => `eq.${r.id}` === url.searchParams.get('id') && !r.removed_at);
     if (row && body.filed_at && !files.has(row.file_path)) return answer(route, { code: '23514', message: 'the file has not been uploaded' }, 400);
     if (row) Object.assign(row, body);
@@ -8840,7 +8841,11 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   const tables = deskTables();
-  tables.policies.push({ ...tables.policies[0], id: 'p3', line: 'Umbrella' });
+  const day = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
+  tables.policies.push({ ...tables.policies[0], id: 'p3', line: 'Umbrella' },
+    { ...tables.policies[0], id: 'old', line: 'Umbrella', status: 'cancelled', renewal_date: day(-300) });
+  // As the database sends them: the oldest first.
+  tables.policies.reverse();
   await seedDesk(page, 'k', { tables });
   const rows = [
     documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'Full policy 2026', { kind: 'policy', added_by: 'other', filed_at: null }),
@@ -8887,16 +8892,21 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
 
   // An upload that fails takes back what it started, and the form keeps what was typed.
   await name.fill('ID card, Pat');
-  await dialog.getByLabel('Policy').selectOption({ label: 'Umbrella' });
+  // Two policies of one line are told apart, and one in force is chosen, not the oldest.
+  const policy = dialog.getByLabel('Policy');
+  await expect(policy).toHaveValue('p3');
+  await expect(policy.locator('option[value="old"]')).toHaveText(/^Umbrella · .*to \w+ \d+, \d{4} · Cancelled$/);
+  await expect(policy.locator('option[value="p1"]')).toHaveText('Homeowners');
   refuse.upload = true;
   await add.click();
   await expect(dialog.locator('.k-error')).toHaveText('That file could not be sent. Please try again.');
   expect(log.map((l) => Object.keys(l)[0])).toEqual(['POST', 'uploaded', 'PATCH', 'deleted']);
   expect(rows[0].removed_at).toBeTruthy();
   refuse.upload = false;
-  // Closed after that, it opens again.
+  // Closed after that, the page still has its records, and the form opens again.
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(async () => (await import(new URL('js/supabase.js', document.baseURI).href)).documentsState())).toBe('ok');
   await card.getByRole('button', { name: 'Add a document' }).click();
   // Leaving the file chooser empty-handed leaves the dialog open.
   await page.locator('#document-file').dispatchEvent('cancel', { bubbles: true });
@@ -8904,7 +8914,6 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   // A real PDF the computer has no type for is sent as what it is.
   await page.locator('#document-file').setInputFiles({ name: 'scan', mimeType: '', buffer: PDF_FILE.buffer });
   await name.fill('ID card, Pat');
-  await dialog.getByLabel('Policy').selectOption({ label: 'Umbrella' });
   refuse.full = true;
   await add.click();
   await expect(dialog.locator('.k-error')).toContainText('already holds 20 documents');
@@ -8932,6 +8941,26 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(line('Declarations page')).toHaveCount(0);
   expect(log).toEqual([{ PATCH: 'removed_at' }, { deleted: ['p1/d1.pdf'] }]);
 
+  // One a colleague removed meanwhile is not "still there".
+  rows.unshift(documentRow('d9', 'p1', 'Shared'));
+  await page.reload();
+  await expect(line('Shared')).toHaveCount(1, { timeout: 15_000 });
+  rows[0].removed_at = '2026-12-22T00:00:00Z';
+  await line('Shared').getByRole('button', { name: 'Remove Shared' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(line('Shared')).toHaveCount(0);
+  await expect(page.getByText('Shared was already removed.')).toBeVisible();
+
+  // Neither the last step nor taking it back got through: said, and the list shows what is there.
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  refuse.change = true;
+  await add.click();
+  await expect(dialog.locator('.k-error')).toContainText('may have been saved');
+  refuse.change = false;
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card.locator('li', { hasText: 'Upload not finished' })).toHaveCount(2);
+
   // Saved, but the records can't be read again: said, not left looking undone.
   const noProfile = (route) => route.fulfill({ status: 500, headers: CORS, body: '{}' });
   await page.route(/\/rest\/v1\/profiles/, noProfile);
@@ -8957,7 +8986,8 @@ test('S111: a client downloads the real file of each document, and nothing where
   // A name with no file behind it, from before there were files, is not offered.
   tables.policies[1].documents = [{ kind: 'policy', name: 'Old name' }];
   await routeTables(page, tables);
-  const { log, refuse } = await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'ID card, José’s car', { kind: 'id_cards', file_type: 'image/png', file_path: 'p1/d2.png' })]);
+  const docs = [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'ID card, José’s car', { kind: 'id_cards', file_type: 'image/png', file_path: 'p1/d2.png' })];
+  const { log, refuse } = await routeDocuments(page, docs);
 
   await page.goto('./#/keep/documents');
   await expect(page.locator('.k-doctable tbody tr')).toHaveCount(2);
@@ -8980,6 +9010,20 @@ test('S111: a client downloads the real file of each document, and nothing where
   await menu.click();
   await page.getByRole('menuitem', { name: 'Declarations page' }).click();
   await expect.poll(() => log.length).toBe(3);
+
+  // A full policy's menu stays on the screen and scrolls to its last file.
+  const full = Array.from({ length: 18 }, (_, i) => documentRow(`x${i}`, 'p1', `Endorsement ${i + 1}`));
+  docs.push(...full);
+  await page.reload();
+  const long = page.getByRole('button', { name: '20 documents' });
+  await long.evaluate((b) => new Promise((done) => { b.scrollIntoView({ block: 'center', behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  await long.click();
+  const open = page.locator('.k-dd.is-open .k-dd__menu');
+  const [top, bottom, height] = await open.evaluate((m) => { const r = m.getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; });
+  expect(top, 'the menu starts above the screen').toBeGreaterThanOrEqual(0);
+  expect(bottom, 'the menu ends below the screen').toBeLessThanOrEqual(height);
+  await open.evaluate((m) => new Promise((done) => { m.scrollTop = m.scrollHeight; setTimeout(done, 100); }));
+  await expect(open.getByRole('menuitem').last()).toBeInViewport({ ratio: 1 });
 
   // A read that failed is not "none on file".
   refuse.table = { message: 'down' };

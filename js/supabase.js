@@ -1059,19 +1059,26 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
   const doc = adaptDocument(row);
   const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank
   const filed = up.error ? up : await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single();
-  invalidate();
-  if (!filed.error) return { ok: true };
+  if (!filed.error) { invalidate(); return { ok: true }; }
   console.warn("addDocument upload failed —", filed.error.message);
-  await removeDocument(doc);
-  return { ok: false, error: "That file could not be sent. Please try again." };
+  // Taken back, nothing changed: the page behind the form keeps its records.
+  if ((await takeBack(doc)).ok) return { ok: false, error: "That file could not be sent. Please try again." };
+  invalidate();
+  return { ok: false, unsure: true, error: "The connection dropped, so this file may have been saved. Close this and check the list before you try again." };
 }
 
 // The client loses it with the first step. The file goes with the second; one left behind
-// is unreadable to them and is deleted by the next clearRemoved().
+// is unreadable to them and is deleted by the next clearRemoved(). `stale`: it was
+// already removed.
 export async function removeDocument(doc) {
+  const res = await takeBack(doc);
+  if (res.ok || res.stale) invalidate();
+  return res;
+}
+async function takeBack(doc) {
   const { data, error } = await supabase.from("policy_documents").update({ removed_at: new Date().toISOString() }).eq("id", doc.id).select("id");
-  if (error || !(data || []).length) { console.warn("removeDocument failed —", error ? error.message : "no row"); return { ok: false }; }
-  invalidate();
+  if (error) { console.warn("removeDocument failed —", error.message); return { ok: false }; }
+  if (!(data || []).length) return { ok: false, stale: true };
   await deleteFiles([doc.path]);
   return { ok: true };
 }

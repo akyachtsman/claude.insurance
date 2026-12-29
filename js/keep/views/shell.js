@@ -245,8 +245,12 @@ function docDownloadMenu({ documents: docs }) {
   const place = () => {
     const r = trigger.getBoundingClientRect();
     menu.style.left = `${Math.round(Math.min(r.left, window.innerWidth - menu.offsetWidth - 12))}px`;
-    const below = r.bottom + 6, mh = menu.offsetHeight;
-    menu.style.top = `${Math.round(below + mh > window.innerHeight - 8 ? r.top - 6 - mh : below)}px`;
+    // On the side with room, or the roomier one, and scrolling inside when it still won't fit.
+    menu.style.maxHeight = "";
+    const mh = menu.offsetHeight, below = window.innerHeight - r.bottom - 14, above = r.top - 14;
+    const up = mh > below && above > below, height = Math.max(0, Math.floor(Math.min(mh, up ? above : below)));
+    menu.style.maxHeight = `${height}px`;
+    menu.style.top = `${Math.round(up ? r.top - 6 - height : r.bottom + 6)}px`;
   };
   trigger.addEventListener("click", (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -308,7 +312,7 @@ if (typeof document !== "undefined" && !document.__keepMenusInit) {
   // don't follow their trigger on scroll, so close them. Not for a scroll inside the panel
   // itself, which this capturing listener also sees.
   window.addEventListener("scroll", (e) => {
-    if (e.target instanceof Element && e.target.closest(".k-menu")) return;
+    if (e.target instanceof Element && e.target.closest(".k-menu, .k-dd__menu")) return;
     closeKeepMenus();
   }, true);
   // The height set on open outlives a rotation or a resize, so measure again. Not close: a
