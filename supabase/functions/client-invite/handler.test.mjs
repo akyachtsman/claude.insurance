@@ -7,7 +7,7 @@ import { clientRow, NAME_MAX as FORM_NAME_MAX, refusalText, sentText, signInStat
 const STAFF = "22222222-2222-4222-8222-222222222222", CLIENT = "33333333-3333-4333-8333-333333333333", RETURN = "https://app.test/";
 const EXISTS = { code: "email_exists", status: 422 };
 
-function setup({ may = true, login, mine = null, added = { id: CLIENT }, confirmed = null, fail = {} } = {}) {
+function setup({ may = true, login, mine = null, added = { id: CLIENT }, confirmed = null, raced = null, fail = {} } = {}) {
   const calls = [];
   const auth = (name) => async (...args) => { calls.push([name, ...args]); return { data: {}, error: fail[name] || null }; };
   return { calls, deps: {
@@ -19,7 +19,7 @@ function setup({ may = true, login, mine = null, added = { id: CLIENT }, confirm
     }),
     admin: {
       rpc: async (fn, args) => { calls.push([fn, args]); return { data: added, error: fail.add_client || null }; },
-      auth: { admin: { createUser: auth("create"), inviteUserByEmail: auth("invite"), updateUserById: auth("move"),
+      auth: { admin: { createUser: auth("create"), inviteUserByEmail: auth("invite"), updateUserById: async (id, change) => { calls.push(["move", id, change]); return { data: { user: { id, email_confirmed_at: raced } }, error: fail.move || null }; },
         getUserById: async (id) => { assert.equal(id, CLIENT); return { data: { user: { id, email_confirmed_at: confirmed } }, error: fail.look || null }; } } },
     },
   } };
@@ -36,7 +36,7 @@ test("a new client gets a login, their records, then the email", async () => {
   const { out, calls } = await run({}, dana);
   assert.deepEqual(out, { ok: true, clientId: CLIENT, invited: true, unsent: "" });
   assert.deepEqual(calls, [
-    ["create", { email: "dana@example.com", email_confirm: false }],
+    ["create", { email: "dana@example.com", email_confirm: false, app_metadata: { added_by: STAFF } }],
     ["add_client", { p_broker: STAFF, p_email: "dana@example.com", p_name: "Dana Example" }],
     ["invite", "dana@example.com", { redirectTo: RETURN }],
   ]);
@@ -98,6 +98,8 @@ test("the invitation goes again, to a corrected address, only until they have si
   assert.deepEqual([joined.out.reason, joined.calls], ["joined", []]);
   const opened = await run({ login, confirmed: "2027-01-05T00:00:00Z" }, { clientId: CLIENT, email: "mallory@example.com" });
   assert.deepEqual([opened.out.reason, opened.calls], ["joined", []], "a login whose link was opened stays at its address");
+  const raced = await run({ login, raced: "2027-01-05T00:00:00Z" }, { clientId: CLIENT, email: "mallory@example.com" });
+  assert.deepEqual([raced.out.reason, raced.calls], ["joined", [["move", CLIENT, { email: "mallory@example.com" }], ["move", CLIENT, { email: "dana@example.com" }]]], "opened while it was being moved: it goes back, and nothing is sent");
   assert.deepEqual((await run({ login, fail: { look: { status: 500 } } }, { clientId: CLIENT, email: "lee@example.com" })).calls, []);
   const other = await run({}, { clientId: CLIENT });
   assert.deepEqual([other.out.reason, other.calls], ["not_yours", []]);

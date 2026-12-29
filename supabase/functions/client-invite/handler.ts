@@ -81,7 +81,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (!name || name.length > NAME_MAX || !email || typeof body.invite !== "boolean") return refuse("invalid");
     // A login may be there already: an earlier try that stopped halfway, or a person
     // another client lets view their records. add_client decides whether it is free.
-    const made = await admin.auth.admin.createUser({ email, email_confirm: false });
+    // `added_by` is for the server to read: nobody can change it on their own login.
+    const made = await admin.auth.admin.createUser({ email, email_confirm: false, app_metadata: { added_by: staff } });
     if (made.error && !taken(made.error)) { log("login", made.error); return refuse("unavailable"); }
     const { data, error } = await admin.rpc("add_client", { p_broker: staff, p_email: email, p_name: name });
     if (error) { log("add_client", error); return refuse("unavailable"); }
@@ -119,6 +120,13 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
           if (taken(moved.error)) return refuse("taken");
           log("address", moved.error);
           return refuse("not_moved"); // Auth answers an address in use with a plain 500 here
+        }
+        // Moving a login cancels every link sent before. One opened between the check above and
+        // the move has already proven the old address, so the login goes back to it.
+        if (moved.data?.user?.email_confirmed_at) {
+          const back = await admin.auth.admin.updateUserById(clientId, { email });
+          if (back.error) log("address_back", back.error);
+          return refuse("joined");
         }
         email = next;
       }
