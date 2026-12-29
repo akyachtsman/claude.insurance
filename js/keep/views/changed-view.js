@@ -125,7 +125,7 @@ function renderEvent(event, params, about, again = null) {
       node.classList.add("k-chg__wide");
       return { q, node, input, read: () => input.value };
     }
-    const c = control(q, start(q), "chg");
+    const c = control(q, start(q), { page: "chg" });
     // A day typed half-way reads as blank; it is a mistake, not no answer.
     return { q, node: c.node, input: c.input, read: () => (c.input.validity.badInput ? "?" : c.input.value) };
   });

@@ -7,6 +7,7 @@ import { go } from "../../main.js";
 import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhancement, saveAssetAttrs } from "../../supabase.js";
 import { CONTEXT_MAX } from "../logic/requests.js";
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
+import { placeOf } from "../logic/place.js";
 import { backLink, cic, page, renderGuard } from "./shell.js";
 
 // One tab of this browser at a time runs `fn`, so two tabs sent together cannot
@@ -15,9 +16,9 @@ export const oneTab = (name, fn) => (navigator.locks ? navigator.locks.request(n
 
 const PLACEHOLDER = { year: "1998", number: "1,200", money: "25,000", share: "100" };
 
-// One labelled question. `page` keeps the ids of two forms apart; an option is a value,
-// or [value, words]. Shared with "Something changed" (changed-view.js).
-export function control(f, value, page = "shop") {
+// One labelled question. `page` keeps the ids of two forms apart, `hint` is a line under
+// the field; an option is a value, or [value, words]. Shared with "Something changed" (changed-view.js).
+export function control(f, value, { page = "shop", hint } = {}) {
   const id = `${page}-${f.key}`;
   const options = f.kind === "state" ? US_STATES : f.kind === "choice" ? f.options.map((o) => (Array.isArray(o) ? o : [o, o])) : null;
   const typed = f.kind === "date" ? { type: "date" } : f.kind === "text" ? { type: "text", maxlength: "120" } : { type: "text", inputmode: f.kind === "money" || f.kind === "share" ? "decimal" : "numeric" };
@@ -25,7 +26,8 @@ export function control(f, value, page = "shop") {
     ? el("select", { class: "input", attrs: { id } }, [["", f.blank || (f.required ? "Choose one" : "Not sure")], ...options].map(([v, t]) => el("option", { attrs: { value: v }, text: t })))
     : el("input", { class: "input", attrs: { id, ...typed, placeholder: f.placeholder || PLACEHOLDER[f.kind] || "", autocomplete: "off" } });
   input.value = value;
-  return { key: f.key, input, node: labelled(f.label, input) };
+  if (hint) input.setAttribute("aria-describedby", `${id}-hint`);
+  return { key: f.key, input, node: labelled(f.label, input, hint ? el("span", { class: "k-place__note", attrs: { id: `${id}-hint` }, text: hint }) : null) };
 }
 
 export async function renderKeepShop(id) {
@@ -44,7 +46,9 @@ export async function renderKeepShop(id) {
   // What the form held at the last save; a field that differs from it was edited.
   let before = answersOf(asset);
   const { values, traits } = before;
-  const controls = fieldsFor(asset.type).map((f) => control(f, values[f.key]));
+  // The map's answer, until the client says otherwise.
+  const place = placeOf(asset), mapped = place && place.flood && { high: "Yes", low: "No" }[place.flood.risk] === values.floodZone;
+  const controls = fieldsFor(asset.type).map((f) => control(f, values[f.key], { hint: f.key === "floodZone" && mapped ? "From FEMA's flood map" : "" }));
   const boxes = traitsFor(asset.type).map((k) => {
     const box = el("input", { class: "checkbox", attrs: { type: "checkbox", value: k } });
     box.checked = traits.includes(k);
