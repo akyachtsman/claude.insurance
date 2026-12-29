@@ -75,10 +75,11 @@ export const isUmbrella = (policy) => policyPresentation(policy).key === "umbrel
 
 // An automatic renewal usually happens before anyone records the new dates, so
 // for a month past its date such a policy still counts, and the review asks the
-// client to confirm it (standards.js).
+// client to confirm it (standards.js). Not once another policy has taken over from
+// it (`replaced`, from markReplaced): then it ended on its date.
 const RENEWAL_GRACE_DAYS = 30;
 export function awaitingRenewal(policy) {
-  return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
+  return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && !policy.replaced && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
 }
 
 export function inForce(policy) {
@@ -139,7 +140,9 @@ export function isReplaced(ended, own, around) {
   const key = (p) => policyPresentation(p).key;
   const name = (p) => String(p.line || "").trim().toLowerCase();
   const proves = (p, rule) => rule.keys.includes(key(p)) && shows(p, rule);
-  const standing = (pool) => pool.filter((p) => p !== ended && (inForce(p) || policyKind(p) === "pending"));
+  // Two policies whose renewals are both unconfirmed do not replace each other.
+  const unsure = awaitingRenewal(ended);
+  const standing = (pool) => pool.filter((p) => p !== ended && ((inForce(p) && !(unsure && awaitingRenewal(p))) || policyKind(p) === "pending"));
   const rules = Object.values(PROOF).filter((r) => r.line && proves(ended, r));
   if (rules.length) {
     return rules.every((r) => standing(r.wide ? [...own, ...around] : own).some((p) => proves(p, r)));
@@ -153,6 +156,15 @@ const covered = (b) => b.basis === "policy" || b.basis === "marked";
 // Every policy held by an entity, for the `wide` covers.
 export function entityPolicies(entity) {
   return ((entity && entity.assets) || []).flatMap((a) => a.policies || []);
+}
+
+// Said once, as the records load (supabase.js), so every page that asks whether a
+// policy is in force gets the same answer. All are found before any is marked.
+export function markReplaced(entities) {
+  const replaced = entities.flatMap((e) => (e.assets || []).flatMap((a) =>
+    (a.policies || []).filter((p) => awaitingRenewal(p) && isReplaced(p, a.policies, entityPolicies(e)))));
+  for (const p of replaced) p.replaced = true;
+  return entities;
 }
 
 // Staff and turnover, when recorded, raise the covers that depend on them.

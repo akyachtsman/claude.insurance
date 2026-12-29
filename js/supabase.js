@@ -12,6 +12,7 @@
 // their Keep session. js/vendor/README.md carries the version, the regenerate
 // command, the sha256 and the revisit trigger a pinned copy obliges us to keep.
 import { createClient } from "./vendor/supabase-js.js";
+import { markReplaced } from "./keep/logic/analysis.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
@@ -505,7 +506,7 @@ async function loadTree(knownUser) {
   const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
-  const entities = entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed)));
+  const entities = markReplaced(entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed))));
 
   const entityById = new Map(entities.map((e) => [e.id, e]));
   const relationships = relRows.map((r) => ({

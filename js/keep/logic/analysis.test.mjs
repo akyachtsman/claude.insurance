@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/analysis.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeAsset, assetStatus, entitySummary } from "./analysis.js";
+import { analyzeAsset, assetStatus, awaitingRenewal, entitySummary, hasEnded, markReplaced } from "./analysis.js";
 import { getEntity, findAsset } from "../fixtures/sample.mjs";
 import { SETTINGS } from "../../test-settings.mjs";
 
@@ -228,4 +228,12 @@ test("a two-part cover is a gap when either part is turned down", () => {
   const bop = "Business owner's policy (BOP)";
   assert.equal(status("business", bop, "commercial-property", ["Building", "$500,000"], ["Business personal property", "Not covered"]), "gap");
   assert.equal(status("business", bop, "commercial-property", ["Building", "Not covered"], ["Business personal property", "$80,000"]), "in-place", "a tenant insures no building");
+});
+
+test("a policy that renews by itself has ended once another took over, and two unconfirmed ones do not replace each other", () => {
+  const auto = (id, renewalInDays, over) => ({ id, line: "Personal auto", status: "active", autoRenew: true, renewalInDays, coverages: [], ...over });
+  const read = (...policies) => { markReplaced([{ assets: [{ id: "car", type: "auto", policies }] }]); return policies.map((p) => (awaitingRenewal(p) ? "confirm" : hasEnded(p) ? "ended" : "in force")); };
+  assert.deepEqual(read(auto("old", -5), auto("new", 360)), ["ended", "in force"]);
+  assert.deepEqual(read(auto("a", -5), auto("b", -2)), ["confirm", "confirm"]);
+  assert.deepEqual(read(auto("a", -5), auto("home", 200, { line: "Homeowners" })), ["confirm", "in force"]);
 });

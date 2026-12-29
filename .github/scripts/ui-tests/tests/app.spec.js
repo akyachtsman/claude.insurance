@@ -8907,5 +8907,9 @@ test('S88: a policy that renews by itself, a few days past its date, is never ca
   await page.goto('./#/keep/what-if?asset=a1&event=fire');
   await expect(page.locator('.k-wi__h')).toHaveText('You would pay the $5,000 deductible');
   await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
+  // Said too when the amount is not on file.
+  await page.getByLabel('Someone is hurt there and sues').check();
+  await expect(page.locator('.k-wi__h')).toContainText("isn't on file");
+  await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

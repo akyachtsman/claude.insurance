@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eventsFor, firstAmount, lossRange, whatIf } from "./what-if.js";
+import { markReplaced } from "./analysis.js";
 import { findAsset } from "../fixtures/sample.mjs";
 
 const run = (assetId, eventId, loss, over = {}) => {
@@ -477,9 +478,13 @@ test("a policy that renews by itself still pays for a month past its date, as th
   assert.equal(fire({ autoRenew: false, renewalInDays: -1 }).policy, null);
 });
 
-test("a policy with certain dates answers before one whose renewal is unconfirmed", () => {
-  const { asset } = findAsset("home-marina");
-  const old = asset.policies.find((p) => p.id === "ho3-marina");
-  const r = run("home-marina", "fire", 100000, { policies: [{ ...old, id: "old", autoRenew: true, renewalInDays: -5 }, { ...old, id: "new", renewalInDays: 360 }] });
-  assert.equal(r.policy.id, "new");
+test("once a new policy is on file, the one it took over from pays nothing, even for what the new one leaves out", () => {
+  const auto = (id, limit, over) => ({ id, line: "Personal auto", status: "active", coverages: [{ label: "Collision", limit }], ...over });
+  const asset = { id: "car", name: "Car", type: "auto", value: 60000, policies: [auto("old", "$50,000", { autoRenew: true, renewalInDays: -5 }), auto("new", "Not carried", { renewalInDays: 360 })] };
+  const entity = { assets: [asset] };
+  const event = eventsFor(asset).find((e) => e.id === "damage");
+  assert.equal(whatIf({ asset, entity, event, loss: 20000 }).policy?.id, "old", "the records as they arrive");
+  markReplaced([entity]);
+  const r = whatIf({ asset, entity, event, loss: 20000 });
+  assert.deepEqual([r.policy, r.refused.id, r.you], [null, "new", 20000]);
 });
