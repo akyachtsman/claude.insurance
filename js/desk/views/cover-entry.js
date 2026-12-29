@@ -10,7 +10,7 @@ import { bandTitle, officialName } from "../../keep/logic/coverage-details.js";
 import { stateName } from "../../keep/logic/underwriting.js";
 import { ANSWERS, VALUE_MAX, entryBands, mayMarkRest, termsFrom, typedValue } from "../logic/cover-entry.js";
 import { termGap, termOnFile } from "../logic/policy-form.js";
-import { readRow } from "../logic/policy-read.js";
+import { needsRenewForm, readRow } from "../logic/policy-read.js";
 import { leaveTo, problem } from "./policy-form.js";
 import { factsCard, pdfCard } from "./policy-read.js";
 import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
@@ -91,6 +91,7 @@ export async function renderCoverEntry(policyId, alive) {
   const acts = el("div", { class: "d-formacts d-savebar" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel" })]);
   const say = (text) => window.House.message(save, text, { after: acts });
 
+  let read = null; // what the PDF said, once its answers are used
   const nextId = crypto.randomUUID(); // the next term's, if that is what this turns out to be
   async function submit(e) {
     e.preventDefault();
@@ -107,7 +108,7 @@ export async function renderCoverEntry(policyId, alive) {
     if (!choice || !alive()) return;
     if (choice === "taken") { say("These are the dates of a later term than this page is for. The next term is already on file: record its cover from the asset's page."); return; }
     if (choice === "unsure") { say("Whether you may file a next term couldn't be checked. Nothing was saved. Check your connection and try again."); return; }
-    const row = choice === "renew" ? termOnFile(policy, dates.facts) : null, gap = row && termGap(row);
+    const row = choice === "renew" ? termOnFile(policy, dates.facts) : null, gap = row && (read && needsRenewForm(read, policy) ? "The PDF names another insurer or policy number, which this page can't record. File the next term with Renew on the asset's page, then record its cover." : termGap(row, policy));
     if (gap) { say(gap); return; }
     const done = window.House.busy(save, "Saving…");
     const saved = row ? await renewPolicy({ policy, id: nextId, row, terms: res.terms }) : await savePolicyRecord(policy, res.terms, dates.facts);
@@ -132,6 +133,7 @@ export async function renderCoverEntry(policyId, alive) {
   // Each row the PDF answers, with its band opened: nothing is filled in out of sight.
   function fillFrom(reading) {
     facts.fill(reading.facts);
+    read = reading.facts;
     const said = new Map(reading.rows.map((r) => [r.key, r]));
     let filled = 0, changed = 0;
     for (const band of bands) {

@@ -6,13 +6,13 @@ import { listOf } from "../logic/coverage-details.js";
 import { annualPremium, isPastTerm, policyStatusLabel, statusIsEnded } from "../logic/policies.js";
 import { usd } from "../logic/format.js";
 import { compareTerms, isNextTerm, percentText, wasCalledOff } from "../logic/terms.js";
-import { detailGroup, endDate, ilink, noticePanel, startDate } from "./shell.js";
+import { detailGroup, ilink, noticePanel, ranTo, startDate } from "./shell.js";
 
 const KIND = {
   dropped: ["Dropped", "exp"], less: ["Less cover", "warn"], changed: ["Changed", ""], more: ["More cover", "ok"], added: ["Added", "ok"],
 };
 const yearly = (n) => `${usd(n)} a year`;
-const datesOf = (policy) => `${startDate(policy)} to ${endDate(policy)}`;
+const datesOf = (policy) => `${startDate(policy)} to ${ranTo(policy)}`;
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 // → (was, now) => what differs, or null when the names of the covers can't be read.

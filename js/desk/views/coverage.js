@@ -12,7 +12,7 @@ import { answerRows } from "../../keep/logic/underwriting.js";
 import { isPending } from "../../keep/logic/requests.js";
 import { relationLabel } from "../../keep/logic/sharing.js";
 import { formatPremium, policyKind, policyStatusLabel, renews, statusText } from "../../keep/logic/policies.js";
-import { isNextTerm, openTerms, wasCalledOff } from "../../keep/logic/terms.js";
+import { cutShortBy, isNextTerm, openTerms, wasCalledOff } from "../../keep/logic/terms.js";
 import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
@@ -166,11 +166,12 @@ export async function renderAssetFile(id, alive) {
 const change = (p, text, href) => el("a", { class: "row-open", attrs: { href, "aria-label": `${text} ${p.line || "policy"}${isNextTerm(p) ? ", next term" : ""}` }, text });
 function earlierTerms({ policies }, role) {
   const past = policies.flatMap((p) => p.past);
+  const ended = (p) => (cutShortBy(p) ? cutShortBy(p).effectiveInDays : p.renewalInDays);
   return past.length ? section("Earlier terms", dataTable([
     { label: "Policy", sort: (p) => p.line, cell: (p) => (role === "broker" ? rowLink(`#/desk/policy/${p.id}`, p.line || "Policy") : p.line) },
     { label: "Insurer", sort: (p) => p.carrier, cell: (p) => p.carrier || "" },
     { label: "Started", sort: (p) => p.effectiveInDays, cell: (p) => dayText(p.effectiveInDays) || "No date" },
-    { label: "Ended", sort: (p) => p.renewalInDays, cell: (p) => dayText(p.renewalInDays) || "No date" },
+    { label: "Ended", sort: ended, cell: (p) => dayText(ended(p)) || "No date" },
     { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
     { label: "Status", sort: (p) => p.status, cell: (p) => (wasCalledOff(p) ? "Did not go ahead" : policyStatusLabel(p)) },
   ], past, "Earlier terms")) : null;

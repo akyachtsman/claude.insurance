@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compareTerms, coverChanges, foldTerms, isNextTerm, latestTerm, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
+import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, outOfOrder, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
 import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
 import { askedAbout, requestFor, reviewAsset, reviewEntities } from "./standards.js";
@@ -59,7 +59,7 @@ test("a renewal filed in place of one that was called off is the next term, and 
   const [now] = foldTerms([term("c", 20, 385, { renews: "a" }), term("b", 20, 385, { renews: "a", status: "cancelled" }), term("a", -345, 20)]);
   assert.deepEqual([now.id, now.next.id, ids(now.past), isRenewed(now), now.next.previous.id], ["a", "c", ["b"], true, "a"]);
   const [then] = foldTerms([term("b", -10, 355, { renews: "a", status: "cancelled" }), term("a", -375, -10), term("c", -10, 355, { renews: "a" })]);
-  assert.deepEqual([then.id, ids(then.past).sort(), then.past.map(wasCalledOff).filter(Boolean).length], ["c", ["a", "b"], 1]);
+  assert.deepEqual([then.id, ids(then.past).sort()], ["c", ["a", "b"]]);
   // What followed the called-off one is not lost either.
   const [odd] = foldTerms([term("a", -345, 20), term("b", 20, 385, { renews: "a", status: "cancelled" }), term("d", 385, 750, { renews: "b", status: "cancelled" }), term("c", 20, 385, { renews: "a" })]);
   assert.deepEqual(ids(odd.past).sort(), ["b", "d"]);
@@ -71,12 +71,24 @@ test("a past term is one by its place, whatever its status", () => {
   assert.equal(wasCalledOff(chain(term("a", -400, -35, { status: "cancelled" }), term("b", -35, 330))[0].past[0]), false);
 });
 
-test("a renewal is said not to have run only where that is known", () => {
-  const off = (...list) => Object.fromEntries(foldTerms(list)[0].past.map((p) => [p.id, wasCalledOff(p)]));
-  assert.deepEqual(off(term("a", -375, -10), term("b", -10, 355, { renews: "a", status: "cancelled" }), term("c", -9, 356, { renews: "a" })), { a: false, b: true }, "passed over");
-  assert.deepEqual(off(term("a", -700, -335), term("b", -335, 30, { renews: "a", status: "cancelled" }), term("c", -100, 265, { renews: "b" })), { a: false, b: false }, "followed");
-  assert.deepEqual(off(term("a", null, -30, { status: "expired" }), term("b", -30, 335, { renews: "a" })), { a: false }, "no start on file");
-  assert.deepEqual(off(term("a", -400, -35), term("b", null, null, { renews: "a", status: "expired" }), term("c", -35, 330, { renews: "b" })), { a: false, b: false });
+test("a renewal is said not to have gone ahead only when it was called off before its start", () => {
+  const off = (from) => foldTerms([term("a", -345, 20), term("b", from, 385, { renews: "a", status: "cancelled" }), term("c", 20, 385, { renews: "a" })])[0].past.map(wasCalledOff);
+  assert.deepEqual([off(20), off(-10), off(null)], [[true], [false], [false]]);
+  assert.equal(wasCalledOff(chain(term("a", 20, 385, { status: "cancelled" }))[0]), false, "a first term");
+});
+
+test("a past term ends where the next one began, if that came first", () => {
+  const cut = (to, from, over) => cutShortBy(chain(term("a", -300, to), term("b", from, from + 365, over))[0].past[0])?.id;
+  assert.deepEqual([cut(65, -10), cut(null, 0), cut(-10, -10), cut(-20, -10)], ["b", "b", undefined, undefined]);
+  assert.equal(cutShortBy(chain(term("a", -300, 65), term("b", 10, 375))[0]), null, "one still running");
+});
+
+test("terms keep their order when a date is corrected", () => {
+  const on = (id, day, renews = null, over = {}) => term(id, 0, 0, { effectiveDate: day, renews, ...over });
+  const [p] = foldTerms([on("a", "2026-03-01"), { ...on("b", "2027-03-01", "a"), effectiveInDays: 90, renewalInDays: 455 }]);
+  assert.match(outOfOrder(p.next, "2026-03-01"), /after the one before/);
+  assert.match(outOfOrder(p, "2027-03-01"), /before the next one/);
+  assert.deepEqual([outOfOrder(p.next, "2027-03-02"), outOfOrder(p, "2026-03-05"), outOfOrder({ id: "x" }, "2020-01-01")], ["", "", ""]);
 });
 
 test("a request and a decision made in one term still stand in the next", () => {
@@ -106,10 +118,11 @@ test("the year of renewals counts a renewed policy at its new premium, and remin
 
 test("a next term filed from Record cover says what it lacks", () => {
   const on = { ...term("a", -345, 20), effectiveDate: "2026-01-01", renewalDate: "2027-01-01" };
-  const gap = (policy, facts) => termGap(termOnFile(policy, { effective: "2027-01-01", renewal: null, premium: null, period: null, ...facts }));
+  const gap = (policy, facts) => termGap(termOnFile(policy, { effective: "2027-01-01", renewal: null, premium: null, period: null, ...facts }), policy);
   assert.match(gap(on, {}), /renewal date/);
   assert.match(gap({ ...on, carrier: "" }, { renewal: "2028-01-01" }), /insurer/);
   assert.equal(gap(on, { renewal: "2028-01-01" }), "");
+  assert.match(gap(on, { effective: "2026-12-20" }), /renewal date/, "this term's own end");
 });
 
 test("every term can be found by its id", () => {
@@ -199,6 +212,8 @@ test("a gap between two terms is still an alarm, and says when cover starts agai
   const bell = (...terms) => renewalNotices(homes(...terms)).map((n) => [n.kind, n.sub]);
   assert.deepEqual(bell(term("a", -370, -5)), [["exp", "Home · action needed"]]);
   assert.deepEqual(bell(term("a", -370, -5), term("b", 3, 368)), [["exp", "Home · next term starts in 3 days"]]);
+  assert.deepEqual(bell(term("a", -370, -5, { autoRenew: true }), term("b", 3, 368)), [["exp", "Home · next term starts in 3 days"]], "one that renews by itself");
+  assert.deepEqual(bell(term("a", -370, -5, { autoRenew: true })), [["warn", "Home · confirm that it renewed"]]);
   assert.deepEqual(bell(term("a", -370, -5), term("b", 3, 368, { status: "quoted" })), [["exp", "Home · action needed"]]);
   const said = (...terms) => reviewEntities(homes(...terms)).items[0].findings.map((f) => f.why).filter((w) => w.includes("Its next term starts in 1 day."));
   assert.ok(said(term("a", -370, -5), term("b", 1, 366)).length);

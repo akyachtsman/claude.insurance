@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { ASSET_META } from "../../keep/logic/asset-meta.js";
 import { policyPresentation } from "../../keep/logic/policies.js";
 import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termBefore, termOnFile, yearAfter } from "./policy-form.js";
+import { factsToSave, needsRenewForm } from "./policy-read.js";
 
 const typed = { line: "Homeowners (HO-3)", other: "", form: "", carrier: " Example Mutual ", number: "HO-778812", insured: "", effective: "2026-03-01", renewal: "2027-03-01", autoRenew: true, premium: "$2,400", period: "yr", status: "active" };
 const onFile = { line: "Homeowners (HO-3)", form: null, carrier: "Example Mutual", number: "…8812", status: "active", namedInsured: null, effectiveDate: "2026-03-01", renewalDate: "2027-03-01", autoRenew: true, premiumAmount: 2400, premiumPeriod: "yr" };
@@ -88,9 +89,28 @@ test("a term filed in place of a cancelled renewal follows the term before it", 
   const first = { ...onFile, id: "a" }, off = { ...onFile, id: "b", status: "Cancelled", previous: first, effectiveDate: "2027-03-01", renewalDate: "2028-03-01" };
   assert.deepEqual(["2027-03-01", "2027-02-20", "2027-03-02", ""].map((d) => termBefore(off, d).id), ["a", "a", "b", "b"]);
   assert.equal(termBefore({ ...off, status: "active" }, "2027-03-01").id, "b");
+  assert.equal(termBefore({ ...off, status: "Expired" }, "2027-03-01").id, "b", "it ran its course");
+  assert.equal(prefillRenewal(new URLSearchParams(""), { ...off, status: "Expired" }).effective, "2028-03-01");
   assert.equal(termBefore({ ...off, previous: null }, "2027-03-01").id, "b");
   const v = prefillRenewal(new URLSearchParams(""), off);
   assert.deepEqual([v.effective, v.renewal], ["", ""], "its own end is no guide to when the next begins");
+});
+
+test("a corrected start date can't pass the terms beside it", () => {
+  const a = { ...onFile, id: "a" }, b = { ...onFile, id: "b", renews: "a", previous: a, effectiveDate: "2027-03-01", renewalDate: "2028-03-01" };
+  a.current = b.current = Object.assign(a, { next: b, past: [] });
+  const change = (policy, effective, renewal) => policyChanges({ ...again, effective, renewal }, policy).errors.effective || "";
+  assert.match(change(b, "2026-03-01", "2028-03-01"), /after the one before/);
+  assert.match(change(a, "2027-03-01", "2028-03-01"), /before the next one/);
+  assert.deepEqual([change(b, "2027-03-01", "2028-03-02"), change(b, "2027-03-05", "2028-03-01"), change(a, "2026-03-02", "2027-03-01")], ["", "", ""]);
+  const typed = (policy, effective, renewal) => factsToSave({ effective, renewal, premium: "2400", period: "yr" }, policy).errors.effective || "";
+  assert.match(typed(b, "2026-02-20", "2028-03-01"), /after the one before/);
+  assert.equal(typed(a, "2027-03-01", "2028-03-01"), "", "a later term's dates are filed as the next one");
+});
+
+test("a PDF from another insurer, or with another number, needs the Renew form", () => {
+  const facts = (over) => needsRenewForm({ insurer: "Example Mutual Insurance Co.", last4: "8812", ...over }, onFile);
+  assert.deepEqual([facts({}), facts({ insurer: "Palm Insurance" }), facts({ last4: "1234" }), facts({ insurer: "", last4: "" })], [false, true, true, false]);
 });
 
 test("the next term starts after this one, and is checked like any policy", () => {

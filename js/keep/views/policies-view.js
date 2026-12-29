@@ -64,8 +64,7 @@ export async function renderKeepPolicy(id) {
     // Nothing on an earlier term is still to be put right.
   } else if (awaitingRenewal(policy)) {
     notices.push(noticePanel("gap", "Confirm that this policy renewed",
-      coming ? "Its renewal date has come, and the next term on file has not started yet."
-        : "It is set to renew automatically and its renewal date has come, but the new dates are not on file.",
+      "It is set to renew automatically and its renewal date has come, but the new dates are not on file.",
       [el("div", { class: "k-notice__act" }, [ask("Ask my broker")])]));
   } else if (kind === "exp" || kind === "ended") {
     const today = kind === "exp" && Number(policy.renewalInDays) === 0;

@@ -3,6 +3,7 @@
 // premium, which a broker can correct with or without a PDF.
 import { isoDay } from "../../keep/logic/days.js";
 import { renews } from "../../keep/logic/policies.js";
+import { outOfOrder } from "../../keep/logic/terms.js";
 import { typedValue } from "./cover-entry.js";
 
 // The function enforces the same limit.
@@ -81,6 +82,8 @@ export function factsToSave(typed, policy) {
   const file = factsOnFile(policy), errors = {};
   const premium = dollarsOf(typed.premium);
   if (typed.effective !== file.effective && !isDay(typed.effective)) errors.effective = "Choose the start date.";
+  // The dates of a later term are not a mistake: they are filed as the next one.
+  else if (typed.effective !== file.effective && !isLaterTerm(typed, policy) && outOfOrder(policy, typed.effective)) errors.effective = outOfOrder(policy, typed.effective);
   if (typed.renewal !== file.renewal && !isDay(typed.renewal)) errors.renewal = "Choose the renewal date.";
   const moved = typed.effective !== file.effective || typed.renewal !== file.renewal;
   if (moved && !errors.effective && !errors.renewal && typed.effective && typed.renewal && typed.renewal <= typed.effective) errors.renewal = "The renewal date must be after the start date.";
@@ -118,16 +121,19 @@ const COMMON = new Set("the insurance company co corp corporation inc ins group 
 const plain = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !COMMON.has(w)).join(" ");
 const tail = (s) => String(s || "").replace(/[^a-z0-9]/gi, "").slice(-4).toUpperCase();
 
+const otherNumber = (facts, policy) => { const a = tail(facts.last4), b = tail(policy.number); return a.length === 4 && b.length === 4 && a !== b; };
+const otherInsurer = (facts, policy) => { const a = plain(facts.insurer), b = plain(policy.carrier); return Boolean(a && b) && !a.includes(b) && !b.includes(a); };
+// A renewal with another insurer or number, neither of which Record cover can file.
+export const needsRenewForm = (facts, policy) => otherNumber(facts, policy) || otherInsurer(facts, policy);
+
 // → sentences for the broker, the most serious first
 export function doubts(reading, policy) {
   const { kind, facts, rows } = reading, out = [];
   if (kind === "quote") out.push("This looks like a quote or an application, not a policy in force. A quote is not cover.");
   if (kind === "certificate") out.push("This looks like a certificate or an ID card, which leaves out most of what a policy says.");
   if (kind === "other") out.push("This does not look like a policy.");
-  const theirs = tail(facts.last4), ours = tail(policy.number);
-  if (theirs.length === 4 && ours.length === 4 && theirs !== ours) out.push(`Its policy number ends in ${theirs}, and this policy's ends in ${ours}. It may be a different policy, or a renewal with a new number.`);
-  const a = plain(facts.insurer), b = plain(policy.carrier);
-  if (a && b && !a.includes(b) && !b.includes(a)) out.push(`Its insurer is ${facts.insurer}, and this policy's is ${policy.carrier}.`);
+  if (otherNumber(facts, policy)) out.push(`Its policy number ends in ${tail(facts.last4)}, and this policy's ends in ${tail(policy.number)}. It may be a different policy, or a renewal with a new number.`);
+  if (otherInsurer(facts, policy)) out.push(`Its insurer is ${facts.insurer}, and this policy's is ${policy.carrier}.`);
   if (facts.renewal && facts.renewal < isoDay(new Date())) out.push("Its term has already ended.");
   if (!rows.length) out.push("No row could be answered from it.");
   return out;

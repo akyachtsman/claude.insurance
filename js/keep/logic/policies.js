@@ -26,6 +26,10 @@ export function statusIsAffirmative(status) {
   return IN_FORCE_STATUS.has(normStatus(status));
 }
 
+// Ended by its date, where the other words mean that it was stopped.
+const RAN_OUT = new Set(["expired", "lapsed", "non-renewed", "nonrenewed", "non renewed"]);
+export const statusIsStopped = (status) => statusIsEnded(status) && !RAN_OUT.has(normStatus(status));
+
 export function statusIsEnded(status) {
   return ENDED_STATUS.has(normStatus(status));
 }
@@ -74,11 +78,16 @@ export function isRenewed(policy) {
   return Boolean(next) && statusIsAffirmative(next.status) && next.effectiveInDays != null && renewalInDays != null && next.effectiveInDays <= renewalInDays;
 }
 
+// How long until the active term that follows starts, or null.
+export function daysToNext(policy) {
+  const { next } = policy || {};
+  return next && statusIsAffirmative(next.status) ? next.effectiveInDays : null;
+}
 // The term whose end is the next date to act on: the next one, once this one is renewed.
 export const lastTerm = (policy) => (isRenewed(policy) ? policy.next : policy);
 // "Its next term starts in 3 days.", for one that ended with a gap before the next, or "".
 export function nextTermText(policy) {
-  const { next } = policy || {}, days = next && statusIsAffirmative(next.status) ? next.effectiveInDays : null;
+  const days = daysToNext(policy);
   return days > 0 ? `Its next term starts in ${days} day${days === 1 ? "" : "s"}.` : "";
 }
 

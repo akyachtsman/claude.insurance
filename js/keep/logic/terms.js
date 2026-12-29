@@ -39,11 +39,21 @@ export function foldTerms(policies) {
 export const openTerms = (policy) => (policy.next ? [policy, policy.next] : [policy]);
 export const termById = (policies, id) => policies.flatMap(termsOf).find((p) => p.id === id) || null;
 export const isNextTerm = (policy) => Boolean(policy.current && policy.current.next === policy);
-// A renewal that is known not to have run: called off before its start, or passed over for
-// another. A term ended later, or with no start on file, may have been cover the client had.
-export const wasCalledOff = (policy) => isPastTerm(policy) && Boolean(policy.previous) && statusIsEnded(policy.status) && policy.effectiveInDays != null
-  && (policy.effectiveInDays > 0 || policy.effectiveInDays >= policy.current.effectiveInDays
-    || termsOf(policy.current).some((p) => p !== policy && p.renews === policy.renews && !statusIsEnded(p.status)));
+// A renewal called off before its start. Of one whose start has passed the records can't tell
+// whether it ran first, so its status and dates are shown as they are.
+export const wasCalledOff = (policy) => isPastTerm(policy) && statusIsEnded(policy.status) && policy.effectiveInDays > 0;
+const followerOf = (policy) => (policy.current ? termsOf(policy.current) : []).find((p) => p.renews === policy.id && !statusIsEnded(p.status)) || null;
+// The term that took over from a past one before its own end date, or null.
+export function cutShortBy(policy) {
+  const next = isPastTerm(policy) ? followerOf(policy) : null;
+  return next && next.effectiveInDays != null && next.effectiveInDays < (policy.renewalInDays ?? Infinity) ? next : null;
+}
+// Why a term can't start on this day, or "": the terms of a policy follow one another.
+export function outOfOrder(policy, effective) {
+  const before = policy.previous && policy.previous.effectiveDate, after = followerOf(policy);
+  if (before && effective <= before) return "This term must start after the one before it did.";
+  return after && after.effectiveDate && effective >= after.effectiveDate ? "This term must start before the next one on file does." : "";
+}
 // The newest term that stands, which is the one to hold against the term before it.
 export const latestTerm = (policy) => (policy.next && statusIsAffirmative(policy.next.status) ? policy.next : policy);
 

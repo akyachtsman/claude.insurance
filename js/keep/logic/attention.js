@@ -63,7 +63,7 @@ export function renewalNotices(entities) {
       if (state === "warn") return say("warn", `expires in ${days} day${days === 1 ? "" : "s"}`, "renew soon");
       if (state !== "exp" || isReplaced(policy, asset.policies, around)) return [];
       if (awaitingRenewal(policy)) return say("warn", days === 0 ? "renews today" : "was due to renew", "confirm that it renewed");
-      return say("exp", days === 0 ? "is due today" : "has lapsed", (days < 0 && nextTermText(policy).replace(/^Its|\.$/g, "").trim()) || "action needed");
+      return say("exp", days === 0 ? "is due today" : "has lapsed", (nextTermText(policy).replace(/^Its|\.$/g, "").trim()) || "action needed");
     }));
   });
 }

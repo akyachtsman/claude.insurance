@@ -3,7 +3,8 @@
 import { ASSET_GROUPS } from "../../keep/logic/asset-kinds.js";
 import { attrsInState } from "../../keep/logic/coverage-details.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../../keep/logic/entity-types.js";
-import { statusIsEnded, statusText } from "../../keep/logic/policies.js";
+import { statusIsStopped, statusText } from "../../keep/logic/policies.js";
+import { outOfOrder } from "../../keep/logic/terms.js";
 import { NAME_MAX, parseMoney } from "../../keep/logic/record-edit.js";
 import { US_STATES } from "../../keep/logic/underwriting.js";
 import { dollarsOf, isDay } from "./policy-read.js";
@@ -89,9 +90,9 @@ export const termOnFile = (policy, { effective, renewal, premium, period }) => (
 });
 
 // What such a term still lacks, in words, or "".
-export function termGap(row) {
+export function termGap(row, policy) {
   if (!row.line || !row.carrier) return "This policy has no insurer or kind on file, so its next term can't be filed from here. Use Renew on the asset's page.";
-  return row.renewal_date && row.renewal_date > row.effective_date ? "" : "Set the renewal date to the day the next term ends.";
+  return row.renewal_date && row.renewal_date > row.effective_date && row.renewal_date > (policy.renewalDate || "") ? "" : "Set the renewal date to the day the next term ends.";
 }
 
 const ON_FILE = {
@@ -104,6 +105,10 @@ export function policyChanges(typed, policy) {
   const { errors, row } = policyRow(typed);
   if (!typed.effective && !policy.effectiveDate) delete errors.effective;
   if (!typed.renewal && !policy.renewalDate) delete errors.renewal;
+  if (!errors.effective && typed.effective !== (policy.effectiveDate || "")) {
+    const why = outOfOrder(policy, typed.effective);
+    if (why) errors.effective = why;
+  }
   const now = { ...row, status: typed.status || null };
   if (now.number === null) delete now.number;
   if (now.premium_amount === null) delete now.premium_period;
@@ -137,12 +142,12 @@ export function yearAfter(day) {
 }
 // The term a new one follows. A cancelled renewal may have run for a while or never begun:
 // a start no later than its own takes its place, and any other comes after it.
-export const termBefore = (policy, effective) => (statusIsEnded(policy.status) && policy.previous && effective && policy.effectiveDate && effective <= policy.effectiveDate ? policy.previous : policy);
+export const termBefore = (policy, effective) => (statusIsStopped(policy.status) && policy.previous && effective && policy.effectiveDate && effective <= policy.effectiveDate ? policy.previous : policy);
 // The next term, before anything is typed: it starts the day this one ends, or, when this
 // one was cancelled, on a day only the broker knows. The premium is left blank, since last
 // year's would pass for the new one.
 export function prefillRenewal(params, policy) {
-  const said = prefill(params), effective = said.effective || (statusIsEnded(policy.status) ? "" : policy.renewalDate) || "";
+  const said = prefill(params), effective = said.effective || (statusIsStopped(policy.status) ? "" : policy.renewalDate) || "";
   return {
     line: policy.line, carrier: said.carrier || policy.carrier, effective, renewal: said.renewal || yearAfter(effective), autoRenew: policy.autoRenew,
     premium: said.premium, period: said.premium ? said.period : policy.premiumPeriod || "yr", insured: policy.namedInsured, form: policy.form,
