@@ -61,9 +61,8 @@ export function formDialog({ title, intro, body, submit, busy = "Saving…", sav
 const OFFLINE = "That wasn't saved. Check your connection and try again.";
 
 // Redraw the page the person is on with what is now stored, or go to `hash`, unless they
-// have gone to another page while it was read.
-export async function refresh(hash = location.hash) {
-  const from = location.hash;
+// have left `from`, the page they saved on, by the time it is read.
+export async function refresh(hash = location.hash, from = location.hash) {
   await rereadData();
   if (location.hash === from) go(hash);
 }
@@ -121,11 +120,12 @@ async function remove({ what, name, can, run, then, opener }) {
   if (!can.ok) return window.House.notice({ title: `This ${what} can't be deleted`, body: can.why, opener });
   const yes = await window.House.confirm({ title: `Delete ${name}?`, body: `${can.also || ""}This cannot be undone.`, confirm: "Delete permanently", kind: "delete", opener });
   if (!yes) return;
+  const from = location.hash;
   const res = await run();
   if (!res.ok) {
     return window.House.notice({ title: `${name} was not deleted`, body: res.hasPolicies ? "Your broker has just added a policy to it. Reload the page to see it." : "Check your connection and try again.", opener });
   }
-  await refresh(then);
+  await refresh(then, from);
 }
 
 function actions(what, onEdit, onDelete) {

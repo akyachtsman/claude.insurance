@@ -85,7 +85,8 @@ export async function renderKeepShop(id) {
     const done = window.House.busy(save, "Saving…");
     const saved = await keep();
     if (!sameLogin()) return;
-    if (saved) { window.House.toast("Details saved."); if (here()) go(`#/keep/asset/${id}`); } else done();
+    if (saved) window.House.toast("Details saved.");
+    if (saved && here()) go(`#/keep/asset/${id}`); else done();
   });
 
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [

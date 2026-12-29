@@ -26,7 +26,7 @@ export function documentsSection(asset, redraw) {
   if (state === "off" || !asset.policies.length) return null;
   if (state === "failed") return section("Documents", el("p", { text: "The documents couldn't be loaded. Reload the page to try again." }));
   clearRemoved(asset.policies.map((p) => p.id)); // nobody waits for it
-  const demo = isDemoAddress(getUser().email); // read now: a save that fails empties the cache
+  const demo = isDemoAddress(getUser().email);
   const add = el("button", { class: "btn", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add a document" })]);
   add.addEventListener("click", async () => {
     const { added, unsure } = await addDialog(asset, add, demo);
