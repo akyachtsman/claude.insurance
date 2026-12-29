@@ -99,7 +99,8 @@ select pg_temp.check_as(w, 'nobody else records its cover: ' || w, pg_temp.cover
 select pg_temp.check_as('c', 'a premium corrected since is not overwritten', pg_temp.cover('null', '{"premium_amount": {"was": 2400, "now": 2200}}'), 'false');
 select pg_temp.check_as('c', 'and no cover was saved', $$select terms_checked_at is null from public.desk_policies where id::text like '5%1'$$, 'true');
 select pg_temp.check_as('c', 'only the dates and the premium', pg_temp.cover('null', '{"carrier": {"was": "Gulf Mutual Ins", "now": "X"}}'), '22023');
-select pg_temp.check_as('c', 'the premium on file, it is saved', pg_temp.cover('null', '{"premium_amount": {"was": 2500.5, "now": 2600}}'), 'true');
+select pg_temp.check_as('c', 'nor covers typed for another insurer', pg_temp.cover('null', '{"carrier": {"was": "Gulf Mutual"}}'), 'false');
+select pg_temp.check_as('c', 'the premium on file, it is saved', pg_temp.cover('null', '{"line": {"was": "Homeowners (HO-3)"}, "carrier": {"was": "Gulf Mutual Ins"}, "premium_amount": {"was": 2500.5, "now": 2600}}'), 'true');
 select pg_temp.check_as('a', 'with the cover', $$select premium_amount || ' ' || terms::text || ' ' || effective_date from public.policies where id::text like '5%1'$$, '2600 {"home.flood": {"has": false, "value": ""}} 2026-05-01');
 select pg_temp.check_as('c', 'covers saved since are not overwritten', pg_temp.cover('null', '{}'), 'false');
 
@@ -113,7 +114,7 @@ select pg_temp.check_as('s', 'a client is added', $$select public.add_client('00
 select pg_temp.check_as('s', 'an address in use is not taken over: ' || e, format($$select public.add_client('00000000-0000-0000-0000-00000000000c', %L, 'X') is null$$, e), 'true') from unnest(array['new@test.invalid', 'b@test.invalid', 'broker@test.invalid']) e;
 select pg_temp.check_as('f', 'the new client has a Me', $$select kind || ' ' || name from public.entities$$, 'personal New Person');
 select pg_temp.check_as('c', 'the broker sees who has signed in', $$select string_agg(email || ' ' || joined, ', ' order by email) from public.desk_client_logins$$, 'a@test.invalid true, new@test.invalid false');
-select pg_temp.check_as(w, 'nobody else sees a login: ' || w, 'select count(*) from public.desk_client_logins', '0') from unnest(array['a', 'd', '9', 'f']) w;
+select pg_temp.check_as(w, 'nobody else sees a login: ' || w, 'select count(*) from public.desk_client_logins', '0') from unnest(array['a', 'd', '9', 'f', '8']) w;
 select pg_temp.check_as('0', 'nor a visitor', 'select count(*) from public.desk_client_logins', '42501');
 select pg_temp.check_as(w, 'nobody else renames a client: ' || w, $$select public.rename_client('00000000-0000-0000-0000-00000000000a', 'X')$$, '42501') from unnest(array['a', 'b', 'd', 'e', 'f', '0', '9', '8']) w;
 select pg_temp.check_as('c', 'a blank name is refused', $$select public.rename_client('00000000-0000-0000-0000-00000000000a', ' ')$$, '22023');

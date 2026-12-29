@@ -69,7 +69,7 @@ function policyRow(typed) {
   }, {
     line, form: text(typed.form) || null, carrier: text(typed.carrier), number: text(typed.number) || null, named_insured: text(typed.insured) || null,
     effective_date: typed.effective || null, renewal_date: typed.renewal || null, auto_renew: Boolean(typed.autoRenew),
-    premium_amount: premium ? amount : null, premium_period: premium ? typed.period : null,
+    premium_amount: premium ? amount : null, premium_period: (premium && typed.period) || null,
   });
 }
 export const newPolicy = policyRow;
@@ -102,7 +102,7 @@ export function policyChanges(typed, policy) {
   const changes = {};
   for (const [column, value] of Object.entries(now)) {
     const was = policy[ON_FILE[column]] ?? null;
-    const same = column === "auto_renew" ? Boolean(was) === value : typeof was === "string" ? was.trim() === (value ?? "") : was === value;
+    const same = column === "auto_renew" ? Boolean(was) === value : typeof was === "string" ? was.trim() === (value ?? "").trim() : was === value;
     if (!same) changes[column] = { was, now: value };
   }
   return { ok: !Object.keys(errors).length, errors, changes };

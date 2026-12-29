@@ -7070,6 +7070,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         const policy = tables.policies.find((x) => x.id === body.p_policy), changes = Object.entries(body.p_changes);
         if (changes.some(([k, c]) => (policy[k] ?? null) !== c.was || (k === 'number' && c.seen !== ((tables.coverage_log || [])[0]?.id ?? null)))) return answer(false);
         for (const [k, c] of changes) policy[k] = c.now;
+        if (tables.lose) return route.abort();
         return answer(true);
       }
       if (fn === 'renew_policy') {
@@ -7086,7 +7087,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         const facts = Object.entries(body.p_facts);
         if ((policy.terms_checked_at || null) !== body.p_seen || facts.some(([k, c]) => (policy[k] ?? null) !== c.was)) return answer(null);
         Object.assign(policy, { terms: body.p_terms, terms_checked_at: stamp });
-        for (const [k, c] of facts) policy[k] = c.now;
+        for (const [k, c] of facts) if ('now' in c) policy[k] = c.now;
       } else {
         const list = (tables.checklists ||= []);
         const at = list.findIndex((r) => r.state === body.p_state);
@@ -8762,7 +8763,7 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   expect(sent).toEqual([{ fn: 'save_policy_cover', body: {
     p_policy: 'p1', p_seen: null,
-    p_facts: { effective_date: { was: '2020-01-05', now: '2099-01-05' }, renewal_date: { was: '2099-01-05', now: '2100-01-05' }, premium_amount: { was: 2100, now: 2400 }, premium_period: { was: 'yr', now: 'yr' } },
+    p_facts: { line: { was: 'Homeowners' }, carrier: { was: 'Example Mutual' }, effective_date: { was: '2020-01-05', now: '2099-01-05' }, renewal_date: { was: '2099-01-05', now: '2100-01-05' }, premium_amount: { was: 2100, now: 2400 }, premium_period: { was: 'yr', now: 'yr' } },
     p_terms: { 'home.dwelling': { has: true, value: '$650,000' }, 'home.flood': { has: false, value: '' }, 'home.water_backup': { has: true, value: '$10,000' } },
   } }]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
@@ -8887,6 +8888,18 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(form).toContainText('Someone changed this policy since you opened the page. Nothing was saved.');
   expect(sent.at(-1).body.p_changes).toEqual({ number: { was: '…6789', now: 'FL-777776789', seen: 7 } });
+  // Saved, but the answer was lost: the next press does not say that nothing was.
+  await page.goto('./#/desk/clients');
+  await expect(deskH1(page)).toHaveText('Clients');
+  await page.goto('./#/desk/policy/p1');
+  await expect(field('Insurer')).toHaveValue('Example Casualty', { timeout: 15_000 });
+  await field('Insurer').fill('Example Mutual');
+  tables.lose = true;
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('That was not saved. Check your connection and try again.');
+  tables.lose = false;
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('An earlier try may have been saved. Reload to see what is on file');
 
   // The shared demo login, and a database without the change, say so and cannot save.
   for (const [mayAdd, words] of [[false, 'shared demo login'], ['missing', 'not turned on yet']]) {

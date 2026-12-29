@@ -4,7 +4,7 @@
 --
 -- What it does:
 --   1. public.brokerages.demo: marks the brokerage whose broker login is published.
---      Everything below refuses it, so a visitor cannot invite people, or put text in
+--      Everything below but save_policy_cover refuses it, so a visitor cannot invite people, or put text in
 --      the demo client's account that nobody can take out.
 --   2. add_client: turns a login into a client of one brokerage, with their own "Me"
 --      entity. Only the server may call it: the `client-invite` function, after it has
@@ -88,7 +88,7 @@ create function private.desk_client_logins() returns table (id uuid, email text,
 language sql stable security definer set search_path = ''
 as $$
   select u.id, u.email::text, u.invited_at, u.last_sign_in_at is not null
-  from auth.users u where private.broker_for(u.id)
+  from auth.users u where private.adding_brokerage() is not null and private.broker_for(u.id)
 $$;
 revoke all on function private.desk_client_logins() from public, anon;
 grant execute on function private.desk_client_logins() to authenticated;
@@ -242,7 +242,7 @@ begin
 
   shown := to_jsonb(old) || jsonb_build_object('number', case when char_length(old.number) > 4 then '…' || right(old.number, 4) end);
   if exists (select 1 from jsonb_each(p_changes) c where shown -> c.key is distinct from c.value -> 'was') then return false; end if;
-  if p_changes ? 'number' and (select max(l.id) from public.coverage_log l where l.policy_id = p_policy and l.key = 'policy.number')
+  if p_changes ? 'number' and (select max(l.id) from public.coverage_log l where l.policy_id = p_policy and l.brokerage_id = ours and l.key = 'policy.number')
     is distinct from (p_changes #>> '{number,seen}')::bigint then return false; end if;
 
   p := jsonb_populate_record(old, coalesce((select jsonb_object_agg(c.key,
@@ -267,15 +267,17 @@ end
 $$;
 
 -- ── 6. Record cover, beside corrections ──────────────────────────────────────
--- p_facts: { "premium_amount": { "was": 2100, "now": 2400 }, … }, only what changed. Null:
--- the covers or one of these have changed since. save_policy_record does the rest.
+-- p_facts: { "premium_amount": { "was": 2100, "now": 2400 }, … }, only what changed, and
+-- `line` and `carrier` with their "was" alone: the covers typed in belong to that policy.
+-- Null: the covers or one of these have changed since. save_policy_record does the rest.
 create function private.save_policy_cover(p_policy uuid, p_seen timestamptz, p_terms jsonb, p_facts jsonb) returns timestamptz
 language plpgsql security definer set search_path = ''
 as $$
 declare
   on_file jsonb;
 begin
-  if exists (select 1 from jsonb_object_keys(p_facts) k where k <> all (array['effective_date', 'renewal_date', 'premium_amount', 'premium_period'])) then
+  if exists (select 1 from jsonb_object_keys(p_facts) k where k <> all (array['effective_date', 'renewal_date', 'premium_amount', 'premium_period', 'line', 'carrier'])
+    or (k in ('line', 'carrier') and p_facts -> k ? 'now')) then
     raise exception 'not a field that can be changed here' using errcode = '22023';
   end if;
   select to_jsonb(p) into on_file
