@@ -42,3 +42,9 @@ test("the row names the client, the asset and the finding, within the table's li
   assert.equal(decisionRow(item, flood, "declined").reason, null);
   assert.equal(decisionRow({ entity, asset: { id: "x", name: "n".repeat(300) } }, flood, "dismissed", "r".repeat(2000)).asset_name.length, 200);
 });
+
+test("a long name, title or reason is cut to what the database holds", () => {
+  const long = "x".repeat(3000);
+  const row = decisionRow({ entity: { owner: "c1" }, asset: { id: "a", name: long } }, { group: "missing", id: long, title: long }, "dismissed", ` ${long} `);
+  assert.deepEqual([row.asset_name, row.finding, row.title, row.reason].map((v) => v.length), [200, 200, 200, 1000]);
+});
