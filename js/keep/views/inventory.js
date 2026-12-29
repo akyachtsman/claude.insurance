@@ -13,7 +13,7 @@ import {
 import { entityPolicies } from "../logic/analysis.js";
 import { isDemoAddress } from "../logic/auth-link.js";
 import {
-  CAPPED_SOURCE, KINDS, LIMITS, ROOMS, byRoom, contentsCover, filesKept, findItems, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, kindLabel, things, withStored,
+  CAPPED_SOURCE, KINDS, LIMITS, ROOMS, askWords, byRoom, contentsCover, filesKept, findItems, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, kindLabel, sameRoom, things, withStored,
 } from "../logic/inventory.js";
 import { dollars } from "../logic/standards.js";
 import { dialogField, formDialog } from "./dialogs.js";
@@ -67,7 +67,10 @@ function listPage(asset, items, cover, current) {
     head.replaceChildren(...[items.length ? figures(items, cover) : null, ...(cover ? notices(asset, items, cover) : [])].filter(Boolean));
     finder.hidden = print.hidden = !items.length;
     count.textContent = search.value.trim() ? `${things(shown.length)} found` : "";
+    // A redraw keeps a keyboard where it was, or on Add once that thing is gone.
+    const at = body.contains(document.activeElement) ? document.activeElement.dataset.at || "" : null;
     body.replaceChildren(...(!items.length ? [empty()] : !shown.length ? [el("div", { class: "k-empty", text: "Nothing on your list matches that." })] : byRoom(shown).map(roomEl)));
+    if (at != null) ([...body.querySelectorAll("[data-at]")].find((b) => b.dataset.at === at) || add).focus({ preventScroll: true });
   }
   async function reload() {
     const next = await loadInventory(asset.id);
@@ -78,8 +81,8 @@ function listPage(asset, items, cover, current) {
   }
   async function sign() {
     draw();
-    const got = await inventoryLinks(items.flatMap((i) => i.files));
-    if (!current()) return;
+    const asked = items, got = await inventoryLinks(items.flatMap((i) => i.files));
+    if (!current() || items !== asked) return; // the list was read again since: its own answer is on the way
     links = got || links;
     items = withStored(items, got);
     draw();
@@ -108,14 +111,14 @@ function listPage(asset, items, cover, current) {
     el("h2", {}, [el("span", { text: room }), el("span", { class: "k-inv__sum", text: `${things(n)}${total ? ` · ${dollars(total)}` : ""}` })]),
     el("ul", { class: "k-inv__list" }, list.map(rowEl)),
   ]);
-  const button = (name, label, fn) => {
-    const b = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": label, title: label } }, [window.House.icon(name)]);
+  const button = (name, label, at, fn) => {
+    const b = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": label, title: label, "data-at": at } }, [window.House.icon(name)]);
     b.addEventListener("click", () => fn(b));
     return b;
   };
   function rowEl(item) {
     const [photo] = filesKept(item, "photo"), url = photo && links.get(photo.path);
-    const thumb = el(item.files.length ? "button" : "span", { class: "k-inv__thumb", attrs: item.files.length ? { type: "button", "aria-label": `Photos and receipts of ${item.name}`, title: "Photos and receipts" } : { "aria-hidden": "true" } },
+    const thumb = el(item.files.length ? "button" : "span", { class: "k-inv__thumb", attrs: item.files.length ? { type: "button", "aria-label": `Photos and receipts of ${item.name}`, title: "Photos and receipts", "data-at": `files ${item.id}` } : { "aria-hidden": "true" } },
       [url ? el("img", { attrs: { src: url, alt: "", loading: "lazy", width: "44", height: "44" } }) : window.House.icon(item.files.length ? "paperclip" : "camera")]);
     if (item.files.length) thumb.addEventListener("click", () => showFiles(item, thumb, current));
     const total = itemTotal(item);
@@ -127,7 +130,7 @@ function listPage(asset, items, cover, current) {
         item.apart ? el("span", { text: "Insured on its own" }) : null,
       ]),
       el("span", { class: `k-inv__v${total == null ? " is-none" : ""}`, text: total == null ? "No value yet" : dollars(total) }),
-      el("div", { class: "k-inv__acts" }, [button("pencil", `Edit ${item.name}`, (b) => edit(item, b)), button("trash", `Delete ${item.name}`, (b) => remove(item, b))]),
+      el("div", { class: "k-inv__acts" }, [button("pencil", `Edit ${item.name}`, `edit ${item.id}`, (b) => edit(item, b)), button("trash", `Delete ${item.name}`, `delete ${item.id}`, (b) => remove(item, b))]),
     ]);
   }
 
@@ -168,17 +171,17 @@ const specialLimit = ({ amount, status, text }) => (amount != null ? `Yours is $
 
 // Only what needs doing: a list that fits its policy says so in the figures above.
 function notices(asset, items, cover) {
-  const ask = (row, label) => el("a", { class: "btn", attrs: { href: `#/keep/request?asset=${encodeURIComponent(asset.id)}&row=${row}` }, text: label });
+  const ask = (about, label) => el("a", { class: "btn", attrs: { href: `#/keep/request?${new URLSearchParams({ asset: asset.id, message: askWords(about, asset) })}` }, text: label });
   const found = inventoryNotices(items, cover), over = found.find((n) => n.id === "over"), capped = found.filter((n) => n.id === "capped");
   return [
     over ? noticePanel("gap", `Your list is ${dollars(over.by)} over your contents limit`,
       `After a total loss the policy pays at most ${dollars(over.limit)} for belongings. Yours would cost ${dollars(over.total)} to replace.`,
-      [el("p", { class: "k-notice__act" }, [ask("home.personal_property", "Ask about a higher limit")])]) : null,
+      [el("p", { class: "k-notice__act" }, [ask([over], "Ask about a higher limit")])]) : null,
     capped.length ? noticePanel("gap", capped.some((n) => n.limit != null) ? "Some things are worth more than your policy pays for them" : "Check how much your policy pays for these",
       `Home policies hold some kinds of things to a special limit, inside the contents limit. ${specialLimit(cover.special)} Listing one by name on the policy insures it for its own value.`, [
       el("ul", { class: "k-inv__capped" }, capped.map((n) => el("li", {}, [el("span", { text: kindLabel(n.kind) }), el("b", { text: dollars(n.total) })]))),
       el("p", { class: "k-notice__act k-inv__src" }, [
-        ask("home.scheduled_valuables", "Ask about insuring them by name"),
+        ask(capped, "Ask about insuring them by name"),
         el("a", { attrs: { href: CAPPED_SOURCE.url, target: "_blank", rel: "noopener" }, text: `Source: ${CAPPED_SOURCE.name}` }),
       ]),
     ]) : null,
@@ -234,7 +237,7 @@ async function itemDialog({ asset, item, rooms, room, batch, opener }) {
       apart.node, item ? null : more.node,
     ].filter(Boolean),
     save: async () => {
-      const v = itemRow({ name: name.value, room: where.value === OTHER ? ownRoom.value : where.value, kind: kind.value, quantity: quantity.value, value: value.value, year: year.value, notes: notes.value, apart: apart.box.checked });
+      const v = itemRow({ name: name.value, room: where.value === OTHER ? sameRoom(ownRoom.value, known) : where.value, kind: kind.value, quantity: quantity.value, value: value.value, year: year.value, notes: notes.value, apart: apart.box.checked });
       if (!v.ok) { fields[v.field].focus(); return v.error; }
       // Nothing in the form changes while it is being sent, so what is saved is what is shown.
       const form = files.node.closest(".dialog-body");
@@ -249,7 +252,7 @@ async function itemDialog({ asset, item, rooms, room, batch, opener }) {
 // off when the form is saved.
 function filePicker(files) {
   let kept = [...files], added = [], waiting = Promise.resolve(), preparing = 0;
-  const gone = [];
+  const gone = [], wrong = []; // `wrong`: what was refused, until files are picked anew
   const list = el("ul", { class: "k-inv__files" }), said = el("p", { class: "k-hint", attrs: { role: "status" } });
   const chips = new Map(); // one picture address for each new photo, let go when it leaves
   function draw() {
@@ -274,6 +277,7 @@ function filePicker(files) {
     input.addEventListener("change", () => {
       const picked = [...input.files];
       input.value = "";
+      if (!preparing) wrong.length = 0;
       preparing += 1;
       waiting = waiting.then(() => take(kind, picked)).finally(() => { preparing -= 1; });
     });
@@ -281,7 +285,6 @@ function filePicker(files) {
   }
   async function take(kind, picked) {
     said.textContent = "Getting it ready…";
-    const wrong = [];
     for (const file of picked) {
       if (kept.length + added.length >= LIMITS.files) { wrong.push(`One thing holds up to ${LIMITS.files} photos and receipts.`); break; }
       const got = await readyToSend(file, { pdf: kind === "receipt" });
@@ -290,7 +293,7 @@ function filePicker(files) {
       added.push(f);
       if (got.file.type === "image/jpeg") chips.set(f, URL.createObjectURL(got.file));
     }
-    said.textContent = wrong.join(" ");
+    said.textContent = preparing > 1 ? "Getting it ready…" : wrong.join(" ");
     draw();
   }
   const [photoIn, photo] = picker("photo", "Add photos", "camera", "image/*");
@@ -354,7 +357,7 @@ function printPage(asset, items) {
   const sheet = el("div", { class: "k-sched__sheet k-inv__sheet" });
   const files = items.flatMap((i) => i.files), photos = files.filter((f) => f.kind === "photo");
   const current = renderGuard();
-  let links = null, loading = null;
+  let links = null, loading = null, asked = 0;
   const chosen = () => rooms.filter((r) => !off.has(r.room));
 
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Print or save as PDF" });
@@ -373,9 +376,11 @@ function printPage(asset, items) {
     done();
     if (current()) saveFile("home-inventory.csv", "text/csv", inventoryCsv(chosen()));
   });
-  // Which files are really there, and their addresses. Asked again after a failure.
-  const load = () => (links ? null : loading = loading || inventoryLinks(files).then((got) => {
+  // Which files are really there, and their addresses: asked again after a failure, and
+  // before the hour an address lasts is up.
+  const load = () => (links && Date.now() - asked < 45 * 60_000 ? null : loading = loading || inventoryLinks(files).then((got) => {
     links = got;
+    asked = Date.now();
     loading = null;
     rooms = byRoom(withStored(items, got));
     if (current()) draw();

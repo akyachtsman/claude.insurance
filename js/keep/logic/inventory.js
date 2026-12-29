@@ -4,7 +4,7 @@
 import { coverageDetails } from "./coverage-details.js";
 import { parseMoney } from "./record-edit.js";
 import { csvFile } from "./schedule.js";
-import { limitAmounts } from "./standards.js";
+import { dollars, limitAmounts } from "./standards.js";
 
 export const ROOMS = ["Living room", "Dining room", "Kitchen", "Main bedroom", "Bedroom", "Bathroom", "Office", "Hall and closets", "Laundry", "Garage", "Attic or basement", "Patio and yard", "Storage unit"];
 export const LIMITS = { room: 60, name: 120, notes: 500, quantity: 1000, value: 100_000_000, files: 10 };
@@ -33,6 +33,9 @@ export const kindLabel = (key) => (KINDS.find((k) => k.key === key) || KINDS[KIN
 
 const plural = (n, one, many) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 export const things = (n) => plural(n, "thing", "things");
+
+// The room as the list already has it, so "garage" is not a second Garage.
+export const sameRoom = (typed, known) => known.find((r) => r.toLowerCase() === typed.trim().toLowerCase()) || typed;
 
 // What the form typed → the row to save, or which field is wrong and why.
 export function itemRow({ name, room, kind, quantity, value, year, notes, apart }, thisYear = new Date().getFullYear()) {
@@ -113,6 +116,13 @@ export function inventoryNotices(items, cover) {
     if (cap != null ? total > cap : total >= WORTH_ASKING) out.push({ id: "capped", kind: key, total, limit: cap });
   }
   return out;
+}
+
+// The words of a request about one kind of notice; the client reads and sends it.
+export function askWords(notices, asset) {
+  const [first] = notices;
+  if (first.id === "over") return `My belongings at ${asset.name} would cost about ${dollars(first.total)} to replace, and my contents limit is ${dollars(first.limit)}. What would a higher limit cost?`;
+  return `At ${asset.name} I have ${notices.map((n) => `${kindLabel(n.kind).toLowerCase()} worth about ${dollars(n.total)}`).join("; ")}. How much does my policy pay for these, and what would it cost to insure them by name?`;
 }
 
 // Marks each file that `links` shows was never stored: a page closed while one was going up

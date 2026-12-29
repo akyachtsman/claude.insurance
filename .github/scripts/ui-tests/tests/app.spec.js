@@ -9242,7 +9242,7 @@ test('S130: a client lists what is in a home, with photos, against the contents 
 
   // Now over the limit, which asks about a higher one.
   await expect(page.locator('.k-notice').first()).toContainText('$700 over your contents limit');
-  await expect(page.getByRole('link', { name: 'Ask about a higher limit' })).toHaveAttribute('href', '#/keep/request?asset=a1&row=home.personal_property');
+  await expect(page.getByRole('link', { name: 'Ask about a higher limit' })).toHaveAttribute('href', /#\/keep\/request\?asset=a1&message=.*%2410%2C700/);
 
   // Search, a change, and a delete that takes the files first.
   await page.getByLabel('Find something').fill('necklace');
@@ -9251,6 +9251,7 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   await dialog.getByLabel(/Cost of a new one/).fill('500');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(rows).toContainText('$500');
+  await expect(page.getByRole('button', { name: 'Edit Gold necklace' })).toBeFocused();
   await page.getByLabel('Find something').fill('');
   await expect(page.locator('.k-notice')).toHaveCount(0);
   await page.getByRole('button', { name: 'Delete Sofa' }).click();
