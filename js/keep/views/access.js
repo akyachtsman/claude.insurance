@@ -96,6 +96,7 @@ export function renderKeepSetPassword({ state, email }) {
     const done = setButtonBusy(btn, "Saving…");
     const res = await setPassword(password.value);
     if (res.ok) { go("#/keep"); return; }
+    if (res.expired) { renderKeepSetPassword({ state: "expired" }); return; }
     error.textContent = authProblem(res.error);
     done();
   });

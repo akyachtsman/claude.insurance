@@ -5705,7 +5705,7 @@ test('S40: on a phone nothing scrolls sideways, tables are cards, and icons draw
 // the hash, which the router read as an unknown route. These drive the real
 // link shapes; only the Auth server is answered here.
 // ─────────────────────────────────────────────────────────────────────────────
-async function routeAccountEmails(page) {
+async function routeAccountEmails(page, who = 'b') {
   const sent = { recover: [], password: [] };
   await page.route(/\/auth\/v1\/(recover|user)/, async (route) => {
     const req = route.request();
@@ -5720,9 +5720,9 @@ async function routeAccountEmails(page) {
       const { password } = JSON.parse(req.postData());
       sent.password.push(password);
       if (password === 'password1') return json({ code: 422, error_code: 'weak_password', msg: 'raw server text', weak_password: { reasons: ['pwned'] } }, 422);
-      return json(userObj(KEEP_USERS.b));
+      return json(userObj(KEEP_USERS[who]));
     }
-    return json(userObj(KEEP_USERS.b));
+    return json(userObj(KEEP_USERS[who]));
   });
   return sent;
 }
@@ -5764,17 +5764,17 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
   page.on('pageerror', (e) => pageErrors.push(e.message));
   // Fixtures for the data the Keep loads, without the seeded session: the only
   // way in here is the link.
-  await seedKeepSession(page, 'b');
+  await seedKeepSession(page, 'c');
   await page.addInitScript(([key]) => {
     try { if (!sessionStorage.getItem('kept')) { localStorage.removeItem(key); sessionStorage.setItem('kept', '1'); } } catch { /* about:blank */ }
   }, [`sb-${SB_REF}-auth-token`]);
-  const sent = await routeAccountEmails(page);
+  const sent = await routeAccountEmails(page, 'c');
   const card = page.locator('.k-authcard');
-  const s = sessionFor(KEEP_USERS.b);
+  const s = sessionFor(KEEP_USERS.c);
 
   await page.goto(`./#access_token=${s.access_token}&expires_at=${s.expires_at}&expires_in=3600&refresh_token=${s.refresh_token}&token_type=bearer&type=invite`);
   await expect(card.locator('h1')).toHaveText('Choose your password');
-  await expect(card.locator('.k-asub')).toHaveText('For other@example.com');
+  await expect(card.locator('.k-asub')).toHaveText('For client@harborline.test');
   expect(page.url(), 'the tokens leave the address').not.toContain('access_token');
 
   await page.reload();
@@ -5797,7 +5797,7 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
   await expect(field).toHaveAttribute('type', 'text');
   await field.fill('harbor lantern 9');
   await save.click();
-  await expect(page.locator('.k-welcome__h')).toContainText('Welcome back, Other');
+  await expect(page.locator('.k-welcome__h')).toContainText('Welcome back, Real');
   expect(sent.password).toEqual(['password1', 'harbor lantern 9']);
 
   // The form belongs to the link. Signed in but with no link opened, it stays shut.
@@ -5811,6 +5811,92 @@ test('S38: an invite link opens the password form, survives a reload, and ends s
   await expect(card.getByRole('button', { name: 'Email me a link' })).toBeVisible();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+test('S180: an emailed link never signs anyone in to a demo login, or over another login, unasked', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedKeepSession(page, 'r');
+  // Who a token belongs to is the server's answer, as it is live.
+  await page.route(/\/auth\/v1\/user/, (route) => {
+    const sub = subOf((route.request().headers().authorization || '').replace(/^Bearer\s+/i, ''));
+    return route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(userObj(Object.values(KEEP_USERS).find((k) => k.uid === sub))) });
+  });
+  const link = (who, type) => { const s = sessionFor(KEEP_USERS[who]); return `./#access_token=${s.access_token}&expires_at=${s.expires_at}&expires_in=3600&refresh_token=${s.refresh_token}&token_type=bearer&type=${type}`; };
+  const signedInAs = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key))?.user.email, `sb-${SB_REF}-auth-token`);
+  const ask = page.getByRole('dialog', { name: 'Sign in as someone else?' });
+
+  await page.goto(link('a', 'magiclink'));
+  await expect(page).toHaveURL(/#\/desk$/);
+  await expect(ask).toHaveCount(0);
+  expect(await signedInAs(), 'a link to a demo login is refused').toBe('broker@harborline.test');
+
+  // In a tab that already holds the app, only the hash changes.
+  await page.evaluate((to) => { location.hash = to; }, link('c', 'recovery').slice(3));
+  await expect(ask).toContainText('You are signed in as broker@harborline.test. This link signs you in as client@harborline.test.');
+  expect(page.url(), 'the tokens leave the address').not.toContain('access_token');
+  await ask.getByRole('button', { name: 'Stay signed in' }).click();
+  await expect(page).toHaveURL(/#\/desk$/);
+  expect(await signedInAs()).toBe('broker@harborline.test');
+
+  await page.evaluate((to) => { location.hash = to; }, link('c', 'recovery').slice(3));
+  await ask.getByRole('button', { name: 'Switch' }).click();
+  await expect(page.locator('.k-authcard h1')).toHaveText('Choose your password');
+  expect(await signedInAs()).toBe('client@harborline.test');
+
+  // The form stays open for half an hour, not for as long as the tab does: neither the one on screen nor a reload.
+  await page.evaluate(() => { const [uid] = sessionStorage.getItem('keep.password-setup').split('|'); sessionStorage.setItem('keep.password-setup', `${uid}|${Date.now() - 31 * 60_000}`); });
+  let saves = 0;
+  page.on('request', (r) => { if (r.method() === 'PUT' && /\/auth\/v1\/user/.test(r.url())) saves += 1; });
+  await page.getByLabel('New password').fill('a-long-enough-password');
+  await page.getByRole('button', { name: 'Save password and continue' }).click();
+  await expect(page.locator('.k-authcard h1')).toHaveText('This link has expired');
+  expect(saves, 'nothing is sent after the half hour').toBe(0);
+  await page.reload();
+  await expect(page.locator('.k-authcard h1')).toHaveText('Open the link in your email');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+
+  // A link opened in a tab on the public site, before the signed-in half has arrived.
+  let held = true;
+  await page.route(/\/js\/supabase\.js/, (route) => (held ? undefined : route.fallback()));
+  await page.goto('about:blank');
+  await page.goto('./#/');
+  await expect(page.locator('h1')).toContainText('Understand your coverage');
+  held = false;
+  await page.evaluate(() => { location.hash = '#error=access_denied&error_code=otp_expired'; });
+  await expect(page.locator('h1')).toHaveText('This link has expired');
+});
+
+test('S181: signing out leaves nothing on the device, with the session run out and no connection', async ({ page, renderWitness }) => {
+  renderWitness();
+  await seedKeepSession(page, 'c');
+  const key = `sb-${SB_REF}-auth-token`;
+  await page.goto('./#/keep/list');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Entities');
+  await page.route(AUTH_RE, (route) => route.abort());
+  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify({ ...s, expires_at: 1 })); }, key);
+  const left = await page.evaluate(async (k) => {
+    const { signOut } = await import(performance.getEntriesByType('resource').map((r) => r.name).find((n) => /\/js\/supabase\.js/.test(n)));
+    const started = Date.now();
+    await signOut();
+    return { stored: localStorage.getItem(k), quick: Date.now() - started < 5000 };
+  }, key);
+  expect(left).toEqual({ stored: null, quick: true });
+  await expect(page.locator('.k-authcard')).toBeVisible();
+});
+
+// WebKit calls a request that a reload cuts off a page error. This reload waits until no
+// request of the page's is open and none has started for a moment.
+function quietReload(page) {
+  const open = new Set();
+  let last = Date.now();
+  page.on('request', (r) => { open.add(r); last = Date.now(); });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => { open.delete(r); last = Date.now(); });
+  return async () => {
+    await expect.poll(() => open.size === 0 && Date.now() - last > 300, { timeout: 10_000 }).toBe(true);
+    await page.reload();
+  };
+}
 
 // Serve the Keep's own tables from `tables` and apply writes to them, so a test
 // sees after a reload what the page saved. Registered after `seedKeepSession`,
@@ -7442,7 +7528,7 @@ test('S65: two-step sign-in is set up with an app, asked for at log in, and turn
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/polic/i);
 
   // A reset link asks for the code first, then for the new password.
-  await page.evaluate((uid) => { sessionStorage.removeItem('once'); sessionStorage.setItem('keep.password-setup', uid); }, u.uid);
+  await page.evaluate((uid) => { sessionStorage.removeItem('once'); sessionStorage.setItem('keep.password-setup', `${uid}|${Date.now()}`); }, u.uid);
   await page.goto('./#/keep/set-password');
   await page.reload();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Enter your code');
@@ -7452,7 +7538,16 @@ test('S65: two-step sign-in is set up with an app, asked for at log in, and turn
 
   await page.goto('./#/keep/security');
   await card.getByRole('button', { name: 'Turn off' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
+  // Not without a code: someone at a page left open could turn it off.
+  const off = page.getByRole('dialog', { name: 'Turn off two-step sign-in' });
+  await off.getByRole('button', { name: 'Turn off' }).click();
+  await expect(off.getByRole('alert')).toHaveText('Enter the 6 digits your app shows.');
+  await off.getByLabel(/6-digit code/).fill('111111');
+  await off.getByRole('button', { name: 'Turn off' }).click();
+  await expect(off.getByRole('alert')).toContainText("That code didn't match");
+  expect(state.status).toBe('verified');
+  await off.getByLabel(/6-digit code/).fill('123456');
+  await off.getByRole('button', { name: 'Turn off' }).click();
   await expect(card).toContainText('Off.');
   expect(state.status).toBeNull();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
@@ -8146,6 +8241,9 @@ test('S78: each step and each broker message asks for an email to the client, an
   await fresh.getByRole('button', { name: 'Decline' }).click();
   await dialog.getByRole('button', { name: 'Decline' }).click();
   await expect.poll(() => asked.at(-1)).toEqual({ requestId: 'r-new', event: 'declined' });
+
+  // The board is read again after a move, and has to be drawn before the next step changes what it reads.
+  await expect(fresh.getByRole('button')).toHaveCount(0);
 
   // Someone else moved it first: this click changed nothing, so it announces nothing.
   tables.enhancement_requests.at(-1).status = 'underwriting';
@@ -11948,11 +12046,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   let down = '';
   await page.route(REST_RE, (route) => (down && route.request().method() !== 'GET' && route.request().url().includes(`/${down}`) && route.request().method() !== 'OPTIONS'
     ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
-  // WebKit calls a request that a reload cuts off a page error, so reload once none is open.
-  let open = 0;
-  page.on('request', () => { open += 1; });
-  for (const over of ['requestfinished', 'requestfailed']) page.on(over, () => { open -= 1; });
-  const reload = async () => { await expect.poll(() => open, { timeout: 3_000 }).toBeLessThanOrEqual(0).catch(() => {}); open = 0; await page.reload(); };
+  const reload = quietReload(page);
   const field = (name) => page.getByLabel(name, { exact: true });
   const send = page.getByRole('button', { name: 'Update and send to my broker' });
   const sent = page.locator('.k-chg__sent');
@@ -12909,6 +13003,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
+  const reload = quietReload(page);
   const u = await seedKeepSession(page, 'a');
   const tables = inventoryTables(u.uid);
   await routeTables(page, tables);
@@ -12931,7 +13026,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   await expect(sheet).toContainText('Receipt kept');
   // Photos that can't be fetched are said, never left off without a word.
   store.failLinks = true;
-  await page.reload();
+  await reload();
   await page.getByLabel('Show photos').click();
   await expect(page.locator('.toast')).toContainText("photos and receipts couldn't be checked");
   await expect(page.getByLabel('Show photos')).not.toBeChecked();
@@ -12948,7 +13043,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   // A receipt whose upload was cut off is not on the claim as kept.
   store.absent = 'f2.pdf';
-  await page.reload();
+  await reload();
   await expect(sheet).toContainText('Photo kept');
   await expect(sheet).not.toContainText('Receipt kept');
   store.absent = '';
@@ -12970,7 +13065,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   // A home the database will not delete keeps its photos; one that goes takes them.
   tables.policies = tables.policies.filter((p) => p.asset_id !== 'a1');
   await page.goto('./#/keep/asset/a1');
-  await page.reload();
+  await reload();
   const refuse = (route) => (route.request().method() === 'DELETE' ? route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"23503","message":"a policy is on file"}' }) : route.fallback());
   await page.route(/\/rest\/v1\/assets/, refuse);
   await page.getByRole('button', { name: 'Delete asset' }).click();

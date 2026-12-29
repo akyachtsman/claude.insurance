@@ -14,8 +14,9 @@ import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/policies.js";
 import { foldTerms, termById } from "./keep/logic/terms.js";
-import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
+import { parseAuthLink, authProblem, isDemoAddress } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
+import { savedName, storedPath } from "./keep/logic/docfile.js";
 import { clearCards } from "./keep/card-store.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { quoteSets } from "./keep/logic/quotes.js";
@@ -31,7 +32,7 @@ const CONFIG = {
 
 // An invite, reset or sign-in email opens the app with its tokens in the hash,
 // where the router would read them as an unknown route and show the home page.
-// They are taken out here, before main.js runs, and out of the history with them.
+// They are taken out here, before main.js reads a route, and out of the history with them.
 const emailed = parseAuthLink(location.hash);
 if (emailed) history.replaceState(null, "", emailed.kind === "signin" ? "#/keep" : "#/keep/set-password");
 
@@ -130,6 +131,7 @@ function announceLogin(key) {
   // Whose records are open ends with the person, not with each new login of theirs:
   // entering a code can be one, and it is how a locked client's records open.
   if (!key || key.split(":")[0] !== (loginKey || "").split(":")[0]) viewChoice.clear();
+  if (!key) setupFlag.clear();
   loginKey = key;
   if (key) seenLogin = true;
   loginEpoch += 1;
@@ -178,27 +180,63 @@ export async function signOut() {
   // device, and on the shared demo account everybody else's.
   // The ID cards kept on this device go first: the request below can hang on a weak signal.
   clearCards().catch(() => {});
+  // Then the stored session, before the library is asked: with an expired one and a weak signal it
+  // tries to renew it for 25 seconds, gives up, and leaves it here for whoever opens the page next.
+  const token = takeStoredSession();
   await supabase.auth.signOut({ scope: "local" });
-  setupFlag.clear();
   announceLogin(null);
+  // The server forgets it too, when it can be reached; nobody waits for that.
+  if (token) supabase.auth.admin.signOut(token, "local").catch(() => {});
+}
+
+// Removes the session from this browser → its access token, or null.
+function takeStoredSession() {
+  const key = supabase.auth.storageKey;
+  try {
+    const session = JSON.parse(localStorage.getItem(key));
+    localStorage.removeItem(key);
+    return session?.access_token || null;
+  } catch { return null; /* no storage: the library holds it in memory and drops it itself */ }
 }
 
 // ── Password setup and reset ────────────────────────────────────────────────
 // Whose password setup is unfinished, kept for this tab only: the tokens leave
 // the address at once, so without it a reload would sign the person in with no
-// password chosen and no way back to the form.
-const SETUP_KEY = "keep.password-setup";
+// password chosen and no way back to the form. For half an hour: a tab left open must
+// not let the next person choose one.
+const SETUP_KEY = "keep.password-setup", SETUP_MS = 30 * 60_000;
 const setupFlag = {
-  get() { try { return sessionStorage.getItem(SETUP_KEY); } catch { return null; } },
-  set(uid) { try { sessionStorage.setItem(SETUP_KEY, uid); } catch { /* private mode: only a reload is affected */ } },
+  get() {
+    try {
+      const [uid, at] = (sessionStorage.getItem(SETUP_KEY) || "").split("|");
+      return Date.now() - Number(at) < SETUP_MS ? uid : null;
+    } catch { return null; }
+  },
+  set(uid) { try { sessionStorage.setItem(SETUP_KEY, `${uid}|${Date.now()}`); } catch { /* private mode: only a reload is affected */ } },
   clear() { try { sessionStorage.removeItem(SETUP_KEY); } catch { /* private mode */ } },
 };
 
 // Signs in with the emailed link's tokens, once per page load. Resolves to the
 // link's kind, "expired" when the server refuses it, or null with no link.
+// Anyone can write such a link, so whose it is comes from the server, on a client that
+// stores nothing, before it touches the session here. A demo login has no emails and its
+// password is published: a link to one is somebody else's idea.
 const linkOpened = (async () => {
   if (!emailed || !emailed.tokens) return emailed && emailed.kind;
-  const { data, error } = await supabase.auth.setSession(emailed.tokens);
+  const apart = createClient(CONFIG.url, CONFIG.anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "keep-link" },
+  });
+  const link = (await apart.auth.setSession(emailed.tokens)).data.session;
+  if (!link || isDemoAddress(link.user.email)) return "expired";
+  const here = (await supabase.auth.getSession()).data.session;
+  if (here && here.user.id !== link.user.id && !await window.House.confirm({
+    title: "Sign in as someone else?", confirm: "Switch", cancel: "Stay signed in",
+    body: `You are signed in as ${here.user.email}. This link signs you in as ${link.user.email}.`,
+  })) {
+    location.replace("#/keep");
+    return null;
+  }
+  const { data, error } = await supabase.auth.setSession(link);
   if (error || !data.session) return "expired";
   if (emailed.kind === "password") setupFlag.set(data.session.user.id);
   return emailed.kind;
@@ -215,7 +253,9 @@ export async function passwordSetup() {
   return { state: "ready", email: session.user.email || "" };
 }
 
+// Asked again on saving: the form may have stood open past the half hour, or the sign-in changed.
 export async function setPassword(password) {
+  if ((await passwordSetup()).state !== "ready") return { ok: false, expired: true };
   const { error } = await supabase.auth.updateUser({ password });
   if (error) return { ok: false, error };
   setupFlag.clear();
@@ -1176,7 +1216,7 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
 const FILE_BUCKET = "request-files";
 const adaptMessage = (row) => ({
   id: row.id, requestId: row.request_id, mine: row.author != null && row.author === getUser()?.id,
-  role: row.author_role, body: row.body, fileName: row.file_name, filePath: row.file_path, at: row.created_at,
+  role: row.author_role, body: row.body, fileName: row.file_path && savedName(row.file_name), filePath: row.file_path, at: row.created_at,
 });
 
 // One request's messages, or every message the caller can see, oldest first.
@@ -1220,6 +1260,8 @@ export async function sendMessage(requestId, { body, file, epoch }) {
 
 // A link to one file that works for a minute, and downloads it under its own name.
 export async function fileLink(path, name, bucket = FILE_BUCKET) {
+  // The library puts the path in the address as it is, and a message's path came from its sender.
+  if (!storedPath(path)) return null;
   const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60);
   if (error) { console.warn("fileLink failed —", error.message); return null; }
   // Not the client library's `download` option: it encodes the name twice, so a comma saves as "%2C".

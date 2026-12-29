@@ -13,6 +13,7 @@ import {
 } from "../logic/markets.js";
 import { TERRITORY, approvals, inPanel, outside, panelName, writingIn } from "../logic/territory.js";
 import { coverageRow } from "../logic/coverage.js";
+import { mailLink } from "../logic/leads.js";
 import { tally } from "../logic/placements.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
@@ -126,7 +127,7 @@ export async function renderUnderwriter(id, alive) {
           ["Financial strength", c.strength], ["States", (c.states || []).join(", ")]]),
       ], { id: "network" }),
       section("Contact", ![u.email, u.phone, u.submit].some(Boolean) && u.days == null ? el("p", { text: "No contact details on file." }) : facts([
-        ["Email", u.email ? el("a", { attrs: { href: `mailto:${u.email}` }, text: u.email }) : ""], ["Phone", u.phone],
+        ["Email", mailLink(u.email) ? el("a", { attrs: { href: mailLink(u.email) }, text: u.email }) : u.email], ["Phone", u.phone],
         ["How to submit", linked(u.submit)], ["Usual answer", daysText(u.days)],
       ])),
       section("What they write", [

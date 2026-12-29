@@ -20,13 +20,16 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 
 ## Model
 - **Auth:** Supabase Auth, broker invite + password. RLS keys on `auth.uid()`. The password form opens
-  only from an emailed link (`setupFlag` in `js/supabase.js`), never for a session alone; the reset form
+  only from an emailed link (`setupFlag` in `js/supabase.js`, for that person and 30 minutes), never for a session alone.
+  `linkOpened` checks the link apart from the saved session, asks before it replaces another person's, and refuses a
+  demo login's. Sign out removes the saved session first, so it works with no network. The reset form
   gives one reply whether or not the account exists (a repeat within Supabase's per-address wait can still answer differently).
 - **Two-step sign-in** (optional, authenticator app): `dispatchKeep` asks for the code before it reads anything, and
   the database is the boundary: `second_step_done()` in a RESTRICTIVE `second_step` policy on every table and the
   `request-files` bucket refuses a session below `aal2` once a factor is confirmed. Staff reads through
   `desk_policies` are covered inside `private.staff_for`. A new table a signed-in person can
-  reach needs the same policy (`supabase/proposed/tests/second_step.sql` fails without it). A lost phone: the owner
+  reach needs the same policy (`supabase/proposed/tests/second_step.sql` fails without it). The app asks for a code
+  before turning it off. A lost phone: the owner
   removes the factor in the dashboard (Authentication → Users) after checking who is asking. Demo logins are refused in the app only.
   The advisors warn that `second_step_done()` and `lead_invited()` are callable when signed in: intended, the first answers
   only about the caller and the second checks them.
@@ -198,7 +201,8 @@ A session asks the owner for the reading and never claims the setting from this 
   possible; it detects a breach, not the setting. `auth` holds no config table.
   - `request_messages`: `authenticated` may INSERT only the request, body and file columns; a trigger stamps the author
     and role, and nobody may update or delete. Files live in the private `request-files` bucket under the request's id
-    (PDF and images, 10 MB), opened through links that expire.
+    (PDF and images, 10 MB), opened through links that expire. The app opens only a path of the shape it writes (`storedPath`)
+    and cleans the name it saves under (`savedName`).
 - **Realtime** (`supabase_realtime`) carries `enhancement_requests` and `request_messages`; delivery applies the tables' SELECT policies.
 - Even with sign-up open, a self-made account sees an empty Keep and never reaches a paid Help desk
   ask, because `help-ask` requires a `profiles` row and no client can create one.

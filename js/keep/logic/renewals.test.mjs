@@ -32,6 +32,7 @@ test("the calendar file has one all-day event per renewal, with alerts", () => {
   assert.match(ics, /\r\nDTSTART;VALUE=DATE:20270101\r\nDTEND;VALUE=DATE:20270102\r\n/);
   assert.match(ics, /SUMMARY:Homeowners \(HO-3\) renews: Beach house/);
   assert.match(ics, /DESCRIPTION:Smith\\, Jones\\; Co\\nPolicy A-1\\nMe/);
+  assert.match(renewalsCalendar([row({ renewalInDays: 7, carrier: "A\rATTACH:x" })], today), /DESCRIPTION:A\\nATTACH:x/);
   assert.match(ics, /TRIGGER:-P30D/);
   assert.ok(ics.endsWith("END:VCALENDAR\r\n"));
 });

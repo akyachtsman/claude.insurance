@@ -26,4 +26,5 @@ test("the spreadsheet quotes commas, and leaves premiums out when asked", () => 
 test("a name that looks like a formula opens as text", () => {
   const csv = scheduleCsv(scheduleGroups([row("a", '=HYPERLINK("x")')]), { premiums: false, text });
   assert.match(csv, /"'=HYPERLINK\(""x""\)"/);
+  for (const name of [" =1+1", "\n=1+1", "\u00a0@x", "＝1+1"]) assert.ok(scheduleCsv(scheduleGroups([row("a", name)]), { premiums: false, text }).includes(`'${name}`), JSON.stringify(name));
 });
