@@ -6851,6 +6851,8 @@ test('S51: home, asset and policy pages lead with what needs the client', async 
   // An asset we have no standard for is said to be unchecked, never all clear.
   await seedKeepSession(page, 'a', { assets: [{ id: 'a9', entity_id: 'e1', type: 'other', name: 'Vacant lot', value: 90000 }], policies: [], requests: [] });
   await page.goto('./#/keep');
+  // Drawn first: a reload that cuts off the page's reads is a page error in WebKit.
+  await expect(page.locator('.k-stats')).toBeVisible({ timeout: 15_000 });
   await page.reload();
   await expect(page.locator('.k-report').first()).toContainText('1 asset has no standard to check against', { timeout: 15_000 });
   await expect(page.locator('.k-report').first()).not.toContainText('no gaps');
