@@ -36,6 +36,7 @@ Full map: [ARCHITECTURE.md](ARCHITECTURE.md).
 | Validate HTML | `npm_config_legacy_peer_deps=true npx html-validate index.html` |
 | Validate workflow YAML | `python3 -c "import yaml, sys; yaml.safe_load(open('.github/workflows/qa.yml'))"` |
 | Unit tests | `node --test $(find js supabase/functions -name '*.test.mjs')` |
+| Database checks | `supabase/proposed/tests/local/run.sh` |
 | Contrast guardrail | `node .github/scripts/check-contrast.js` |
 | Asset manifest guard | `node .github/scripts/check-asset-manifest.js` |
 | Undefined-call guard | `node .github/scripts/check-undefined-calls.js` |

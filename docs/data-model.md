@@ -54,8 +54,8 @@ already read the specific type from `subtype`.
   are the source of truth; `annualPremium` reads them and `formatPremium` renders
   the display string. The legacy `premium` text column has been dropped.
 - **`policies.documents` → typed records** (migration `policies_documents_typed`).
-  Each document is now `{ name, kind }` instead of a bare string. Read through
-  `docName` (js/keep/logic/docfile.js), which accepts either shape.
+  Each is `{ name, kind }`, a name with no file behind it. Nothing reads the column since
+  `policy_documents` holds the real files; leave it empty on a new policy.
 - **Stale personal `label` cleared** (migration `clear_stale_personal_entity_label`).
 - **`entities.label` overload split** (migration `entities_split_label_overload`) —
   business industry → `industry`, person role & trust type → `subtype`, `label` retired.

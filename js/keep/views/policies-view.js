@@ -12,8 +12,8 @@ import { askAbout, coverageDetails, isListed } from "../logic/coverage-details.j
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { isNextTerm } from "../logic/terms.js";
 import { MESSAGE_MAX, SUBJECT_MAX, validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
-import { authEpoch, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, docItem, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
+import { authEpoch, documentsState, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadEnhancementRequests, loadRequestMessages, notifyEnhancement, viewing } from "../../supabase.js";
+import { cic, page, renderGuard, backLink, endDate, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel } from "./shell.js";
 import { loadCoverageList } from "./coverage-details.js";
 import { claimAndProofButtons, keepLive } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
@@ -92,7 +92,8 @@ export async function renderKeepPolicy(id) {
   if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));
 
   main.push(grp("doc", "Documents & history", el("div", {}, [
-    el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
+    viewing() ? null : policy.documents.length ? el("div", { class: "k-headacts k-doclist" }, policy.documents.map((d) => documentButton(d, { named: true })))
+      : el("p", { class: "k-note", text: documentsState() === "failed" ? "The documents couldn't be loaded. Reload the page to try again." : "No documents on file yet. Your broker adds them here." }),
     el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
     el("div", { class: "k-headacts" }, [
       // The Help desk reads the term in force, not this one.

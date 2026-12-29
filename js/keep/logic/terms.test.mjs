@@ -149,7 +149,7 @@ test("a request and a decision made in one term still stand in the next", () => 
 });
 
 test("search finds a document of any term, at that term", () => {
-  const policies = chain(term("a", -400, -35, { documents: ["Old declarations"] }), term("b", -35, 330, { documents: ["New declarations"] }));
+  const policies = chain(term("a", -400, -35, { documents: [{ name: "Old declarations" }] }), term("b", -35, 330, { documents: [{ name: "New declarations" }] }));
   const hrefs = searchRecords("declarations", [{ id: "e", name: "E", assets: [{ id: "h", name: "Home", policies }] }]).filter((r) => r.type === "document").map((r) => r.href);
   assert.deepEqual(hrefs.sort(), ["#/keep/policy/a", "#/keep/policy/b"]);
 });
