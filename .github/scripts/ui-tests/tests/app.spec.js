@@ -7634,6 +7634,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       }
       sent.push({ fn, body });
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+      if (fn === 'lead_invited') return answer(true);
       if (fn === 'rename_client') { tables.clients.find((c) => c.id === body.p_client).full_name = body.p_name; return route.fulfill({ status: 204, headers: CORS }); }
       const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
       if (fn === 'add_client_record') {
@@ -9727,6 +9728,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await add.click();
   await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
   expect(sent.at(-1)).toEqual({ fn: 'lead_invited', body: { p_lead: 'l1', p_client: ID } });
+  await expect(page.locator('.toast')).toHaveText('This address is already one of your clients. Their page says whether they were invited.');
   // At an address the lead did not give, linking is asked about: it is for good.
   const links = sent.length;
   await page.goto('./#/desk/client/new?lead=l1');
