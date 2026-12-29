@@ -90,6 +90,8 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   const next = policy({ effectiveInDays: 25, renewalInDays: 390 });
   assert.equal(from([policy({ renewalInDays: 25 }), next], ["Flood"]), "Flood", "its successor is bound");
   assert.equal(from([policy({ renewalInDays: 25 }), next]), "", "nothing is left to ask for");
+  assert.equal(from([policy({ renewalInDays: 25 }), policy({ effectiveInDays: -3, renewalInDays: 362 })]), "Homeowners", "its successor is already running");
+  assert.equal(from([policy({ line: "Auto", renewalInDays: 25 }), policy({ line: "Auto", effectiveInDays: -200, renewalInDays: 165 })]), "Auto, renews day 25", "a second policy beside it is not its successor");
   assert.equal(from([policy({ line: "Auto", renewalInDays: 25 }), next]), "Auto, renews day 25", "another line's successor changes nothing");
   assert.equal(from([policy({ renewalInDays: null })]), "Homeowners", "active with no renewal date on file");
   assert.equal(from([policy(), policy({ line: "Windstorm", renewalInDays: 0 })]), "Windstorm, ends day 0", "due today, no automatic renewal");

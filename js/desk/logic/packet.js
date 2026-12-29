@@ -36,10 +36,13 @@ const followed = (p, own, around) => {
 // the broker instead). `dayText` turns days from now into a date.
 export function askedFor({ asset, entity, missing = [] }, dayText) {
   const own = listed(asset), around = entityPolicies(entity);
-  const waiting = (p) => policyKind(p) === "pending";
+  // The next term of `p`: not started yet, or running since about when `p` renews. One that
+  // began long before is a second policy beside it, and both renew.
+  const next = (p) => (o) => policyKind(o) === "pending"
+    || (carries(o) && p.renewalInDays != null && o.effectiveInDays != null && o.effectiveInDays > p.renewalInDays - RENEWAL_WINDOW);
   const ranOut = (p) => hasEnded(p) && (policyKind(p) === "exp" || /laps|expir|renewed/i.test(p.status))
     && p.renewalInDays != null && p.renewalInDays <= 0 && p.renewalInDays > -RENEWAL_WINDOW;
-  const current = own.filter((p) => (carries(p) && !followed(p, own.filter(waiting), around.filter(waiting)))
+  const current = own.filter((p) => (carries(p) && !followed(p, own.filter(next(p)), around.filter(next(p))))
     || (ranOut(p) && !followed(p, own, around)));
   const when = (p) => (awaitingRenewal(p) ? "was due to renew" : !ranOut(p) ? "renews" : p.renewalInDays === 0 ? "ends" : "ended");
   const due = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW);
