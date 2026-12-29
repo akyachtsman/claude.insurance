@@ -39,12 +39,22 @@ const kept = {
     try { work = JSON.parse(sessionStorage.getItem(KEPT_KEY)) || work; } catch { /* private mode: only a reload is affected */ }
     return work && work.uid === getUser()?.id ? work : null;
   },
-  set(work) { this.held = work; try { sessionStorage.setItem(KEPT_KEY, JSON.stringify(work)); } catch { /* private mode */ } },
+  // Not once its person has signed out or someone else has signed in.
+  set(work) {
+    if (signedIn !== undefined && signedIn !== work.uid) return;
+    this.held = work;
+    try { sessionStorage.setItem(KEPT_KEY, JSON.stringify(work)); } catch { /* private mode */ }
+  },
   clear() { this.held = null; try { sessionStorage.removeItem(KEPT_KEY); } catch { /* private mode */ } },
 };
-onAuthChange((key) => { if (!key) kept.clear(); });
+// Who a login change left signed in: undefined until there is one, null for nobody.
+let signedIn;
+onAuthChange((key) => {
+  signedIn = key ? key.split(":")[0] : null;
+  if (!key) kept.clear();
+});
 
-// The login whose update is being saved right now, or null.
+// The person whose update is being saved right now, or null.
 let saving = null;
 
 // Does what is left of the plan. Returns what went wrong, or "".
@@ -54,16 +64,19 @@ async function carryOut(work, epoch) {
   while (plan.writes.length) {
     const step = plan.writes[0];
     const res = await STEPS[step.do](step, made);
+    // Recorded before the login is looked at: a save that landed must never be repeated.
+    if (res.ok) {
+      plan.writes.shift();
+      plan.begun = true;
+      kept.set(work);
+    }
     if (!sameLogin()) return "";
-    if (!res.ok) return "Not everything was saved. Check your connection and press the button again to finish.";
-    plan.writes.shift();
-    plan.begun = true;
-    kept.set(work);
+    if (!res.ok) return plan.begun ? "Not everything was saved. Check your connection and press the button again to finish." : "Nothing was saved. Check your connection and try again.";
   }
   const res = await addEnhancementRequest({ ...plan.request, assetId: plan.request.assetId || made.asset, entityId: plan.request.entityId || made.entity, epoch });
+  if (res.ok) kept.clear();
   if (!sameLogin()) return "";
   if (!res.ok) return plan.begun ? "Your records are updated, but the request was not sent. Press the button again to send it." : "The request was not sent. Check your connection and try again.";
-  kept.clear();
   await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
   return "";
 }
@@ -73,9 +86,11 @@ async function carryOut(work, epoch) {
 async function press(work, epoch, send, buttons, unlock) {
   const done = window.House.busy(send, "Sending…");
   let problem;
-  saving = epoch;
-  try { problem = await carryOut(work, epoch); } finally { if (saving === epoch) saving = null; }
-  if (authEpoch() !== epoch) return;
+  saving = work.uid;
+  try { problem = await carryOut(work, epoch); } finally { saving = null; }
+  const reopen = () => { if (location.hash.startsWith("#/keep/changed")) go(location.hash); };
+  // A login change stops the run: the page drawn for the new login says what is left.
+  if (authEpoch() !== epoch) return reopen();
   // Each save dropped the records from memory; the menus on the page still read them.
   await ensureData().catch(() => null);
   if (authEpoch() !== epoch) return;
@@ -86,11 +101,11 @@ async function press(work, epoch, send, buttons, unlock) {
     window.House.message(send, problem, { after: buttons });
     return;
   }
-  if (problem) window.House.toast(begun ? "Your update was cut off. Open Something changed to finish it." : "Your request was not sent. Open Something changed to try again.", { error: true });
+  if (problem) window.House.toast(begun ? "Your update was cut off. Open Something changed to finish it." : "Nothing was saved or sent. Open Something changed to start again.", { error: true });
   else window.House.toast(begun ? "Your records are updated and your broker has your request." : "Sent to your broker.");
   // The person may have gone to another page meanwhile, and stays there.
   if (here) go("#/keep/requests");
-  else if (location.hash.startsWith("#/keep/changed")) go(location.hash);
+  else reopen();
 }
 
 // What sending does, in the two places it is shown.
@@ -107,7 +122,7 @@ export function renderKeepChanged(id, params) {
   const about = from ? `?${new URLSearchParams({ asset: from.id })}` : "";
   const notice = (text) => mount(page("requests", [backLink("#/keep", "home"), el("h1", { class: "k-h1", text: "Something changed" }), el("div", { class: "k-empty", text })], { read: true }));
   if (recordsFailed()) return notice("Your records couldn't be loaded, so they can't be updated. Please reload the page.");
-  if (saving === authEpoch()) return notice("Your last update is still being sent. This page opens when it is done.");
+  if (saving && saving === getUser()?.id) return notice("Your last update is still being sent. This page opens when it is done.");
   if (kept.get()) return renderUnfinished(kept.get());
   if (event) return renderEvent(event, params, about);
   mount(page("requests", [

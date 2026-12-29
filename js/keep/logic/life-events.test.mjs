@@ -67,7 +67,14 @@ test("the first line of the message says only what the answers say", () => {
 
 test("a model named like a year is not the car's year", () => {
   const year = (name) => tell("car", { name, owner: "me", date: "2026-12-20" }).writes[0].attrs;
-  assert.deepEqual([year("BMW 2002"), year("1974 BMW 2002"), year("20265 Kia")], [{}, { uw: { year: 1974 } }, {}]);
+  assert.deepEqual([year("BMW 2002"), year("1974 BMW 2002"), year("20265 Kia"), year("2062 Kia"), year("2027 Kia")], [{}, { uw: { year: 1974 } }, {}, {}, { uw: { year: 2027 } }]);
+});
+
+test("what has happened cannot be on a day still to come, but renting can start later", () => {
+  assert.deepEqual(tell("car", { name: "Kia", owner: "me", date: "2026-12-30" }), { date: "Choose today or an earlier day." });
+  assert.deepEqual(Object.keys(tell("driver", { who: "sam", license: "Driver's license", date: "2027-01-01" })), ["date"]);
+  assert.deepEqual(Object.keys(tell("company", { name: "X", type: "LLC", does: "holds", date: "2027-01-01" })), ["date"]);
+  assert.ok(tell("rental", { asset: "h1", part: "The whole home", stays: "Both", date: "2027-01-01" }).request);
 });
 
 test("the same car twice, a bad amount and a missing name are refused", () => {
@@ -100,7 +107,7 @@ test("a new driver becomes a person on file, and one already there is not added 
   assert.deepEqual([p.request.policyId, p.request.assetId, p.request.entityId], ["p2", "c1", "me"]);
   assert.match(p.request.message, /They are your: Son or daughter|away at school/);
   const known = tell("driver", { who: "sam", name: "typed before", license: "Driver's license" });
-  assert.deepEqual([known.writes, known.changes, known.request.subject], [[], [], "New driver: Sam"]);
+  assert.deepEqual([known.writes, known.changes, known.request.subject, known.request.entityId], [[], [], "New driver: Sam", "sam"]);
   assert.deepEqual(Object.keys(tell("driver", { who: "new", name: "sam", relation: "Child", license: "Driver's license" })), ["name"]);
   // Nobody on file: the name is asked at once.
   const ctx = CTX();

@@ -9141,7 +9141,7 @@ test('S92b: the demo says its leads are invented, and a brokerage that takes non
 // SCENARIO 130 — Something changed (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S130)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S130: telling the Keep what changed updates the records and sends the broker one request', async ({ page, renderWitness }) => {
+test('S130: telling the Keep what changed updates the records and sends the broker one request', async ({ page, context, renderWitness }) => {
   renderWitness();
   test.setTimeout(90_000);
   const pageErrors = [];
@@ -9289,6 +9289,35 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.getByRole('button', { name: "Don't send it" }).click();
   await expect(page.locator('.k-choice--link')).toHaveCount(5);
   expect(told()).toEqual(['POST assets']);
+
+  // The same person signs in again in another tab while the first save is on its way: it is
+  // still counted as saved, so finishing sends only what is left.
+  writes.length = 0;
+  down = '';
+  let landed;
+  const slow = new Promise((r) => { landed = r; });
+  await page.route(/\/rest\/v1\/entities/, async (route) => { if (route.request().method() === 'POST') await slow; await route.fallback(); });
+  await page.goto('./#/keep/changed/driver');
+  await field('Who is driving').selectOption('new');
+  await field('Their name').fill('Ben');
+  await field('What they have').selectOption("Driver's license");
+  await send.click();
+  await expect(field('Their name')).toBeDisabled();
+  const other = await context.newPage();
+  await seedKeepSession(other, 'a');
+  await other.goto('./#/keep/account');
+  await other.getByRole('button', { name: /sign out/i }).first().click();
+  await other.locator('.k-authcard input[type=text]').fill('user');
+  await other.locator('.k-authcard input[type=password]').fill('keep-demo-2026');
+  await other.getByRole('button', { name: /log in/i }).click();
+  await expect(other.locator('.k-authcard')).toHaveCount(0);
+  await expect(page.locator('.k-empty')).toContainText('still being sent', { timeout: 15_000 });
+  landed();
+  await expect(page.locator('h1')).toHaveText('Finish your last update');
+  await finish.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['POST entities', 'POST enhancement_requests']);
+  await other.close();
 
   // Records that could not be read are not "nothing on file".
   await page.route(/\/rest\/v1\/assets/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));

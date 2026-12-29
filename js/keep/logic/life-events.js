@@ -5,7 +5,7 @@
 // A question: { key, label, kind, options, start, blank, required, when }. `kind` is one of
 // underwriting.js's (state, choice, number, year) or text, note, money, share, date, many.
 // `required` is what to say when it is blank; `when(values)` hides one that does not apply,
-// and a hidden answer is never read. `start` is the answer it opens with.
+// and a hidden answer is never read. `past` refuses a day still to come. `start` is the answer it opens with.
 //
 // ctx: { entities, today: "2026-12-29", businessKinds } — the kinds of business Add asset offers.
 
@@ -47,7 +47,7 @@ const car = {
     return [
       { key: "name", label: "Year, make and model", kind: "text", placeholder: "2026 Honda CR-V", required: "Say which car it is." },
       { key: "owner", label: "Who owns it", kind: "choice", options: ctx.entities.map((e) => [e.id, e.name]), start: me ? me.id : ctx.entities[0].id, required: "Choose who owns it." },
-      { key: "date", label: "Day you got it", kind: "date", start: ctx.today, required: "Choose the day you got it." },
+      { key: "date", label: "Day you got it", kind: "date", past: true, start: ctx.today, required: "Choose the day you got it." },
       { key: "paid", label: "How it is paid for", kind: "choice", options: ["Paid in full", "Financed", "Leased"] },
       { key: "value", label: "What it is worth (US dollars)", kind: "money" },
       { ...asked("auto", "state"), label: "State it is kept in" },
@@ -64,9 +64,9 @@ const car = {
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
     const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
     // Only in front: the 2002 of "BMW 2002" is a model.
-    const year = work ? null : (v.name.match(/^(?:19|20)\d\d\b/) || [])[0];
+    const year = work ? "" : readField(asked("auto", "year"), (v.name.match(/^\d{4}\b/) || [])[0], Number(ctx.today.slice(0, 4))).value;
     const got = v.paid === "Leased" ? "leased" : "bought";
-    const uw = { ...(v.state ? { state: v.state } : {}), ...(year ? { year: Number(year) } : {}) };
+    const uw = { ...(v.state ? { state: v.state } : {}), ...(year ? { year } : {}) };
     const loan = v.paid === "Financed" || v.paid === "Leased";
     return {
       says: `I ${got} a car.`,
@@ -152,7 +152,7 @@ const driver = {
       { key: "relation", label: "They are your", kind: "choice", options: [["Child", "Son or daughter"], ["Sibling", "Brother or sister"], ["Other Family Member", "Another relative"]], start: "Child", required: "Choose how they are related to you.", when: isNew },
       { key: "age", label: "Their age", kind: "number", max: 120 },
       { key: "license", label: "What they have", kind: "choice", options: ["Learner's permit", "Driver's license"], required: "Choose a permit or a license." },
-      { key: "date", label: "Since", kind: "date", start: ctx.today },
+      { key: "date", label: "Since", kind: "date", past: true, start: ctx.today },
       cars.length ? { key: "asset", label: "The car they drive most", kind: "choice", blank: "Not sure, or none of these", options: optionsOf(cars) } : null,
       { key: "away", label: "Away at school without a car?", kind: "choice", options: ["Yes", "No"] },
     ];
@@ -172,7 +172,7 @@ const driver = {
         "Check that the liability limits are high enough, and whether an umbrella policy makes sense.",
         `Tell me which discounts they could get, such as for good grades or driver training${v.away === "Yes" ? ", or for being away at school" : ""}.`,
       ],
-      policy, assetId: row ? row.asset.id : null, entityId: row ? row.entity.id : null, context: row ? row.asset.name : name,
+      policy, assetId: row ? row.asset.id : null, entityId: row ? row.entity.id : isNew(v) ? null : v.who, context: row ? row.asset.name : name,
     };
   },
 };
@@ -201,7 +201,7 @@ const rental = {
     const rest = String(asset.meta || "").split("·").map((s) => s.trim()).filter((s) => s && !LIVED_IN.some((k) => same(k, s)));
     return {
       says: `I'm renting out ${whole ? "" : "part of "}${asset.name}.`,
-      changes: [whole ? `${asset.name} becomes a rental property, and is checked against what a landlord should carry.` : null],
+      changes: [whole ? `${asset.name} becomes a rental property, and its list of covers shows what applies to a rental.` : null],
       writes: [whole ? { do: "update", assetId: asset.id, patch: { meta: [RENTAL, ...rest].join(" · ") } } : null],
       subject: `Renting out ${whole ? "" : "part of "}${asset.name}`,
       asks: [
@@ -228,7 +228,7 @@ const company = {
     { key: "type", label: "Type", kind: "choice", options: COMPANY_TYPES, required: "Choose its type." },
     { key: "does", label: "What it does", kind: "choice", options: [[HOLDS, "Only holds property or investments"], ...ctx.businessKinds.map((k) => [k, k])], required: "Choose what it does." },
     account(ctx) ? { key: "share", label: "Your share (%)", kind: "share", start: "100" } : null,
-    { key: "date", label: "Formed on", kind: "date", start: ctx.today },
+    { key: "date", label: "Formed on", kind: "date", past: true, start: ctx.today },
     { ...asked("business", "state") },
     { ...asked("business", "employees"), when: works },
     { ...asked("business", "revenue"), when: works },
@@ -299,6 +299,7 @@ export function readAnswers(event, ctx, raw) {
   for (const q of applies(questionsOf(event, ctx), raw)) {
     const { value, error } = readOne(q, raw[q.key]);
     if (error) errors[q.key] = error;
+    else if (q.past && value > ctx.today) errors[q.key] = "Choose today or an earlier day.";
     else if (q.required && !value.length) errors[q.key] = q.required;
     else values[q.key] = value;
   }
