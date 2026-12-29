@@ -41,8 +41,8 @@ test("a mistake names its field", () => {
 });
 
 test("totals leave out what is insured on its own, and count what has no value", () => {
-  const items = [item({ quantity: 4, valueEach: 100 }), item({ valueEach: 9000, apart: true, kind: "jewelry" }), item({ valueEach: null })];
-  assert.deepEqual(inventoryTotals(items), { count: 6, contents: 400, apart: 9000, apartCount: 1, unvalued: 1 });
+  const items = [item({ quantity: 4, valueEach: 100 }), item({ valueEach: 9000, apart: true, kind: "jewelry" }), item({ quantity: 3, valueEach: null })];
+  assert.deepEqual(inventoryTotals(items), { count: 8, contents: 400, apart: 9000, apartCount: 1, unvalued: 3 });
   assert.equal(itemTotal(item({ valueEach: null })), null);
 });
 
@@ -76,6 +76,7 @@ test("the contents limit is the policy in force's own", () => {
 test("belongings above the contents limit are raised, and nothing at it", () => {
   const cover = { contents: { amount: 5000 }, special: { amount: null } };
   assert.deepEqual(inventoryNotices([item({ valueEach: 5000 })], cover), []);
+  assert.deepEqual(inventoryNotices([item({ valueEach: 5000.25 })], cover), [], "never $0 over");
   assert.deepEqual(inventoryNotices([item({ valueEach: 5001 })], cover), [{ id: "over", total: 5001, limit: 5000, by: 1 }]);
   assert.deepEqual(inventoryNotices([item({ valueEach: 9000, apart: true })], cover), []);
 });
