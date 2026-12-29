@@ -9743,10 +9743,12 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(dialog.getByRole('alert')).toContainText('Enter the quoted premium');
   await field('Premium (US dollars)').fill('$4,200');
   await field('Limits').fill('$1,850,000 dwelling');
+  await field('What it leaves out').fill('Flood\nEarthquake');
   await field('Deductible').fill('2% hurricane');
   await save.click();
   await expect(line('Una Reed')).toContainText(/Quoted.*\$4,200 \/ yr.*\$1,850,000 dwelling.*2% hurricane/, { timeout: 15_000 });
   expect(sent.at(-1).body.reason, 'a quote carries no old refusal').toBe('');
+  expect(await line('Una Reed').locator('.d-typed', { hasText: 'Earthquake' }).evaluate((n) => n.innerText)).toBe('Flood\nEarthquake');
   await expect(line('Una Reed').getByRole('button', { name: 'Remove' }), 'one that was sent stays').toHaveCount(0);
 
   // Wants details, then a decline: the decline has its own day.
@@ -9902,6 +9904,21 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.locator('.d-addline + .inline-msg')).toContainText('This placement was removed');
   tables.placements.push(gone);
+
+  // A save that ends after moving on leaves the page now open alone.
+  await page.goto(`./#/desk/placement/${tables.placements[1].id}`);
+  await expect(deskH1(page)).toHaveText('Umbrella', { timeout: 15_000 });
+  let slow, late;
+  await page.route(/\/placements\?/, async (route) => {
+    if (route.request().method() === 'PATCH') { await new Promise((go) => { slow = go; }); return route.fallback(); }
+    if (slow && !late) { late = true; slow(); await page.waitForResponse((r) => r.request().method() === 'PATCH'); await page.waitForTimeout(200); }
+    return route.fallback();
+  });
+  await page.getByRole('button', { name: 'Close placement' }).click();
+  await expect.poll(() => Boolean(slow)).toBe(true);
+  await page.evaluate((id) => { location.hash = `#/desk/placement/${id}`; }, tables.placements[0].id);
+  await expect(deskH1(page)).toHaveText('Flood', { timeout: 15_000 });
+  await page.unroute(/\/placements\?/);
 
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
   Object.assign(tables.placements[0], { asset_id: null });
