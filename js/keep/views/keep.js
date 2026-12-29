@@ -24,7 +24,7 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
-import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
+import { BROKER_NAME, buildReminderSettings, money, downloadButton, docDownloadMenu, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -147,6 +147,14 @@ function attentionRow({ policy, asset, gaps, title, kind }) {
     ]),
     status,
   ]);
+}
+
+// In place of any page drawn from the records, when they could not be read.
+export function renderKeepUnread() {
+  mount(page("list", [
+    el("h1", { class: "k-h1", text: viewing() ? "Records" : "Your records" }),
+    failedBox(viewing() ? "These records" : "Your records", () => go(location.hash)),
+  ], { read: true }));
 }
 
 const ATTENTION_SHOWN = 6;

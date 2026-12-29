@@ -13,7 +13,7 @@ import {
   renderKeepLogin, renderKeepLanding, renderKeepInsurance, renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity,
   renderKeepAsset, renderKeepAddAsset, renderKeepAddEntity, renderKeepPolicy, renderKeepAssets,
   renderKeepRequest, renderKeepRequests,
-  renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
+  renderKeepUnread, renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
 import { renderKeepConversation } from "./keep/views/conversation.js";
@@ -237,14 +237,20 @@ async function dispatchKeep(rest, params, gen) {
   }
 }
 
+const RECORD_PAGES = ["insurance", "summary", "what-if", "list", "grid", "entities", "entity", "assets", "asset", "policy", "request", "shop", "add-asset", "add-entity", "documents"];
+
 // What someone who only views gets in place of the page asked for, or null for the
 // page itself. It refuses routes and adds none: every route is a `case` above.
 function viewerPage([sub]) {
   const theirs = viewing();
   if (theirs) {
     if (!viewerMayOpen(sub)) return () => redirect("#/keep");
-    return theirs.locked && !isOwnPage(sub) ? renderKeepLocked : null;
+    if (theirs.locked && !isOwnPage(sub)) return renderKeepLocked;
   }
+  // A list that could not be read is not an empty one, nor is a record in it gone. The
+  // other pages say so themselves.
+  if (recordsFailed() && RECORD_PAGES.includes(sub)) return renderKeepUnread;
+  if (theirs) return null;
   // Someone who only views, once no client shares with them, or a new client whose
   // profile is not set up yet: nothing tells them apart, so the page speaks to both.
   const nothing = !getUser().isClient && !getEntities().length && !recordsFailed();

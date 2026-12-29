@@ -71,15 +71,17 @@ export async function renderKeepConversation(id) {
 }
 
 // The messages on a request, oldest first, and the box to write the next one.
-// `draw` shows a newer list and leaves what is being typed alone.
+// `draw` shows a newer list and leaves what is being typed alone; one that could not be
+// read leaves the messages already here.
 export function messageThread(request, messages, onSent) {
   const list = el("ol", { class: "k-msgs", attrs: { "aria-label": "Messages" } });
   const said = el("p", { class: "visually-hidden", attrs: { role: "status" } });
-  let shown = 0;
+  let shown = 0, read = null;
   function draw(rows) {
-    const entries = [{ mine: getUser()?.role === "client", role: "client", body: request.message, at: null }, ...(rows || [])];
+    if (rows) read = rows;
+    const entries = [{ mine: getUser()?.role === "client", role: "client", body: request.message, at: null }, ...(read || [])];
     list.replaceChildren(...entries.map(bubble));
-    if (rows === null) list.append(el("li", { class: "k-msgs__note", text: "The replies couldn't be loaded. Reload the page to try again." }));
+    if (!rows) list.append(el("li", { class: "k-msgs__note", text: `${read ? "Newer messages" : "The replies"} couldn't be loaded. Reload the page to try again.` }));
     const last = entries[entries.length - 1];
     if (shown && entries.length > shown && !last.mine) said.textContent = `New message from the ${last.role}`;
     shown = entries.length;
@@ -194,11 +196,12 @@ function policySelect(policyId) {
 async function startRequest(built, policyId, epoch) {
   if (!built.ok) return built.error;
   const row = policies().find((r) => r.policy.id === policyId);
+  const from = location.hash;
   const res = await addEnhancementRequest({ ...built.request, policyId, assetId: row?.asset.id, entityId: row?.entity.id,
     context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, 300) : null, epoch });
   if (!res.ok) return "Your request couldn't be sent. Please try again.";
   await notifyEnhancement(res.id, "requested");
-  if (authEpoch() === epoch) go(`#/keep/conversation/${res.id}`);
+  if (authEpoch() === epoch && location.hash === from) go(`#/keep/conversation/${res.id}`);
   return "";
 }
 const lineOf = (policyId) => policies().find((r) => r.policy.id === policyId)?.policy.line;

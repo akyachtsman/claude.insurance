@@ -129,7 +129,7 @@ function announceLogin(key) {
   loginKey = key;
   if (key) seenLogin = true;
   loginEpoch += 1;
-  invalidate();
+  forget();
   for (const fn of authListeners) {
     // One listener throwing must not stop the others, or a view's cleanup is
     // skipped by whatever ran before it.
@@ -283,7 +283,7 @@ export function getShared() { return cache ? cache.shared : []; }
 // Whose insurance the open records are, by name.
 export function getHolder() { return viewing()?.name || getUser()?.name || ""; }
 // `owner` is a client's id, or OWN (logic/sharing.js) for the person's own records.
-export function openRecords(owner) { viewChoice.set(owner); invalidate(); }
+export function openRecords(owner) { viewChoice.set(owner); forget(); }
 
 // ── Keep data: load once, assemble the nested shape the views expect ─────────
 let cache = null;
@@ -291,17 +291,22 @@ let cachedAt = 0;
 // Moves on every invalidation, a login change included; `ensureData` compares it so that a
 // load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
-export function invalidate() { cache = null; cacheGen += 1; }
+// The records on file changed: the next `ensureData` reads them again. Until then the ones
+// held stay, because another page may be loading and about to draw from them.
+let stale = false;
+export function invalidate() { stale = true; cacheGen += 1; }
+// The records held are someone else's now: a login change, or another person's records opened.
+function forget() { cache = null; invalidate(); }
 
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
 export async function ensureData(user) {
   // Dates are kept as days from the day they were read, so a tab left open
   // overnight reads them again.
-  if (cache && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
+  if (cache && !stale && !cache.linksFailed && new Date(cachedAt).toDateString() === new Date().toDateString()) return cache;
   const gen = cacheGen, login = loginEpoch;
   const tree = await loadTree(user);
-  // ⚠️ A FILL THAT OUTLIVED ITS LOGIN IS NEVER CACHED. `invalidate()` runs on
+  // ⚠️ A FILL THAT OUTLIVED ITS LOGIN IS NEVER CACHED. `forget()` runs on
   // every login change, but it can only clear what is ALREADY there — a load
   // still in flight lands AFTER it and used to assign straight over the top. So:
   // sign out while a cold Keep navigation is fetching, and this wrote the
@@ -318,6 +323,7 @@ export async function ensureData(user) {
   // them again. After a login change they are the next person's to load.
   if (cacheGen !== gen) return loginEpoch === login ? ensureData(user) : tree;
   cache = tree;
+  stale = false;
   cachedAt = Date.now();
   return cache;
 }
@@ -327,12 +333,13 @@ export async function ensureData(user) {
 // the rows on screen and says so, and a tree that failed to load is never fresh: "Try
 // again" must read it again.
 export async function refreshData(maxAge = 60_000) {
-  if (!cache || (!cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
+  if (!cache || (!stale && !cache.failed && Date.now() - cachedAt < maxAge)) return { ok: true };
   const gen = cacheGen;
   let tree;
   try { tree = await loadTree(); } catch { return { ok: false }; }
   if (tree.failed || cacheGen !== gen) return { ok: !tree.failed };
   cache = tree;
+  stale = false;
   cachedAt = Date.now();
   return { ok: true };
 }

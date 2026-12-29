@@ -9218,11 +9218,40 @@ test('S89: requests that cannot be read are never shown as none, and an owner th
   const sent = page.waitForRequest((r) => /rest\/v1\/assets/.test(r.url()) && r.method() === 'POST');
   await page.getByRole('button', { name: /^Add / }).last().click();
   await sent;
-  await page.evaluate(() => { location.hash = '#/keep/documents'; });
-  await expect(page.locator('h1')).toHaveText('Documents');
+  // Home is still reading its requests when the save lands, and draws all the same.
+  let show;
+  const reading = new Promise((resolve) => { show = resolve; });
+  await page.route(/\/rest\/v1\/enhancement_requests/, async (route) => { await reading; await route.fallback(); });
+  const asked = page.waitForRequest(/rest\/v1\/enhancement_requests/);
+  await page.evaluate(() => { location.hash = '#/keep'; });
+  await asked;
+  let reread;
+  const rereading = new Promise((resolve) => { reread = resolve; });
+  await page.route(/\/rest\/v1\/entities/, async (route) => { await rereading; await route.fallback(); });
+  const again = page.waitForRequest(/rest\/v1\/entities/);
   release();
-  await page.evaluate(() => new Promise((done) => { setTimeout(done, 1000); }));
-  await expect(page).toHaveURL(/#\/keep\/documents$/);
+  await again; // saved, and the records are being read again
+  show();
+  await expect(main).toContainText('At a glance');
+  reread();
+  await page.evaluate(() => new Promise((done) => { setTimeout(done, 800); }));
+  await expect(page).toHaveURL(/#\/keep$/);
+  await expect(main).toContainText('At a glance');
+
+  // Records that can't be read: no page says there are none, or that one is gone.
+  let lost = true;
+  await page.route(/\/rest\/v1\/policies/, (route) => (lost ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) }) : route.fallback()));
+  await page.goto('./#/keep/insurance');
+  await page.reload();
+  await expect(main).toContainText("Your records couldn't be loaded.", { timeout: 15_000 });
+  for (const at of ['assets', 'add-asset', 'documents', 'policy/gone']) {
+    await page.goto(`./#/keep/${at}`);
+    await expect(main, at).toContainText("Your records couldn't be loaded.");
+    await expect(page, at).toHaveURL(new RegExp(`#/keep/${at}$`));
+  }
+  lost = false;
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).not.toHaveText('Your records');
 
   // Try again reads them.
   await page.goto('./#/keep/requests');

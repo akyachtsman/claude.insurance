@@ -50,7 +50,8 @@ owner-scoping cannot fence them apart.
 - `route()` bumps `dispatchGen` immediately before its `try` (after `nav.track` and the hash
   parse); `dispatchKeep` checks it after every await, `route()`'s `catch` checks it, and so do
   `setActiveNav`/`focusMain`. One counter per layer; an auth change supersedes by calling `route()`.
-- `ensureData()` stamps each fill with `cacheGen`, which every `invalidate()` moves, and refuses to
+- `ensureData()` stamps each fill with `cacheGen`, which every `invalidate()` moves (a write; the old records
+  stay readable until the new ones arrive) and so does `forget()` (a login change; clears them), and refuses to
   store a fill whose stamp changed: under the same login it reads again, after a login change it
   returns the tree, and all three callers (`dispatchKeep`, `renderKeepAddEntity`, the add-asset
   submit) discard it.
