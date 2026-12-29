@@ -41,3 +41,16 @@ export function stepEmail(kind: string, event: string): Email | null {
 export function isReservedAddress(address: string): boolean {
   return /@([a-z0-9-]+\.)*example\.(com|net|org)$/i.test(address.trim());
 }
+
+// How many of one client's requests email anyone; the rest are filed as usual and wait on
+// the desk. Anyone can sign in as the demo client, so it gets fewer.
+export const REQUEST_EMAILS = { client: { hour: 5, day: 20 }, demo: { hour: 3, day: 5 } };
+const HOUR = 3_600_000;
+export const dayBefore = (at: string) => new Date(Date.parse(at) - 24 * HOUR).toISOString();
+
+// `filed`: when this request and the client's others in the day before it were filed. Asked of
+// the request, not of the clock, so two sent together give the same answer as one by one.
+export function overLimit(filed: string[], at: string, demo: boolean): boolean {
+  const { hour, day } = demo ? REQUEST_EMAILS.demo : REQUEST_EMAILS.client;
+  return filed.length > day || filed.filter((t) => Date.parse(at) - Date.parse(t) < HOUR).length > hour;
+}

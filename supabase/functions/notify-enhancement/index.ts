@@ -352,7 +352,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2.117.2";
 // functions-deploy.yml watches that directory, so a change to it redeploys this
 // function too; a new shared directory would not be watched.
 import { resolveSupabaseKey } from "../help-ask/handler.ts";
-import { EVENTS, stepEmail } from "./emails.ts";
+import { dayBefore, EVENTS, isReservedAddress, overLimit, REQUEST_EMAILS, stepEmail } from "./emails.ts";
 import { esc, escLines } from "./escape.ts";
 import { shell } from "./frame.ts";
 import { mailer, sendEmail } from "./mail.ts";
@@ -521,7 +521,7 @@ Deno.serve(async (req: Request) => {
     // table. The suppression bypass survived the redesign for exactly those
     // rows. Codex #256, on the redesign commit. Not selecting them is the
     // cheapest way to make a relapse impossible rather than merely absent.
-    .select("id, owner, kind, subject, message, context, status")
+    .select("id, owner, kind, subject, message, context, status, created_at")
     .eq("id", requestId)
     .maybeSingle();
   if (rowErr || !row) return json({ error: "not_found" }, 404);
@@ -599,6 +599,22 @@ Deno.serve(async (req: Request) => {
     const badRecipients = missingRecipients({ broker: BROKER_EMAIL, client: clientEmail });
     if (badRecipients) return badRecipients;
 
+    // Only so many of one client's requests send an email (emails.ts).
+    const demo = isReservedAddress(clientEmail);
+    const { data: filed, error: filedErr } = await caller
+      .from("enhancement_requests").select("created_at").eq("owner", user.id)
+      .gt("created_at", dayBefore(row.created_at)).lte("created_at", row.created_at)
+      .order("created_at", { ascending: false }).limit(REQUEST_EMAILS.client.day + 1);
+    if (filedErr) {
+      console.error(JSON.stringify({ where: "requests_filed", code: filedErr.code, message: filedErr.message }));
+      return json({ error: "limit_unavailable" }, 502);
+    }
+    if (overLimit((filed || []).map((r) => r.created_at), row.created_at, demo)) {
+      console.error(JSON.stringify({ where: "request_limit", demo }));
+      const held = { sent: false, reason: "too_many" };
+      return json({ ok: true, event, broker: held, client: held, stamped: null });
+    }
+
     // 4. THE CLAIM — atomic, and the actual gate. The primary key on
     //    (request_id, event) IS the concurrency design: a second simultaneous
     //    invocation blocks on that unique index and then returns ZERO rows. One
@@ -617,10 +633,13 @@ Deno.serve(async (req: Request) => {
     }
 
     // (Both addresses were resolved and validated above, before the claim.)
+    // From the demo login, nothing that was typed: its password is published.
     const brokerMail = await sendEmail(
       BROKER_EMAIL,
-      `New request: ${row.subject}`,
-      shell("New request from a client", [
+      demo ? "New request: from the demo client" : `New request: ${row.subject}`,
+      shell("New request from a client", demo ? [
+        `The demo client has sent a request. Open The Keep to read it.`,
+      ] : [
         `<b>${esc(clientName)}</b> has sent you a request${ctx}.`,
         `<b>Subject:</b> ${esc(row.subject)}`,
         `<b>Details:</b><br>${escLines(row.message)}`,
@@ -865,7 +884,8 @@ Deno.serve(async (req: Request) => {
 
   // (The client's address was resolved above, before the claim — the one place
   // the service key is still needed, and not a table read. See the header.)
-  const brokerMail = await sendEmail(
+  // A demo client's approval is a visitor's: the broker is not told.
+  const brokerMail = isReservedAddress(clientEmail) ? { sent: false, reason: "demo_address" } : await sendEmail(
     BROKER_EMAIL,
     `Enhancement approved: ${row.subject}`,
     shell("Enhancement approved", [
