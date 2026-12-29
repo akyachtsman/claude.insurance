@@ -20,7 +20,7 @@ if [ -z "${PGHOST:-}" ]; then
     $scratch "$bin/pg_ctl" -w -D "$work/data" -l "$work/data/log" \
       -o "-p $PGPORT -c listen_addresses=127.0.0.1 -k $work" start >/dev/null || { echo "The scratch server did not start"; exit 2; }
 fi
-case "$PGHOST" in 127.0.0.1|localhost|/*) ;; *) echo "Refusing $PGHOST: these checks write and drop databases"; exit 2;; esac
+case "$PGHOST" in *,*) echo "Name one host"; exit 2;; 127.0.0.1|localhost|/*) ;; *) echo "Refusing $PGHOST: these checks write and drop databases"; exit 2;; esac
 
 old=$([ "$(psql -d postgres -Atqc 'show server_version_num')" -lt 170000 ] && echo yes)
 # The MAINTAIN privilege is new in Postgres 17, which live runs.
@@ -38,6 +38,7 @@ for f in "$root"/migrations/*.sql; do
 done
 [ -n "$granted" ] || apply keep_tpl "$here/live-grants.sql"
 
+for name in "$@"; do [ -e "$root/proposed/tests/$name.sql" ] || { echo "No check is called $name"; exit 2; }; done
 bad=0 total=0 ran=0
 for t in "$root"/proposed/tests/*.sql; do
   name=$(basename "$t" .sql)

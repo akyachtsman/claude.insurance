@@ -128,7 +128,7 @@ select set_config('request.jwt.claims', '{"sub": "00000000-0000-0000-0000-000000
 set local role authenticated;
 update public.help_settings set model = 'claude-haiku-5-5';
 reset role;
-select case when model = 'claude-haiku-5-5' and updated_at = now() and updated_by = '00000000-0000-0000-0000-00000000000c' then 'ok   ' else 'FAIL ' end || 'a change of model says who and when' from public.help_settings;
+select case when count(*) filter (where model = 'claude-haiku-5-5' and updated_at = now() and updated_by = '00000000-0000-0000-0000-00000000000c') = 1 then 'ok   ' else 'FAIL ' end || 'a change of model says who and when' from public.help_settings;
 rollback;
 select pg_temp.check_as('c', 'a model not on the list is refused', $$update public.help_settings set model = 'claude-opus-3'$$, '23514');
 select pg_temp.check_as('c', 'a company with people on the list cannot be removed', $$with u as (insert into public.desk_underwriters (company_id, name, writes) values ('50000000-0000-0000-0000-000000000001', 'U', '{home}') returning 1) delete from public.desk_companies$$, '23503');

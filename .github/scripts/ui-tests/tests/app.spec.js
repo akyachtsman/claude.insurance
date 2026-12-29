@@ -6631,6 +6631,10 @@ test('S113: the Relationships map zooms, drags and focuses, and a drag does not 
   // However often it is pressed, it stops at a size that can still be read.
   for (let i = 0; i < 12; i++) await map.getByRole('button', { name: 'Zoom in' }).click();
   await expect.poll(async () => (await view()).k).toBeCloseTo(2.4, 3);
+  for (let i = 0; i < 12; i++) await map.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(async () => (await view()).k).toBeCloseTo(0.3, 3);
+  for (let i = 0; i < 12; i++) await map.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(async () => (await view()).k).toBeCloseTo(2.4, 3);
   await expect(page, 'a zoom button opened an entity').toHaveURL(/#\/keep\/entities$/);
 
   // Dragging moves the map, and a drag that starts and ends on an entity does not open it.

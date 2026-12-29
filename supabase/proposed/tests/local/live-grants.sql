@@ -28,7 +28,8 @@ grant UPDATE (ended_at) on public.access_grants to authenticated;
 grant UPDATE (model) on public.help_settings to authenticated;
 grant UPDATE (outreach_offers, outreach_reviews, outreach_updates, reminder_email, reminder_schedule) on public.profiles to authenticated;
 grant UPDATE (read_at) on public.outreach_messages to authenticated;
--- What a table or function made after this gets by default, as live has it: nothing for a browser.
+-- What a table or function made after this gets by default, as live has it: a table, nothing for a
+-- browser. A function is still open to everyone (Postgres's own default) until its migration revokes that.
 alter default privileges in schema public revoke all on tables from anon, authenticated, service_role;
 alter default privileges in schema public grant truncate, references, trigger on tables to service_role;
 alter default privileges in schema public revoke all on functions from anon, authenticated, service_role;
