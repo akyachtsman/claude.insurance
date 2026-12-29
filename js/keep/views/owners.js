@@ -90,6 +90,7 @@ export async function editOwners({ entityId = "", opener }) {
       const redraw = async () => {
         stale = !(await loadOwners());
         if (stale) return UNREAD;
+        partly = true;
         draw();
         return OFFLINE;
       };
@@ -98,7 +99,6 @@ export async function editOwners({ entityId = "", opener }) {
       if (!v.ok) return v.error;
       const res = await saveOwners(which.value, ownershipChanges(getOwners(which.value), rows));
       // Part of it may be stored, so the next try starts from what is.
-      partly = !res.ok;
       return res.ok ? "" : redraw();
     },
   });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
   STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText,
-  stageChoices, stageOf, suggestCover, tally, tallyText,
+  stageChoices, stageOf, stageRank, suggestCover, tally, tallyText,
 } from "./placements.js";
 
 const TODAY = "2026-12-29";
@@ -39,6 +39,10 @@ test("a placement stands where its furthest live line does", () => {
   assert.equal(stageOf("constructor").label, "");
 });
 
+test("sorted by stage, what ended is never ahead of what was bound", () => {
+  assert.deepEqual(["issued", "none", "declined", "sent", "not_taken", "bound", "ready"].sort((a, b) => stageRank(a) - stageRank(b)), ["none", "declined", "not_taken", "ready", "sent", "bound", "issued"]);
+});
+
 test("the furthest open placement speaks for the asset; a declined one never outranks a live one", () => {
   const sent = one(row("a", "sent")), lost = one(row("b", "declined")), done = { ...one(row("c", "issued", { premium: 1 })), closedAt: 1 };
   assert.equal(furthest([lost, sent, done]), sent);
@@ -47,7 +51,7 @@ test("the furthest open placement speaks for the asset; a declined one never out
   assert.equal(furthest([issued, sent]), sent, "cover still being placed is not hidden by a policy already issued");
   assert.equal(furthest([issued]), issued);
   const none = one(), ended = one(row("e", "not_taken")), next = one(row("f", "ready"));
-  assert.deepEqual(new Set(Object.keys(STAGES).filter((k) => furthest([one(row("g", k, { premium: 1 })), none]) !== none)), new Set(Object.keys(STAGES).filter((k) => k !== "issued")), "every stage has its place");
+  assert.deepEqual(new Set(Object.keys(STAGES).filter((k) => furthest([one(row("g", k, { premium: 1 })), none]) !== none)), new Set(Object.keys(STAGES).filter((k) => !["issued", "not_taken"].includes(k))), "every stage has its place");
   for (const order of [[none, next, ended, lost, issued], [issued, lost, ended, next, none]]) assert.equal(furthest(order), lost, "a refusal is not hidden by one nothing was sent for");
 });
 

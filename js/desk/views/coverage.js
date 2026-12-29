@@ -28,8 +28,10 @@ async function loadDesk() {
     await Promise.all([loadClients(), loadRequests(), loadPlacements(), fetchRules(), refreshData()]);
   const { placements } = placed;
   const entities = getEntities();
-  return { ok: clientsOk && requestsOk && placed.ok && tree.ok, clients, requests, placed, settings, rows: coverageBoard({ entities, clients, requests, placements, settings }) };
+  return { ok: clientsOk && requestsOk && tree.ok, clients, requests, placed, settings, rows: coverageBoard({ entities, clients, requests, placements, settings }) };
 }
+// Placements add to these pages; without them the pages still open, and say what is missing.
+const unread = (d) => (d.placed.ok ? null : el("p", { class: "inline-msg err", text: "Placements could not be loaded, so Underwriting shows only what clients asked for. Reload the page to try again." }));
 const failedPage = (page, retry) => deskPage(page, [loadFailed(retry)]);
 const nothingShared = (d) => d.rows.length === 0 && d.clients.length === 0;
 
@@ -86,7 +88,7 @@ export async function renderCoverage(params, alive) {
   const set = (k) => (v) => { st[k] = v; draw(); };
   draw();
   deskPage({ active: "", title: "Coverage", sub }, [
-    stormLine(d.rows, alive),
+    stormLine(d.rows, alive), unread(d),
     el("div", { class: "d-stats", attrs: { role: "group", "aria-label": "Show only" } }, tiles.map((t) => t.btn)),
     el("div", { class: "toolbar d-toolbar" }, [
       searchField("Search assets, clients, insurers", st.query, set("query")),
@@ -159,7 +161,7 @@ export async function renderAssetFile(id, alive) {
       ...(role === "broker" ? [{ label: "Edit", cell: (p) => el("a", { class: "row-open", attrs: { href: `#/desk/policy/${p.id}`, "aria-label": `Edit ${p.line || "policy"}` }, text: "Edit" }) }] : []),
     ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
     role === "broker" ? documentsSection(asset, () => (alive() ? renderAssetFile(id, alive) : null)) : null,
-    d.placed.shared ? assetPlacements({ asset, placements: d.placed.placements, ...startsFrom(row) }) : null,
+    !d.placed.ok ? section("Placements", el("p", { text: "These could not be loaded. Reload the page to try again." })) : d.placed.shared ? assetPlacements({ asset, placements: d.placed.placements, ...startsFrom(row) }) : null,
     el("section", {}, [
       el("h2", { class: "d-h2", text: "Requests" }),
       mine.length ? el("div", { class: "grid d-two" }, mine.map((r) => requestCard(r, { role, clientName: client && client.name, showStage: true, onMoved: () => renderAssetFile(id, alive) })))
@@ -213,6 +215,7 @@ export async function renderClients(alive) {
   };
   draw();
   deskPage({ active: "clients", title: "Clients", sub }, [
+    unread(d),
     el("div", { class: "toolbar d-toolbar" }, [searchField("Search clients", st.query, (v) => { st.query = v; draw(); })]), results,
   ]);
 }
@@ -241,6 +244,7 @@ export async function renderClient(id, alive) {
   if (!client) { deskPage({ active: "clients", title: "Client not found", back }, [emptyState({ title: "This client is not on your list." })]); return; }
   const rows = d.rows.filter((r) => r.client && r.client.id === id);
   deskPage({ active: "clients", title: client.name, sub: `${rows.length} asset${rows.length === 1 ? "" : "s"}, most urgent first.`, back, actions: [addPolicy(`client=${id}`)] }, [
+    unread(d),
     rows.length ? boardTable(rows, { withClient: false }) : emptyState({ title: "No assets yet.", text: "The client can add them, or you can with Add a policy." }),
     viewersSection(people),
   ].filter(Boolean));

@@ -150,7 +150,7 @@ function known(asset) {
 export async function renderFinder(params, alive) {
   const [directory, placed, { ok: requestsOk, requests }, settings] = await Promise.all([readDirectory(), loadPlacements(), loadRequests(), fetchRules(), refreshData()]);
   if (!alive()) return;
-  if (!directory || (!(placed.ok && requestsOk) && params && params.get("asset"))) return deskPage({ active: "finder", title: "Market finder" }, [loadFailed(() => renderFinder(params, alive))]);
+  if (!directory) return deskPage({ active: "finder", title: "Market finder" }, [loadFailed(() => renderFinder(params, alive))]);
   // Arriving from an asset starts from what its record knows, its state included;
   // the menu's blank form takes its state from the panel it is in. Each asset, and
   // the menu's blank form, keeps its own answers, so Back restores them and one
@@ -166,7 +166,8 @@ export async function renderFinder(params, alive) {
   const startedFrom = JSON.stringify(start);
   const st = viewState(found ? `finder:${fromAsset}` : "finder", { ...start, startedFrom });
   if (st.startedFrom !== startedFrom) Object.assign(st, start, { startedFrom });
-  const canPlace = Boolean(found) && placed.shared && !directory.sample;
+  const placedOk = placed.ok && requestsOk, shows = Boolean(found) && placed.shared && !directory.sample;
+  const canPlace = shows && placedOk;
   const from = canPlace ? startsFrom(coverageRow({ ...found, requests, settings })) : {};
   const reasons = (list) => el("ul", { class: "d-why" }, list.map((t) => el("li", { text: t })));
   // The form and its results, for one state's panel or, with no code, for an
@@ -192,6 +193,7 @@ export async function renderFinder(params, alive) {
         unsure.length ? el("p", { class: "inline-msg", text: `Not checked yet: ${unsure.join(" and ")}. Fill in the form to narrow the list.` }) : el("span", {}),
         matches.length && matches.every((m) => networkInfo(m.company) === NETWORK.none)
           ? el("p", { class: "inline-msg", text: "None of these companies has approved you yet. Ask for an appointment first, or go through a wholesaler." }) : el("span", {}),
+        shows && !placedOk ? el("p", { class: "inline-msg err", text: "This asset's placements or requests could not be loaded, so nobody can be added from here. Reload the page to try again." }) : el("span", {}),
         matches.length
           ? el("ol", { class: "d-matches" }, matches.map((m) => el("li", { class: "card d-match" }, [
             el("div", { class: "d-match__head" }, [

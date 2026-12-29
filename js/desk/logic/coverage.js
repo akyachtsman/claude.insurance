@@ -58,7 +58,7 @@ export function coverageRow({ asset, entity, client, requests = [], placements =
   // Once something was sent, what the underwriters said speaks for the asset, "Declined by
   // all" included, until the policy is issued or the last line ends as not taken. Before
   // and after that the client's request does.
-  const out = open.some((p) => p.lines.some((l) => l.sentOn) && !["issued", "not_taken"].includes(placementStage(p).key));
+  const out = open.some((p) => p.lines.some((l) => l.sentOn) && !isDone(p));
   const insurers = [...new Set((asset.policies || []).filter(carries).map((p) => p.carrier).filter(Boolean))];
   const row = {
     asset, entity: entity || null, client: client || null,

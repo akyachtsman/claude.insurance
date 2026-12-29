@@ -14,7 +14,7 @@ import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { approvalIn, writingIn } from "../logic/territory.js";
 import {
-  LIMITS, STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf,
+  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf, stageRank,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -22,11 +22,19 @@ import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, sea
 const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
 const OFFLINE = "That was not saved. Check your connection and try again.";
-const notAdded = (res) => (res.closed ? "This placement was closed. Reopen it to add someone." : res.gone ? "This placement was removed. Reload the page to start another." : res.missing ? "They are no longer on your list. Reload the page to see who is." : OFFLINE);
-const STALE = "Someone else has changed this since you opened it. Showing the latest.";
+const notAdded = (res) => (res.closed ? "This placement was closed. Reload the page to see it as it is now." : res.gone ? "This placement was removed. Reload the page to start another." : res.missing ? "They are no longer on your list. Reload the page to see who is." : OFFLINE);
+// A failed add is said beside its control, or in a toast once the page has moved on.
+const sayNotAdded = (control, res, after, name) => {
+  if (after.isConnected) window.House.message(control, notAdded(res), { after });
+  else window.House.toast(`${name} was not added. ${notAdded(res)}`, { error: true });
+};
+const TAKEN = "This asset already has an open placement for this cover.";
+const STALE = "This has changed since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const dayOf = (iso) => (iso ? dateOf(Date.parse(`${iso}T00:00:00`)) : "");
-const sub = (text) => (text ? el("div", { class: "card-sub", text }) : null);
+const sub = (text, cls = "") => (text ? el("div", { class: `card-sub ${cls}`.trim(), text }) : null);
+// What was typed on several lines is shown on them.
+const typed = (text) => el("div", { class: "d-typed", text });
 
 function stageCell(p) {
   const s = placementStage(p);
@@ -44,7 +52,7 @@ function placementTable(list, names, label) {
   return dataTable([
     ...(names ? [{ label: "Asset", sort: (p) => p.assetName, cell: (p) => el("div", {}, [rowLink(hrefOf(p), p.assetName), sub(names.get(p.owner))]) }] : []),
     { label: "Cover", sort: (p) => p.cover, cell: (p) => (names ? p.cover : rowLink(hrefOf(p), p.cover)) },
-    { label: "Stage", sort: (p) => Object.keys(STAGES).indexOf(placementStage(p).key), cell: stageCell },
+    { label: "Stage", sort: (p) => stageRank(placementStage(p).key), cell: stageCell },
     { label: "Underwriters", cell: (p) => tallyText(p.lines) || "None yet" },
     { label: "Best price", sort: (p) => { const q = leadingQuote(p.lines, today()); return q && yearlyPremium(q); }, cell: (p) => { const q = leadingQuote(p.lines, today()); return q ? el("div", {}, [el("div", { text: premiumText(q) }), sub(q.company)]) : ""; } },
   ], list, label);
@@ -93,7 +101,7 @@ async function start({ asset, open, missing, requestId, opener }) {
       if (authEpoch() !== login) return OFFLINE;
       const res = await startPlacement({ assetId: asset.id, requestId, cover: cover.value.trim() });
       made = res.row || null;
-      return res.ok ? "" : res.taken ? "This cover is already being placed for this asset." : res.missing ? "The asset or its request was removed. Reload the page." : OFFLINE;
+      return res.ok ? "" : res.taken ? `${TAKEN} Reload the page to see it, and close it to start another.` : res.missing ? "The asset or its request was removed. Reload the page." : OFFLINE;
     },
   });
   return made;
@@ -112,13 +120,16 @@ export function assetPlacements({ asset, placements, missing, requestId }) {
 // An asset's open placements, and the one the finder is working on: `chosen`, or the only one.
 function placingNow({ asset, placements, chosen }) {
   const open = placements.filter((p) => p.assetId === asset.id && !p.closedAt);
-  return { open, target: open.find((p) => p.id === chosen) || (open.length === 1 ? open[0] : null) };
+  // One that is over but not closed yet takes nobody new, unless the finder was opened from it.
+  const live = open.filter((p) => !isDone(p));
+  const target = open.find((p) => p.id === chosen) || (live.length === 1 ? live[0] : null);
+  return { open, target, into: target ? [target] : live };
 }
 const isOnFor = (underwriter) => (p) => p.lines.some((l) => l.underwriterId === underwriter.id);
 // The packet for one match, for the cover being placed with them where that is known.
 export function packetLink({ asset, underwriter, placements, chosen }) {
-  const { open, target } = placingNow({ asset, placements, chosen });
-  const on = open.filter(isOnFor(underwriter));
+  const { into, target } = placingNow({ asset, placements, chosen });
+  const on = into.filter(isOnFor(underwriter));
   const p = target || (on.length === 1 ? on[0] : null);
   return el("a", { class: "link-action", attrs: { href: packetHref(asset, underwriter.id, p && p.cover), "aria-label": `Submission packet for ${underwriter.name}` }, text: "Submission packet" });
 }
@@ -127,12 +138,12 @@ export function packetLink({ asset, underwriter, placements, chosen }) {
 // `placements` is the page's own list, kept up to date here; `redraw(id)` shows every
 // match again, since a placement started on one is where the next should go.
 export function placeButton({ asset, underwriter, placements, chosen, redraw, missing, requestId }) {
-  const { open, target } = placingNow({ asset, placements, chosen });
+  const { open, into, target } = placingNow({ asset, placements, chosen });
   const isOn = isOnFor(underwriter);
-  const free = (target ? [target] : open).filter((p) => !isOn(p));
+  const free = into.filter((p) => !isOn(p));
   const host = el("div", { class: "d-req__acts", attrs: { "data-place": underwriter.id } },
     (target ? [target] : open).filter(isOn).map((p) => el("a", { class: "link-action", attrs: { href: hrefOf(p) }, text: `On the ${p.cover} placement` })));
-  if (open.length && !free.length) return host;
+  if (into.length && !free.length) return host;
   const btn = el("button", { class: "btn", attrs: { type: "button" }, text: free.length === 1 ? `Add to ${free[0].cover}` : "Add to a placement" });
   btn.addEventListener("click", async () => {
     window.House.message(btn, "");
@@ -144,10 +155,10 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw, mi
     const res = await addPlacementLine(p.id, underwriter.id);
     if (!res.ok && !res.taken) {
       if (started) { redraw(underwriter.id); window.House.toast(`The ${p.cover} placement was started, but ${underwriter.name} was not added. Try again.`, { error: true }); return; }
-      done(); window.House.message(btn, notAdded(res), { after: host });
+      done(); sayNotAdded(btn, res, host, underwriter.name);
       return;
     }
-    p.lines.push({ underwriterId: underwriter.id });
+    p.lines.push({ underwriterId: underwriter.id, stage: "ready" });
     window.House.toast(`${underwriter.name} is on the ${p.cover} placement.`);
     redraw(underwriter.id);
   });
@@ -167,7 +178,7 @@ const input = (attrs, value) => { const i = el(attrs.rows ? "textarea" : "input"
 // Moves a line to a stage and asks only what that stage needs.
 async function updateLine({ line, placement, opener }) {
   const login = authEpoch();
-  const waiting = placement.lines.filter((l) => l.id !== line.id && WAITING.includes(l.stage)).length;
+  const waiting = placement.lines.filter((l) => l.id !== line.id && WAITING.includes(l.stage));
   const f = {
     stage: el("select", {}, stageChoices(line).map((k) => el("option", { attrs: { value: k }, text: stageOf(k).label }))),
     sentOn: input({ type: "date", max: today() }, line.sentOn || today()),
@@ -186,24 +197,27 @@ async function updateLine({ line, placement, opener }) {
   const REQUIRED = ["sentOn", "premium"];
   const fields = Object.fromEntries(Object.keys(LABEL).map((k) => [k, dialogField(LABEL[k], f[k], { required: REQUIRED.includes(k) })]));
   const others = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
-  others.checked = true;
-  const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting} still waiting as not taken` })]);
+  // Ticked on the way in only: a bound line edited later must not end what was left open.
+  others.checked = !isBound(line);
+  const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting.length === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting.length} still waiting as not taken` })]);
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
   const show = () => {
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
-    // Asked once, on the way in: a bound line edited later must not end what was left open.
-    othersRow.hidden = !(waiting && !isBound(line) && isBound({ stage: f.stage.value }));
+    othersRow.hidden = !(waiting.length && isBound({ stage: f.stage.value }));
   };
-  let dated = false;
+  // A stage starts from its own day and reason until something is typed there.
+  let dated = false, said = false;
   f.answeredOn.addEventListener("input", () => { dated = true; });
+  f.reason.addEventListener("input", () => { said = true; });
   f.stage.addEventListener("change", () => {
     if (!dated) f.answeredOn.value = answerDay(line, f.stage.value, today());
+    if (!said) f.reason.value = f.stage.value === line.stage ? line.reason : "";
     show();
   });
   show();
-  let after = "";
+  let after = "", stale = false, partly = false;
   const saved = await formDialog({
     title: line.name, intro: line.company, submit: "Save", opener,
     body: [dialogField("Stage", f.stage), cleared, el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
@@ -215,15 +229,17 @@ async function updateLine({ line, placement, opener }) {
       if (!v.ok) { f[v.field].focus(); return v.error; }
       if (authEpoch() !== login) return OFFLINE;
       const res = await savePlacementLine(v.row, line);
-      if (res.stale) { after = STALE; return ""; }
+      // Someone else's change, or an earlier save of this form whose answer was lost: the typing
+      // stays to copy, and closing shows the line as it is now.
+      if (res.stale) { stale = true; return `Not saved: this line has changed since you opened it.${!othersRow.hidden && others.checked ? " The others were not changed." : ""} Cancel to see it as it is now.`; }
       if (!res.ok) return OFFLINE;
       after = `${line.name}: ${stageOf(v.row.stage).label.toLowerCase()}.`;
-      if (!othersRow.hidden && others.checked && !(await endWaitingLines(placement.id, line.id)).ok) after = `${line.name} was saved. The others were not changed.`;
+      if (!othersRow.hidden && others.checked && !(await endWaitingLines(waiting)).ok) { partly = true; after = `${line.name} was saved. Not every other line could be marked as not taken. Check each of them.`; }
       return "";
     },
   });
-  if (saved) window.House.toast(after);
-  return saved;
+  if (saved) window.House.toast(after, { error: partly });
+  return saved || stale;
 }
 
 // The submission packet for one underwriter, asking for `cover`.
@@ -233,15 +249,15 @@ const TO_SEND = ["ready", "sent", "details"];
 
 function linesTable(p, redraw, asset) {
   const act = (l) => {
-    const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `Update ${l.name}` }, text: "Update" });
-    btn.addEventListener("click", async () => { if (await updateLine({ line: l, placement: p, opener: btn })) redraw(); });
+    const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `Update ${l.name}`, "data-line": l.id }, text: "Update" });
+    btn.addEventListener("click", async () => { if (await updateLine({ line: l, placement: p, opener: btn })) redraw(`[data-line="${l.id}"]`); });
     const drop = l.sentOn ? null : el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": `Remove ${l.name}`, title: "Remove" } }, [window.House.icon("x")]);
     if (drop) {
       drop.addEventListener("click", async () => {
         if (l.note && !(await window.House.confirm({ title: `Remove ${l.name}?`, body: "Your note about them goes too. This cannot be undone.", confirm: "Remove", kind: "danger", opener: drop }))) return;
         const done = window.House.busy(drop, "…");
         const res = await removePlaced("placement_lines", l.id);
-        if (res.ok) redraw(); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
+        if (res.ok) redraw("#d-add"); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
       });
     }
     const packet = asset && !p.closedAt && l.underwriterId && TO_SEND.includes(l.stage)
@@ -250,13 +266,13 @@ function linesTable(p, redraw, asset) {
   };
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
-    { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note)]) },
-    { label: "Stage", sort: (l) => Object.keys(STAGES).indexOf(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), sub(!isLive(l) && l.reason ? l.reason : agoText(l.stageAt))]) },
+    { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note, "d-typed")]) },
+    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt))]) },
     { label: "", cell: act },
     { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `${isExpired(l, today()) ? "Expired" : "Until"} ${dayOf(l.validUntil)}` : "")]) },
-    { label: "Limits", cell: (l) => l.limits },
+    { label: "Limits", cell: (l) => typed(l.limits) },
     { label: "Deductible", cell: (l) => l.deductible },
-    { label: "Leaves out", cell: (l) => l.leavesOut },
+    { label: "Leaves out", cell: (l) => typed(l.leavesOut) },
     { label: "Sent", sort: (l) => l.sentOn, cell: (l) => el("span", { class: "d-nowrap", text: dayOf(l.sentOn) }) },
   ], p.lines, "Underwriters approached");
 }
@@ -269,7 +285,9 @@ export function underwriterOptions({ asset, directory, lines = [], blank }) {
   const state = asset ? values.state || assetState(asset) : "";
   const type = asset && RISK_TYPES.includes(asset.type) ? asset.type : "other";
   const { matches } = state ? findMarkets(writingIn(directory, state), { type, value: asset.value, state, traits }) : { matches: [] };
-  const { fits, others } = candidates(matches, directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, state) })), lines);
+  // Everyone is named with their approval in that state too.
+  const everyone = directoryRows({ ...directory, companies: directory.companies.map((c) => approvalIn(c, state)) });
+  const { fits, others } = candidates(matches, everyone, lines);
   const options = (list) => list.map(([v, t]) => el("option", { attrs: { value: v }, text: t }));
   return [
     el("option", { attrs: { value: "" }, text: blank }),
@@ -292,9 +310,9 @@ function addForm({ p, asset, directory, redraw }) {
     if (!pick.value) { pick.focus(); return; }
     const done = window.House.busy(add, "Adding…");
     const res = await addPlacementLine(p.id, pick.value);
-    if (res.ok || res.taken) { redraw(); return; }
+    if (res.ok || res.taken) { redraw("#d-add"); return; }
     done();
-    window.House.message(pick, notAdded(res), { after: form });
+    sayNotAdded(pick, res, form, pick.selectedOptions[0].text);
   });
   return form;
 }
@@ -305,8 +323,17 @@ export async function renderPlacement(id, alive) {
   const [res, { clients }, directory, tree] = await Promise.all([loadPlacements(), loadClients(), loadDirectory(), refreshData()]);
   if (!alive() || turn !== drawing) return;
   const frame = { active: "pipeline", title: "Placement", back: { href: LIST, label: "Placements" } };
-  const redraw = () => renderPlacement(id, alive);
-  if (!res.ok || !tree.ok) { deskPage(frame, [loadFailed(redraw)]); return; }
+  // A save that ends after the broker has moved on must not count as the newest draw.
+  // `next`: the control to go on from, since the one just used is drawn anew.
+  const redraw = async (next) => {
+    if (!alive()) return;
+    const at = window.scrollY;
+    await renderPlacement(id, alive);
+    if (!alive() || !next) return;
+    window.scrollTo(0, at);
+    (document.querySelector(next) || document.querySelector("#d-close"))?.focus({ preventScroll: true });
+  };
+  if (!res.ok || !tree.ok) { deskPage(frame, [loadFailed(() => redraw())]); return; }
   const p = res.placements.find((x) => x.id === id);
   if (!p) { deskPage({ ...frame, title: "Placement not found" }, [emptyState({ title: "This placement is not on file.", text: "It may have been removed, or its client is no longer with this brokerage." })]); return; }
   const found = p.assetId ? findAsset(p.assetId) : null;
@@ -317,19 +344,20 @@ export async function renderPlacement(id, alive) {
   const change = (btn, busy, run, said) => btn.addEventListener("click", async () => {
     const done = window.House.busy(btn, busy);
     const out = await run();
-    if (out.ok || out.stale) { window.House.toast(out.ok ? said : STALE); redraw(); return; }
+    if (out.ok || out.stale) { window.House.toast(out.ok ? said : STALE); redraw("#d-close"); return; }
     done();
-    window.House.toast(out.taken ? "This cover is already being placed for this asset. Close that one first." : OFFLINE, { error: true });
+    window.House.toast(out.taken ? `${TAKEN} Close that one first.` : OFFLINE, { error: true });
   });
-  const closeBtn = el("button", { class: "btn", attrs: { type: "button" }, text: p.closedAt ? "Reopen" : "Close placement" });
+  const closeBtn = el("button", { class: "btn", attrs: { type: "button", id: "d-close" }, text: p.closedAt ? "Reopen" : "Close placement" });
   change(closeBtn, "Saving…", () => closePlacement(p, !p.closedAt), p.closedAt ? "Placement reopened." : "Placement closed.");
   const removeBtn = sent ? null : el("button", { class: "btn", attrs: { type: "button" }, text: "Remove" });
   if (removeBtn) {
     removeBtn.addEventListener("click", async () => {
       if (!(await window.House.confirm({ title: `Remove the ${p.cover} placement?`, body: p.lines.length ? "Nothing has been sent yet. The underwriters added to it go too, with their notes. This cannot be undone." : "This cannot be undone.", confirm: "Remove", kind: "danger", opener: removeBtn }))) return;
+      const done = window.House.busy(removeBtn, "Removing…");
       const out = await removePlaced("placements", p.id);
-      if (!alive()) return;
-      if (out.ok) { window.House.toast("Placement removed."); go(LIST); } else window.House.toast("That was not removed. Reload the page and try again.", { error: true });
+      done();
+      if (out.ok) { window.House.toast("Placement removed."); if (alive()) go(LIST); } else window.House.toast("That was not removed. Reload the page and try again.", { error: true });
     });
   }
 

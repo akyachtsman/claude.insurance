@@ -81,11 +81,11 @@ export async function renderKeepShop(id) {
   }
 
   save.addEventListener("click", async () => {
-    const here = renderGuard();
     const done = window.House.busy(save, "Saving…");
     const saved = await keep();
     if (!sameLogin()) return;
-    if (saved) { window.House.toast("Details saved."); if (here()) go(`#/keep/asset/${id}`); } else done();
+    if (saved) window.House.toast("Details saved.");
+    if (saved && current()) go(`#/keep/asset/${id}`); else done();
   });
 
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [
@@ -97,7 +97,6 @@ export async function renderKeepShop(id) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!send) { save.click(); return; }
-    const here = renderGuard();
     const done = window.House.busy(send, "Sending…");
     const saved = await keep();
     if (!sameLogin()) return;
@@ -110,7 +109,7 @@ export async function renderKeepShop(id) {
       return addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, CONTEXT_MAX), epoch });
     });
     if (!sameLogin()) return;
-    if (res.already) { window.House.toast("Your broker already has this request."); if (here()) go("#/keep/requests"); return; }
+    if (res.already) { window.House.toast("Your broker already has this request."); if (current()) go("#/keep/requests"); return; }
     if (!res.ok) {
       done();
       window.House.message(send, "Your details are saved, but the request was not sent. Try again.", { after: buttons });
@@ -119,7 +118,7 @@ export async function renderKeepShop(id) {
     await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
     if (!sameLogin()) return;
     window.House.toast("Sent to your broker.");
-    if (here()) go("#/keep/requests");
+    if (current()) go("#/keep/requests");
   });
 
   const view = page("list", [
