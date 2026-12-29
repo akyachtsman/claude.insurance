@@ -12,6 +12,7 @@ import {
 import {
   CONTEXT_MAX, FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
 } from "../logic/requests.js";
+import { isDemoAddress } from "../logic/auth-link.js";
 import { policyRows } from "../logic/policies.js";
 import { termOn } from "../logic/terms.js";
 import { dialogField, formDialog } from "./dialogs.js";
@@ -126,6 +127,8 @@ function bubble(m) {
 
 function composer(requestId, done) {
   const epoch = authEpoch();
+  // Anyone can sign in to the demo, so the database keeps no file from it.
+  const demo = isDemoAddress(getUser().email);
   const text = el("textarea", { class: "input", attrs: { id: "msg-text", rows: "3", maxlength: String(MESSAGE_MAX) } });
   const picker = el("input", { class: "visually-hidden", attrs: { type: "file", id: "msg-file", accept: FILE_TYPES.join(",") } });
   const chosen = el("span", { class: "k-compose__file" });
@@ -152,7 +155,8 @@ function composer(requestId, done) {
     el("label", { class: "label", attrs: { for: "msg-text" }, text: "Write a message" }),
     text,
     el("div", { class: "k-compose__row" }, [
-      picker, el("label", { class: "btn btn-secondary", attrs: { for: "msg-file" }, text: "Attach a PDF or photo" }), chosen, clear, send,
+      ...(demo ? [el("span", { class: "k-hint", text: "The demo can't take files." })]
+        : [picker, el("label", { class: "btn btn-secondary", attrs: { for: "msg-file" }, text: "Attach a PDF or photo" }), chosen, clear]), send,
     ]),
     error,
   ]);
@@ -160,7 +164,7 @@ function composer(requestId, done) {
     e.preventDefault();
     if (send.disabled) return;
     error.textContent = "";
-    if (!text.value.trim() && !file) { error.textContent = "Write a message or attach a file."; text.focus(); return; }
+    if (!text.value.trim() && !file) { error.textContent = demo ? "Write a message." : "Write a message or attach a file."; text.focus(); return; }
     const ready = setButtonBusy(send, "Sending…");
     // What is being sent can't be changed until it has gone, or has failed.
     const hold = (on) => { text.readOnly = on; picker.disabled = on; clear.disabled = on; };
@@ -215,7 +219,7 @@ export function openClaim(policyId, opener) {
   const what = el("textarea", { attrs: { rows: "5", maxlength: "3900" } });
   formDialog({
     title: "Report a claim", opener, submit: "Send to your broker",
-    intro: "If anyone is hurt or in danger, call 911 first. You can add photos and papers on the next page.",
+    intro: `If anyone is hurt or in danger, call 911 first.${isDemoAddress(getUser().email) ? "" : " You can add photos and papers on the next page."}`,
     body: [dialogField("Policy", policy, { required: true }), dialogField("Day it happened", date, { required: true }), dialogField("What happened", what, { required: true })],
     save: () => startRequest(claimRequest({ policyLine: lineOf(policy.value), date: date.value, today, what: what.value }), policy.value, epoch, date.value),
   });

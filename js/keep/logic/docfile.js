@@ -31,7 +31,7 @@ export function documentProblem({ name, size }, bytes) {
 }
 
 // Without what a file name can't hold, or what would show its ending somewhere else.
-const cleanName = (name) => String(name || "").replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").replace(/^[ .]+|[ .]+$/g, "") || "document";
+export const cleanName = (name) => String(name || "").replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").replace(/^[ .]+|[ .]+$/g, "") || "document";
 
 // The name the file is saved under: what the page calls it, with its own ending.
 export const downloadName = ({ name, type }) => `${cleanName(name)}.${DOC_TYPES[type] || "pdf"}`;

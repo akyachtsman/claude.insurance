@@ -4384,7 +4384,7 @@ test('S26: the model tier control is broker-only, reports what it read, and reve
   const settings = helpSettingsStore({ model: 'claude-sonnet-5-5' });
   const broker = await page.context().newPage();
   broker.on('pageerror', e => pageErrors.push(e.message));
-  await seedKeepSession(broker, 'k', { settings });
+  await seedKeepSession(broker, 'r', { settings });
   await broker.goto('./#/desk/settings');
   await expect(broker.locator('.k-tier'), 'the broker was not shown the tier control').toHaveCount(1, { timeout: 15_000 });
   await expect(broker.locator('.k-tier__opt')).toHaveCount(3);
@@ -4421,12 +4421,20 @@ test('S26: the model tier control is broker-only, reports what it read, and reve
   // denied from the start: nothing may be selected, because nobody has read it.
   const blind = await page.context().newPage();
   blind.on('pageerror', e => pageErrors.push(e.message));
-  await seedKeepSession(blind, 'k', { settings: helpSettingsStore({ deny: true }) });
+  await seedKeepSession(blind, 'r', { settings: helpSettingsStore({ deny: true }) });
   await blind.goto('./#/desk/settings');
   await expect(blind.locator('.k-tier__status')).toContainText(/Could not read the current tier/i, { timeout: 15_000 });
   await expect(blind.locator('.k-tier__opt.is-on'), 'an unread tier was shown as selected').toHaveCount(0);
   // And every option stays disabled, so nothing can be "confirmed" against it.
   await expect(blind.locator('.k-tier__opt[disabled]')).toHaveCount(3);
+
+  // ── THE DEMO BROKER READS IT AND CHANGES NOTHING: anyone can sign in as them, and the row serves every brokerage.
+  const demo = await page.context().newPage();
+  demo.on('pageerror', e => pageErrors.push(e.message));
+  await seedKeepSession(demo, 'k', { settings: helpSettingsStore({ model: 'claude-sonnet-5-5' }) });
+  await demo.goto('./#/desk/settings');
+  await expect(demo.locator('.k-tier__status')).toHaveText("Sonnet is the stored tier. The demo can't change it.", { timeout: 15_000 });
+  await expect(demo.locator('.k-tier__opt[disabled]')).toHaveCount(3);
 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
@@ -7230,7 +7238,7 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  const u = await seedKeepSession(page, 'a');
+  const u = await seedKeepSession(page, 'c');
   const tables = { ...browseTables(u.uid), enhancement_requests: [requestRow(u.uid)],
     request_messages: [{ id: 'm1', request_id: 'q1', author: 'broker-id', author_role: 'broker', body: 'Please send a photo.', file_path: null, file_name: null, created_at: '2026-12-22T15:01:00Z' }] };
   const writes = await routeTables(page, tables, { request_messages: { author: u.uid, author_role: 'client' } });
@@ -7345,7 +7353,7 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   await page.goto('./#/keep/conversation/q1');
   await expect.poll(() => Boolean(release)).toBe(true);
   const other = await context.newPage();
-  await seedKeepSession(other, 'a');
+  await seedKeepSession(other, 'c');
   const signInAgain = async () => {
     await other.goto('./#/keep/account');
     await other.getByRole('button', { name: /sign out/i }).first().click();
@@ -7376,6 +7384,15 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   signing.release();
   await page.evaluate(() => new Promise((done) => { setTimeout(done, 300); }));
   expect(signing.opened).toHaveLength(1);
+
+  // Anyone can sign in to the demo, so it writes and sends no file.
+  const demo = await context.newPage();
+  demo.on('pageerror', (err) => pageErrors.push(err.message));
+  const d = await seedKeepSession(demo, 'a');
+  await routeTables(demo, { ...browseTables(d.uid), enhancement_requests: [requestRow(d.uid)], request_messages: [] });
+  await demo.goto('./#/keep/conversation/q1');
+  await expect(demo.locator('.k-compose')).toContainText("The demo can't take files.", { timeout: 15_000 });
+  await expect(demo.locator('#msg-file')).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

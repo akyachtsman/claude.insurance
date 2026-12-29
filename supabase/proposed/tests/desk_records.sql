@@ -32,7 +32,9 @@ insert into public.assets (id, entity_id, type, name) values
 create function pg_temp.check_as(who text, label text, q text, want text) returns text language plpgsql as $$
 declare got text;
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000' || who, 'aal', 'aal1')::text, true);
+  -- The server's key names a role and no person.
+  perform set_config('request.jwt.claims', case when who = 's' then '{"role": "service_role"}'
+    else json_build_object('sub', '00000000-0000-0000-0000-00000000000' || who, 'aal', 'aal1')::text end, true);
   execute 'set local role ' || case when who = '0' then 'anon' when who = 's' then 'service_role' else 'authenticated' end;
   begin
     execute q into got;

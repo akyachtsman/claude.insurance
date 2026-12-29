@@ -58,6 +58,7 @@ select pg_temp.check_as('a', 'an empty message is refused', $$insert into public
 select pg_temp.check_as('a', 'a file of another request is refused', $$insert into public.request_messages (request_id, file_path, file_name) values ('10000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000003/x.pdf', 'x.pdf')$$, '23514');
 select pg_temp.check_as('a', 'a message cannot be edited', $$update public.request_messages set body = 'x'$$, '42501');
 select pg_temp.check_as('a', 'a message cannot be deleted', $$delete from public.request_messages$$, '42501');
+select set_config('storage.operation', 'object.upload', true) is not null as set \gset
 select pg_temp.check_as('a', 'the owner uploads', $$insert into storage.objects (bucket_id, name) values ('request-files', '10000000-0000-0000-0000-000000000001/u/x.pdf')$$, '1');
 select pg_temp.check_as('b', 'another client cannot upload there', $$insert into storage.objects (bucket_id, name) values ('request-files', '10000000-0000-0000-0000-000000000001/u/y.pdf')$$, '42501');
 select pg_temp.check_as('a', 'a file outside a request folder is refused', $$insert into storage.objects (bucket_id, name) values ('request-files', 'y.pdf')$$, '42501');

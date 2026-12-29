@@ -68,16 +68,16 @@ insert into public.enhancement_requests (id, owner, subject, message, status, ki
   ('70000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000007', 'G uw', 'M', 'underwriting', 'change', null);
 alter table public.request_messages disable trigger user;
 insert into public.request_messages (request_id, author, author_role, body, file_path, file_name) values
-  ('70000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'client', 'hello', '70000000-0000-0000-0000-0000000000a1/x.pdf', 'x.pdf'),
+  ('70000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'client', 'hello', '70000000-0000-0000-0000-0000000000a1/90000000-0000-0000-0000-0000000000ff/x.pdf', 'x.pdf'),
   ('70000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000000c', 'broker', 'sent on', null, null),
-  ('70000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-00000000000a', 'client', 'photos', '70000000-0000-0000-0000-0000000000a3/p.png', 'p.png'),
+  ('70000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-00000000000a', 'client', 'photos', '70000000-0000-0000-0000-0000000000a3/90000000-0000-0000-0000-0000000000ff/p.png', 'p.png'),
   ('70000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000000b', 'client', 'b says', null, null),
-  ('70000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000007', 'client', 'g says', '70000000-0000-0000-0000-000000000071/g.pdf', 'g.pdf');
+  ('70000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000007', 'client', 'g says', '70000000-0000-0000-0000-000000000071/90000000-0000-0000-0000-0000000000ff/g.pdf', 'g.pdf');
 alter table public.request_messages enable trigger user;
 insert into storage.buckets (id, name) values ('request-files', 'request-files') on conflict do nothing;
 insert into storage.objects (bucket_id, name) values
-  ('request-files', '70000000-0000-0000-0000-0000000000a1/x.pdf'), ('request-files', '70000000-0000-0000-0000-0000000000a3/p.png'),
-  ('request-files', '70000000-0000-0000-0000-000000000071/g.pdf');
+  ('request-files', '70000000-0000-0000-0000-0000000000a1/90000000-0000-0000-0000-0000000000ff/x.pdf'), ('request-files', '70000000-0000-0000-0000-0000000000a3/90000000-0000-0000-0000-0000000000ff/p.png'),
+  ('request-files', '70000000-0000-0000-0000-000000000071/90000000-0000-0000-0000-0000000000ff/g.pdf');
 insert into public.outreach_campaigns (id, kind) values ('t_review', 'review') on conflict do nothing;
 insert into public.outreach_messages (owner, campaign, subject, body, sent_by) values
   ('00000000-0000-0000-0000-00000000000a', 't_review', 'To A', 'body', '00000000-0000-0000-0000-00000000000c'),
@@ -346,6 +346,8 @@ select rel, string_agg(who || ': ' || cols, ' / ' order by who) as adds from (
 group by rel) g using (rel) left join may_add w using (rel) where rel <> 'storage.objects' order by rel;
 
 -- ── Crossing over: one person reaching into another's records ────────────────────────────
+-- Storage names what it is doing; the rules on a request's files read it.
+select set_config('storage.operation', 'object.upload', false) is not null as set \gset
 create function pg_temp.ins(t text, cols text, vals text) returns text language sql as $$
   select format('with x as (insert into %s (%s) values (%s) returning 1) select count(*) from x', t, cols, vals) $$;
 create temp table tries (n serial, who text, label text, q text, want text);
@@ -371,7 +373,7 @@ insert into tries (who, label, q, want) values
   ('a', 'client A gives own entity to B', $$with x as (update public.entities set owner = '00000000-0000-0000-0000-00000000000b' returning 1) select count(*) from x$$, 'E42501'),
   ('a', 'client A writes a policy', pg_temp.ins('public.policies','asset_id,line',$$'40000000-0000-0000-0000-00000000000a','x'$$), 'E42501'),
   ('a', 'client A message on B''s request', pg_temp.ins('public.request_messages','request_id,body',$$'70000000-0000-0000-0000-0000000000b1','x'$$), 'E42501'),
-  ('a', 'client A message on own request pointing at G''s file', pg_temp.ins('public.request_messages','request_id,body,file_path,file_name',$$'70000000-0000-0000-0000-0000000000a1','x','70000000-0000-0000-0000-000000000071/g.pdf','g.pdf'$$), 'E23514'),
+  ('a', 'client A message on own request pointing at G''s file', pg_temp.ins('public.request_messages','request_id,body,file_path,file_name',$$'70000000-0000-0000-0000-0000000000a1','x','70000000-0000-0000-0000-000000000071/90000000-0000-0000-0000-0000000000ff/g.pdf','g.pdf'$$), 'E23514'),
   ('a', 'client A message claiming to be the broker', pg_temp.ins('public.request_messages','request_id,body,author_role',$$'70000000-0000-0000-0000-0000000000a1','x','broker'$$), 'E42501'),
   ('d', 'underwriter message on A''s new request', pg_temp.ins('public.request_messages','request_id,body',$$'70000000-0000-0000-0000-0000000000a1','x'$$), 'E42501'),
   ('e', 'broker G message on A''s request', pg_temp.ins('public.request_messages','request_id,body',$$'70000000-0000-0000-0000-0000000000a1','x'$$), 'E42501'),

@@ -4,6 +4,7 @@ import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getHelpModel, getUser, setHelpModel } from "../../supabase.js";
 import { HELP_MODEL_CHOICES, PRICES_AS_AT, helpModelLabel, priceLine } from "../../keep/logic/help-model.js";
+import { isDemoAddress } from "../../keep/logic/auth-link.js";
 import { secondStepCard } from "../../keep/views/second-step.js";
 import { deskPage, facts, section } from "./shell.js";
 
@@ -30,6 +31,8 @@ export function renderSettings() {
 // only proof: ask a question, whose answer names the model.
 function helpTierCard() {
   if ((getUser()?.role || "") !== "broker") return null;
+  // One setting serves every brokerage, and anyone can sign in to the demo: it looks and does not choose.
+  const demo = isDemoAddress(getUser().email);
 
   const status = el("p", { class: "k-tier__status", attrs: { role: "status", "aria-live": "polite" }, text: "Reading the current tier…" });
   const opts = el("div", { class: "k-tier__opts", attrs: { role: "radiogroup", "aria-label": "Help desk model" } });
@@ -60,7 +63,7 @@ function helpTierCard() {
       // Disabled while a write is in flight, and while the tier is unknown —
       // offering a choice against an unread state invites a broker to "confirm"
       // a value nobody has read.
-      if (busy || current === null) btn.setAttribute("disabled", "disabled");
+      if (demo || busy || current === null) btn.setAttribute("disabled", "disabled");
       else btn.removeAttribute("disabled");
     }
   }
@@ -113,7 +116,7 @@ function helpTierCard() {
     // changed or the row was written as `postgres`; say what is there rather
     // than silently rounding it to a tier that is not stored.
     status.textContent = label
-      ? `${label} is the stored tier.`
+      ? `${label} is the stored tier.${demo ? " The demo can't change it." : ""}`
       : `The stored tier is "${res.model}", which this version does not recognise. The desk will fall back to its default.`;
   });
 
