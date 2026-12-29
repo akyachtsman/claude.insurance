@@ -92,6 +92,9 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   assert.equal(from([policy({ renewalInDays: 25 }), next]), "", "nothing is left to ask for");
   assert.equal(from([policy({ renewalInDays: 25 }), policy({ effectiveInDays: -3, renewalInDays: 362 })]), "Homeowners", "its successor is already running");
   assert.equal(from([policy({ line: "Auto", renewalInDays: 25 }), policy({ line: "Auto", effectiveInDays: -200, renewalInDays: 165 })]), "Auto, renews day 25", "a second policy beside it is not its successor");
+  assert.equal(from([policy({ line: "Auto", renewalInDays: 25 }), policy({ line: "Auto", effectiveInDays: 200, renewalInDays: 565 })]), "Auto, renews day 25", "it starts long after");
+  assert.equal(from([policy({ line: "Auto", renewalInDays: -9 }), policy({ line: "Auto", effectiveInDays: 200, renewalInDays: 565 })]), "Auto, ended day -9", "nothing covers it until then");
+  assert.equal(from([policy({ line: "Auto", status: "lapsed", renewalInDays: 100 }), policy({ line: "Auto", effectiveInDays: 5 })]), "", "covered again in days");
   assert.equal(from([policy({ line: "Auto", renewalInDays: 25 }), next]), "Auto, renews day 25", "another line's successor changes nothing");
   assert.equal(from([policy({ renewalInDays: null })]), "Homeowners", "active with no renewal date on file");
   assert.equal(from([policy(), policy({ line: "Windstorm", renewalInDays: 0 })]), "Windstorm, ends day 0", "due today, no automatic renewal");
@@ -116,6 +119,7 @@ test("cover bound but not started yet is not asked for again", () => {
   const find = (policies) => { const a = asset({ policies }); return toFind({ asset: a, entity: { assets: [a] }, settings: {} }).filter((m) => /flood/i.test(m.title)); };
   assert.equal(find([policy()]).length, 1);
   assert.deepEqual(find([policy(), policy({ line: "Flood", effectiveInDays: 5 })]), []);
+  assert.equal(find([policy(), policy({ line: "Flood", effectiveInDays: 200 })]).length, 1, "not covered for months");
   assert.equal(find([policy(), policy({ line: "Flood", status: "cancelled" })]).length, 1);
 });
 
