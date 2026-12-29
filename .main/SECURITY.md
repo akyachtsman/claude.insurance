@@ -111,6 +111,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - A SECURITY DEFINER function that authorizes on `auth.uid()` cannot be called with a service-role
   client: `auth.uid()` is NULL there and every predicate matches nothing.
 - Narrow a `select` when its last consumer disappears.
+- After any new table, view or access rule, run `supabase/proposed/tests/who_reaches_what.sql` on a local copy: it tries
+  every kind of person against every table, view and stored file, and fails on a table it does not name.
+- Never take a name or a role from `user_metadata`: any signed-in person can edit their own. `profiles` is the source.
 - After any new table, re-run both `.main/SUPABASE_AUDIT.md` (claude.directives) *Supabase Defaults* check queries (in the footer of
   `20261029231313_revoke_unused_table_privileges.sql`).
 

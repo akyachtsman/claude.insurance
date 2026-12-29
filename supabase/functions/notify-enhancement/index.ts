@@ -132,6 +132,8 @@
 //          HANDLER READS to authorize the approved path — so they gain approval
 //          capability, and er_underwriter_select gives them every client's
 //          requests. Codex #256 round 9.
+//        20261225184155 — creates the view desk_clients, where staff read the client's
+//          name. Skipped: emails greet the client by address instead of by name.
 //      ⚠️ Unlike the claim table, the three REVOKE migrations are NOT
 //      fail-closed: the function works and the boundary is simply absent, which
 //      is the worse direction. That asymmetry is why both kinds are listed.
@@ -146,7 +148,7 @@
 //   version ANYWHERE in the header, and a mutation deleting 20261013014854 from
 //   the checklist PASSED because the prose above still mentioned it. An
 //   assertion over a wider text than the property belongs to cannot fail.
-//   CONFIRM APPLIED: 20261005120100 20261013013743 20261013014854 20261014195128
+//   CONFIRM APPLIED: 20261005120100 20261013013743 20261013014854 20261014195128 20261225184155
 //
 // ⚠️⚠️ 3. AND MEASURE THE EFFECTIVE STATE, NOT ONLY THAT THE FILES ARE APPLIED.
 // Six consecutive Codex rounds (17, 19, 20, 21, 22, 23) found a construct the
@@ -495,8 +497,11 @@ Deno.serve(async (req: Request) => {
       return { failed: json({ error: "owner_lookup_failed" }, 502), clientEmail: "", clientName: "" };
     }
     const clientEmail = data?.user?.email || "";
-    const clientName = (data?.user?.user_metadata as { full_name?: string } | undefined)?.full_name || clientEmail;
-    return { failed: null, clientEmail, clientName };
+    // The name on file, read as the caller. Never `user_metadata`: the person can edit it.
+    const { data: client, error: nameErr } = await caller
+      .from("desk_clients").select("full_name").eq("id", owner).maybeSingle();
+    if (nameErr) console.error(JSON.stringify({ where: "client_name", code: nameErr.code, message: nameErr.message }));
+    return { failed: null, clientEmail, clientName: client?.full_name || clientEmail };
   };
 
   // The row, read as the caller. RLS decides: `er_select_own` for the owner on
@@ -526,6 +531,16 @@ Deno.serve(async (req: Request) => {
     // Belt, not the boundary: `er_select_own` already refused any row the caller
     // does not own, so reaching here with a foreign row would mean RLS failed.
     if (user.id !== row.owner) return json({ error: "forbidden" }, 403);
+
+    // Only a client's request goes to the broker, under the name on file. Never
+    // `user_metadata`: any signed-in person can edit their own.
+    const { data: me, error: meErr } = await caller
+      .from("profiles").select("full_name, role").eq("id", user.id).maybeSingle();
+    if (meErr) {
+      console.error(JSON.stringify({ where: "own_profile", code: meErr.code, message: meErr.message }));
+      return json({ error: "profile_unavailable" }, 502);
+    }
+    if (me?.role !== "client") return json({ error: "forbidden" }, 403);
 
     // ⚠️ THE STAGE/IDEMPOTENCY GATE RUNS **BEFORE** THE EMAILS, AND THAT
     // ORDERING IS THE WHOLE POINT (Codex #256 round 1, P1).
@@ -579,8 +594,7 @@ Deno.serve(async (req: Request) => {
     //    verify is set (see the header), so "configured but empty" is the
     //    likely shape, not an exotic one. Codex #256 round 11.
     const clientEmail = user.email || "";
-    const clientName =
-      (user.user_metadata as { full_name?: string } | undefined)?.full_name || clientEmail;
+    const clientName = me.full_name || clientEmail;
     const badRecipients = missingRecipients({ broker: BROKER_EMAIL, client: clientEmail });
     if (badRecipients) return badRecipients;
 

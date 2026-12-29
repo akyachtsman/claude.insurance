@@ -1,0 +1,259 @@
+-- Who reaches which records: every kind of person against every table, view and stored file.
+-- Run on a LOCAL copy of the schema only: it writes rows. Every line must start with "ok".
+--
+-- A table or view this file does not name fails the run. Decide who should read it, then add it.
+--
+-- a, b  clients of "Ours"          c  their broker, d their underwriter
+-- 7     a client of "Elsewhere"    e  that broker, 5 that underwriter
+-- f     a person client A named    9  an account with no profile
+-- 1     a client of "Ours" and 3, a broker there, who both use two-step sign-in
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-00000000000a', 'a@clients.test'), ('00000000-0000-0000-0000-00000000000b', 'b@clients.test'),
+  ('00000000-0000-0000-0000-00000000000c', 'broker@ours.test'), ('00000000-0000-0000-0000-00000000000d', 'under@ours.test'),
+  ('00000000-0000-0000-0000-00000000000e', 'broker@elsewhere.test'), ('00000000-0000-0000-0000-000000000007', 'g@clients.test'),
+  ('00000000-0000-0000-0000-000000000005', 'under@elsewhere.test'),
+  ('00000000-0000-0000-0000-00000000000f', 'spouse@home.test'), ('00000000-0000-0000-0000-000000000009', 'stranger@home.test'),
+  ('00000000-0000-0000-0000-000000000001', 'm@clients.test'), ('00000000-0000-0000-0000-000000000003', 'broker2fa@ours.test');
+update auth.users set email_confirmed_at = now();
+insert into public.brokerages (id, name) values
+  ('20000000-0000-0000-0000-000000000001', 'Ours'), ('20000000-0000-0000-0000-000000000002', 'Elsewhere');
+insert into public.profiles (id, full_name, role, brokerage_id) values
+  ('00000000-0000-0000-0000-00000000000a', 'Ana', 'client', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-00000000000b', 'Ben', 'client', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-00000000000c', 'C', 'broker', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-00000000000d', 'D', 'underwriter', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-00000000000e', 'E', 'broker', '20000000-0000-0000-0000-000000000002'),
+  ('00000000-0000-0000-0000-000000000007', 'Gia', 'client', '20000000-0000-0000-0000-000000000002'),
+  ('00000000-0000-0000-0000-000000000005', 'H', 'underwriter', '20000000-0000-0000-0000-000000000002'),
+  ('00000000-0000-0000-0000-000000000001', 'Mo', 'client', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-000000000003', 'C2', 'broker', '20000000-0000-0000-0000-000000000001');
+insert into auth.mfa_factors (user_id, status) values
+  ('00000000-0000-0000-0000-000000000001', 'verified'), ('00000000-0000-0000-0000-000000000003', 'verified');
+insert into public.entities (id, owner, kind, name) values
+  ('30000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a', 'personal', 'Me'),
+  ('30000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000000a', 'business', 'Cafe'),
+  ('30000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000b', 'personal', 'Me'),
+  ('30000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000007', 'personal', 'Me'),
+  ('30000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'personal', 'Me');
+insert into public.entity_relationships (owner, from_entity, to_entity, role) values
+  ('00000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-0000000000a2', 'owner');
+insert into public.assets (id, entity_id, type, name, attrs) values
+  ('40000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-00000000000a', 'home', 'Home A', '{"state": "FL", "uw": {"claims": "two"}}'),
+  ('40000000-0000-0000-0000-00000000000b', '30000000-0000-0000-0000-00000000000b', 'home', 'Home B', '{}'),
+  ('40000000-0000-0000-0000-000000000007', '30000000-0000-0000-0000-000000000007', 'home', 'Home G', '{}'),
+  ('40000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'home', 'Home M', '{}');
+insert into public.policies (id, asset_id, line, number, status, renewal_date, interests) values
+  ('50000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-00000000000a', 'Homeowners', 'HO-123456789', 'active', current_date + 30, '[["Mortgagee", "Bank loan 99887766"]]'),
+  ('50000000-0000-0000-0000-00000000000b', '40000000-0000-0000-0000-00000000000b', 'Homeowners', 'HO-222333444', 'active', current_date + 30, '[]'),
+  ('50000000-0000-0000-0000-000000000007', '40000000-0000-0000-0000-000000000007', 'Homeowners', 'HO-777888999', 'active', current_date + 30, '[["Mortgagee", "Bank loan 11223344"]]'),
+  ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', 'Homeowners', 'HO-111', 'active', current_date + 30, '[]');
+insert into public.coverage_checklists (brokerage_id, state, choices) values
+  ('20000000-0000-0000-0000-000000000001', 'FL', '{"home.flood": true}'), ('20000000-0000-0000-0000-000000000002', 'FL', '{"home.flood": false}');
+insert into public.coverage_log (brokerage_id, staff_id, staff_name, state, key) values
+  ('20000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000c', 'C', 'FL', 'home.flood'),
+  ('20000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000e', 'E', 'FL', 'home.flood');
+insert into public.desk_companies (id, brokerage_id, name) values
+  ('60000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'Co Ours'),
+  ('60000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', 'Co Elsewhere');
+insert into public.desk_underwriters (id, brokerage_id, company_id, name, email, writes) values
+  ('61000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000001', 'Uma Ours', 'uma@co.test', '{home}'),
+  ('61000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', '60000000-0000-0000-0000-000000000002', 'Uli Elsewhere', 'uli@co.test', '{home}');
+-- Requests: A has one at each interesting stage and kind; B one new; G one in underwriting.
+insert into public.enhancement_requests (id, owner, subject, message, status, kind, asset_id) values
+  ('70000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'A new', 'M', 'requested', 'change', '40000000-0000-0000-0000-00000000000a'),
+  ('70000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000000a', 'A uw', 'M', 'underwriting', 'change', null),
+  ('70000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-00000000000a', 'A claim', 'M', 'underwriting', 'claim', null),
+  ('70000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000000b', 'B new', 'M', 'requested', 'change', null),
+  ('70000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000007', 'G uw', 'M', 'underwriting', 'change', null);
+alter table public.request_messages disable trigger user;
+insert into public.request_messages (request_id, author, author_role, body, file_path, file_name) values
+  ('70000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'client', 'hello', '70000000-0000-0000-0000-0000000000a1/x.pdf', 'x.pdf'),
+  ('70000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-00000000000c', 'broker', 'sent on', null, null),
+  ('70000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-00000000000a', 'client', 'photos', '70000000-0000-0000-0000-0000000000a3/p.png', 'p.png'),
+  ('70000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000000b', 'client', 'b says', null, null),
+  ('70000000-0000-0000-0000-000000000071', '00000000-0000-0000-0000-000000000007', 'client', 'g says', '70000000-0000-0000-0000-000000000071/g.pdf', 'g.pdf');
+alter table public.request_messages enable trigger user;
+insert into storage.buckets (id, name) values ('request-files', 'request-files') on conflict do nothing;
+insert into storage.objects (bucket_id, name) values
+  ('request-files', '70000000-0000-0000-0000-0000000000a1/x.pdf'), ('request-files', '70000000-0000-0000-0000-0000000000a3/p.png'),
+  ('request-files', '70000000-0000-0000-0000-000000000071/g.pdf');
+insert into public.outreach_campaigns (id, kind) values ('t_review', 'review') on conflict do nothing;
+insert into public.outreach_messages (owner, campaign, subject, body, sent_by) values
+  ('00000000-0000-0000-0000-00000000000a', 't_review', 'To A', 'body', '00000000-0000-0000-0000-00000000000c'),
+  ('00000000-0000-0000-0000-000000000007', 't_review', 'To G', 'body', '00000000-0000-0000-0000-00000000000e');
+insert into public.outreach_decisions (owner, asset_id, asset_name, finding, title, decision, decided_by) values
+  ('00000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-00000000000a', 'Home A', 'flood', 'No flood', 'declined', '00000000-0000-0000-0000-00000000000a'),
+  ('00000000-0000-0000-0000-000000000007', '40000000-0000-0000-0000-000000000007', 'Home G', 'flood', 'No flood', 'declined', '00000000-0000-0000-0000-000000000007');
+alter table public.access_grants disable trigger user;
+insert into public.access_grants (owner, email, name) values
+  ('00000000-0000-0000-0000-00000000000a', 'spouse@home.test', 'Spouse'),
+  ('00000000-0000-0000-0000-000000000007', 'cpa@firm.test', 'CPA');
+alter table public.access_grants enable trigger user;
+insert into public.help_queries (owner) values ('00000000-0000-0000-0000-00000000000a');
+insert into public.policy_reads (staff) values ('00000000-0000-0000-0000-00000000000c');
+insert into public.renewal_reminders (policy_id, renewal_date, days_ahead) values ('50000000-0000-0000-0000-00000000000a', current_date + 30, 30);
+insert into public.enhancement_notifications (request_id, event) values ('70000000-0000-0000-0000-0000000000a1', 'requested');
+insert into public.leads (domain, contact_name, contact_email) values ('residential', 'Lead Person', 'lead@home.test');
+insert into public.rule_settings (id, settings) values (1, '{}') on conflict do nothing;
+insert into public.help_settings (id) values (true) on conflict do nothing;
+
+create temp table people (label text, who text, aal text);
+insert into people values
+  ('visitor','0','aal1'), ('client A','a','aal1'), ('client B','b','aal1'), ('client G','7','aal1'),
+  ('broker','c','aal1'), ('underwriter','d','aal1'), ('broker G','e','aal1'), ('underwriter G','5','aal1'),
+  ('viewer','f','aal1'), ('stranger','9','aal1'),
+  ('client M, code not entered','1','aal1'), ('client M','1','aal2'), ('broker 2, code not entered','3','aal1'), ('broker 2','3','aal2');
+create temp table rels as
+  select c.oid as id, c.relname::text as rel, c.oid::regclass::text as full_name from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'm', 'p', 'f')
+  union all select 'storage.objects'::regclass, 'storage.objects', 'storage.objects';
+
+-- Runs `q` as one person and undoes it. Returns its one value, or an error code.
+create function pg_temp.try_as(who text, aal text, q text) returns text language plpgsql as $$
+declare got text;
+begin
+  begin
+    perform set_config('request.jwt.claims', case when who = '0' then '' else
+      json_build_object('sub', '00000000-0000-0000-0000-00000000000' || who, 'aal', aal)::text end, true);
+    execute 'set local role ' || case when who = '0' then 'anon' else 'authenticated' end;
+    begin execute q into got; exception when others then got := 'E' || sqlstate; end;
+    reset role;
+    raise exception using errcode = 'P0999', message = coalesce(got, 'null');
+  exception when sqlstate 'P0999' then got := sqlerrm;
+  end;
+  perform set_config('request.jwt.claims', '', true);
+  return got;
+end $$;
+create function pg_temp.verdict(label text, got text, want text) returns text language sql as $$
+  select case when got is not distinct from want then 'ok   ' || label
+    else 'FAIL ' || label || E'\n       got  ' || coalesce(got, 'nothing') || E'\n       want ' || coalesce(want, 'NOT NAMED HERE') end $$;
+\t on
+
+-- ── Reading: rows each person sees, at most 5 counted. Anyone not listed sees none ──────
+-- Never staff on `policies`: it holds the lender's loan number.
+create temp table may_read (rel text, want text);
+insert into may_read values
+  ('access_grants', 'broker 1, broker 2 1, broker G 1, client A 1, client G 1'),
+  ('assets', 'broker 3, broker 2 3, broker G 1, client A 1, client B 1, client G 1, client M 1'),
+  ('brokerages', 'broker 1, broker 2 1, broker G 1, client A 1, client B 1, client G 1, client M 1, underwriter 1, underwriter G 1'),
+  ('coverage_checklists', 'broker 1, broker 2 1, broker G 1, client A 1, client B 1, client G 1, client M 1, underwriter 1, underwriter G 1'),
+  ('coverage_log', 'broker 1, broker 2 1, broker G 1'),
+  ('desk_clients', 'broker 3, broker 2 3, broker G 1, underwriter 1, underwriter G 1'),
+  ('desk_companies', 'broker 1, broker 2 1, broker G 1'),
+  ('desk_policies', 'broker 3, broker 2 3, broker G 1'),
+  ('desk_underwriters', 'broker 1, broker 2 1, broker G 1'),
+  ('enhancement_notifications', 'nobody'),
+  ('enhancement_requests', 'broker 4, broker 2 4, broker G 1, client A 3, client B 1, client G 1, underwriter 2, underwriter G 1'),
+  ('entities', 'broker 4, broker 2 4, broker G 1, client A 2, client B 1, client G 1, client M 1'),
+  ('entity_relationships', 'client A 1'),
+  ('help_queries', 'nobody'),
+  ('help_settings', 'broker 1, broker 2 1, broker G 1'),
+  ('leads', 'nobody'),
+  ('outreach_campaigns', 'broker 5, broker 2 5, broker G 5, client A 5, client B 5, client G 5, client M 5, stranger 5, underwriter 5, underwriter G 5, viewer 5'),
+  ('outreach_decisions', 'broker 1, broker 2 1, broker G 1, client A 1, client G 1'),
+  ('outreach_messages', 'broker 1, broker 2 1, broker G 1, client A 1, client G 1'),
+  ('policies', 'client A 1, client B 1, client G 1, client M 1'),
+  ('policy_reads', 'nobody'),
+  ('profiles', 'broker 1, broker 2 1, broker G 1, client A 1, client B 1, client G 1, client M 1, underwriter 1, underwriter G 1'),
+  ('renewal_reminders', 'nobody'),
+  ('request_messages', 'broker 4, broker 2 4, broker G 1, client A 3, client B 1, client G 1, underwriter 2, underwriter G 1'),
+  ('rule_settings', 'broker 1, broker 2 1, broker 2, code not entered 1, broker G 1, client A 1, client B 1, client G 1, client M 1, client M, code not entered 1, stranger 1, underwriter 1, underwriter G 1, viewer 1, visitor 1'),
+  ('shared_assets', 'viewer 1'),
+  ('shared_checklists', 'viewer 1'),
+  ('shared_entities', 'viewer 2'),
+  ('shared_owners', 'viewer 1'),
+  ('shared_policies', 'viewer 1'),
+  ('shared_relationships', 'viewer 1'),
+  ('storage.objects', 'broker 2, broker 2 2, broker G 1, client A 2, client G 1, underwriter 1, underwriter G 1');
+select pg_temp.verdict('who reads ' || rel, g.seen, w.want) from (
+select rel, coalesce(string_agg(label || ' ' || n, ', ' order by label) filter (where n !~ '^E' and n <> '0'), 'nobody') as seen
+from (select rel, label, pg_temp.try_as(who, aal, format('select count(*) from (select 1 from %s limit 5) x', full_name)) as n
+        from rels cross join people) s
+group by rel) g full join may_read w using (rel) order by rel;
+
+-- ── Changing: the columns each person can update, and who can delete a row ───────────────
+create temp table may_change (rel text, want text);
+insert into may_change values
+  ('assets', 'attrs created_at entity_id facts held id meta name type value: client A, client B, client G, client M'),
+  ('desk_companies', 'by_state kind market name network partner since states strength: broker, broker 2, broker G'),
+  ('desk_underwriters', 'DELETE about company_id days declines email max_value min_value name needs phone submit title welcomes writes: broker, broker 2, broker G'),
+  ('entities', 'created_at id industry kind label meta name owner subtype: client A, client B, client G, client M'),
+  ('entity_relationships', 'DELETE created_at from_entity id owner role stake to_entity: client A'),
+  ('help_settings', 'model: broker, broker 2, broker G'),
+  ('outreach_messages', 'read_at: client A, client G'),
+  ('profiles', 'outreach_offers outreach_reviews outreach_updates reminder_email reminder_schedule: broker, broker 2, broker G, client A, client B, client G, client M, underwriter, underwriter G');
+select pg_temp.verdict('who changes ' || rel, coalesce(g.changed, 'nobody'), coalesce(w.want, 'nobody')) from rels left join (
+select rel, string_agg(cols || ': ' || names, ' / ' order by cols) as changed from (
+  select rel, cols, string_agg(label, ', ' order by label) as names from (
+    select rel, label, string_agg(col, ' ' order by col) as cols from (
+      select rel, label, a.attname::text as col, pg_temp.try_as(who, aal,
+             format('with x as (update %s set %I = %I returning 1) select count(*) from x', full_name, a.attname, a.attname)) as r
+        from rels join pg_attribute a on a.attrelid = rels.id and a.attnum > 0 and not a.attisdropped cross join people
+      union all
+      select rel, label, 'DELETE', pg_temp.try_as(who, aal, format('with x as (delete from %s returning 1) select count(*) from x', full_name))
+        from rels cross join people) tried
+     where r !~ '^E' and r <> '0' group by rel, label) by_person
+   group by rel, cols) by_change
+group by rel) g using (rel) left join may_change w using (rel) order by rel;
+
+-- ── Crossing over: one person reaching into another's records ────────────────────────────
+create function pg_temp.ins(t text, cols text, vals text) returns text language sql as $$
+  select format('with x as (insert into %s (%s) values (%s) returning 1) select count(*) from x', t, cols, vals) $$;
+create temp table tries (n serial, who text, label text, q text, want text);
+insert into tries (who, label, q, want) values
+  ('a', 'client A request for owner B', pg_temp.ins('public.enhancement_requests','subject,message,owner',$$'s','m','00000000-0000-0000-0000-00000000000b'$$), 'E42501'),
+  ('a', 'client A request already approved', pg_temp.ins('public.enhancement_requests','subject,message,status',$$'s','m','approved'$$), 'E42501'),
+  ('a', 'client A asset under B''s entity', pg_temp.ins('public.assets','entity_id,type,name',$$'30000000-0000-0000-0000-00000000000b','home','x'$$), 'E42501'),
+  ('a', 'client A moves own asset under B''s entity', $$with x as (update public.assets set entity_id = '30000000-0000-0000-0000-00000000000b' returning 1) select count(*) from x$$, 'E42501'),
+  ('a', 'client A entity owned by B', pg_temp.ins('public.entities','owner,kind,name',$$'00000000-0000-0000-0000-00000000000b','business','x'$$), 'E42501'),
+  ('a', 'client A gives own entity to B', $$with x as (update public.entities set owner = '00000000-0000-0000-0000-00000000000b' returning 1) select count(*) from x$$, 'E42501'),
+  ('a', 'client A writes a policy', pg_temp.ins('public.policies','asset_id,line',$$'40000000-0000-0000-0000-00000000000a','x'$$), 'E42501'),
+  ('a', 'client A message on B''s request', pg_temp.ins('public.request_messages','request_id,body',$$'70000000-0000-0000-0000-0000000000b1','x'$$), 'E42501'),
+  ('a', 'client A message on own request pointing at G''s file', pg_temp.ins('public.request_messages','request_id,body,file_path,file_name',$$'70000000-0000-0000-0000-0000000000a1','x','70000000-0000-0000-0000-000000000071/g.pdf','g.pdf'$$), 'E23514'),
+  ('a', 'client A message claiming to be the broker', pg_temp.ins('public.request_messages','request_id,body,author_role',$$'70000000-0000-0000-0000-0000000000a1','x','broker'$$), 'E42501'),
+  ('d', 'underwriter message on A''s new request', pg_temp.ins('public.request_messages','request_id,body',$$'70000000-0000-0000-0000-0000000000a1','x'$$), 'E42501'),
+  ('e', 'broker G message on A''s request', pg_temp.ins('public.request_messages','request_id,body',$$'70000000-0000-0000-0000-0000000000a1','x'$$), 'E42501'),
+  ('a', 'client A upload under B''s request', pg_temp.ins('storage.objects','bucket_id,name',$$'request-files','70000000-0000-0000-0000-0000000000b1/evil.pdf'$$), 'E42501'),
+  ('a', 'client A upload under own request', pg_temp.ins('storage.objects','bucket_id,name',$$'request-files','70000000-0000-0000-0000-0000000000a1/ok.pdf'$$), '1'),
+  ('a', 'client A upload at bucket root', pg_temp.ins('storage.objects','bucket_id,name',$$'request-files','loose.pdf'$$), 'E42501'),
+  ('f', 'viewer upload under A''s request', pg_temp.ins('storage.objects','bucket_id,name',$$'request-files','70000000-0000-0000-0000-0000000000a1/v.pdf'$$), 'E42501'),
+  ('d', 'underwriter reads file of A''s NEW request', $$select count(*) from storage.objects where name like '70000000-0000-0000-0000-0000000000a1/%'$$, '0'),
+  ('c', 'broker message to G', pg_temp.ins('public.outreach_messages','owner,campaign,subject,body',$$'00000000-0000-0000-0000-000000000007','t_review','s','b'$$), 'E42501'),
+  ('c', 'broker message to own client A', pg_temp.ins('public.outreach_messages','owner,campaign,subject,body',$$'00000000-0000-0000-0000-00000000000a','t_review','s','b'$$), '1'),
+  ('c', 'broker message to A about G''s asset', pg_temp.ins('public.outreach_messages','owner,campaign,subject,body,asset_id',$$'00000000-0000-0000-0000-00000000000a','t_review','s','b','40000000-0000-0000-0000-000000000007'$$), 'E42501'),
+  ('a', 'client A message to B', pg_temp.ins('public.outreach_messages','owner,campaign,subject,body',$$'00000000-0000-0000-0000-00000000000b','t_review','s','b'$$), 'E42501'),
+  ('d', 'underwriter message to A', pg_temp.ins('public.outreach_messages','owner,campaign,subject,body',$$'00000000-0000-0000-0000-00000000000a','t_review','s','b'$$), 'E42501'),
+  ('c', 'broker dismisses a gap for G', pg_temp.ins('public.outreach_decisions','owner,asset_id,asset_name,finding,title,decision,reason',$$'00000000-0000-0000-0000-000000000007','40000000-0000-0000-0000-000000000007','x','f','t','dismissed','r'$$), 'E42501'),
+  ('a', 'client A decides for B''s asset', pg_temp.ins('public.outreach_decisions','owner,asset_id,asset_name,finding,title,decision',$$'00000000-0000-0000-0000-00000000000b','40000000-0000-0000-0000-00000000000b','x','f','t','declined'$$), 'E42501'),
+  ('c', 'broker adds a company to another brokerage', pg_temp.ins('public.desk_companies','name,brokerage_id',$$'x','20000000-0000-0000-0000-000000000002'$$), 'E42501'),
+  ('c', 'broker adds an underwriter under another brokerage''s company', pg_temp.ins('public.desk_underwriters','name,company_id,writes',$$'x','60000000-0000-0000-0000-000000000002','{home}'$$), 'E23503'),
+  ('d', 'underwriter adds a company', pg_temp.ins('public.desk_companies','name',$$'x'$$), 'E42501'),
+  ('a', 'client adds a company', pg_temp.ins('public.desk_companies','name',$$'x'$$), 'E42501'),
+  ('c', 'broker records cover on G''s policy', $$select public.save_policy_record('50000000-0000-0000-0000-000000000007', null, '{}', null, null, null, null)$$, 'E42501'),
+  ('d', 'underwriter records cover on A''s policy', $$select public.save_policy_record('50000000-0000-0000-0000-00000000000a', null, '{}', null, null, null, null)$$, 'E42501'),
+  ('a', 'client A records cover on own policy', $$select public.save_policy_terms('50000000-0000-0000-0000-00000000000a', null, '{}')$$, 'E42501'),
+  ('3', 'broker with authenticator, code not entered', $$select public.save_policy_terms('50000000-0000-0000-0000-00000000000a', null, '{}')$$, 'E42501'),
+  ('a', 'client changes the brokerage checklist', $$select public.save_coverage_checklist('FL', null, '{}')$$, 'E42501'),
+  ('9', 'stranger makes themselves a broker profile', pg_temp.ins('public.profiles','id,role,brokerage_id',$$'00000000-0000-0000-0000-000000000009','broker','20000000-0000-0000-0000-000000000001'$$), 'E42501'),
+  ('9', 'stranger makes a client profile', pg_temp.ins('public.profiles','id',$$'00000000-0000-0000-0000-000000000009'$$), 'E42501'),
+  ('a', 'client A changes own role', $$with x as (update public.profiles set role = 'broker' returning 1) select count(*) from x$$, 'E42501'),
+  ('a', 'client A moves to another brokerage', $$with x as (update public.profiles set brokerage_id = '20000000-0000-0000-0000-000000000002' returning 1) select count(*) from x$$, 'E42501'),
+  ('a', 'client A renames self', $$with x as (update public.profiles set full_name = 'Ben' returning 1) select count(*) from x$$, 'E42501'),
+  ('a', 'client A approves own request', $$with x as (update public.enhancement_requests set status = 'approved' returning 1) select count(*) from x$$, '0'),
+  ('c', 'broker approves a change outright', $$with x as (update public.enhancement_requests set status = 'approved' where kind = 'change' returning 1) select count(*) from x$$, 'E42501'),
+  ('e', 'broker G moves A''s request', $$with x as (update public.enhancement_requests set status = 'broker_review' where owner = '00000000-0000-0000-0000-00000000000a' returning 1) select count(*) from x$$, '0'),
+  ('0', 'visitor leaves a lead', pg_temp.ins('public.leads','domain,contact_name,contact_email',$$'residential','n','e@x.test'$$), '1'),
+  ('0', 'visitor changes rule settings', $$with x as (update public.rule_settings set settings = '{}' returning 1) select count(*) from x$$, 'E42501'),
+  ('a', 'client changes rule settings', $$with x as (update public.rule_settings set settings = '{}' returning 1) select count(*) from x$$, 'E42501'),
+  ('9', 'stranger calls the shared-policy reader directly', $$select count(*) from private.shared_policy_rows()$$, '0'),
+  ('9', 'stranger calls the desk-policy reader directly', $$select count(*) from private.desk_policy_rows()$$, '0'),
+  ('a', 'client A calls the desk-policy reader directly', $$select count(*) from private.desk_policy_rows()$$, '0'),
+  ('a', 'client A asks private.shares()', $$select count(*) from private.shares()$$, 'E42501'),
+  ('0', 'visitor calls second_step_done', $$select public.second_step_done()$$, 'E42501'),
+  ('a', 'client calls the reminder claim', $$select count(*) from public.claim_renewal_reminders('00000000-0000-0000-0000-00000000000b')$$, 'E42501'),
+  ('a', 'client calls claim_notification', $$select public.claim_notification('70000000-0000-0000-0000-0000000000a1','requested')$$, 'E42501'),
+  ('a', 'client lists who is due a reminder', $$select count(*) from public.renewal_reminder_clients()$$, 'E42501'),
+  ('f', 'viewer sees loan number or full policy number', $$select count(*) from public.shared_policies p where to_jsonb(p)::text ~ '99887766|123456789'$$, '0'),
+  ('c', 'broker sees loan number or full policy number', $$select count(*) from public.desk_policies p where to_jsonb(p)::text ~ '99887766|123456789|11223344'$$, '0'),
+  ('f', 'viewer sees underwriting answers', $$select count(*) from public.shared_assets a where to_jsonb(a)::text ~ 'claims'$$, '0');
+select pg_temp.verdict(label, pg_temp.try_as(who, 'aal1', q), want) from tries order by n;
