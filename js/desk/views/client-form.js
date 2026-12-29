@@ -35,9 +35,9 @@ export async function renderNewClient(params, alive) {
     if (!clean([[f, res]])) return;
     const done = window.House.busy(save, "Saving…");
     const made = await inviteClient({ ...res.row, invite: invite.checked });
-    if (!alive()) return;
     const already = made.reason === "already";
     if (!made.ok && !already) {
+      if (!alive()) return;
       done();
       if (made.reason === "taken") clean([[f, { errors: { email: refusalText("taken") } }]]);
       else say(refusalText(made.reason));
@@ -45,11 +45,10 @@ export async function renderNewClient(params, alive) {
     }
     // What they told the questionnaire they have goes on their record, for good: the broker
     // says so when the address is another client's than the lead gave.
-    const link = lead && (!already || res.row.email === (lead.email || "").toLowerCase() || await window.House.confirm({
+    const link = lead && (!already || res.row.email === (lead.email || "").toLowerCase() || alive() && await window.House.confirm({
       title: "Is this lead already your client?", confirm: "Yes, link them", opener: save,
       body: `${res.row.email} is one of your clients. Linking puts what this lead told the website on that client's record, and it cannot be undone.`,
     }));
-    if (!alive()) return;
     const linked = link ? await leadInvited(lead.id, made.clientId) : null;
     if (!alive()) return;
     if (already) window.House.toast("This address is already one of your clients. Their page says whether they were invited."); else told(made);
@@ -87,8 +86,7 @@ export async function renderEditClient(id, alive) {
     const done = window.House.busy(save, "Saving…");
     if (renamed) {
       const saved = await renameClient(id, res.row.name);
-      if (!alive()) return;
-      if (!saved.ok) { done(); say("That was not saved. Check your connection and try again."); return; }
+      if (!saved.ok) { if (!alive()) return; done(); say("That was not saved. Check your connection and try again."); return; }
       was.name = res.row.name;
     }
     const sent = moved ? await inviteClient({ clientId: id, email: res.row.email }) : null;

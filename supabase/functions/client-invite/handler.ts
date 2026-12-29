@@ -87,7 +87,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (error) { log("add_client", error); return refuse("unavailable"); }
     if (!data) {
       // Already this broker's client, as after a try whose answer was lost: which one.
-      const { data: mine } = await db.from("desk_client_logins").select("id").eq("email", email).maybeSingle();
+      const { data: mine, error: unread } = await db.from("desk_client_logins").select("id").eq("email", email).maybeSingle();
+      if (unread) { log("client", unread); return refuse("unavailable"); }
       return mine ? json({ ok: false, reason: "already", clientId: mine.id }) : refuse("taken");
     }
     const unsent = body.invite ? await invite(email) : "not_asked";
@@ -112,7 +113,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
         if (moved.error) {
           if (taken(moved.error)) return refuse("taken");
           log("address", moved.error);
-          return refuse("unavailable");
+          return refuse("not_moved"); // Auth answers an address in use with a plain 500 here
         }
         email = next;
       }

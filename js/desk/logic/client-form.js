@@ -20,6 +20,7 @@ const REFUSED = {
   not_allowed: "Your login cannot add or invite clients.",
   not_yours: "This client is not on your list any more. Reload the page.",
   invalid: "Check the name and the address.",
+  not_moved: "This address was not saved. Someone may already sign in with it: check it, or try again in a minute.",
 };
 const word = (words, key, other) => (Object.hasOwn(words, key) ? words[key] : other);
 export const refusalText = (reason) => word(REFUSED, reason, "That did not go through. Check your connection and try again.");
