@@ -13,12 +13,12 @@ import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
+import { clearCards } from "./keep/card-store.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
-import { clearCards } from "./keep/card-store.js";
 import { placementsFrom } from "./desk/logic/placements.js";
 
 const CONFIG = {
