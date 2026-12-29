@@ -137,6 +137,7 @@ export async function renderAssetFile(id, alive) {
     sub: [client && client.name, entity && entity.name, assetMeta(asset.type).label].filter(Boolean).join(" · "),
     actions: [
       role === "broker" ? addPolicy(`asset=${asset.id}`) : null,
+      el("a", { class: "btn", attrs: { href: `#/desk/packet/${asset.id}` }, text: "Submission packet" }),
       el("a", { class: "btn btn-primary", attrs: { href: `#/desk/finder?asset=${asset.id}` } }, [el("span", { text: "Find an underwriter" })]),
     ],
   }, [

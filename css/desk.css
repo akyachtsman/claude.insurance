@@ -92,7 +92,7 @@ body.in-desk .site-footer { display: none; }
 .d-facts > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
 .d-facts dt { color: var(--color-text-secondary); font-size: var(--font-sm); }
 .d-facts dd { margin: 0; overflow-wrap: anywhere; }
-.d-bullets { margin: 0; padding-left: var(--space-5); }
+.d-bullets { margin: 0; padding-left: 1.4em; }
 .d-list { list-style: none; margin: 0; padding: 0; }
 .d-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--color-border); }
 .d-list li:last-child { border-bottom: 0; }
@@ -165,7 +165,7 @@ body.in-desk .site-footer { display: none; }
 .d-update { max-width: var(--maxw-content); padding: var(--space-4) 0; border-top: 1px solid var(--color-border); }
 .d-update h3 { margin-top: 0; }
 .d-update p + p { margin-top: var(--space-2); }
-.d-stack { display: grid; gap: var(--space-4); align-content: start; }
+.d-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
 .d-pick { max-height: 320px; overflow-y: auto; margin-top: var(--space-3); }
 .d-pick__row { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); border-top: 1px solid var(--color-border); }
 .d-pick__row:first-child { border-top: 0; }
@@ -173,6 +173,28 @@ body.in-desk .site-footer { display: none; }
 .d-pick__row .card-sub { margin-left: auto; }
 .d-sendlog p { margin-top: var(--space-2); }
 @media (min-width: 1200px) { .d-stats--six { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+/* The submission packet: the questions, and the page the underwriter gets. */
+/* Out of the way while empty, but still there for a screen reader to hear it fill. */
+.d-page > [role="status"]:empty { position: absolute; }
+.d-packet { padding: var(--space-6); }
+.d-packet h2 { margin-bottom: var(--space-1); }
+.d-packet section { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+.d-packet h3 { margin: 0 0 var(--space-2); }
+.d-packet h4 { margin: 0; }
+.d-packet__policy + .d-packet__policy { margin-top: var(--space-5); }
+.d-packet__text { margin-top: var(--space-3); white-space: pre-line; overflow-wrap: anywhere; }
+.d-packet .d-bullets { overflow-wrap: anywhere; }
+@media (max-width: 620px) { .d-packet { padding: var(--space-4); } }
+@media print {
+  body:has(.d-packet), body:has(.d-packet) .d-frame { display: block; background: none; }
+  body:has(.d-packet) :is(.d-side, .d-top, .d-back, .d-head, .d-packet__ask, .d-page > [role="status"]) { display: none; }
+  body:has(.d-packet) :is(.d-page, .d-finder) { display: block; max-width: none; padding: 0; }
+  .card.d-packet { padding: 0; border: 0; box-shadow: none; }
+  .d-packet .d-facts { max-width: none; }
+  .d-packet__policy, .d-packet .d-facts > div { break-inside: avoid; }
+  .d-packet :is(h2, h3, h4) { break-after: avoid; }
+}
 
 /* Recording what a policy covers: one answer a row, its amount beside it. */
 .d-cover > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }
