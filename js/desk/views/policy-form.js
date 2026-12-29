@@ -10,7 +10,7 @@ import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
 import { formatPremium, policyStatusLabel, statusIsStopped } from "../../keep/logic/policies.js";
 import { isNextTerm } from "../../keep/logic/terms.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, fillFrom, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, fillFrom, shown, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { handOver, mayReplaceTerm, pdfCard } from "./policy-read.js";
 import { choiceField, clean, dayText, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
@@ -70,17 +70,20 @@ function policyFields(v, { type, insurers, number, status }) {
     el("label", { class: "d-check d-formgrid__after" }, [auto, el("span", { text: "Renews automatically" })]), names,
   ]);
   const typed = () => ({ ...typedIn(f), autoRenew: auto.checked });
+  let ours = {}; // what the last PDF put in, as the form shows it
   // → what to tell the broker about a PDF that was read
   function fill(facts, from) {
-    const { fill: said, differs, note } = fillFrom(facts, typed());
+    const { fill: said, differs, note } = fillFrom(facts, typed(), { ours, offered });
     const { line, ...rest } = said;
     for (const [key, value] of Object.entries(rest)) f[key].input.value = value;
-    if (line) { f.line.input.value = OTHER; f.other.input.value = line; setType(type); }
+    if (line !== undefined) { f.line.input.value = line && OTHER; f.other.input.value = line; setType(type); }
+    const now = typed();
+    ours = Object.fromEntries(Object.keys(said).map((k) => [k, shown(now, k)]));
     for (const x of Object.values(f)) window.House.message(x.input, "");
     const names = (keys) => keys.filter((k) => k !== "period").map((k) => READ_NAMES[k]).join(", ");
-    const got = names(Object.keys(said));
+    const got = names(Object.keys(said).filter((k) => said[k])), gone = names(Object.keys(said).filter((k) => !said[k]));
     return [got ? `Filled in from ${from}: ${got}.` : `Nothing new was filled in from ${from}.`, differs.length ? `The PDF says something else for ${names(differs)}, and what was there is kept.` : "",
-      note, "Check each one against the page before you save."].filter(Boolean).join(" ");
+      gone ? `It does not say the ${gone}, so what the last PDF filled in there is taken out.` : "", note, "Check each one against the page before you save."].filter(Boolean).join(" ");
   }
   return { f, node, setType, typed, fill };
 }
@@ -155,18 +158,21 @@ export async function renderNewPolicy(params, alive) {
   asset.kind.input.addEventListener("change", showType);
 
   // ── Filling it in from its PDF ──
-  let read = null;
-  const kindSet = () => (fixed ? fixed.asset : isNew() ? newAsset(typedIn(asset)).row : (findAsset(who.asset.input.value) || {}).asset);
+  let read = null, item = ""; // the asset's name, when a PDF gave it
   const pdf = pdfCard({
     policy: {}, alive,
-    // Every row of the asset's own list, for Record cover; none while the asset is not known.
+    // Every row of the asset's own list, for Record cover. Asked for before the file is
+    // read, or the cover would need a second reading.
     async keys() {
-      const about = kindSet(), list = about && about.type ? await loadCoverageList(about, { all: true }) : null;
-      return list && list.defs ? list.defs.map((d) => d.key) : [];
+      const made = !fixed && isNew() ? newAsset(typedIn(asset)) : null, old = fixed || findAsset(who.asset.input.value);
+      if (made ? made.errors.kind || made.errors.state : !old) return made ? "Choose the kind of asset and its state first. They decide which cover to look for." : "Choose the asset first. It decides which cover to look for.";
+      const list = await loadCoverageList(made ? made.row : old.asset, { all: true });
+      if (list && list.failed) return "The coverage list could not be loaded, so nothing was read. Check your connection and try again.";
+      return list ? list.defs.map((d) => d.key) : [];
     },
     onRead(reading, from) {
       read = { reading, from };
-      if (!fixed && isNew() && !asset.name.input.value) asset.name.input.value = reading.facts.item;
+      if (!fixed && isNew() && [item, ""].includes(asset.name.input.value)) item = asset.name.input.value = reading.facts.item || "";
       return policy.fill(reading.facts, from);
     },
   });

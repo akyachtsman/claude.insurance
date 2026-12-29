@@ -9776,12 +9776,27 @@ test('S151: a PDF fills in a new policy, and then what it covers, from one readi
 
   await page.goto(`./#/desk/policy/new?client=${KEEP_USERS.a.uid}`);
   await field('Asset').selectOption('new', { timeout: 15_000 });
+  const give = async (name) => {
+    await page.locator('#policy-pdf').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') });
+    await card.getByRole('button', { name: 'Read this PDF' }).click();
+  };
+  // Without the asset the cover could not be asked about, so the file is not sent.
+  await give('dec.pdf');
+  await expect(card).toContainText('Choose the kind of asset and its state first.');
+  expect(reads).toHaveLength(0);
   await field('Kind of asset').selectOption('Home');
   await field('State').selectOption('FL');
   await field('Who owns it').selectOption('e1');
   await field('Insurer').fill('Larkfield Mutual'); // typed before the file is read
-  await page.locator('#policy-pdf').setInputFiles({ name: 'dec.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') });
-  await card.getByRole('button', { name: 'Read this PDF' }).click();
+  // The wrong file first: the right one replaces what it filled in.
+  const { facts } = reply;
+  reply.facts = { ...facts, item: '9 Wrong Road', number: 'WR-1', line: 'Umbrella', renewal: '2098-03-01', premium: '$99.00' };
+  await give('wrong.pdf');
+  await expect(field('Policy number (optional)')).toHaveValue('WR-1');
+  await expect(field('Asset name')).toHaveValue('9 Wrong Road');
+  reply.facts = facts;
+  reads.length = 0;
+  await give('dec.pdf');
   await expect(card).toContainText('Filled in from dec.pdf: kind of policy, policy number, named insured, start date, renewal date, premium.');
   await expect(card).toContainText('The PDF says something else for insurer, and what was there is kept.');
   expect(Object.keys(reads[0]).sort(), 'a policy that is not on file has no id to send').toEqual(['keys', 'pdf']);
@@ -9796,6 +9811,10 @@ test('S151: a PDF fills in a new policy, and then what it covers, from one readi
 
   // The rows come from the same reading, and saving is still the broker's.
   await expect(deskH1(page)).toHaveText('Record cover: Homeowners (HO-3)', { timeout: 15_000 });
+  // It names another insurer than the one filed, so its answers wait for the broker's word.
+  await expect(card).toContainText("Its insurer is Example Mutual, and this policy's is Larkfield Mutual.");
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toBeHidden();
+  await card.getByRole('button', { name: 'Use its answers' }).click();
   await expect(card).toContainText('1 row is filled in from dec.pdf');
   await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toHaveValue('$700,000');
   await expect(field('Start date')).toHaveValue('2026-03-02');
