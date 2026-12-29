@@ -9642,6 +9642,14 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(deskH1(page)).toHaveText('Flood', { timeout: 15_000 });
   await page.unroute(/\/placements\?/);
 
+  // Nor is a failed add silent once the broker has moved on.
+  await add.selectOption('u-cy', { timeout: 15_000 });
+  tables.placements[0].closed_at = tables.placements[0].created_at;
+  await page.route(/placements\?select=closed_at/, async (route) => { await page.evaluate(() => { location.hash = '#/desk/settings'; }); await expect(deskH1(page)).toHaveText('Settings'); await route.fallback(); }, { times: 1 });
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.toast.err')).toContainText('was not added. This placement was closed', { timeout: 15_000 });
+  tables.placements[0].closed_at = null;
+
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
   Object.assign(tables.placements[0], { asset_id: null });
   await page.goto(`./#/desk/placement/${tables.placements[0].id}`);

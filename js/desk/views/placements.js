@@ -23,6 +23,11 @@ const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
 const OFFLINE = "That was not saved. Check your connection and try again.";
 const notAdded = (res) => (res.closed ? "This placement was closed. Reload the page to see it as it is now." : res.gone ? "This placement was removed. Reload the page to start another." : res.missing ? "They are no longer on your list. Reload the page to see who is." : OFFLINE);
+// A failed add is said beside its control, or in a toast once the page has moved on.
+const sayNotAdded = (control, res, after, name) => {
+  if (after.isConnected) window.House.message(control, notAdded(res), { after });
+  else window.House.toast(`${name} was not added. ${notAdded(res)}`, { error: true });
+};
 const TAKEN = "This asset already has an open placement for this cover.";
 const STALE = "This has changed since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
@@ -135,10 +140,8 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw, mi
     const done = window.House.busy(btn, "Adding…");
     const res = await addPlacementLine(p.id, underwriter.id);
     if (!res.ok && !res.taken) {
-      // A changed answer has drawn the matches again meanwhile: the button is gone, the message must not be.
-      if (!started && !host.isConnected) { window.House.toast(`${underwriter.name}: ${notAdded(res)}`, { error: true }); return; }
       if (started) { redraw(underwriter.id); window.House.toast(`The ${p.cover} placement was started, but ${underwriter.name} was not added. Try again.`, { error: true }); return; }
-      done(); window.House.message(btn, notAdded(res), { after: host });
+      done(); sayNotAdded(btn, res, host, underwriter.name);
       return;
     }
     p.lines.push({ underwriterId: underwriter.id, stage: "ready" });
@@ -282,7 +285,7 @@ function addForm({ p, asset, directory, redraw }) {
     const res = await addPlacementLine(p.id, pick.value);
     if (res.ok || res.taken) { redraw("#d-add"); return; }
     done();
-    window.House.message(pick, notAdded(res), { after: form });
+    sayNotAdded(pick, res, form, pick.selectedOptions[0].text);
   });
   return form;
 }
@@ -301,7 +304,7 @@ export async function renderPlacement(id, alive) {
     await renderPlacement(id, alive);
     if (!alive() || !next) return;
     window.scrollTo(0, at);
-    document.querySelector(next)?.focus({ preventScroll: true });
+    (document.querySelector(next) || document.querySelector("#d-close"))?.focus({ preventScroll: true });
   };
   if (!res.ok || !tree.ok) { deskPage(frame, [loadFailed(() => redraw())]); return; }
   const p = res.placements.find((x) => x.id === id);
@@ -326,9 +329,8 @@ export async function renderPlacement(id, alive) {
       if (!(await window.House.confirm({ title: `Remove the ${p.cover} placement?`, body: p.lines.length ? "Nothing has been sent yet. The underwriters added to it go too, with their notes. This cannot be undone." : "This cannot be undone.", confirm: "Remove", kind: "danger", opener: removeBtn }))) return;
       const done = window.House.busy(removeBtn, "Removing…");
       const out = await removePlaced("placements", p.id);
-      if (!alive()) return;
       done();
-      if (out.ok) { window.House.toast("Placement removed."); go(LIST); } else window.House.toast("That was not removed. Reload the page and try again.", { error: true });
+      if (out.ok) { window.House.toast("Placement removed."); if (alive()) go(LIST); } else window.House.toast("That was not removed. Reload the page and try again.", { error: true });
     });
   }
 
