@@ -25,9 +25,10 @@ import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPr
 // rest of MODULES in index.html.
 import "../../../styles/components.js";
 
-// Broker of record (demo). Single source for the name shown across the portal;
-// policy-level agent comes from the policy record itself.
-const BROKER_NAME = "Rosa Alvarez";
+// How the portal names the client's broker, `start` at the head of a sentence. Only the
+// demo's has a name here: a client cannot read their broker's record. A policy names its own agent.
+const isDemo = () => isDemoAddress(getUser()?.email);
+const brokerName = (start = false) => (isDemo() ? "Rosa Alvarez" : start ? "Your broker" : "your broker");
 
 // Persist the drag-reordered order of the entity Cards grid (per browser), as an
 // array of entity ids. Empty/absent → fall back to the default (name) order.
@@ -486,7 +487,7 @@ function popover(trigger, panel) {
 // Notifications come from policies that are expiring or lapsed (the renewal signal).
 // A message from the broker comes first.
 function buildNotifications() {
-  const out = getUnread().map((m) => ({ kind: "msg", icon: "mail", text: m.subject, sub: `New message from ${BROKER_NAME}`, href: "#/keep/messages" }));
+  const out = getUnread().map((m) => ({ kind: "msg", icon: "mail", text: m.subject, sub: `New message from ${brokerName()}`, href: "#/keep/messages" }));
   return [...out, ...renewalNotices(getEntities()).map((n) => ({ ...n, href: `#/keep/policy/${n.policy.id}` }))];
 }
 
@@ -620,7 +621,7 @@ function page(active, contentChildren, opts = {}) {
   // list would land offset by the bar's own position. So it hangs from the
   // page instead, beside the bar, and goes with the page on the next route.
   const list = bar.querySelector(".k-search__panel");
-  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [isDemoAddress(getUser()?.email) ? ribbon() : null, bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
+  return dropClosedLinks(el("div", { class: `k-page k-page--${active}` }, [isDemo() ? ribbon() : null, bar, viewerBar(), el("div", { class: wrapClass }, contentChildren), list]));
 }
 
 // For a view that awaits before it mounts: call at the start, then mount only if
@@ -896,7 +897,7 @@ function policySummaryCard(policy) {
 
 function policiesSection(asset) {
   const policies = asset.policies || [];
-  return detailSection("Policies on file", `Maintained by your broker, ${BROKER_NAME}`, policies.length
+  return detailSection("Policies on file", `Maintained by your broker${isDemo() ? `, ${brokerName()}` : ""}`, policies.length
     ? [...policies.map(policySummaryCard), viewing() ? null : reminderNote()]
     : el("div", { class: "k-empty", text: "No policies on file — ask your broker to add one." }));
 }
@@ -1039,7 +1040,7 @@ function requestStepper(status, kind) {
 
 
 export {
-  BROKER_NAME, loadCardOrder, saveCardOrder, buildReminderSettings,
+  brokerName, loadCardOrder, saveCardOrder, buildReminderSettings,
   money, saveFile, openFile, documentButton, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, startDate, expiryBadge, policiesSection, primaryEntity,

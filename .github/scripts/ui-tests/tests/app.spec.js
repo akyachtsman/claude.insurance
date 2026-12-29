@@ -9697,6 +9697,18 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await add.click();
   await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
   expect(sent.at(-1)).toEqual({ fn: 'lead_invited', body: { p_lead: 'l1', p_client: ID } });
+  // At an address the lead did not give, linking is asked about: it is for good.
+  const links = sent.length;
+  await page.goto('./#/desk/client/new?lead=l1');
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue('kai@example.com', { timeout: 15_000 });
+  await page.getByLabel('Email', { exact: true }).fill('dana.q@example.com');
+  await add.click();
+  const ask = page.getByRole('dialog', { name: 'Is this lead already your client?' });
+  await expect(ask).toContainText('dana.q@example.com is one of your clients.');
+  expect(sent, 'linked before the broker said so').toHaveLength(links);
+  await ask.getByRole('button', { name: 'Yes, link them' }).click();
+  await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
+  expect(sent).toHaveLength(links + 1);
   // A lead who is a client already opens as one.
   LEAD.client_id = ID;
   await page.goto('./#/desk/client/new?lead=l1');
@@ -10068,6 +10080,8 @@ test('S85: a client names someone who can view, sees when they last opened it, a
 
   await page.goto('./#/keep/account');
   await expect(current).toHaveCount(1);
+  await expect(page.locator('main')).toContainText('your messages with your broker.');
+  await expect(page.locator('main'), "a real client is given the demo's broker").not.toContainText('Rosa');
   await expect(current).toContainText('Spouse or partner · sam@home.test');
   await expect(current).toContainText('Last opened Dec 20, 2026');
   await people.getByText('Past access (1)').click();
@@ -10127,6 +10141,7 @@ test('S86: someone a client named reads every record and can change nothing', as
   await page.goto('./#/keep');
   await expect(h1).toHaveText('Robin Mercer’s insurance');
   await expect(bar).toContainText('You are viewing Robin Mercer’s insurance. Read only.');
+  await expect(page.locator('.k-ribbon'), 'a real login is called a demo').toHaveCount(0);
   await expect(page.locator('.k-att').first()).toBeVisible();
   await expect.poll(() => writes.map((w) => [w.table, w.body])).toEqual([['note_shared_open', { p_owner: VIEWED.owner }]]);
 
