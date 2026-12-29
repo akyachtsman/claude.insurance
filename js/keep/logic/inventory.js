@@ -91,7 +91,7 @@ export function findItems(items, text) {
 // ── What the policy pays for belongings ─────────────────────────────────────
 // Read by the same rules as the asset page's coverage list, so the two never disagree.
 // `amount` is set only for one plain dollar figure in force; `text` is what to show, and
-// `unconfirmed` marks a renewal's figure that is still the last term's. A figure
+// `unconfirmed` says whether "all" or "some" of it is still a renewal's last term's. A figure
 // with a condition ("$10,000 jewelry", "$1,500 per item") is one kind's limit, or not a total.
 const PLAIN = /^\s*\$?\s*[\d,]+(?:\.\d+)?\s*(?:[km]|million)?\s*(?:limit|total)?\s*$/i;
 const CONTENTS = "home.personal_property", SPECIAL = "home.special_limits";
@@ -101,8 +101,8 @@ export function contentsCover(asset, defs, around = []) {
   const read = (key) => {
     const row = rows.find((r) => r.key === key) || { status: "none", value: "", from: [] };
     const amounts = row.status === "carried" && PLAIN.test(row.value) ? limitAmounts(row.value) : [];
-    const policy = row.from[0] ? row.from[0].policy : null;
-    return { status: row.status, text: row.value, amount: amounts.length === 1 ? amounts[0] : null, policy, unconfirmed: row.status === "carried" && Boolean(policy) && isCarriedOver(policy) };
+    const policy = row.from[0] ? row.from[0].policy : null, old = row.status === "carried" ? row.from.filter((f) => isCarriedOver(f.policy)).length : 0;
+    return { status: row.status, text: row.value, amount: amounts.length === 1 ? amounts[0] : null, policy, unconfirmed: !old ? "" : old === row.from.length ? "all" : "some" };
   };
   return { contents: read(CONTENTS), special: read(SPECIAL) };
 }
