@@ -242,17 +242,19 @@ function linesTable(p, redraw) {
 function addForm({ p, asset, directory, redraw }) {
   if (!directory.ok) return el("p", { text: "Your underwriter list could not be loaded. Reload the page to add someone." });
   if (!directory.underwriters.length) return el("p", {}, [el("a", { attrs: { href: "#/desk/underwriter/new" }, text: "Add your underwriters" }), el("span", { text: " to the list first." })]);
-  const { values, traits } = asset ? answersOf(asset) : { values: {}, traits: [] };
-  const state = values.state || (asset ? assetState(asset) : "");
-  const local = state ? writingIn(directory, state) : directory;
-  const type = asset && RISK_TYPES.includes(asset.type) ? asset.type : "other";
-  const { matches } = findMarkets(local, { type, value: asset ? asset.value : null, state, traits });
+  // With the asset gone there is nothing to match on, so nobody is called likely.
+  let matches = [];
+  if (asset) {
+    const { values, traits } = answersOf(asset), state = values.state || assetState(asset);
+    const type = RISK_TYPES.includes(asset.type) ? asset.type : "other";
+    ({ matches } = findMarkets(state ? writingIn(directory, state) : directory, { type, value: asset.value, state, traits }));
+  }
   const { fits, others } = candidates(matches, directoryRows(directory), p.lines);
   const options = (list) => list.map(([v, t]) => el("option", { attrs: { value: v }, text: t }));
   const pick = el("select", { class: "input", attrs: { id: "d-add" } }, [
     el("option", { attrs: { value: "" }, text: "Choose an underwriter" }),
     fits.length ? el("optgroup", { attrs: { label: "Likely to take it, best first" } }, options(fits)) : null,
-    others.length ? el("optgroup", { attrs: { label: "Others on your list" } }, options(others)) : null,
+    others.length ? el("optgroup", { attrs: { label: fits.length ? "Others on your list" : "Your list" } }, options(others)) : null,
   ]);
   const add = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Add" });
   const form = el("form", { class: "d-addline" }, [el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-add" }, text: "Add an underwriter" }), pick]), add]);
@@ -273,11 +275,11 @@ function addForm({ p, asset, directory, redraw }) {
 let drawing = 0; // two quick changes: only the later read lands
 export async function renderPlacement(id, alive) {
   const turn = ++drawing;
-  const [res, { clients }, directory] = await Promise.all([loadPlacements(), loadClients(), loadDirectory(), refreshData()]);
+  const [res, { clients }, directory, tree] = await Promise.all([loadPlacements(), loadClients(), loadDirectory(), refreshData()]);
   if (!alive() || turn !== drawing) return;
   const frame = { active: "pipeline", title: "Placement", back: { href: LIST, label: "Placements" } };
   const redraw = () => renderPlacement(id, alive);
-  if (!res.ok) { deskPage(frame, [loadFailed(redraw)]); return; }
+  if (!res.ok || !tree.ok) { deskPage(frame, [loadFailed(redraw)]); return; }
   const p = res.placements.find((x) => x.id === id);
   if (!p) { deskPage({ ...frame, title: "Placement not found" }, [emptyState({ title: "This placement is not on file.", text: "It may have been removed, or its client is no longer with this brokerage." })]); return; }
   const found = p.assetId ? findAsset(p.assetId) : null;

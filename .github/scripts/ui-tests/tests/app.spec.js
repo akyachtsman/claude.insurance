@@ -9363,6 +9363,13 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await match('Una Reed').getByRole('button', { name: 'Add to Umbrella' }).click();
   await expect(match('Una Reed').getByRole('link', { name: 'On the Umbrella placement' })).toBeVisible({ timeout: 15_000 });
 
+  // The client deleted the asset: the record stays, and nobody is called likely to take it.
+  Object.assign(tables.placements[0], { asset_id: null });
+  await page.goto(`./#/desk/placement/${tables.placements[0].id}`);
+  await expect(page.locator('.d-sub')).toContainText('Lake house', { timeout: 15_000 });
+  await expect(add.locator('optgroup')).toHaveCount(1);
+  await expect(add.locator('optgroup')).toHaveAttribute('label', 'Your list');
+
   // Unread is never shown as empty.
   await page.goto('./#/desk/underwriter/u-una');
   await page.route(/placement_lines/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
@@ -9373,13 +9380,21 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
 
 test('S94: a desk whose database has no placements shows none of it, nor does an underwriter', async ({ page, context, renderWitness }) => {
   renderWitness();
-  await seedDesk(page);
+  const { placements, placement_lines, ...tables } = placedTables();
+  await seedDesk(page, 'k', { tables });
   await page.goto('./#/desk/asset/home1');
   await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Start a placement' })).toHaveCount(0);
   await page.goto('./#/desk/pipeline');
   await expect(page.locator('.d-board')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.d-views')).toHaveCount(0);
+  await page.goto('./#/desk/finder?asset=home1');
+  await expect(page.locator('.d-match').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-place]')).toHaveCount(0);
+  await page.goto('./#/desk');
+  await expect(page.locator('.d-page tbody tr', { hasText: 'Lake house' })).toBeVisible({ timeout: 15_000 });
+  await page.goto('./#/desk/placements');
+  await expect(page.locator('.empty-state')).toContainText('Placements are not set up yet', { timeout: 15_000 });
 
   const under = await context.newPage();
   await seedDesk(under, 'w', { tables: placedTables() });
