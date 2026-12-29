@@ -82,11 +82,13 @@ test("an active policy with no renewal date still names its insurer", () => {
 });
 
 test("the asset stands where its underwriters do, once one was approached", () => {
-  const placement = (stages, more = {}) => ({ id: "p", assetId: "a", closedAt: null, lines: stages.map((stage, i) => ({ id: `${i}`, stage, stageAt: 1 })), ...more });
+  const placement = (stages, more = {}) => ({ id: "p", assetId: "a", closedAt: null, lines: stages.map((stage, i) => ({ id: `${i}`, stage, stageAt: 1, sentOn: stage === "ready" ? "" : "2026-12-01" })), ...more });
   const row = (placements, requests = []) => coverageBoard({ entities: [{ id: "e", owner: "c1", assets: [car("a")] }], clients: [], requests, placements })[0];
   const asked = [{ id: "1", status: "underwriting", assetId: "a", owner: "c1" }];
   assert.equal(row([placement(["sent", "quoted"])], asked).stage, "Quoted");
   assert.equal(row([placement([])], asked).stage, "With underwriters");
+  assert.equal(row([placement(["ready"])], asked).stage, "With underwriters", "added, but not sent");
+  assert.equal(row([placement(["ready"])]).stage, "To send");
   assert.equal(row([placement([])]).stage, "Nobody approached");
   assert.equal(row([placement(["issued"], { closedAt: 1 })]).stage, "");
   assert.equal(filterBoard([row([placement(["sent"])])], { filter: "working" }).length, 1);

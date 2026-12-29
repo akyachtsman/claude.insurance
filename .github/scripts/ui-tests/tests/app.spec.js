@@ -9191,6 +9191,20 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   expect(Object.keys(sent.at(-1).body)).not.toContain('reason');
   await expect(line('Una Reed').getByRole('button', { name: 'Remove' }), 'one that was sent stays').toHaveCount(0);
 
+  // Wants details, then a decline: the decline has its own day.
+  const early = dayOffset(-3), now = await page.evaluate(() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-'); });
+  await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
+  await field('Stage').selectOption('details');
+  await field('Sent on').fill(early);
+  await field('Answered on').fill(early);
+  await save.click();
+  await expect(line('Bo Lark')).toContainText('Wants details', { timeout: 15_000 });
+  await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
+  await expect(field('Answered on')).toHaveValue(early);
+  await field('Stage').selectOption('declined');
+  await expect(field('Answered on')).toHaveValue(now);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
   // A decline needs its reason, which stays on the page.
   await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
   await field('Stage').selectOption('declined');

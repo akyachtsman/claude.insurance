@@ -182,7 +182,13 @@ async function updateLine({ line, placement, opener }) {
     // Asked once, on the way in: a bound line edited later must not end what was left open.
     othersRow.hidden = !(waiting && !isBound(line) && isBound({ stage: f.stage.value }));
   };
-  f.stage.addEventListener("change", show);
+  // A quote or a refusal after Wants details is a new answer, so its day starts from today.
+  let dated = false;
+  f.answeredOn.addEventListener("input", () => { dated = true; });
+  f.stage.addEventListener("change", () => {
+    if (!dated) f.answeredOn.value = line.answeredOn && (line.stage !== "details" || f.stage.value === "details") ? line.answeredOn : today();
+    show();
+  });
   show();
   let after = "";
   const saved = await formDialog({
@@ -211,6 +217,7 @@ function linesTable(p, redraw) {
     const drop = l.sentOn ? null : el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": `Remove ${l.name}`, title: "Remove" } }, [window.House.icon("x")]);
     if (drop) {
       drop.addEventListener("click", async () => {
+        if (l.note && !(await window.House.confirm({ title: `Remove ${l.name}?`, body: "Your note about them goes too. This cannot be undone.", confirm: "Remove", kind: "danger", opener: drop }))) return;
         const done = window.House.busy(drop, "…");
         const res = await removePlaced("placement_lines", l.id);
         if (res.ok) redraw(); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
@@ -289,7 +296,7 @@ export async function renderPlacement(id, alive) {
   const removeBtn = sent ? null : el("button", { class: "btn", attrs: { type: "button" }, text: "Remove" });
   if (removeBtn) {
     removeBtn.addEventListener("click", async () => {
-      if (!(await window.House.confirm({ title: `Remove the ${p.cover} placement?`, body: "Nothing has been sent, so nothing else is lost. This cannot be undone.", confirm: "Remove", kind: "danger", opener: removeBtn }))) return;
+      if (!(await window.House.confirm({ title: `Remove the ${p.cover} placement?`, body: p.lines.length ? "Nothing has been sent yet. The underwriters added to it go too, with their notes. This cannot be undone." : "This cannot be undone.", confirm: "Remove", kind: "danger", opener: removeBtn }))) return;
       const out = await removePlaced("placements", p.id);
       if (!alive()) return;
       if (out.ok) { window.House.toast("Placement removed."); go(LIST); } else window.House.toast("That was not removed. Reload the page and try again.", { error: true });

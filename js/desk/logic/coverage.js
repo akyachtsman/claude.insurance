@@ -49,14 +49,14 @@ export function coverageRow({ asset, entity, client, requests = [], placements =
   const { days, ended } = renewal(asset.policies || []);
   const work = openWork(asset, entity, requests);
   const placement = furthest(placements.filter((p) => p.assetId === asset.id));
-  // Where the underwriters are says more than the client's request, once somebody was approached.
-  const placed = placement && placement.lines.length && !(work && isDone(placement)) ? placementStage(placement).label : "";
+  // Where the underwriters are says more than the client's request only while it is out with them.
+  const out = placement && placement.lines.some((l) => l.sentOn) && !isDone(placement);
   const insurers = [...new Set((asset.policies || []).filter(carries).map((p) => p.carrier).filter(Boolean))];
   const row = {
     asset, entity: entity || null, client: client || null,
     status, missing: [...mustHave, ...recommended].filter((c) => c.status === "gap").map((c) => c.title),
     insurers, renewsInDays: days, ended,
-    work, placement, stage: placed || (work ? stageTitle(work.status) : placement ? placementStage(placement).label : ""),
+    work, placement, stage: work && !out ? stageTitle(work.status) : placement ? placementStage(placement).label : "",
   };
   row.urgency = urgency(row);
   return row;
