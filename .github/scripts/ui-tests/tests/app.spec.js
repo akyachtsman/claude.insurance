@@ -9056,6 +9056,7 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
     const row = rows.find((r) => `eq.${r.id}` === url.searchParams.get('id') && !r.removed_at);
     if (row && body.filed_at && !files.has(row.file_path)) return answer(route, { code: '23514', message: 'the file has not been uploaded' }, 400);
     if (row) Object.assign(row, body);
+    if (refuse.lose) return route.abort();
     return answer(route, one ? row : row ? [{ id: row.id }] : []);
   });
   await page.route(/\/storage\/v1\//, async (route) => {
@@ -9195,6 +9196,17 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(line('Shared')).toHaveCount(0);
   await expect(page.getByText('Shared was already removed.')).toBeVisible();
 
+  // A removal with no answer: nothing is claimed, and the list is read again.
+  rows.unshift(documentRow('d8', 'p1', 'Lost reply'));
+  await page.reload();
+  await line('Lost reply').getByRole('button', { name: 'Remove Lost reply' }).click({ timeout: 15_000 });
+  refuse.lose = true;
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog).toContainText('Lost reply may not have been removed');
+  refuse.lose = false;
+  await page.keyboard.press('Escape');
+  await expect(line('Lost reply')).toHaveCount(0);
+
   // Neither the last step nor taking it back got through: said, and the list shows what is there.
   await card.getByRole('button', { name: 'Add a document' }).click();
   await page.locator('#document-file').setInputFiles(PDF_FILE);
@@ -9274,6 +9286,18 @@ test('S111: a client downloads the real file of each document, and nothing where
   await page.goto('./#/keep/documents');
   await page.reload();
   await expect(page.locator('.k-empty')).toContainText("couldn't be loaded");
+  await page.goto('./#/keep/insurance');
+  await expect(page.locator('#app')).toContainText('Not loaded');
+  // Once read, one failed reading later does not take them away.
+  refuse.table = null;
+  await page.goto('./#/keep/documents');
+  await page.reload();
+  await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
+  refuse.table = { message: 'down' };
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await page.goto('./#/keep/insurance');
+  await page.goto('./#/keep/documents');
+  await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
   await page.reload();
   await expect(page.locator('.k-empty')).toHaveText('No documents on file yet.');
