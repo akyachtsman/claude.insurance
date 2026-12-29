@@ -5817,7 +5817,8 @@ async function routeTables(page, tables, stamps = {}) {
     if (!tables[table]) return route.fallback();
     const filters = [...url.searchParams].filter(([, v]) => /^(eq|in)\./.test(v));
     // "assets.entity_id" filters by the row's parent, as an embedded table does.
-    const value = (row, k) => { const [parent, col] = k.split('.'); return String(col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]); };
+    const text = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v));
+    const value = (row, k) => { const [parent, col] = k.split('.'); return text(col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]); };
     const matches = (row) => filters.every(([k, v]) => (v.startsWith('eq.') ? value(row, k) === v.slice(3)
       : v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).includes(value(row, k))));
     const body = req.postData() ? JSON.parse(req.postData()) : null;
@@ -7046,17 +7047,39 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
     // The two saves about cover, which the database takes only from the version the
     // page read: null is "someone else has saved since".
     if (table === 'coverage_checklists') return answer(tables.checklists || []);
+    if (table === 'coverage_log') return answer(tables.coverage_log || []);
     if (table === 'rpc') {
-      const fn = req.url().split('/rpc/')[1], body = JSON.parse(req.postData());
+      const fn = req.url().split('/rpc/')[1], body = JSON.parse(req.postData() || '{}');
+      if (fn === 'may_add_clients') {
+        return tables.mayAdd === 'missing' ? route.fulfill({ status: 404, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: 'PGRST202', message: 'no such function' }) }) : answer(tables.mayAdd !== false);
+      }
       sent.push({ fn, body });
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
       const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
-      if (fn === 'save_policy_record') {
+      if (fn === 'add_client_record') {
+        const { p_client: owner, p_entity: e, p_asset: a, p_policy: p } = body;
+        if (tables.policies.some((x) => x.id === body.p_id)) return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'duplicate key' }) });
+        const entity = e && !e.id ? { id: `e${sent.length}`, owner, ...e } : e && tables.entities.find((x) => x.id === e.id);
+        if (e && !e.id) tables.entities.push(entity);
+        const asset = a.id ? tables.assets.find((x) => x.id === a.id) : { id: p ? `a${sent.length}` : body.p_id, entity_id: entity.id, ...a };
+        if (!a.id) tables.assets.push(asset);
+        if (p) tables.policies.push({ id: body.p_id, asset_id: asset.id, status: 'active', ...p, number: p.number && `…${p.number.slice(-4)}` });
+        if (tables.lose) return route.abort();
+        return answer({ entity: asset.entity_id, asset: asset.id, policy: p && body.p_id });
+      }
+      if (fn === 'change_policy') {
+        const policy = tables.policies.find((x) => x.id === body.p_policy), changes = Object.entries(body.p_changes);
+        if (changes.some(([k, c]) => (policy[k] ?? null) !== c.was || (k === 'number' && c.seen !== ((tables.coverage_log || [])[0]?.id ?? null)))) return answer(false);
+        for (const [k, c] of changes) policy[k] = c.now;
+        if (tables.lose) return route.abort();
+        return answer(true);
+      }
+      if (fn === 'save_policy_cover') {
         const policy = tables.policies.find((p) => p.id === body.p_policy);
-        if ((policy.terms_checked_at || null) !== body.p_seen) return answer(null);
+        const facts = Object.entries(body.p_facts);
+        if ((policy.terms_checked_at || null) !== body.p_seen || facts.some(([k, c]) => (policy[k] ?? null) !== c.was)) return answer(null);
         Object.assign(policy, { terms: body.p_terms, terms_checked_at: stamp });
-        // A null leaves what is on file.
-        for (const [arg, col] of [['p_effective', 'effective_date'], ['p_renewal', 'renewal_date'], ['p_premium', 'premium_amount'], ['p_period', 'premium_period']]) if (body[arg] !== null) policy[col] = body[arg];
+        for (const [k, c] of facts) if ('now' in c) policy[k] = c.now;
       } else {
         const list = (tables.checklists ||= []);
         const at = list.findIndex((r) => r.state === body.p_state);
@@ -7577,7 +7600,8 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   const width = page.viewportSize().width;
   const pages = { '': 0, '/pipeline': 0, '/leads': 0, '/lead/l-new': 1, '/lead/nope': 1, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
     '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
-    '/asset/home1': 1, '/placements': 0, '/placement/pl1': 1, '/placement/nope': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
+    '/asset/home1': 1, '/placements': 0, '/placement/pl1': 1, '/placement/nope': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1,
+    '/policy/new': 1, '/policy/new?asset=home1': 1, [`/policy/new?client=${KEEP_USERS.a.uid}`]: 1, '/policy/new?asset=nope': 1, '/policy/p1': 1, '/policy/nope': 1 };
   const problems = [];
   const target = await minTarget(page);
   for (const [path, backs] of Object.entries(pages)) {
@@ -7593,7 +7617,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   expect(problems).toEqual([]);
 
   if (width >= 1024) {
-    await expect(page.locator('.d-nav a')).toHaveCount(8);
+    await expect(page.locator('.d-nav a')).toHaveCount(9);
     await expect(page.locator('.d-nav a').first()).toBeVisible();
   } else {
     await expect(page.locator('.d-side')).toBeHidden();
@@ -8576,7 +8600,7 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   await expect(row('home.liability').getByRole('textbox')).toHaveValue('$500,000', { timeout: 15_000 });
   tables.policies[0].terms_checked_at = '2026-12-26T09:00:00Z';
   await save.click();
-  await expect(page.locator('.d-editform')).toContainText('Another broker has saved');
+  await expect(page.locator('.d-editform')).toContainText('This policy has been changed since you opened the page. Nothing was saved.');
 
   // The checklist, one panel a state.
   await page.goto('./#/desk/settings');
@@ -8806,10 +8830,196 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await save.click();
   await ask.getByRole('button', { name: 'Save the new term' }).click();
   await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
-  expect(sent).toEqual([{ fn: 'save_policy_record', body: {
-    p_policy: 'p1', p_seen: null, p_effective: '2099-01-05', p_renewal: '2100-01-05', p_premium: 2400, p_period: 'yr',
+  expect(sent).toEqual([{ fn: 'save_policy_cover', body: {
+    p_policy: 'p1', p_seen: null,
+    p_facts: { line: { was: 'Homeowners' }, carrier: { was: 'Example Mutual' }, effective_date: { was: '2020-01-05', now: '2099-01-05' }, renewal_date: { was: '2099-01-05', now: '2100-01-05' }, premium_amount: { was: 2100, now: 2400 }, premium_period: { was: 'yr', now: 'yr' } },
     p_terms: { 'home.dwelling': { has: true, value: '$650,000' }, 'home.flood': { has: false, value: '' }, 'home.water_backup': { has: true, value: '$10,000' } },
   } }]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 90 — A broker files a policy and corrects one (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S90)
+// Whose records a broker may write is the database's job, proved in
+// supabase/proposed/tests/desk_records.sql. This checks the form over its answers.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S90: a broker adds a policy, with its asset and owner when they are new, and corrects one', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  Object.assign(tables.policies[0], { number: '…6789', effective_date: '2020-01-05', renewal_date: '2099-01-05', auto_renew: false, premium_amount: 2100, premium_period: 'yr' });
+  const sent = await seedDesk(page, 'k', { tables });
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const form = page.locator('.d-editform');
+  const noOverflow = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+
+  // From an asset: the client and asset are known, so only the policy is asked for.
+  await page.goto('./#/desk/asset/home1');
+  await page.getByRole('link', { name: 'Add a policy' }).click();
+  await expect(deskH1(page)).toHaveText('Add a policy', { timeout: 15_000 });
+  await expect(page.locator('.d-sub')).toHaveText('Avery Harlow · Lake house');
+  await expect(field('Client')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(form).toContainText('Choose the kind of policy.');
+  await expect(form).toContainText("Type the insurer's name.");
+  await expect(field('Kind of policy')).toBeFocused();
+  expect(sent, 'an incomplete policy was sent').toHaveLength(0);
+  await field('Kind of policy').selectOption('Flood (NFIP)');
+  await field('Insurer').fill('Example Mutual');
+  await field('Policy number (optional)').fill('FL-778812');
+  // Typed a digit at a time, the year is 0002 first; that is no start to count from.
+  // The date offered follows a start date put right.
+  await field('Start date').evaluate((i) => { for (const day of ['0002-03-01', '0202-03-01', '2026-05-01', '2026-03-01']) { i.value = day; i.dispatchEvent(new Event('change', { bubbles: true })); } });
+  await expect(field('Renewal date'), 'a year on is offered').toHaveValue('2027-03-01');
+  await field('Premium (optional)').fill('$1,250.50');
+  await noOverflow();
+
+  // A save that fails keeps the form, and trying again sends the same record.
+  tables.refuse = true;
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
+  tables.refuse = false;
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(deskH1(page)).toHaveText('Record cover: Flood (NFIP)', { timeout: 15_000 });
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect(sent[0].fn).toBe('add_client_record');
+  expect(sent[0].body).toEqual({ p_client: KEEP_USERS.a.uid, p_id: expect.stringMatching(/^[0-9a-f-]{36}$/), p_entity: null, p_asset: { id: 'home1' }, p_policy: {
+    line: 'Flood (NFIP)', form: null, carrier: 'Example Mutual', number: 'FL-778812', named_insured: null, effective_date: '2026-03-01', renewal_date: '2027-03-01', auto_renew: false, premium_amount: 1250.5, premium_period: 'yr' } });
+  await page.goBack(); // past the finished form
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'Edit Flood (NFIP)' })).toBeVisible();
+
+  // Saved, but the answer was lost: a second press adds nothing, and says so.
+  await page.goto('./#/desk/policy/new?asset=home1&line=Umbrella&carrier=Example+Mutual&effective=2026-05-01');
+  await expect(deskH1(page)).toHaveText('Add a policy', { timeout: 15_000 });
+  await expect(field('Renewal date')).toHaveValue('2027-05-01');
+  await field('Start date').fill('2026-03-01');
+  await expect(field('Renewal date'), 'the year offered by a link does not follow').toHaveValue('2027-03-01');
+  tables.lose = true;
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
+  tables.lose = false;
+  await field('Insurer').fill('Example Casualty');
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(deskH1(page), 'the lost save opens to be checked').toHaveText('Edit policy', { timeout: 15_000 });
+  await expect(field('Insurer')).toHaveValue('Example Mutual');
+  expect(sent).toHaveLength(3);
+  sent.pop();
+  tables.policies.pop();
+
+  // With no client chosen, only what is on screen is asked for.
+  await page.goto('./#/desk/policy/new');
+  await expect(field('Client')).toHaveValue('', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(form).toContainText('Choose the client.');
+  await expect(form).not.toContainText('Choose what kind of asset this is.');
+
+  // From a client, for something not on file yet: the asset and its owner come with it.
+  await page.goto(`./#/desk/client/${KEEP_USERS.b.uid}`);
+  await page.getByRole('link', { name: 'Add a policy' }).click();
+  await expect(field('Client')).toHaveValue(KEEP_USERS.b.uid, { timeout: 15_000 });
+  await expect(field('Kind of asset')).toBeHidden();
+  await field('Asset').selectOption({ label: 'A new asset' });
+  await field('Kind of asset').selectOption('Boat / watercraft');
+  await expect(field('Kind of policy').locator('option', { hasText: 'Watercraft' })).toHaveCount(1);
+  await field('Asset name').fill('Example 24 Bay');
+  await field('State').selectOption('FL');
+  await field('Who owns it').selectOption({ label: 'A new owner' });
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(form).toContainText("Type the owner's name.");
+  await field('Kind of owner').selectOption('LLC');
+  await field("Owner's name").fill('Example Marine LLC');
+  await noOverflow();
+  // With no policy yet, only the asset is asked for and sent.
+  await field('Is there a policy to file now?').selectOption('no');
+  await expect(field('Insurer')).toBeHidden();
+  await page.getByRole('button', { name: 'Add asset' }).click();
+  await expect(deskH1(page)).toHaveText('Example 24 Bay', { timeout: 15_000 });
+  expect(sent[2].body).toMatchObject({ p_client: KEEP_USERS.b.uid, p_entity: { kind: 'business', name: 'Example Marine LLC', subtype: 'LLC' }, p_policy: null,
+    p_asset: { type: 'watercraft', name: 'Example 24 Bay', meta: 'Boat / watercraft', value: null, attrs: { uw: { state: 'FL' } } } });
+
+  // An edit sends only what changed, with the value it replaces.
+  await page.goto('./#/desk/policy/p1');
+  await expect(deskH1(page)).toHaveText('Edit policy', { timeout: 15_000 });
+  await expect(field('Kind of policy')).toHaveValue('other');
+  await expect(field('Name of this kind of policy')).toHaveValue('Homeowners');
+  await expect(form).toContainText('On file: …6789. Leave this blank to keep it.');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('Nothing has changed yet.');
+  await field('Renewal date').fill('');
+  await field('Start date').fill('2020-01-06');
+  await expect(field('Renewal date'), 'a date nobody typed').toHaveValue('');
+  await field('Start date').fill('2020-01-05');
+  await field('Renewal date').fill('2099-01-05');
+  await field('Insurer').fill('Example Casualty');
+  await field('Status').selectOption('cancelled');
+  tables.policies[0].carrier = 'Somebody else’s edit';
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('Someone changed this policy since you opened the page. Nothing was saved.');
+  tables.policies[0].carrier = 'Larkfield Mutual';
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  expect(sent.at(-1)).toEqual({ fn: 'change_policy', body: { p_policy: 'p1', p_changes: { carrier: { was: 'Larkfield Mutual', now: 'Example Casualty' }, status: { was: 'active', now: 'cancelled' } } } });
+  // Two numbers can end alike, so a new one also names the last change it was typed over.
+  tables.coverage_log = [{ id: 7, policy_id: 'p1', key: 'policy.number' }];
+  await page.goto('./#/desk/policy/p1');
+  await expect(deskH1(page)).toHaveText('Edit policy', { timeout: 15_000 });
+  await field('Policy number').fill('FL-777776789');
+  tables.coverage_log = [{ id: 8, policy_id: 'p1', key: 'policy.number' }];
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(form).toContainText('Someone changed this policy since you opened the page. Nothing was saved.');
+  expect(sent.at(-1).body.p_changes).toEqual({ number: { was: '…6789', now: 'FL-777776789', seen: 7 } });
+  // Cover recorded for one insurer is checked when the insurer changes.
+  tables.policies[0].terms = { 'home.dwelling': { has: true, value: '$650,000' } };
+  await page.goto('./#/desk/clients');
+  await expect(deskH1(page)).toHaveText('Clients');
+  await page.goto('./#/desk/policy/p1');
+  await expect(field('Insurer')).toHaveValue('Example Casualty', { timeout: 15_000 });
+  await field('Insurer').fill('Example Fire');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  const check = page.getByRole('dialog', { name: 'Check the recorded cover next?' });
+  await check.getByRole('button', { name: 'Cancel' }).click();
+  await expect(check).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await check.getByRole('button', { name: 'Save and check it' }).click();
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
+  // Record cover starts from what is on file now, not from what this tab read before.
+  tables.policies[0].renewal_date = '2099-02-05';
+  await page.goto('./#/desk/clients');
+  await expect(deskH1(page)).toHaveText('Clients');
+  await page.goto('./#/desk/cover/p1');
+  await expect(page.getByLabel('Renewal date')).toHaveValue('2099-02-05', { timeout: 15_000 });
+  Object.assign(tables.policies[0], { renewal_date: '2099-01-05', carrier: 'Example Casualty' });
+  // Saved, but the answer was lost: the next press does not say that nothing was.
+  await page.goto('./#/desk/clients');
+  await expect(deskH1(page)).toHaveText('Clients');
+  await page.goto('./#/desk/policy/p1');
+  await expect(field('Insurer')).toHaveValue('Example Casualty', { timeout: 15_000 });
+  await field('Insurer').fill('Example Mutual');
+  tables.lose = true;
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await check.getByRole('button', { name: 'Save and check it' }).click();
+  await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
+  tables.lose = false;
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await check.getByRole('button', { name: 'Save and check it' }).click();
+  await expect(form).toContainText('An earlier try may have been saved. Reload to see what is on file');
+  await expect(form).toContainText('Then check the recorded cover too.');
+  tables.policies[0].terms = {};
+
+  // The shared demo login, and a database without the change, say so and cannot save.
+  for (const [mayAdd, words] of [[false, 'shared demo login'], ['missing', 'not turned on yet']]) {
+    tables.mayAdd = mayAdd;
+    await page.goto('./#/desk/clients');
+    await expect(deskH1(page)).toHaveText('Clients');
+    await page.goto('./#/desk/policy/new?asset=home1');
+    await expect(page.locator('.d-banner')).toContainText(words, { timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Add policy' })).toBeDisabled();
+  }
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -9423,4 +9633,221 @@ test('S94: a desk whose database has no placements shows none of it, nor does an
   await under.goto('./#/desk/placements');
   await expect(under).toHaveURL(/#\/desk\/pipeline$/, { timeout: 15_000 });
   await expect(under.locator('.d-views')).toHaveCount(0);
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// STORM AND FLOOD WATCH (S100–S102, offline)
+// ════════════════════════════════════════════════════════════════════════════
+// The Census Bureau (through find-address), FEMA and the National Weather Service,
+// answering `state`: { matches, flood, alerts, down }. Returns what each was asked.
+const placeRow = (address, over = {}) => ({ address, state: 'FL', lat: 26.14, lng: -81.79,
+  zones: ['forecast/FLZ069', 'county/FLC021', 'fire/FLZ069'], flood: { zone: 'AE', risk: 'high' }, at: dayOffset(0), ...over });
+const stormAlert = (event, over = {}) => ({ geometry: null, properties: { id: event, event, status: 'Actual', messageType: 'Alert',
+  ends: '2030-01-02T22:00:00-05:00', expires: '2030-01-02T22:00:00-05:00', affectedZones: ['https://api.weather.gov/zones/forecast/FLZ069'], ...over } });
+async function routeWeather(page, state = {}) {
+  const asked = [];
+  const json = (route, body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  await page.route(/\/functions\/v1\/find-address/, (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    asked.push({ find: JSON.parse(route.request().postData()) });
+    return json(route, { ok: true, matches: state.matches || [] });
+  });
+  await page.route(/hazards\.fema\.gov/, (route) => (state.down ? json(route, {}, 503) : json(route, { features: (state.flood || []).map((attributes) => ({ attributes })) })));
+  await page.route(/api\.weather\.gov/, (route) => {
+    const url = new URL(route.request().url());
+    asked.push({ nws: url.pathname, area: url.searchParams.get('area') });
+    if (state.down) return json(route, {}, 503);
+    if (url.pathname.startsWith('/points/')) return json(route, { properties: { forecastZone: 'https://api.weather.gov/zones/forecast/FLZ069', county: 'https://api.weather.gov/zones/county/FLC021', fireWeatherZone: 'https://api.weather.gov/zones/fire/FLZ069' } });
+    return json(route, { features: state.alerts || [] });
+  });
+  return asked;
+}
+const AE = { FLD_ZONE: 'AE', ZONE_SUBTY: null, SFHA_TF: 'T' };
+
+test('S100: an address on a home finds its flood zone, shows the missing flood cover, and can be changed and removed', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  tables.policies = tables.policies.filter((p) => p.id !== 'p2');
+  tables.assets[0].attrs = { uw: { built: 1990 } };
+  await routeTables(page, tables);
+  const one = { address: '1 TEST WAY, NAPLES, FL, 34102', state: 'FL', lat: 26.14, lng: -81.79 }, two = { ...one, address: '1 TEST WAY N, NAPLES, FL, 34102', lat: 26.15 };
+  const state = { matches: [], flood: [AE] };
+  const asked = await routeWeather(page, state);
+
+  // Home asks for one, since nothing can be watched without it.
+  await page.goto('./#/keep');
+  await page.getByRole('link', { name: 'add an address to Harbour House' }).click();
+  const box = page.locator('.k-ahero'), dialog = page.getByRole('dialog');
+  await expect(box).toContainText('No address yet');
+  await box.getByRole('button', { name: 'Add address' }).click();
+  const field = dialog.getByLabel('Address');
+  await field.fill('1 test way');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('No address matches that');
+  // Two answers: the client says which, and nothing is saved until then.
+  state.matches = [one, two];
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('radio')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Choose the right address');
+  expect(tables.assets[0].attrs).toEqual({ uw: { built: 1990 } });
+  expect(await fitProblems(dialog)).toEqual([]);
+  await dialog.getByText(two.address).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText('Flood zone AE, high risk');
+  await expect(box).toContainText(two.address);
+  expect(tables.assets[0].attrs).toEqual({ floodZone: true, uw: { built: 1990, state: 'FL', place: { ...placeRow(two.address, { lat: 26.15 }), at: expect.any(String) } } });
+  await expect(page.locator('.k-notice', { hasText: 'missing' })).toContainText('Flood');
+  expect(asked.filter((a) => a.find)).toEqual([{ find: { address: '1 test way' } }, { find: { address: '1 test way' } }]);
+  expect(await fitProblems(box)).toEqual([]);
+
+  // It is there after a reload, and the shopping form takes the map's answer.
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  await expect(box).toContainText(two.address);
+  await page.goto('./#/keep/shop/a1');
+  await expect(page.getByLabel('In a high-risk flood zone')).toHaveValue('Yes');
+  await expect(page.getByText("From FEMA's flood map")).toBeVisible();
+  await page.getByRole('button', { name: 'Save without sending' }).click();
+  await expect(box).toContainText(two.address);
+
+  // Another address, with FEMA down: the old zone does not stay with it.
+  state.down = true;
+  state.matches = [one];
+  await box.getByRole('button', { name: 'Edit address' }).click();
+  await field.fill('1 test way apt 4b, naples');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText('Flood zone not checked', { timeout: 15_000 });
+  await expect(box).toContainText('1 TEST WAY Apt 4B, NAPLES');
+  expect('floodZone' in tables.assets[0].attrs).toBe(false);
+  // Emptied, it is removed.
+  await box.getByRole('button', { name: 'Edit address' }).click();
+  await field.fill('');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText('No address yet');
+  expect(tables.assets[0].attrs.uw.place).toBeUndefined();
+  expect(tables.assets[0].attrs.uw.built).toBe(1990);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S101: a client inside a warning sees it at home, what to do, and their hurricane deductible', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  tables.assets[0].attrs = { floodZone: true, uw: { state: 'FL', place: placeRow('1 TEST WAY, NAPLES, FL, 34102') } };
+  Object.assign(tables.policies[0], { coverages: [{ label: 'Dwelling', limit: '$900,000' }], deductibles: [['All other perils', '$5,000'], ['Hurricane', '2%']] });
+  await routeTables(page, tables);
+  const state = { alerts: [stormAlert('Hurricane Warning', { ends: null }), stormAlert('Flood Watch'), stormAlert('Wind Advisory')] };
+  const asked = await routeWeather(page, state);
+
+  await page.goto('./#/keep');
+  const notice = page.locator('.k-notice');
+  await expect(notice).toContainText('for Harbour House', { timeout: 15_000 });
+  await expect(notice).toContainText('Hurricane Warning, no end time yet. Flood Watch, until Wed, Jan 2, 10 PM');
+  await expect(notice).not.toContainText('Wind Advisory');
+  // Asked by state: the address and its place on the map stay here.
+  expect(asked).toEqual([{ nws: '/alerts/active', area: 'FL' }]);
+  expect(await fitProblems(page.locator('.k-page--home'))).toEqual([]);
+  await notice.getByRole('link').click();
+
+  const storm = page.locator('.k-notice', { has: page.getByRole('heading', { name: 'Hurricane Warning and Flood Watch' }) });
+  await expect(storm).toContainText('Follow your local officials first');
+  await expect(storm).toContainText(/Hurricane deductible.*\$18,000 \(2%\)/s);
+  await expect(storm).toContainText(/Flood cover.*no longer in force/s);
+  await expect(storm).toContainText('Never walk or drive through flood water');
+  expect(await fitProblems(page.locator('.k-page--assets'))).toEqual([]);
+
+  // Nothing over it: nothing is said. No answer: that is said, never an all clear.
+  state.alerts = [stormAlert('Hurricane Warning', { affectedZones: ['https://api.weather.gov/zones/forecast/FLZ070'] })];
+  // WebKit reports a file still loading as an error when a reload cuts it off.
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  await expect(page.locator('.k-ahero')).toContainText('1 TEST WAY');
+  await expect.poll(() => asked.length).toBe(2);
+  await expect(storm).toHaveCount(0);
+  state.down = true;
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => history.replaceState(null, '', '#/keep'));
+  await page.reload();
+  await expect(page.locator('.k-storm__off')).toContainText("couldn't be checked", { timeout: 15_000 });
+
+  // The warnings fill in beside a form without ending it. Puerto Rico has no list of its own.
+  Object.assign(state, { down: false, alerts: [] });
+  tables.assets[0].attrs = { uw: { place: placeRow('1 CALLE PRUEBA, SAN JUAN, PR, 00901', { state: 'PR' }) } };
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => history.replaceState(null, '', '#/keep/asset/a1'));
+  await page.reload();
+  await page.getByRole('button', { name: /^Coverage possibilities/ }).click({ timeout: 15_000 });
+  await page.getByLabel('Which state is it in?').selectOption('FL');
+  await page.getByRole('button', { name: 'Show its list' }).click();
+  await expect(page.locator('.k-cov__state')).toHaveText('Florida list', { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S102: the desk sees which clients are inside a warning, and writes to only them', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  tables.assets[0].attrs = { floodZone: true, uw: { place: placeRow('1 TEST WAY, NAPLES, FL, 34102') } };
+  tables.assets.push({ id: 'shop1', entity_id: 'e2', type: 'commercial-space', name: 'Clinic', value: 500000, held: [], attrs: { uw: { place: placeRow('9 FAR RD, MIAMI, FL, 33101', { zones: ['forecast/FLZ074'], lat: 25.77, lng: -80.19 }) } } });
+  const sent = await seedDesk(page, 'k', { tables });
+  const state = { alerts: [stormAlert('Hurricane Warning')] };
+  await routeWeather(page, state);
+
+  await page.goto('./#/desk');
+  await expect(page.locator('.d-storm__line')).toContainText('Hurricane Warning: 1 client inside', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Open storm watch' }).click();
+  await expect(deskH1(page)).toHaveText('Storm watch');
+  const card = page.locator('.d-storm');
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('tbody tr')).toHaveCount(1);
+  await expect(card).toContainText(/Lake house.*Avery Harlow.*Wed, Jan 2, 10 PM.*AE, high risk.*No flood policy on file/s);
+  await expect(page.locator('.d-ruled summary')).toHaveText('1 without an address, so not watched');
+  expect(await fitProblems(page.locator('.d-page'))).toEqual([]);
+
+  await card.getByRole('button', { name: 'Write to 1 client' }).click();
+  await expect(deskH1(page)).toHaveText('Write to clients inside the Hurricane Warning');
+  await expect(page.locator('.d-pick__row')).toHaveText(['Avery Harlow']);
+  await expect(page.locator('.d-msg__body')).toContainText('- Lake house');
+  await expect(page.locator('.d-blanks')).toBeHidden();
+  // Left open, it is not sent on an old reading of the warnings.
+  await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 31 * 60000; window.realNow = real; });
+  await page.getByRole('button', { name: 'Send to 1 client' }).click();
+  await expect(page.locator('.d-sendlog')).toContainText('may be over');
+  expect(sent).toHaveLength(0);
+  await page.evaluate(() => { Date.now = window.realNow; });
+  await page.getByRole('button', { name: 'Send to 1 client' }).click();
+  await page.getByRole('dialog').or(page.getByRole('alertdialog')).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.d-sendlog')).toContainText('Sent to 1 of 1 client.');
+  expect(sent).toHaveLength(1);
+  expect(sent[0].body).toMatchObject({ owner: KEEP_USERS.a.uid, campaign: 'special' });
+  expect(sent[0].body.body).toMatch(/^Hello Avery,\n\nThe National Weather Service has issued a Hurricane Warning/);
+  expect(sent[0].body.body).not.toMatch(/[{}]/);
+
+  // Reloaded, the letter is gone, and who is inside is read again.
+  await page.waitForLoadState('networkidle');
+  await page.reload();
+  await expect(deskH1(page)).toHaveText('Storm watch', { timeout: 15_000 });
+  await card.getByRole('link', { name: 'Lake house' }).click();
+  await expect(page.locator('.d-facts')).toContainText(/Address.*1 TEST WAY.*AE, high risk/s);
+
+  // No answer is not an all clear, and Try again asks again.
+  state.down = true;
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => history.replaceState(null, '', '#/desk'));
+  await page.reload();
+  await expect(page.locator('.d-storm__line')).toContainText("Storm warnings couldn't be checked just now.", { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Open storm watch' }).click();
+  await expect(page.locator('.empty-state')).toContainText('could not be reached', { timeout: 15_000 });
+  Object.assign(state, { down: false, alerts: [] });
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.empty-state')).toContainText('No warnings over any client property');
+  await expect(page.locator('.empty-state')).toContainText('2 properties checked');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

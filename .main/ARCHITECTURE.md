@@ -20,7 +20,8 @@
   - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/leads`, `/lead/:id`, `/placements`, `/placement/:id`, `/underwriters`,
     `/underwriter/:id` (`/edit`, and `/underwriter/new`), `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
     `/outreach` (with `/draft?asset=&about=`, `/write`, `/messages`, `/standard`, `/updates`), `/settings`,
-    `/cover/:policyId` (record what a policy covers), `/client-list` (the rows clients see). `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
+    `/policy/new` (add a policy, and its asset and owner when new; `?asset=`, or `?client=`, and `line`, `carrier`, `premium`, `period`, `effective`, `renewal` fill it in),
+    `/policy/:id` (correct one), `/cover/:policyId` (record what a policy covers), `/client-list` (the rows clients see). `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
     `#/desk`; `mayOpen` (`js/desk/views/shell.js`) holds which pages each staff role has.
   - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` / `body.in-desk` to swap site chrome.
 
@@ -94,6 +95,14 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   `logic/`. `check-asset-manifest.js` asserts no `.mjs` is reachable from `js/main.js`, so ~13KB of
   sample data can never again load on every page.
 
+## Address and weather
+- An asset's address is `attrs.uw.place` (`js/keep/logic/place.js` says the shape and answers the flood question from
+  it). Views given to people a client shares with drop `uw`, so they see no address and no warnings.
+- `js/keep/views/place.js` asks for it (`pickPlace`, for any form); `js/weather.js` asks FEMA and the National Weather
+  Service. Warnings are asked for by state, for up to five minutes at a time, and matched in the browser
+  (`js/keep/logic/alerts.js`): by the drawn area where there is one, else by forecast, county or fire zone.
+- No answer is said to be no answer, never "no warnings". Nothing is watched while no page is open, and nothing is emailed.
+
 ## The Broker desk
 The staff portal: its own frame, menu and pages, sharing no screen with the Keep. Built on the house
 components (`styles/components.css`, `window.House`); `css/desk.css` only places them (`d-` prefixed).
@@ -103,20 +112,23 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   underwriters side by side, and the parts the asset page, finder and pipeline show), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
-  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `client-list.js` (the
-  brokerage's checklist of the rows clients see, a panel for each state).
+  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `policy-form.js` (add a policy, or correct one), `client-list.js` (the
+  brokerage's checklist of the rows clients see, a panel for each state), `storms.js` (Storm watch: who is inside a
+  weather warning, and the line about it on the board).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `leads` (a stranger's row in the questionnaire's own words), `placements` (a line's stages,
   what each one asks for, the furthest stage, the best price), `markets` (network status, matching with reasons),
   `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
   message, lists the blanks left, and picks who a message to many goes to), `cover-entry` (the form's rows, what a typed amount becomes, what is
-  saved), `policy-read` (what a read PDF does to that form), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
+  saved), `policy-form` (what that form offers, checks and sends), `policy-read` (what a read PDF does to the cover form), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
   how a gap was settled, for both sides.
 - What a broker records sits in `policies.terms`, one `{ has, value }` for each parameter key; a key that is not there
   was never recorded. It outranks the policy's typed text everywhere: `withRecorded` (`logic/coverage-details.js`)
   puts the core covers into `policy.coverages` as the tree loads, and `policy.typed` keeps what was typed. Both
   saves go through a database function that takes the stamp the page read, so a second broker is never overwritten.
+- Storm watch and its message share the Keep's `alerts` and `place` logic (below, *Address and weather*); the message goes
+  out as the library's `special` update, handed to `outreach-write.js` in memory (`?storm=1`).
 - A message goes into the client's account (`outreach_messages`) only when a broker presses Send and confirms;
   nothing is emailed. The database, not the page, refuses one the client has opted out of.
 - The board reads the same tree as the Keep (`getEntities`) plus `loadClients()`, under RLS: a broker reads their own
@@ -198,7 +210,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).
 - `supabase/seed/` — the demo seed in run order: `base_demo.sql` → `entity_relationships_demo.sql`
   → `assets_held_demo.sql` → `demo_florida_policies.sql` (the sample policies as Florida would allow them).
-- `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`),
+- `supabase/functions/find-address/` (`index.ts`, `handler.ts`); `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`),
   `supabase/functions/notify-enhancement/` and `supabase/functions/notify-renewal/`
   ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). `notify-lead` does not exist yet.
 - `supabase/templates/invite.html` — the rewritten Auth invite email.
