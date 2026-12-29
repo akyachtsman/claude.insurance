@@ -1064,7 +1064,7 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
     return { ok: false, error: error.code === "54000" ? "This policy already holds 20 documents. Remove one first." : "That was not saved. Check your connection and try again." };
   }
   const doc = adaptDocument(row);
-  const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, file, { contentType: type });
+  const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank
   const filed = up.error ? up : await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single();
   invalidate();
   if (!filed.error) return { ok: true };
