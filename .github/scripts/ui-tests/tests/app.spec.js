@@ -7063,6 +7063,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         const asset = a.id ? tables.assets.find((x) => x.id === a.id) : { id: p ? `a${sent.length}` : body.p_id, entity_id: entity.id, ...a };
         if (!a.id) tables.assets.push(asset);
         if (p) tables.policies.push({ id: body.p_id, asset_id: asset.id, status: 'active', ...p, number: p.number && `…${p.number.slice(-4)}` });
+        if (tables.lose) return route.abort();
         return answer({ entity: asset.entity_id, asset: asset.id, policy: p && body.p_id });
       }
       if (fn === 'change_policy') {
@@ -8549,7 +8550,7 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   await expect(row('home.liability').getByRole('textbox')).toHaveValue('$500,000', { timeout: 15_000 });
   tables.policies[0].terms_checked_at = '2026-12-26T09:00:00Z';
   await save.click();
-  await expect(page.locator('.d-editform')).toContainText('Another broker has saved');
+  await expect(page.locator('.d-editform')).toContainText('This policy has been changed since you opened the page. Nothing was saved.');
 
   // The checklist, one panel a state.
   await page.goto('./#/desk/settings');
@@ -8786,8 +8787,8 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await field('Kind of policy').selectOption('Flood (NFIP)');
   await field('Insurer').fill('Example Mutual');
   await field('Policy number (optional)').fill('FL-778812');
-  await field('Start date').fill('2026-03-01');
-  await field('Start date').blur();
+  // Typed a digit at a time, the year is 0002 first; that is no start to count from.
+  await field('Start date').evaluate((i) => { for (const day of ['0002-03-01', '0202-03-01', '2026-03-01']) { i.value = day; i.dispatchEvent(new Event('change', { bubbles: true })); } });
   await expect(field('Renewal date'), 'a year on is offered').toHaveValue('2027-03-01');
   await field('Premium (optional)').fill('$1,250.50');
   await noOverflow();
@@ -8807,6 +8808,21 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await page.goBack(); // past the finished form
   await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
   await expect(page.getByRole('link', { name: 'Edit Flood (NFIP)' })).toBeVisible();
+
+  // Saved, but the answer was lost: a second press adds nothing, and says so.
+  await page.goto('./#/desk/policy/new?asset=home1&line=Umbrella&carrier=Example+Mutual&effective=2026-03-01&renewal=2027-03-01');
+  await expect(deskH1(page)).toHaveText('Add a policy', { timeout: 15_000 });
+  tables.lose = true;
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(form).toContainText('That was not saved. Check your connection and try again.');
+  tables.lose = false;
+  await field('Insurer').fill('Example Casualty');
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(deskH1(page), 'the lost save opens to be checked').toHaveText('Edit policy', { timeout: 15_000 });
+  await expect(field('Insurer')).toHaveValue('Example Mutual');
+  expect(sent).toHaveLength(3);
+  sent.pop();
+  tables.policies.pop();
 
   // From a client, for something not on file yet: the asset and its owner come with it.
   await page.goto(`./#/desk/client/${KEEP_USERS.b.uid}`);

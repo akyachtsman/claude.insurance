@@ -73,7 +73,7 @@ select pg_temp.check_as('c', 'a new company, its asset and its policy together',
 select pg_temp.check_as('a', 'filed under it', $$select e.name || ' ' || a.name from public.policies p join public.assets a on a.id = p.asset_id join public.entities e on e.id = a.entity_id where p.id = '50000000-0000-0000-0000-000000000004'$$, 'Cafe LLC Cafe');
 select pg_temp.check_as('c', 'a refused policy leaves no company behind', pg_temp.add(5, '{"kind": "business", "name": "Ghost LLC"}', '{"type": "business", "name": "Ghost"}', '{"line": "BOP"}'), '22023');
 select pg_temp.check_as('a', 'none', $$select count(*) from public.entities where name = 'Ghost LLC'$$, '0');
-select pg_temp.check_as('c', 'refused: ' || p, pg_temp.add(6, e, a, p), w) from (values
+select pg_temp.check_as('c', 'refused: ' || coalesce(p, a, 'nothing to add'), pg_temp.add(6, e, a, p), w) from (values
   (null, :'home', '{"line": "Auto", "carrier": "X", "effective_date": "2027-01-01", "renewal_date": "2026-01-01"}', '22023'),
   (null, :'home', '{"line": "Auto", "carrier": "X", "premium_amount": -1}', '22023'), (null, :'home', '{"line": "Auto", "carrier": "X", "premium_amount": "NaN"}', '22023'),
   (null, :'home', '{"line": "Auto", "carrier": "X", "premium_period": "week"}', '23514'), (null, :'home', '{"line": " ", "carrier": "X"}', '22023'),

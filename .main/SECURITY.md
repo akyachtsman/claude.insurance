@@ -49,9 +49,10 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_companies` and `desk_underwriters` hold the names and contact details of real people: only the
   brokers of that brokerage read or change them (`20261225184704_underwriter_list.sql`). Anyone can
   change the demo brokerage's list, so no real person goes in it.
-  A broker's only write to a client's policy is `save_policy_record` (`policies.terms`, `terms_checked_at`, the start
-  and renewal dates, the premium and its period; it calls `save_policy_terms`), and only
-  `save_coverage_checklist` writes `coverage_checklists`. Both check the brokerage, the role and the second step, refuse
+  A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
+  `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
+  `change_policy`: what a policy says about itself, never its loan number or documents. The last two refuse a brokerage marked
+  `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step, refuse
   a save over a version not read, and log each change in `coverage_log`, which only that brokerage's brokers read.
   `terms` refuses seven digits in a row, so no account or loan number goes in it.
 - **Outreach:** a broker may insert an `outreach_messages` row only for a client of their own brokerage who

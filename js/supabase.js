@@ -672,11 +672,12 @@ export async function mayAddClients() {
   if (error) console.warn("mayAddClients failed —", error.message);
   return { ok: !error, ready: true, may: data === true };
 }
+const notSaved = ({ code }) => ({ ok: false, refused: code === "42501", invalid: /^2[23]/.test(code || "") }); // 22, 23: a value it will not take
 // An asset, a policy or both, in one step. `id` is the new record's own, so sending the
-// same form twice adds it once. → { ok, asset, policy } | { ok: true, again } | { ok: false, refused }
+// same form twice adds it once. → { ok, asset, policy } | { ok: true, again } | { ok: false, refused, invalid }
 export async function addClientRecord({ id, clientId, entity = null, asset, policy = null }) {
   const { data, error } = await supabase.rpc("add_client_record", { p_client: clientId, p_id: id, p_entity: entity, p_asset: asset, p_policy: policy });
-  if (error && error.code !== "23505") { console.warn("addClientRecord failed —", error.message); return { ok: false, refused: error.code === "42501" }; }
+  if (error && error.code !== "23505") { console.warn("addClientRecord failed —", error.message); return notSaved(error); }
   invalidate();
   return error ? { ok: true, again: true } : { ok: true, ...data };
 }
@@ -690,7 +691,7 @@ export async function loadNumberSeen(policyId) {
 // `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
 export async function changePolicy(id, changes) {
   const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
-  if (error) { console.warn("changePolicy failed —", error.message); return { ok: false, refused: error.code === "42501" }; }
+  if (error) { console.warn("changePolicy failed —", error.message); return notSaved(error); }
   if (!data) return { ok: false, stale: true };
   invalidate();
   return { ok: true };
