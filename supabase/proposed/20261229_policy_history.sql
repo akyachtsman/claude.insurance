@@ -89,14 +89,16 @@ begin
   p.created_at := now();
   p.status := 'active';
   p.billing_status := null;
+  p.payment_plan := null; -- it can name last year's instalment
   p.documents := '[]';
   p.terms_checked_at := null;
   p.line := btrim(p_new ->> 'line');
   p.form := nullif(btrim(p_new ->> 'form'), '');
   p.carrier := btrim(p_new ->> 'carrier');
-  -- A new insurer brings its own number, company code, discounts and way to pay.
-  if p.carrier is distinct from old.carrier then
-    p.number := null; p.naic := null; p.discounts := '[]'; p.payment_plan := null;
+  -- A new insurer brings its own number, company code and discounts. The same one with its
+  -- name typed another way ("Ins Co", "Ins. Co.") is not new.
+  if regexp_replace(lower(p.carrier), '[^[:alnum:]]+', '', 'g') is distinct from regexp_replace(lower(old.carrier), '[^[:alnum:]]+', '', 'g') then
+    p.number := null; p.naic := null; p.discounts := '[]';
   end if;
   p.number := coalesce(nullif(btrim(p_new ->> 'number'), ''), p.number);
   p.named_insured := nullif(btrim(p_new ->> 'named_insured'), '');

@@ -138,7 +138,9 @@ test("a request and a decision made in one term still stand in the next", () => 
   const review = (...terms) => reviewEntities([{ id: "e", owner: "c", assets: [{ id: "h", name: "Home", type: "home", meta: "", held: [], policies: chain(...terms) }] }]).items[0];
   const before = review(term("a", -345, 20, low)), after = review(term("a", -365, 0, low), term("b", 0, 365, low));
   const idOf = (item) => item.findings.map((f) => f.id).find((id) => id.startsWith("recommended-"));
-  assert.deepEqual([idOf(before), idOf(after)], ["recommended-a-0", "recommended-a-0"]);
+  assert.deepEqual([idOf(before), idOf(after)], ["recommended-a-dwelling", "recommended-a-dwelling"]);
+  const moved = review(term("a", -365, 0, low), term("b", 0, 365, { coverages: [{ label: "Other structures", limit: "$1", recommended: "$2" }, ...low.coverages] }));
+  assert.deepEqual(moved.findings.map((f) => f.id).filter((id) => id.startsWith("recommended-")), ["recommended-a-other-structures", "recommended-a-dwelling"], "whatever its row");
   const { context, policyId } = requestFor(before, idOf(before));
   assert.equal(policyId, "a");
   assert.equal(askedAbout(after, idOf(after), [{ assetId: "h", context, policyId }]), true);
@@ -216,7 +218,8 @@ test("amounts are held against each other only where the rest of the value agree
   const kindOf = (a, b) => coverChanges(home({ line: "Collection", coverages: [cover("X", a)] }), home({ line: "Collection", coverages: [cover("X", b)] }), "other", []).map((r) => r.kind)[0] ?? "same";
   for (const [a, b, kind] of [
     ["$500,000 replacement cost", "$500,000 actual cash value", "changed"], ["$500,000 replacement cost", "$600,000 actual cash value", "changed"], ["$500,000 replacement cost", "$600,000 replacement cost", "more"],
-    ["$250,000 per person / $500,000 per accident", "$250K/$500K", "same"], ["$250K/$500K", "$300K/$400K", "changed"], ["2%", "5%", "more"], ["2%", "2.0 %", "same"], ["2%", "$5,000", "changed"], ["$1 million", "$1,000,000", "same"], ["$500 for 2 years", "$500 for 3 years", "changed"], ["100/300", "$100,000 / $300,000", "same"],
+    ["$250,000 per person / $500,000 per accident", "$250K/$500K", "same"], ["$500,000 per accident", "$500,000 per person", "changed"], ["$500,000 per accident", "$250,000 per person", "changed"], ["$500,000", "$500,000 per accident", "same"],
+    ["100/300/100", "100/300/50", "less"], ["100/300/100", "$100K/$300K/$100K", "same"], ["100/300", "$100K/$300K", "same"], ["$250K/$500K", "$300K/$400K", "changed"], ["2%", "5%", "more"], ["2%", "2.0 %", "same"], ["2%", "$5,000", "changed"], ["$1 million", "$1,000,000", "same"], ["$500 for 2 years", "$500 for 3 years", "changed"], ["100/300", "$100,000 / $300,000", "same"],
   ]) assert.equal(kindOf(a, b), kind, `${a} to ${b}`);
   const perils = (a, b) => coverChanges(home({ deductibles: [["Hurricane", a]] }), home({ deductibles: [["Hurricane", b]] }), "home", DEFS.home).map((r) => r.kind);
   assert.deepEqual([perils("2%", "5%"), perils("5%", "2%"), perils("2% ($500 minimum)", "5% ($500 minimum)")], [["less"], ["more"], ["changed"]]);

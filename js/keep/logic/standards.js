@@ -275,11 +275,15 @@ function liabilityFindings(asset, live, around, s) {
     if (out.length) found.rows.forEach((c) => seen.add(`${found.policy.id}|${c.label}`));
   }
   for (const p of live) {
-    const first = firstTerm(p).id; // a decision about it outlives the term
-    rows(p).forEach((c, i) => {
+    // A decision about it outlives the term, and the place of the row, so the id is made of
+    // the first term and the row's label.
+    const first = firstTerm(p).id, ids = new Map();
+    rows(p).forEach((c) => {
+      const label = String(c.label || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 80), n = (ids.get(label) || 0) + 1;
+      ids.set(label, n);
       const want = limitAmounts(c.recommended), have = limitAmounts(c.limit);
       if (!want.length || !have.length || !want.some((w, k) => have[k] != null && have[k] < w) || seen.has(`${p.id}|${c.label}`)) return;
-      out.push(finding("fix", `recommended-${first}-${i}`, `${c.label} is below the recommended limit`,
+      out.push(finding("fix", `recommended-${first}-${label}${n > 1 ? `-${n}` : ""}`, `${c.label} is below the recommended limit`,
         `The policy covers ${c.limit}. Your broker recommends ${c.recommended}.`, p));
     });
   }

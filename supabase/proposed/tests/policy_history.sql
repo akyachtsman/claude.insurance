@@ -47,7 +47,7 @@ begin
   return case when got is not distinct from want then 'ok   ' else 'FAIL ' end || label || ' [' || coalesce(got, 'null') || ']';
 end $$;
 create function pg_temp.new(over jsonb default '{}') returns text language sql as $$
-  select (jsonb_build_object('line', 'Homeowners (HO-3)', 'carrier', ' Gulf Mutual ', 'effective_date', pg_temp.today() + 12, 'renewal_date', pg_temp.today() + 377,
+  select (jsonb_build_object('line', 'Homeowners (HO-3)', 'carrier', ' Gulf mutual. ', 'effective_date', pg_temp.today() + 12, 'renewal_date', pg_temp.today() + 377,
     'premium_amount', 2700, 'premium_period', 'yr') || over)::text $$;
 -- The term on file as the page would have read it, changed by `over`.
 create function pg_temp.renew(policy int, id int, new text, terms text default null, over jsonb default '{}') returns text language sql as $$
@@ -76,8 +76,8 @@ select pg_temp.check_as('c', 'the broker files the next term', pg_temp.renew(1, 
 select pg_temp.check_as('c', 'the same form sent twice files it once', pg_temp.renew(1, 2, pg_temp.new()), '23505');
 select pg_temp.check_as('c', 'a second next term is not filed', pg_temp.renew(1, 3, pg_temp.new()), 'false');
 select pg_temp.check_as('a', 'the term in force is untouched', $$select concat_ws(' ', premium_amount, billing_status, renews is null, terms_checked_at is not null, status) from public.policies where id::text like '%1'$$, '2400 Paid in full t t active');
-select pg_temp.check_as('a', 'the new one carries over what was not said, unchecked', $$select concat_ws(' ', carrier, naic, number, premium_amount, payment_plan, discounts, billing_status is null, coverages #>> '{0,limit}', interests #>> '{0,1}', documents, terms ? 'home.flood', terms_checked_at is null, renews) from public.policies where id::text like '%2'$$,
-  'Gulf Mutual 12345 HO-123456789 2700 Annual ["Loyalty"] t $500,000 99887766 [] t t 50000000-0000-0000-0000-000000000001');
+select pg_temp.check_as('a', 'the new one carries over what was not said, unchecked', $$select concat_ws(' ', carrier, naic, number, premium_amount, payment_plan is null, discounts, billing_status is null, coverages #>> '{0,limit}', interests #>> '{0,1}', documents, terms ? 'home.flood', terms_checked_at is null, renews) from public.policies where id::text like '%2'$$,
+  'Gulf mutual. 12345 HO-123456789 2700 t ["Loyalty"] t $500,000 99887766 [] t t 50000000-0000-0000-0000-000000000001');
 select pg_temp.check_as('c', 'the desk sees the link, never the lender', $$select (to_jsonb(p) ->> 'renews') || ' ' || (to_jsonb(p) ? 'interests') || ' ' || number from public.desk_policies p where renews is not null$$, '50000000-0000-0000-0000-000000000001 false …6789');
 select pg_temp.check_as('c', 'it is in the log, with four characters of the number', $$select key || ' ' || (became ->> 'number') || ' ' || staff_name from public.coverage_log$$, 'policy.renewed 6789 C');
 select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'no reminder about a term already renewed [' || pg_temp.due() || ']';
@@ -108,7 +108,7 @@ rollback to savepoint called_off;
 -- ── The term after, with its cover and another insurer ──
 select pg_temp.check_as('c', 'with the cover read from its PDF', pg_temp.renew(2, 4, pg_temp.new(jsonb_build_object('carrier', 'Palm Mutual', 'effective_date', pg_temp.today() + 377, 'renewal_date', pg_temp.today() + 742)),
   '{"home.flood": {"has": true, "value": "$250,000"}}'), 'true');
-select pg_temp.check_as('a', 'checked, and without the old insurer''s number, discounts or way to pay', $$select concat_ws(' ', terms #>> '{home.flood,value}', terms_checked_at is not null, number is null, naic is null, discounts, payment_plan is null) from public.policies where id::text like '%4'$$, '$250,000 t t t [] t');
+select pg_temp.check_as('a', 'checked, and without the old insurer''s number or discounts', $$select concat_ws(' ', terms #>> '{home.flood,value}', terms_checked_at is not null, number is null, naic is null, discounts) from public.policies where id::text like '%4'$$, '$250,000 t t t []');
 
 -- ── Reading ──
 select pg_temp.check_as(w, 'policies on the desk: ' || w, 'select count(*) from public.desk_policies', n) from (values ('c', '3'), ('a', '0'), ('d', '0'), ('e', '0'), ('f', '0'), ('9', '0'), ('8', '1'), ('0', '42501')) v (w, n);

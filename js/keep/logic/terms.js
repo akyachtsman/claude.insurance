@@ -101,9 +101,12 @@ const AMOUNT = /(?:\$\s*\d[\d,]*(?:\.\d+)?|\d+(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)
 const FRAMING = /\b(?:per|each|person|accident|occurrence|limit|coverage|deductible|and|of)\b/g;
 function valueOf(text) {
   const share = String(text || "").match(SHARE);
-  const amounts = share ? [Number(share[1])] : limitAmounts(text);
-  const said = share ? "%" : PAIR.test(text) ? "" : String(text || "").toLowerCase().replace(AMOUNT, " ").replace(FRAMING, " ");
-  return { amounts, rest: said.replace(/[^a-z0-9%]+/g, " ").trim() };
+  const pair = PAIR.test(text) ? text.match(/\d+/g).map((n) => n * 1000) : null;
+  const amounts = share ? [Number(share[1])] : pair || limitAmounts(text);
+  const said = share ? "%" : pair ? "" : String(text || "").toLowerCase().replace(AMOUNT, " ").replace(FRAMING, " ");
+  // What one amount is for: a person, or a whole accident.
+  const basis = amounts.length === 1 ? (String(text).toLowerCase().match(/\b(?:person|accident|occurrence)\b/g) || []).join() : "";
+  return { amounts, basis, rest: said.replace(/[^a-z0-9%]+/g, " ").trim() };
 }
 const isNone = (text) => /^\s*(?:no deductible|none|\$?0)\s*$/i.test(text || "");
 // 1 up, -1 down, 0 the same, null when the two can't be put in order.
@@ -111,7 +114,7 @@ function direction(a, b) {
   if (plain(a) === plain(b) || (isNone(a) && isNone(b))) return 0;
   const x = valueOf(a), y = valueOf(b);
   if (isNone(a) || isNone(b)) return Math.max(...x.amounts, ...y.amounts) > 0 ? (isNone(a) ? 1 : -1) : null;
-  if (!x.amounts.length || x.amounts.length !== y.amounts.length || x.rest !== y.rest) return null;
+  if (!x.amounts.length || x.amounts.length !== y.amounts.length || x.rest !== y.rest || (x.basis && y.basis && x.basis !== y.basis)) return null;
   const up = y.amounts.some((n, i) => n > x.amounts[i]), down = y.amounts.some((n, i) => n < x.amounts[i]);
   return up && down ? null : up ? 1 : down ? -1 : 0;
 }
