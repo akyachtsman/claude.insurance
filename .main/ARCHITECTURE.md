@@ -237,8 +237,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   → `demo_policy_history.sql` (their earlier terms, and one renewal filed early)
   → `demo_renewal_dates.sql` (flood moved a year on).
 - `supabase/functions/find-address/` (`index.ts`, `handler.ts`); `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`),
-  `supabase/functions/notify-enhancement/` and `supabase/functions/notify-renewal/`
-  ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). `notify-lead` does not exist yet.
+  `supabase/functions/notify-enhancement/`, `supabase/functions/notify-lead/` and `supabase/functions/notify-renewal/`
+  ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)).
 - `supabase/templates/invite.html` — the rewritten Auth invite email.
 - `supabase/config.toml` — pins `verify_jwt` for each function.
 
