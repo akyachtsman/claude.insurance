@@ -259,7 +259,7 @@ export function renderKeepInsurance(params) {
 
   const columns = [
     // Leading column: the detailed, frame-less policy-type picture. No `get` → not sortable.
-    { label: "", name: "Type", cell: (r) => policyTypeIcon(r.policy) },
+    { label: "", name: "Picture", cell: (r) => policyTypeIcon(r.policy) },
     POLICY_COLUMN,
     ENTITY_COLUMN,
     ASSET_COLUMN,
