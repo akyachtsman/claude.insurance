@@ -43,6 +43,9 @@ test("the furthest open placement speaks for the asset; a declined one never out
   const sent = one(row("a", "sent")), lost = one(row("b", "declined")), done = { ...one(row("c", "issued", { premium: 1 })), closedAt: 1 };
   assert.equal(furthest([lost, sent, done]), sent);
   assert.equal(furthest([done]), null);
+  const issued = one(row("d", "issued", { premium: 1 }));
+  assert.equal(furthest([issued, sent]), sent, "cover still being placed is not hidden by a policy already issued");
+  assert.equal(furthest([issued]), issued);
 });
 
 test("counts say who was approached and how they answered", () => {
@@ -63,11 +66,12 @@ test("the price shown is the bound one, else the lowest still good, compared by 
   assert.equal(isExpired(line("a", "quoted", { premium: 1, valid_until: TODAY }), TODAY), false, "good through its last day");
 });
 
-test("a line put back to an earlier stage has no quote to show", () => {
-  const back = line("a", "sent", { premium: 900 });
-  assert.equal(tally([back]).quoted, 0);
-  assert.equal(premiumText(back), "");
-  assert.equal(tally([line("a", "declined", { premium: 900 })]).quoted, 1);
+test("back to Sent is a fresh ask, and Wants details keeps the quote", () => {
+  const quoted = line("a", "declined", { premium: 900, answered_on: "2026-12-12", limits: "x", reason: "r" });
+  const again = lineRow({ stage: "sent", sentOn: "2026-12-20" }, quoted, TODAY);
+  assert.deepEqual(again.row, { stage: "sent", note: "", answered_on: null, premium: null, limits: "", deductible: "", leaves_out: "", valid_until: null, reason: "", sent_on: "2026-12-20" });
+  const asked = lineRow({ stage: "details", sentOn: "2026-12-10", answeredOn: "2026-12-14" }, quoted, TODAY);
+  assert.deepEqual(asked.row, { stage: "details", note: "", sent_on: "2026-12-10", answered_on: "2026-12-14" });
 });
 
 test("a line that was sent cannot go back, and one never sent cannot be 'not taken'", () => {
@@ -88,7 +92,7 @@ test("each mistake is named beside its field", () => {
   assert.equal(bad({ stage: "quoted", premium: "100000000" }), "premium");
   assert.equal(bad({ stage: "quoted", premium: "1", answeredOn: "2026-12-01" }), "answeredOn");
   assert.equal(bad({ stage: "declined", reason: " " }), "reason");
-  assert.equal(lineRow({ stage: "sent", sentOn: "2026-12-20" }, line("a", "quoted", { premium: 1, answered_on: "2026-12-15" }), TODAY).field, "sentOn");
+  assert.equal(lineRow({ stage: "not_taken", sentOn: "2026-12-20" }, line("a", "quoted", { premium: 1, answered_on: "2026-12-15" }), TODAY).field, "sentOn");
 });
 
 test("a save carries only what its stage asks", () => {

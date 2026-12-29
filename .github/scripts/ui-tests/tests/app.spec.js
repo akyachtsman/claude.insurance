@@ -7079,7 +7079,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       if (!list) return missing(table);
       const q = new URL(req.url()).searchParams, method = req.method();
       const by = (k) => (q.get(k) || '').replace(/^(eq|neq)\./, '');
-      if (method === 'GET') return answer(list);
+      if (method === 'GET') return answer(q.get('id') ? list.filter((r) => r.id === by('id')) : list);
       const body = method === 'DELETE' ? null : JSON.parse(req.postData());
       sent.push({ table, method, body });
       const refuse = (status, code) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code, message: code }) });
@@ -9289,9 +9289,19 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await page.getByLabel('Near the coast').check();
   await expect(match('Una Reed').getByRole('link', { name: 'On the Flood placement' })).toBeVisible();
   expect(tables.placements).toHaveLength(1);
+  // With two open, one who is on the first can still go on the second, unless it was closed meanwhile.
+  tables.placements.push({ ...tables.placements[0], id: 'pl2', cover: 'Umbrella' });
+  await page.reload();
+  await expect(match('Una Reed').getByRole('link', { name: 'On the Flood placement' })).toBeVisible({ timeout: 15_000 });
+  tables.placements[1].closed_at = tables.placements[1].created_at;
+  await match('Una Reed').getByRole('button', { name: 'Add to Umbrella' }).click();
+  await expect(match('Una Reed')).toContainText('This placement was closed');
+  tables.placements[1].closed_at = null;
+  await match('Una Reed').getByRole('button', { name: 'Add to Umbrella' }).click();
+  await expect(match('Una Reed').getByRole('link', { name: 'On the Umbrella placement' })).toBeVisible({ timeout: 15_000 });
 
   // Unread is never shown as empty.
-  await page.goto('./#/desk/placements');
+  await page.goto('./#/desk/underwriter/u-una');
   await page.route(/placement_lines/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
   await page.reload();
   await expect(page.locator('.empty-state')).toContainText('could not be loaded', { timeout: 15_000 });

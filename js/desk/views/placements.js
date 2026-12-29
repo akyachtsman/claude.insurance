@@ -13,7 +13,7 @@ import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { writingIn } from "../logic/territory.js";
 import {
-  LIMITS, STAGES, WAITING, agoText, asks, candidates, coverError, hasQuote, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf,
+  LIMITS, STAGES, WAITING, agoText, asks, candidates, coverError, hasAnswer, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -21,6 +21,7 @@ import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, sea
 const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
 const OFFLINE = "That was not saved. Check your connection and try again.";
+const CLOSED = "This placement was closed. Reopen it to add someone.";
 const STALE = "Someone else has changed this since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const dayOf = (iso) => (iso ? dateOf(Date.parse(`${iso}T00:00:00`)) : "");
@@ -72,6 +73,10 @@ export async function renderPlacements(alive) {
   deskPage(frame, [res.placements.length ? el("div", { class: "toolbar d-toolbar" }, [searchField("Search placements", st.query, (v) => { st.query = v; draw(); })]) : null, results]);
 }
 
+// What a new placement starts from: the cover this asset is missing, and the client's
+// own request if one is open. `row` is the asset's coverageRow.
+export const startsFrom = (row) => ({ missing: row.missing, requestId: row.work && ["", "change", undefined].includes(row.work.kind) ? row.work.id : null });
+
 // ── On an asset's own page ───────────────────────────────────────────────────
 // Asks what is being placed, opens the placement and goes to it.
 async function start({ asset, missing, requestId, opener }) {
@@ -106,17 +111,18 @@ export function assetPlacements({ asset, placements, missing, requestId }) {
 // ── The finder's button on a match, when it was opened from an asset ─────────
 // `placements` is the page's own list, kept up to date here; `redraw(id)` shows every
 // match again, since a placement started on one is where the next should go.
-export function placeButton({ asset, underwriter, placements, chosen, redraw }) {
+export function placeButton({ asset, underwriter, placements, chosen, redraw, missing, requestId }) {
   const open = placements.filter((p) => p.assetId === asset.id && !p.closedAt);
   const target = open.find((p) => p.id === chosen) || (open.length === 1 ? open[0] : null);
-  const host = el("div", { class: "d-req__acts", attrs: { "data-place": underwriter.id } });
-  const placed = (p) => el("a", { class: "link-action", attrs: { href: hrefOf(p) }, text: `On the ${p.cover} placement` });
-  const already = target ? target.lines.some((l) => l.underwriterId === underwriter.id) && target : open.find((p) => p.lines.some((l) => l.underwriterId === underwriter.id));
-  if (already) { host.append(placed(already)); return host; }
-  const btn = el("button", { class: "btn", attrs: { type: "button" }, text: target ? `Add to ${target.cover}` : "Add to a placement" });
+  const isOn = (p) => p.lines.some((l) => l.underwriterId === underwriter.id);
+  const free = (target ? [target] : open).filter((p) => !isOn(p));
+  const host = el("div", { class: "d-req__acts", attrs: { "data-place": underwriter.id } },
+    (target ? [target] : open).filter(isOn).map((p) => el("a", { class: "link-action", attrs: { href: hrefOf(p) }, text: `On the ${p.cover} placement` })));
+  if (open.length && !free.length) return host;
+  const btn = el("button", { class: "btn", attrs: { type: "button" }, text: free.length === 1 ? `Add to ${free[0].cover}` : "Add to a placement" });
   btn.addEventListener("click", async () => {
     window.House.message(btn, "");
-    let p = target || await choose({ asset, open, opener: btn });
+    let p = free.length === 1 ? free[0] : await choose({ asset, free, opener: btn, missing, requestId });
     if (!p) return;
     const started = !open.includes(p);
     if (started) { p = { id: p.id, cover: p.cover, assetId: asset.id, closedAt: null, lines: [] }; placements.push(p); }
@@ -124,7 +130,7 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw }) 
     const res = await addPlacementLine(p.id, underwriter.id);
     if (!res.ok && !res.taken) {
       if (started) { redraw(underwriter.id); window.House.toast(`The ${p.cover} placement was started, but ${underwriter.name} was not added. Try again.`, { error: true }); return; }
-      done(); window.House.message(btn, OFFLINE, { after: host });
+      done(); window.House.message(btn, res.closed ? CLOSED : OFFLINE, { after: host });
       return;
     }
     p.lines.push({ underwriterId: underwriter.id });
@@ -134,11 +140,11 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw }) 
   host.append(btn);
   return host;
 }
-async function choose({ asset, open, opener }) {
-  if (!open.length) return start({ asset, opener });
-  const pick = el("select", {}, open.map((p) => el("option", { attrs: { value: p.id }, text: p.cover })));
+async function choose({ asset, free, opener, missing, requestId }) {
+  if (!free.length) return start({ asset, opener, missing, requestId });
+  const pick = el("select", {}, free.map((p) => el("option", { attrs: { value: p.id }, text: p.cover })));
   const yes = await formDialog({ title: "Which placement?", submit: "Add", opener, body: [dialogField("Cover being placed", pick)], save: async () => "" });
-  return yes ? open.find((p) => p.id === pick.value) : null;
+  return yes ? free.find((p) => p.id === pick.value) : null;
 }
 
 // ── One placement: its underwriters side by side ─────────────────────────────
@@ -168,7 +174,9 @@ async function updateLine({ line, placement, opener }) {
   const others = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
   others.checked = true;
   const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting} still waiting as not taken` })]);
+  const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
   const show = () => {
+    cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
     // Asked once, on the way in: a bound line edited later must not end what was left open.
@@ -179,7 +187,7 @@ async function updateLine({ line, placement, opener }) {
   let after = "";
   const saved = await formDialog({
     title: line.name, intro: line.company, submit: "Save", opener,
-    body: [dialogField("Stage", f.stage), el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
+    body: [dialogField("Stage", f.stage), cleared, el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
     save: async () => {
       const v = lineRow(Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value])), line, today());
       if (!v.ok) { f[v.field].focus(); return v.error; }
@@ -216,9 +224,9 @@ function linesTable(p, redraw) {
     { label: "Stage", sort: (l) => Object.keys(STAGES).indexOf(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), sub(!isLive(l) && l.reason ? l.reason : agoText(l.stageAt))]) },
     { label: "", cell: act },
     { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `${isExpired(l, today()) ? "Expired" : "Until"} ${dayOf(l.validUntil)}` : "")]) },
-    { label: "Limits", cell: (l) => (hasQuote(l) ? l.limits : "") },
-    { label: "Deductible", cell: (l) => (hasQuote(l) ? l.deductible : "") },
-    { label: "Leaves out", cell: (l) => (hasQuote(l) ? l.leavesOut : "") },
+    { label: "Limits", cell: (l) => l.limits },
+    { label: "Deductible", cell: (l) => l.deductible },
+    { label: "Leaves out", cell: (l) => l.leavesOut },
     { label: "Sent", sort: (l) => l.sentOn, cell: (l) => el("span", { class: "d-nowrap", text: dayOf(l.sentOn) }) },
   ], p.lines, "Underwriters approached");
 }
@@ -249,7 +257,7 @@ function addForm({ p, asset, directory, redraw }) {
     const res = await addPlacementLine(p.id, pick.value);
     if (res.ok || res.taken) { redraw(); return; }
     done();
-    window.House.message(pick, OFFLINE);
+    window.House.message(pick, res.closed ? CLOSED : OFFLINE);
   });
   return form;
 }

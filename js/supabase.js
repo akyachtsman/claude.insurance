@@ -689,7 +689,13 @@ export async function loadPlacements() {
 // underwriter already on this placement ; `stale` a change made since by someone else.
 export const startPlacement = ({ assetId, requestId, cover }) => saveListed("placements", { asset_id: assetId, request_id: requestId || null, cover });
 export const closePlacement = (placement, closed) => saveListed("placements", { closed_at: closed ? new Date().toISOString() : null }, placement);
-export const addPlacementLine = (placementId, underwriterId) => saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
+// `closed`: another broker closed the placement while this page was open.
+export async function addPlacementLine(placementId, underwriterId) {
+  const { data, error } = await supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle();
+  if (error || !data) return { ok: false };
+  if (data.closed_at) return { ok: false, closed: true };
+  return saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
+}
 export const savePlacementLine = (row, line) => saveListed("placement_lines", row, line);
 // Once one is bound, the ones still waiting are not taken.
 export async function endWaitingLines(placementId, exceptId) {

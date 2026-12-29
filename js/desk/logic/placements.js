@@ -26,8 +26,6 @@ export const WAITING = ["sent", "details", "quoted", "offered"];
 export const stageOf = (key) => (Object.hasOwn(STAGES, key) ? STAGES[key] : { label: "", pill: "" });
 export const isLive = (line) => !ENDED.includes(line.stage);
 export const isBound = (line) => ["bound", "issued"].includes(line.stage);
-// Put back to an earlier stage, a line keeps its old quote on file but has none to show.
-export const hasQuote = (line) => line.premium != null && !["ready", "sent", "details"].includes(line.stage);
 
 export function lineFrom(row) {
   return {
@@ -58,16 +56,17 @@ export function placementStage({ lines }) {
   return lines.every((l) => l.stage === "declined") ? { key: "declined", label: "Declined by all", pill: "pill-danger", since }
     : { key: "not_taken", ...STAGES.not_taken, since };
 }
-// The furthest open placement on an asset.
+export const isDone = (placement) => placementStage(placement).key === "issued";
+// The furthest open placement on an asset. One whose policy was issued comes last: it
+// must not hide other cover still being placed.
 export function furthest(placements) {
-  const at = (p) => KEYS.indexOf(placementStage(p).key);
-  const live = (p) => (ENDED.includes(placementStage(p).key) ? -1 : at(p));
+  const live = (p) => { const { key } = placementStage(p); return isDone(p) ? -2 : ENDED.includes(key) ? -1 : KEYS.indexOf(key); };
   return placements.filter((p) => !p.closedAt).sort((a, b) => live(b) - live(a))[0] || null;
 }
 
 export function tally(lines) {
   const n = (test) => lines.filter(test).length;
-  return { sent: n((l) => l.sentOn), quoted: n(hasQuote), bound: n(isBound), declined: n((l) => l.stage === "declined") };
+  return { sent: n((l) => l.sentOn), quoted: n((l) => l.premium != null), bound: n(isBound), declined: n((l) => l.stage === "declined") };
 }
 export function tallyText(lines) {
   const t = tally(lines);
@@ -76,8 +75,8 @@ export function tallyText(lines) {
 }
 
 const yearly = (line) => (line.period === "mo" ? line.premium * 12 : line.premium);
-export const premiumText = (line) => (!hasQuote(line) ? "" : `${dollars(line.premium)} / ${line.period}`);
-export const yearlyPremium = (line) => (hasQuote(line) ? yearly(line) : null);
+export const premiumText = (line) => (line.premium == null ? "" : `${dollars(line.premium)} / ${line.period}`);
+export const yearlyPremium = (line) => (line.premium == null ? null : yearly(line));
 export const isExpired = (line, today) => ["quoted", "offered"].includes(line.stage) && Boolean(line.validUntil) && line.validUntil < today;
 // The price to show for a placement: what was bound, else the lowest quote still good.
 export function leadingQuote(lines, today) {
@@ -99,10 +98,13 @@ export function stageChoices(line) {
 export function asks(stage) {
   if (stage === "ready") return [];
   if (PRICED.includes(stage)) return ["sentOn", "answeredOn", "premium", "period", "limits", "deductible", "leavesOut", "validUntil"];
-  return stage === "declined" ? ["sentOn", "answeredOn", "reason"] : stage === "not_taken" ? ["sentOn", "reason"] : ["sentOn"];
+  return stage === "declined" ? ["sentOn", "answeredOn", "reason"] : stage === "not_taken" ? ["sentOn", "reason"] : stage === "details" ? ["sentOn", "answeredOn"] : ["sentOn"];
 }
 
 export const LIMITS = { limits: 300, deductible: 200, leavesOut: 500, reason: 500, note: 1000, cover: 120 };
+// Back to Sent is a fresh ask: what they answered before no longer stands.
+const NO_ANSWER = { answered_on: null, premium: null, limits: "", deductible: "", leaves_out: "", valid_until: null, reason: "" };
+export const hasAnswer = (line) => Boolean(line.answeredOn || line.premium != null || line.reason);
 const COLUMN = { sentOn: "sent_on", answeredOn: "answered_on", limits: "limits", deductible: "deductible", leavesOut: "leaves_out", validUntil: "valid_until", reason: "reason", period: "premium_period" };
 
 // { ok, row } or { ok: false, field, error }. `today` and the days are "2026-12-29".
@@ -110,7 +112,7 @@ const COLUMN = { sentOn: "sent_on", answeredOn: "answered_on", limits: "limits",
 export function lineRow(form, line, today) {
   const wrong = (field, error) => ({ ok: false, field, error });
   if (!stageChoices(line).includes(form.stage)) return wrong("stage", "Choose a stage.");
-  const row = { stage: form.stage, note: String(form.note || "").trim() };
+  const row = { stage: form.stage, note: String(form.note || "").trim(), ...(form.stage === "sent" ? NO_ANSWER : {}) };
   for (const key of asks(form.stage)) {
     if (key === "premium") {
       const { value, error } = money(form.premium);

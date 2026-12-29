@@ -16,7 +16,7 @@ import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
 import { requestCard } from "./pipeline.js";
-import { assetPlacements } from "./placements.js";
+import { assetPlacements, startsFrom } from "./placements.js";
 import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 // One read of everything the three pages share.
@@ -149,7 +149,7 @@ export async function renderAssetFile(id, alive) {
       { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
       ...(role === "broker" && isListed(asset) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
     ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
-    d.placed.shared ? assetPlacements({ asset, placements: d.placed.placements, missing: row.missing, requestId: row.work && ["", "change", undefined].includes(row.work.kind) ? row.work.id : null }) : null,
+    d.placed.shared ? assetPlacements({ asset, placements: d.placed.placements, ...startsFrom(row) }) : null,
     el("section", { class: "d-under" }, [
       el("h2", { class: "d-h2", text: "Requests" }),
       mine.length ? el("div", { class: "grid d-two" }, mine.map((r) => requestCard(r, { role, clientName: client && client.name, showStage: true, onMoved: () => renderAssetFile(id, alive) })))

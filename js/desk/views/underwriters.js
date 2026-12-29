@@ -5,7 +5,7 @@
 // while that is empty the invented sample in content/markets.json.
 import { el } from "../../dom.js";
 import { getMarkets } from "../../content.js";
-import { findAsset, loadDirectory, loadPlacements, refreshData } from "../../supabase.js";
+import { fetchRules, findAsset, loadDirectory, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import {
   NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, companyKind, directoryRows, filterDirectory, findMarkets,
@@ -13,9 +13,10 @@ import {
 } from "../logic/markets.js";
 import { linkParts } from "../logic/directory.js";
 import { TERRITORY, approvals, inPanel, outside, panelName, writingIn } from "../logic/territory.js";
+import { coverageRow } from "../logic/coverage.js";
 import { tally } from "../logic/placements.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
-import { placeButton } from "./placements.js";
+import { placeButton, startsFrom } from "./placements.js";
 import { dataTable, deskPage, emptyState, facts, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 const typeName = (t) => assetMeta(t).label;
@@ -96,17 +97,17 @@ export async function renderUnderwriters(alive) {
 }
 
 export async function renderUnderwriter(id, alive) {
-  const [directory, { placements }] = await Promise.all([readDirectory(), loadPlacements()]);
+  const [directory, placed] = await Promise.all([readDirectory(), loadPlacements()]);
   if (!alive()) return;
   const back = { href: "#/desk/underwriters", label: "Underwriters" };
-  if (!directory) return deskPage({ active: "underwriters", title: "Underwriter", back }, [loadFailed(() => renderUnderwriter(id, alive))]);
+  if (!directory || !placed.ok) return deskPage({ active: "underwriters", title: "Underwriter", back }, [loadFailed(() => renderUnderwriter(id, alive))]);
   const found = findUnderwriter(directory, id);
   if (!found) {
     deskPage({ active: "underwriters", title: "Underwriter not found", back }, [emptyState({ title: "This underwriter is not on the list.", text: "They may have been taken off it." })]);
     return;
   }
   const { underwriter: u, company: c } = found;
-  const record = tally(placements.flatMap((p) => p.lines).filter((l) => l.underwriterId === id));
+  const record = tally(placed.placements.flatMap((p) => p.lines).filter((l) => l.underwriterId === id));
   const bullets = (items) => el("ul", { class: "d-bullets" }, items.map((t) => el("li", { text: t })));
   const traitText = (keys, side) => keys.map((k) => TRAITS[k] && TRAITS[k][side]).filter(Boolean);
   const avoids = traitText(u.declines || [], "out"), likes = traitText(u.welcomes || [], "good");
@@ -150,9 +151,9 @@ function known(asset) {
 }
 
 export async function renderFinder(params, alive) {
-  const [directory, placed] = await Promise.all([readDirectory(), loadPlacements(), refreshData()]);
+  const [directory, placed, { requests }, settings] = await Promise.all([readDirectory(), loadPlacements(), loadRequests(), fetchRules(), refreshData()]);
   if (!alive()) return;
-  if (!directory) return deskPage({ active: "finder", title: "Market finder" }, [loadFailed(() => renderFinder(params, alive))]);
+  if (!directory || (!placed.ok && params && params.get("asset"))) return deskPage({ active: "finder", title: "Market finder" }, [loadFailed(() => renderFinder(params, alive))]);
   // Arriving from an asset starts from what its record knows, its state included;
   // the menu's blank form takes its state from the panel it is in. Each asset, and
   // the menu's blank form, keeps its own answers, so Back restores them and one
@@ -168,7 +169,8 @@ export async function renderFinder(params, alive) {
   const startedFrom = JSON.stringify(start);
   const st = viewState(found ? `finder:${fromAsset}` : "finder", { ...start, startedFrom });
   if (st.startedFrom !== startedFrom) Object.assign(st, start, { startedFrom });
-  const canPlace = Boolean(found) && placed.ok && placed.shared && !directory.sample;
+  const canPlace = Boolean(found) && placed.shared && !directory.sample;
+  const from = canPlace ? startsFrom(coverageRow({ ...found, requests, settings })) : {};
   const reasons = (list, cls) => el("ul", { class: `d-why ${cls}` }, list.map((t) => el("li", { text: t })));
   // The form and its results, for one state's panel or, with no code, for an
   // asset, whose own state can still be corrected here.
@@ -200,7 +202,7 @@ export async function renderFinder(params, alive) {
             ]),
             el("p", { class: "card-sub", text: `${m.company.name}.${m.underwriter.days == null ? "" : ` Usually answers in ${daysText(m.underwriter.days)}.`}` }),
             reasons([...m.goods, ...(m.company.partner ? [`Goes through ${m.company.partner}`] : [])], "is-good"),
-            canPlace ? placeButton({ asset: found.asset, underwriter: m.underwriter, placements: placed.placements, chosen: params.get("placement"), redraw: placeAgain }) : null,
+            canPlace ? placeButton({ asset: found.asset, underwriter: m.underwriter, placements: placed.placements, chosen: params.get("placement"), redraw: placeAgain, ...from }) : null,
           ])))
           : el("p", { text: ruledOut.length ? "Change an answer, or look at why each one is ruled out below." : "No underwriter on the list writes this kind of asset there." }),
         ruledOut.length ? el("details", { class: "d-ruled" }, [

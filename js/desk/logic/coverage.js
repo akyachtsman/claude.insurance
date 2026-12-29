@@ -5,7 +5,7 @@ import { analyzeAsset, assetStatus, entityPolicies, hasEnded, inForce } from "..
 import { policyKind } from "../../keep/logic/policies.js";
 import { REQUEST_STAGES, isPending } from "../../keep/logic/requests.js";
 import { stageTitle } from "./pipeline.js";
-import { furthest, placementStage } from "./placements.js";
+import { furthest, isDone, placementStage } from "./placements.js";
 
 export const RENEWAL_WINDOW = 60;
 
@@ -50,7 +50,7 @@ export function coverageRow({ asset, entity, client, requests = [], placements =
   const work = openWork(asset, entity, requests);
   const placement = furthest(placements.filter((p) => p.assetId === asset.id));
   // Where the underwriters are says more than the client's request, once somebody was approached.
-  const placed = placement && placement.lines.length ? placementStage(placement).label : "";
+  const placed = placement && placement.lines.length && !(work && isDone(placement)) ? placementStage(placement).label : "";
   const insurers = [...new Set((asset.policies || []).filter(carries).map((p) => p.carrier).filter(Boolean))];
   const row = {
     asset, entity: entity || null, client: client || null,
@@ -73,7 +73,7 @@ export function coverageBoard({ entities = [], clients = [], requests = [], plac
 }
 
 // A placement whose policy was issued is done, even before a broker closes it.
-const inUnderwriting = (r) => Boolean(r.work || (r.placement && placementStage(r.placement).key !== "issued"));
+const inUnderwriting = (r) => Boolean(r.work || (r.placement && !isDone(r.placement)));
 
 // The four counts over the board, which are also its filters.
 export const BOARD_FILTERS = [
