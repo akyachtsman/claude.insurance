@@ -9138,8 +9138,15 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(dialog.locator('.k-error')).toHaveText('Give the document a name.');
   expect(log).toEqual([]);
 
-  // An upload that fails takes back what it started, and the form keeps what was typed.
+  // With no connection the login has not changed, and the form keeps what was typed.
   await name.fill('ID card, Pat');
+  await page.route(/\/auth\/v1\/user/, (route) => route.abort());
+  await add.click();
+  await expect(dialog.locator('.k-error')).toHaveText('That was not saved. Check your connection and try again.');
+  await page.unroute(/\/auth\/v1\/user/);
+  expect(log).toEqual([]);
+
+  // An upload that fails takes back what it started, and the form keeps what was typed.
   // Two policies of one line are told apart, and one in force is chosen, not the oldest.
   const policy = dialog.getByLabel('Policy');
   await expect(policy).toHaveValue('p3');

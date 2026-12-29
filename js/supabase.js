@@ -316,7 +316,7 @@ export async function ensureData(user) {
 function store(tree, seen) {
   const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies));
   const had = new Map(cache && !cache.failed && cache.documents === "ok" ? policies(cache).map((p) => [p.id, p.documents]) : []);
-  const kept = tree.documents === "failed" && had.size > 0 && policies(tree).every((p) => had.has(p.id));
+  const kept = tree.documents === "failed" && !tree.failed && had.size > 0 && policies(tree).every((p) => had.has(p.id));
   if (kept) {
     for (const p of policies(tree)) p.documents = had.get(p.id);
     tree.documents = "ok";
@@ -1146,13 +1146,15 @@ export function documentsState() { return cache ? cache.documents : "failed"; }
 // back what was started. `epoch` as in sendMessage. An upload can outlast its page, so the
 // records are marked old, not emptied under whatever page is open by then.
 export async function addDocument({ policyId, kind, name, type, file, epoch }) {
-  const changed = async () => loginChanged((await supabase.auth.getUser()).data.user, epoch);
-  if (await changed()) return { ok: false, error: LOGIN_CHANGED };
+  const offline = "That was not saved. Check your connection and try again.";
+  const { user } = (await supabase.auth.getUser()).data;
+  if (!user && authEpoch() === epoch) return { ok: false, error: offline }; // no answer, the same login
+  if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   const { data: row, error } = await supabase.from("policy_documents")
     .insert({ policy_id: policyId, kind, name, file_type: type }).select().single();
   if (error) {
     console.warn("addDocument failed —", error.message);
-    return { ok: false, error: error.code === "54000" ? "This policy is full: it holds 20 documents at a time, and 300 over its life." : "That was not saved. Check your connection and try again." };
+    return { ok: false, error: error.code === "54000" ? "This policy is full: it holds 20 documents at a time, and 300 over its life." : offline };
   }
   const doc = adaptDocument(row);
   const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank
