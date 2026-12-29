@@ -5,9 +5,9 @@ import { el, labelled, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, getRelationships, getUser, invalidate, loadRequests, notifyEnhancement, ownersKnown, recordsFailed, saveAssetAttrs, updateAsset } from "../../supabase.js";
+import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { isoDay } from "../logic/days.js";
 import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "../logic/life-events.js";
-import { ASSET_GROUPS } from "./assets.js";
 import { backLink, noticePanel, page } from "./shell.js";
 import { control, oneTab } from "./shop-view.js";
 

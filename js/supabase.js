@@ -290,6 +290,9 @@ let cachedAt = 0;
 // load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
 export function invalidate() { cache = null; cacheGen += 1; }
+// A save went without an answer, or was refused as stale: the rows stay on screen, and the
+// next page reads them again.
+function expire() { cachedAt = 0; }
 
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
@@ -611,12 +614,21 @@ async function saveSeen(fn, args) {
   return data ? { ok: true, stamp: data } : { ok: false, stale: true };
 }
 // `facts`: { effective, renewal, premium, period }, null for each that did not change.
+// Each is sent with the value it replaces, since Edit policy changes them too, and so
+// are the kind of policy and the insurer the covers were typed for.
 export async function savePolicyRecord(policy, terms, facts) {
-  const res = await saveSeen("save_policy_record", {
+  const changed = [
+    ["effective_date", policy.effectiveDate, facts.effective], ["renewal_date", policy.renewalDate, facts.renewal],
+    ["premium_amount", policy.premiumAmount, facts.premium], ["premium_period", policy.premiumPeriod, facts.period],
+  ];
+  // An amount means nothing without its period, so either one brings the other along.
+  const pay = facts.premium !== null || facts.period !== null;
+  const sent = changed.filter(([column, , now]) => now !== null || (pay && column.startsWith("premium")));
+  const res = await saveSeen("save_policy_cover", {
     p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
-    p_effective: facts.effective, p_renewal: facts.renewal, p_premium: facts.premium, p_period: facts.period,
+    p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(sent.map(([column, was, now]) => [column, { was: was ?? null, now: now ?? was ?? null }])) },
   });
-  if (res.ok) invalidate();
+  if (res.ok) invalidate(); else expire();
   return res;
 }
 // One policy PDF, as base64, read by Claude for the Record cover form. Nothing is kept.
@@ -645,6 +657,43 @@ export async function loadChecklists() {
   if (error && !notShared(error)) console.warn("loadChecklists failed —", error.message);
   const rows = new Map((data || []).map((r) => [r.state, { choices: r.choices || {}, seen: r.updated_at }]));
   return { ok: !error || notShared(error), of: (state) => rows.get(state) || { choices: {}, seen: null } };
+}
+
+// ── Adding clients' records (js/desk/views/policy-form.js) ──
+// → { ok, may, ready }: `ready` is false until the database change is in, and `may` is
+// false for the demo broker, whose sign-in is public.
+export async function mayAddClients() {
+  const { data, error } = await supabase.rpc("may_add_clients");
+  if (error && error.code === "PGRST202") return { ok: true, ready: false, may: false };
+  if (error) console.warn("mayAddClients failed —", error.message);
+  return { ok: !error, ready: true, may: data === true };
+}
+const notSaved = ({ code }) => ({ ok: false, refused: code === "42501", invalid: /^2[23]/.test(code || "") }); // 22, 23: a value it will not take
+// An asset, a policy or both, in one step. `id` is the new record's own, so sending the
+// same form twice adds it once. → { ok, asset, policy } | { ok: true, again } | { ok: false, refused, invalid }
+export async function addClientRecord({ id, clientId, entity = null, asset, policy = null }) {
+  const { data, error } = await supabase.rpc("add_client_record", { p_client: clientId, p_id: id, p_entity: entity, p_asset: asset, p_policy: policy });
+  if (error && error.code !== "23505") {
+    console.warn("addClientRecord failed —", error.message);
+    expire();
+    return notSaved(error);
+  }
+  invalidate();
+  return error ? { ok: true, again: true } : { ok: true, ...data };
+}
+// The last change of a policy's number, or null. The desk sees only its last four
+// characters, which two numbers can share, so a new number is saved over this one only.
+export async function loadNumberSeen(policyId) {
+  const { data, error } = await supabase.from("coverage_log").select("id").eq("policy_id", policyId).eq("key", "policy.number").order("id", { ascending: false }).limit(1);
+  if (error) console.warn("loadNumberSeen failed —", error.message);
+  return { ok: !error, seen: data && data[0] ? data[0].id : null };
+}
+// `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
+export async function changePolicy(id, changes) {
+  const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
+  invalidate(); // refused as stale, or without an answer, what is on screen is old too
+  if (error) { console.warn("changePolicy failed —", error.message); return notSaved(error); }
+  return data ? { ok: true } : { ok: false, stale: true };
 }
 
 // Take an underwriter off the list, and their company with the last of its people.
