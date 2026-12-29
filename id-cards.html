@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>ID cards on this device — Harborline</title>
-  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/tokens.css?saved">
   <style>
     body { margin: 0 auto; max-width: 480px; padding: 16px; background: var(--color-bg); color: var(--color-text-primary); font: 400 var(--font-base)/1.45 var(--font-sans); }
     header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -27,10 +27,10 @@
     <a id="keep" href="./#/keep">Open the Keep</a>
   </header>
   <main>
-    <p id="offline" hidden>No connection. These are the copies saved on this device.</p>
+    <p id="offline" hidden>No connection to the Keep. These are the copies saved on this device.</p>
     <p id="none" hidden>No ID cards are saved on this device. In the Keep, open Documents and turn on “ID cards on this device”.</p>
     <ul id="cards"></ul>
   </main>
-  <script type="module" src="js/cards-page.js"></script>
+  <script type="module" src="js/cards-page.js?saved"></script>
 </body>
 </html>

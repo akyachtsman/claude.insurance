@@ -4,10 +4,18 @@
 // goes to the network untouched, so a deploy is never held back by a stored copy.
 
 const CACHE = "keep-cards";
-const FILES = ["id-cards.html", "js/cards-page.js", "js/keep/card-store.js", "styles/tokens.css"]
+const FILES = ["id-cards.html", "js/cards-page.js?saved", "js/keep/card-store.js?saved", "styles/tokens.css?saved"]
   .map((file) => new URL(file, self.registration.scope).href);
 
 const fill = async () => (await caches.open(CACHE)).addAll(FILES.map((url) => new Request(url, { cache: "reload" })));
+// A signal too weak to load the page in this long is no connection.
+const WAIT = 10_000;
+const online = (request) => new Promise((resolve, reject) => {
+  setTimeout(() => reject(new Error("too slow")), WAIT);
+  // Past the browser's own copy of the app's page: with no connection that one opens to
+  // an error, and the cards are never offered.
+  fetch(request, { cache: "no-cache" }).then(resolve, reject);
+});
 const saved = async (url) => (await caches.open(CACHE)).match(url);
 
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(fill()); });
@@ -17,11 +25,9 @@ self.addEventListener("message", (e) => { if (e.data === "refresh") e.waitUntil(
 
 self.addEventListener("fetch", (e) => {
   const url = e.request.url.split("#")[0];
-  // The app asks for its own files with ?v=, so these exact addresses are the page's alone.
+  // Only id-cards.html asks with ?saved, so the app never gets a stored copy of its own files.
   if (FILES.includes(url)) e.respondWith(saved(url).then((hit) => hit || fetch(e.request)));
   else if (e.request.mode === "navigate") {
-    // Past the browser's own copy of the app's page: with no connection that one opens to
-    // an error, and the cards are never offered.
-    e.respondWith(fetch(e.request, { cache: "no-cache" }).catch(async () => (await saved(FILES[0])) || Response.error()));
+    e.respondWith(online(e.request).catch(async () => (await saved(FILES[0])) || Response.error()));
   }
 });

@@ -11,8 +11,8 @@ const entities = [{ assets: [
 
 test("cardsOf: only ID cards of policies not ended, each with its policy and asset", () => {
   assert.deepEqual(cardsOf(entities), [
-    { id: "a", path: "p/a.png", name: "Card a", type: "image/png", line: "Auto", carrier: "Acme", asset: "Model Y", starts: "2026-03-01", ends: "2027-03-01" },
-    { id: "c", path: "p/c.png", name: "Card c", type: "image/png", line: "Watercraft", carrier: "", asset: "Boat", starts: null, ends: null },
+    { id: "a", path: "p/a.png", name: "Card a", type: "image/png", line: "Auto", carrier: "Acme", asset: "Model Y", state: "", starts: "2026-03-01", ends: "2027-03-01" },
+    { id: "c", path: "p/c.png", name: "Card c", type: "image/png", line: "Watercraft", carrier: "", asset: "Boat", state: "Status not on file", starts: null, ends: null },
   ]);
 });
 
@@ -27,7 +27,7 @@ test("cardChanges: a replaced card is fetched, the old one dropped, a kept one r
 test("sw.js keeps id-cards.html and everything it loads", () => {
   const root = new URL("../../../", import.meta.url), read = (f) => readFileSync(new URL(f, root), "utf8");
   const kept = JSON.parse(read("sw.js").match(/const FILES = (\[[^\]]*\])/)[1]);
-  for (const f of kept) assert.ok(existsSync(new URL(f, root)), `${f} is missing`);
+  for (const f of kept) assert.ok(existsSync(new URL(f.split("?")[0], root)), `${f} is missing`);
   const html = read("id-cards.html"), page = read("js/cards-page.js");
   const loads = [...html.matchAll(/<(?:link|script)[^>]*(?:href|src)="([^"]+)"/g)].map((m) => m[1]).filter((f) => !f.startsWith("icons/"));
   const imports = [...page.matchAll(/from "\.\/([^"]+)"/g)].map((m) => `js/${m[1]}`);

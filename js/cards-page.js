@@ -2,7 +2,7 @@
 // connection. Not part of the app (no import map, no sign-in, no network). sw.js keeps
 // this file, so add nothing here that it does not list.
 
-import { readCards } from "./keep/card-store.js";
+import { readCards } from "./keep/card-store.js?saved";
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -23,6 +23,7 @@ function card(c, today) {
     el("h2", { textContent: c.asset }),
     el("p", { textContent: [c.name, c.line, c.carrier].filter(Boolean).join(" · ") }),
     c.ends ? el("p", { className: over ? "over" : "", textContent: over ? `This policy period ended ${said(c.ends)}. Ask your broker for the new card.` : `Policy period to ${said(c.ends)}` }) : "",
+    c.state ? el("p", { className: "over", textContent: `Your broker's record: ${c.state}` }) : "",
     early ? el("p", { className: "over", textContent: `Cover starts ${said(c.starts)}` }) : "",
     c.type.startsWith("image/") ? el("img", { src: url, alt: `${c.name} for ${c.asset}` })
       : el("a", { className: "open", href: url, download: `${c.name.replace(/[\\/:*?"<>|]+/g, " ")}.${ENDING[c.type]}`, textContent: "Open the card" }));
@@ -47,13 +48,15 @@ draw();
 window.addEventListener("pageshow", draw);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) draw(); });
 if ("BroadcastChannel" in window) new window.BroadcastChannel("keep-cards").onmessage = draw;
-const offline = () => { document.getElementById("offline").hidden = navigator.onLine; };
+// At any other address the worker put this page there because the Keep did not answer.
+const instead = !location.pathname.endsWith("/id-cards.html");
+const offline = () => { document.getElementById("offline").hidden = navigator.onLine && !instead; };
 offline();
 window.addEventListener("online", offline);
 window.addEventListener("offline", offline);
 // Shown at the Keep's own address when that could not load, where only a reload leaves.
 document.getElementById("keep").addEventListener("click", (e) => {
-  if (location.pathname.endsWith("/id-cards.html")) return;
+  if (!instead) return;
   e.preventDefault();
   location.reload();
 });

@@ -33,7 +33,7 @@ onAuthChange((login) => {
   inTurn(() => quietly(forget));
 });
 
-const missingFrom = (cards) => cardChanges(cardsOf(getEntities()), cards).fetch.length;
+const changesTo = (cards) => (recordsFailed() || documentsState() !== "ok" ? { fetch: [], drop: [] } : cardChanges(cardsOf(getEntities()), cards));
 
 // Brings the copies in line with the records on screen. A card the broker took away goes even
 // when the new one can't be fetched; the row says how many are missing.
@@ -43,8 +43,8 @@ async function bringUpToDate(owner) {
   const { fetch: missing, relabel, drop } = cardChanges(cardsOf(getEntities()), (await readCards()).cards);
   const files = await Promise.all(missing.map(async (card) => ({ ...card, data: await within(60, downloadStored(card.path, DOC_BUCKET)).catch(() => null) })));
   if (authEpoch() !== epoch) return;
+  await dropCards(drop);   // first: a full disk stops only the saving
   await putCards(owner, [...relabel, ...files.filter((c) => c.data)]);
-  await dropCards(drop);
 }
 
 // Called by the router once the records are in. Deletes the last person's cards; for this
@@ -97,25 +97,43 @@ const turnOn = () => inTurn(async () => {
   }
 });
 
-// The row on the Documents page, or null when there is no ID card to keep.
+// Where the Keep can't be reached: a way to the cards on this device, when there are any.
+const anySaved = async () => supported() && (await readCards().catch(() => ({ cards: [] }))).cards.length > 0;
+export function savedCardsLink() {
+  const link = el("p", { attrs: { hidden: "" } }, [el("a", { attrs: { href: "id-cards.html" }, text: "Open the ID cards on this device" })]);
+  anySaved().then((any) => { link.hidden = !any; });
+  return link;
+}
+// An app reopened from memory with no connection never loads a page, so the worker can't
+// step in: the next page of the Keep they ask for is the cards. True when it is.
+export async function cardsInstead() {
+  if (navigator.onLine || !(await anySaved())) return false;
+  location.assign("id-cards.html");
+  return true;
+}
+
+// The row on the Documents page: hidden when there is no ID card to keep and none kept.
 export function savedCardsRow() {
-  if (viewing() || !supported() || documentsState() !== "ok" || !cardsOf(getEntities()).length) return null;
+  if (viewing() || !supported()) return null;
   const label = el("span", { class: "k-switch__label" });
   const btn = el("button", { class: "k-switch", attrs: { type: "button", role: "switch", "aria-checked": "false", "aria-label": "Keep ID cards on this device" } }, [el("span", { class: "k-switch__track" }), label]);
   const says = el("div", { class: "k-setrow__s", attrs: { role: "status" } });
   const row = el("div", { class: "k-setrow k-savedcards", attrs: { hidden: "" } }, [el("div", {}, [el("div", { class: "k-setrow__t", text: "ID cards on this device" }), says]), btn]);
   const show = async (note) => {
     const { owner, cards } = await readCards();
-    const on = owner === getUser()?.id, missing = on ? missingFrom(cards) : 0;
+    const on = owner === getUser()?.id;
+    const { fetch, drop } = changesTo(cards), missing = on ? fetch.length : 0;
+    row.hidden = !on && !fetch.length;
+    if (row.hidden) return false;
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-checked", String(on));
     label.textContent = on ? "On" : "Off";
     const text = note || (on && missing && !cards.length ? "None could be saved yet. Check your connection, then reload this page. "
+      : on && !cards.length ? "On. An ID card your broker adds is saved here. "
       : on ? `${cards.length} saved. ${cards.length === 1 ? "It opens" : "They open"} with no connection, for anyone who can unlock this device, until you sign out. ${missing ? `${missing} more could not be saved yet: check your connection, then reload this page. ` : ""}`
       : `Open them with no connection. Anyone who can unlock this device can too, until you sign out.${isApple() && !installed() ? " Add the Keep to your Home Screen first and turn this on there: Safari can delete saved files after a week without a visit." : ""}`);
-    says.replaceChildren(document.createTextNode(text), ...(on ? [el("a", { attrs: { href: "id-cards.html" }, text: "Open them" })] : []));
-    row.hidden = false;
-    return missing;
+    says.replaceChildren(document.createTextNode(text), ...(on && cards.length ? [el("a", { attrs: { href: "id-cards.html" }, text: "Open them" })] : []));
+    return on && fetch.length + drop.length > 0;
   };
   btn.addEventListener("click", async () => {
     btn.disabled = true;

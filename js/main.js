@@ -37,7 +37,7 @@ import { renderCoverEntry } from "./desk/views/cover-entry.js";
 import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
-import { checkSavedCards } from "./keep/views/saved-cards.js";
+import { cardsInstead, checkSavedCards, savedCardsLink } from "./keep/views/saved-cards.js";
 import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
@@ -106,6 +106,7 @@ async function route() {
     mount(el("div", { class: "placeholder" }, [
       el("h1", { class: "placeholder__title", text: "Something went wrong" }),
       el("p", { text: "We couldn't load this view. Please reload the page." }),
+      savedCardsLink(),
     ]));
   }
   if (gen !== dispatchGen) return;
@@ -152,6 +153,8 @@ async function dispatch(parts, params, gen) {
 // user's data once before rendering so the views can read it synchronously.
 async function dispatchKeep(rest, params, gen) {
   const [sub, id] = rest;
+  if (await cardsInstead()) return;
+  if (gen !== dispatchGen) return;
   if (sub === "login") return renderKeepLogin(id);
   if (sub === "reset") return renderKeepReset();
   if (sub === "set-password") return openSetPassword(gen);

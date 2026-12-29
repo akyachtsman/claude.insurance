@@ -9084,6 +9084,16 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   expect(file.suggestedFilename()).toBe('ID card d2.pdf');
   await expect(page.locator('body')).not.toContainText('Declarations page');
 
+  // An app still open from before loads no page: its next page is the cards too.
+  await context.setOffline(false);
+  await page.getByRole('link', { name: 'Open the Keep' }).click();
+  await expect(page.locator('#app')).toBeAttached();
+  await page.goto('./#/keep/login');
+  await expect(page.getByRole('link', { name: 'Open the ID cards on this device' })).toBeVisible({ timeout: 15_000 });
+  await context.setOffline(true);
+  await page.evaluate(() => { location.hash = '#/keep/documents'; });
+  await expect(page.locator('#cards li')).toHaveCount(2);
+
   // Back online the Keep loads again, and a card the broker replaced replaces the copy.
   await context.setOffline(false);
   Object.assign(rows[1], { removed_at: '2026-12-28T00:00:00Z' });
@@ -9092,6 +9102,18 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   await page.goto('./#/keep/documents');
   await expect(row).toContainText('2 saved.', { timeout: 15_000 });
   await expect.poll(() => fetched).toEqual(['d1.png', 'd2.pdf', 'd4.png']);
+  // One withdrawn while the Keep is open goes with the next look at the page.
+  const laterOn = async () => {   // past the age at which the records are read again
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+    await page.goto('./#/keep/account');
+    await page.goto('./#/keep/documents');
+  };
+  rows[0].removed_at = '2026-12-28T00:00:00Z';
+  await laterOn();
+  await expect(row).toContainText('1 saved. It opens');
+  rows[0].removed_at = null;
+  await laterOn();
+  await expect(row).toContainText('2 saved.');
   await page.goto('./id-cards.html');
   await expect(page.locator('#cards li')).toHaveCount(2);
   await expect(page.locator('#cards')).toContainText('ID card d4');
@@ -9117,6 +9139,7 @@ test('S112: ID cards kept on a device open with no connection, follow the record
   await page.goto('./#/keep/account');
   await page.locator('#app').getByRole('button', { name: 'Sign out' }).click();
   await expect(page.locator('.k-authcard')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the ID cards on this device' })).toBeHidden();
   await expect(other.locator('#cards li')).toHaveCount(0);
   await expect(other.locator('#none')).toBeVisible();
   await expect.poll(workers).toBe(0);
