@@ -178,7 +178,10 @@ export function draftFor(job, message, options = {}) {
   };
   // A subject too long to send gives up the end of the asset's name first: the rest
   // says what the message is about.
-  let subject = fill(message.subject, facts);
-  if (subject.length > SUBJECT_MAX) subject = fill(message.subject, { ...facts, asset: `${facts.asset.slice(0, 40).trim()}…` }).slice(0, SUBJECT_MAX);
+  // The days between two terms are named in full: a message sent before the next term was
+  // filed gave the end alone, and was about that.
+  const about = facts.date && job.finding.id.startsWith("gap-") ? { ...facts, date: `${facts.date} to ${options.dateOf(daysToNext(policy))}` } : facts;
+  let subject = fill(message.subject, about);
+  if (subject.length > SUBJECT_MAX) subject = fill(message.subject, { ...about, asset: `${facts.asset.slice(0, 40).trim()}…` }).slice(0, SUBJECT_MAX);
   return { subject, body: fill(message.body, facts) };
 }

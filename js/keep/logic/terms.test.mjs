@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, openTerms, outOfOrder, termOn, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
-import { draftFor, outreachJobs } from "../../desk/logic/outreach.js";
+import { draftFor, outreachJobs, ownSubject } from "../../desk/logic/outreach.js";
 import { coverageDetails, homeForm, withRecorded } from "./coverage-details.js";
 import { isCarriedOver, isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
@@ -413,6 +413,14 @@ test("a policy that ended just before its next term is about that term, wherever
   // One called off before it began, with another in its place: the day is that one's.
   const [instead] = jobs(term("a", 10, 375, { ...next, status: "cancelled" }), term("b", 20, 385, next));
   assert.equal(draftFor(instead, { subject: "{date}", body: "" }, { dateOf: (d) => `day ${d}` }).subject, "day 20");
+  // Written to about the end, before the next term was filed: the days between are not settled by that.
+  const lapse = { subject: "{policy} ends {date}", body: "{date}" }, on = { dateOf: (d) => `day ${d}` }, subjectOf = (j) => ownSubject(j, lapse, on);
+  const book = (...terms) => ({ entities: [{ id: "e", owner: "c", name: "Me", assets: [home(...terms)] }], clients: [{ id: "c", name: "Ana Reyes" }], subjectOf });
+  const ending = (sent, ...terms) => outreachJobs({ ...book(...terms), messages: sent }).find((j) => j.messageId === "lapse");
+  const early = [term("a", -345, 20, next), term("b", 25, 390, next)];
+  const wrote = (...terms) => [{ clientId: "c", assetId: "h", campaign: "lapse", at: Date.now(), subject: subjectOf(ending([], ...terms)) }];
+  assert.deepEqual([wrote(early[0])[0].subject, wrote(...early)[0].subject, draftFor(ending([], ...early), lapse, on).body], ["Homeowners (HO-3) ends day 20", "Homeowners (HO-3) ends day 20 to day 25", "day 20"]);
+  assert.deepEqual([ending(wrote(early[0]), early[0]).state, ending(wrote(early[0]), ...early).state, ending(wrote(...early), ...early).state], ["sent", "open", "sent"]);
   const panel = { asset: "home", top: [{ key: "home.dwelling" }] };
   assert.equal(coverageDetails(home(term("a", -370, -5, next), term("b", 3, 368, next)), { defs: DEFS.home, panel }).bands[0].rows[0].status, "pending");
   const condo = { line: "Condo (HO-6)" };

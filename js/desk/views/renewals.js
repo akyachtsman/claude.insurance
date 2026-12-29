@@ -4,7 +4,7 @@ import { el } from "../../dom.js";
 import { getCoverageParameters } from "../../content.js";
 import { getEntities, loadClients, refreshData } from "../../supabase.js";
 import { listOf } from "../../keep/logic/coverage-details.js";
-import { policyRows } from "../../keep/logic/policies.js";
+import { policyRows, policyStatusLabel, statusIsEnded } from "../../keep/logic/policies.js";
 import { compareTerms, percentText, renewalRows, risePercent, rosePast } from "../../keep/logic/terms.js";
 import { dollars } from "../logic/markets.js";
 import { dataTable, dayText, deskPage, emptyState, loadFailed, pill, rowLink, selectField, textField, viewState } from "./shell.js";
@@ -62,7 +62,7 @@ function table(rows, limit) {
     { label: "Change", sort: (r) => (r.premium ? r.premium.pct : null), cell: (r) => (r.premium ? pill(percentText(r.premium) || "From $0", rosePast(r, limit) ? "pill-danger" : r.premium.diff < 0 ? "pill-success" : "") : "Not known") },
     { label: "Last premium", sort: (r) => r.premium && r.premium.was, cell: (r) => (r.premium ? `${dollars(r.premium.was)} / yr` : "") },
     { label: "New premium", sort: (r) => r.premium && r.premium.now, cell: (r) => (r.premium ? `${dollars(r.premium.now)} / yr` : "") },
-    { label: "Term starts", sort: (r) => r.now.effectiveInDays, cell: (r) => dayText(r.now.effectiveInDays) },
+    { label: "Term starts", sort: (r) => r.now.effectiveInDays, cell: (r) => [dayText(r.now.effectiveInDays), statusIsEnded(r.now.status) ? policyStatusLabel(r.now) : ""].filter(Boolean).join(" · ") },
     { label: "Cover", sort: (r) => r.dropped * 100 + r.less, cell: (r) => (lost(r) ? pill(lost(r), "pill-warning") : r.changed ? pill(`${r.changed} changed`, "") : r.denied ? pill(`${r.denied} not covered`, "") : r.now.termsCheckedAt ? "No loss" : "No loss on file") },
     { label: "Insurer", sort: (r) => r.now.carrier, cell: (r) => (r.was.carrier && r.was.carrier !== r.now.carrier ? `${r.now.carrier}, was ${r.was.carrier}` : r.now.carrier || "") },
   ], rows, "Renewals");

@@ -10490,7 +10490,7 @@ test('S94: a desk whose database has no placements shows none of it, nor does an
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SCENARIOS 130, 131 — Each renewal is a term of its own (offline)
-// Source: .main/TESTING.md § Project-Specific Test Scenarios (S130, S131)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S170, S171)
 // ─────────────────────────────────────────────────────────────────────────────
 const TERM = { asset_id: 'a1', line: 'Homeowners (HO-3)', carrier: 'Example Mutual', number: 'HO-6789', status: 'active', auto_renew: false, premium_period: 'yr', endorsements: [], deductibles: [] };
 const termRows = () => [
@@ -10502,7 +10502,7 @@ const termRows = () => [
     coverages: [{ label: 'Dwelling', limit: '$650,000' }] },
 ];
 
-test('S130: a client sees this term against the last, and a renewal filed early waits beside it', async ({ page, renderWitness }) => {
+test('S170: a client sees this term against the last, and a renewal filed early waits beside it', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -10554,7 +10554,7 @@ test('S130: a client sees this term against the last, and a renewal filed early 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S131: a broker files the next term beside the one in force, and lists the renewals that rose', async ({ page, renderWitness }) => {
+test('S171: a broker files the next term beside the one in force, and lists the renewals that rose', async ({ page, renderWitness }) => {
   renderWitness();
   test.setTimeout(60_000);
   const pageErrors = [];
@@ -10632,7 +10632,7 @@ test('S131: a broker files the next term beside the one in force, and lists the 
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S131b: the dates of a later term typed on Record cover are filed as the next term', async ({ page, renderWitness }) => {
+test('S171b: the dates of a later term typed on Record cover are filed as the next term', async ({ page, renderWitness }) => {
   renderWitness();
   const tables = deskTables();
   Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: {} });
