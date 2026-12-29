@@ -8253,6 +8253,22 @@ test('S71: one message goes to every client picked, each with their own words', 
   // The one who has it is marked and no longer picked.
   await expect(row('Avery Harlow')).toContainText('Sent on');
   await expect(row('Avery Harlow').getByRole('checkbox')).not.toBeChecked();
+
+  // A subject the broker types: whoever has had that very message is taken off as it
+  // matches, and put back when it no longer does.
+  tables.outreach_messages.push({ ...tables.outreach_messages[0], id: 'm-old', owner: KEEP_USERS.a.uid, campaign: 'special', subject: 'What the storm means for you', created_at: new Date().toISOString() });
+  await page.goto('./#/desk/outreach');
+  await expect(deskH1(page), 'left on the old page, which would take the typing').not.toHaveText('Write to all clients');
+  await page.goto('./#/desk/outreach/write');
+  await expect(deskH1(page)).toHaveText('Write to all clients');
+  await page.getByLabel('Message', { exact: true }).first().selectOption('special');
+  await expect(page.getByRole('button', { name: 'Send to 2 clients' })).toBeVisible();
+  await page.getByLabel('Subject').fill('What the storm means for you');
+  await expect(row('Avery Harlow')).toContainText('Sent on');
+  await expect(row('Avery Harlow').getByRole('checkbox')).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Send to 1 client', exact: true })).toBeVisible();
+  await page.getByLabel('Subject').fill('What the storm means for your home');
+  await expect(row('Avery Harlow').getByRole('checkbox')).toBeChecked();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -8688,6 +8704,28 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await expect(card.getByRole('button', { name: /Reading/ })).toBeDisabled();
   await expect(card.getByRole('button', { name: 'Remove the file' })).toBeDisabled();
   go();
+  // It may be the wrong document, so nothing goes in until the broker says so.
+  await expect(card).toContainText('Nothing is filled in yet from dec.pdf, made out to Pat Example, 1 Test Way, Naples, FL.');
+  await expect(card).toContainText('A quote is not cover.');
+  await expect(row('home.dwelling').getByRole('textbox')).toHaveValue('$650,000');
+  await expect(page.getByLabel('Premium', { exact: true })).toHaveValue('2100');
+  const doubted = reply;
+  reply = { ok: false, reason: 'too_long' };
+  await pick('long.pdf', '%PDF-1.7 too long');
+  release = new Promise((resolve) => { go = resolve; });
+  await read.click();
+  await expect(card.locator('[inert]'), 'the old answers could go in while the next file is read').toContainText('Leave it out');
+  go();
+  await expect(card).toContainText('This file is too long to read.');
+  await expect(card.getByRole('button', { name: 'Leave it out' }), 'a refused file took the question away').toBeVisible();
+  await expect(card.locator('[inert]')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Remove the file' }).click();
+  await card.getByRole('button', { name: 'Leave it out' }).click();
+  await expect(card).toContainText('dec.pdf was left out. The form is as it was.');
+  reply = doubted;
+  await pick('dec.pdf', '%PDF-1.7 made for a test');
+  await read.click();
+  await card.getByRole('button', { name: 'Use its answers' }).click();
   await expect(card).toContainText('3 rows are filled in from dec.pdf, made out to Pat Example, 1 Test Way, Naples, FL.');
   await expect(card).toContainText('1 differs from the answer that was here.');
   await expect(card).toContainText('A quote is not cover.');
@@ -8703,6 +8741,17 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await expect(page.locator('.d-editform')).toContainText('The PDF shows $1,200.00 for 6 months. Before: the start date was Jan 5, 2020, the renewal date was Jan 5, 2099, the premium was 2100.');
   expect(sent, 'reading a PDF saved something').toHaveLength(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+
+  // The right one goes straight in, on top of what is there.
+  await expect(page.locator('[data-band]', { has: row('home.dwelling') }).locator('summary')).toContainText('answered');
+  reply = { ok: true, model: 'claude-opus-5-6', kind: 'policy', facts: { insurer: 'Example Mutual', insured: 'Pat Example', item: '', last4: '6789', effective: '', renewal: '', premium: '', premiumFor: '', page: 1 },
+    rows: [{ key: 'home.liability', answer: 'covered', value: '$300,000', page: 1, quote: 'Coverage E $300,000' }] };
+  await pick('right.pdf', '%PDF-1.7 the right one');
+  await read.click();
+  await expect(card).toContainText('1 row is filled in from right.pdf');
+  await expect(card).not.toContainText('Check that this is the right document.');
+  await expect(row('home.liability').getByRole('textbox')).toHaveValue('$300,000');
+  await row('home.liability').getByRole('combobox').selectOption('');
 
   // The answer it replaced is one press away.
   await row('home.dwelling').getByRole('button', { name: 'Put back: $650,000' }).click();

@@ -72,6 +72,19 @@ export function recipients(subjectFor, { clients = [], entities = [], messages =
   }).filter((r) => !type || r.assets.some((a) => a.type === type));
 }
 
+// Who stays picked as the subject is typed. A client who turns out to have had that very
+// message is taken off, once, and put back if the subject moves on; a tick or a clear the
+// broker makes is never changed. `st` holds three sets of client ids: `picked`, `had` (had
+// it when last looked) and `held` (taken off here).
+export function repick(rows, st) {
+  for (const { client: { id }, sent } of rows) {
+    if (sent && !st.had.has(id)) {
+      st.had.add(id);
+      if (st.picked.delete(id)) st.held.add(id);
+    } else if (!sent && st.had.delete(id) && st.held.delete(id)) st.picked.add(id);
+  }
+}
+
 // The words one client gets. `issue` is the update being written about, already
 // split for this client (issuesFor).
 export function personal(text, client, issue) {

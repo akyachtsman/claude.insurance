@@ -6,7 +6,7 @@ import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
-import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, sharedBlanks } from "../logic/messages.js";
+import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, repick, sharedBlanks } from "../logic/messages.js";
 import { dateOf, deskPage, emptyState, loadFailed, section, selectField, viewState } from "./shell.js";
 import { isOld } from "./storms.js";
 
@@ -37,7 +37,7 @@ export async function renderWrite(params, alive) {
   const listed = storm ? clients.filter((c) => storm.only.has(c.id)) : clients;
   const types = [...new Set(entities.flatMap((e) => (e.assets || []).map((a) => a.type)))];
   const [issue] = issuesFor(briefings, []);
-  const st = { message: choices.find((m) => m.id === (storm ? "special" : params.get("message"))) || choices[0], type: "", picked: new Set(), busy: false };
+  const st = { message: choices.find((m) => m.id === (storm ? "special" : params.get("message"))) || choices[0], type: "", picked: new Set(), had: new Set(), held: new Set(), busy: false };
 
   const subject = el("input", { class: "input", attrs: { id: "w-subject", type: "text", maxlength: "200" } });
   const body = el("textarea", { class: "input d-body", attrs: { id: "w-body", rows: "14", maxlength: "3500" } });
@@ -67,16 +67,20 @@ export async function renderWrite(params, alive) {
   }
   // Everyone who can be written to and has not just had the same message.
   function pickAll() {
-    st.picked = new Set(who().filter((r) => !r.nameless && !r.sent).map((r) => r.client.id));
+    const rows = who();
+    st.picked = new Set(rows.filter((r) => !r.nameless && !r.sent).map((r) => r.client.id));
+    st.had = new Set(rows.filter((r) => r.sent).map((r) => r.client.id));
+    st.held = new Set();
     draw();
   }
   function draw() {
     const rows = who();
+    repick(rows, st);
     const left = sharedBlanks(`${subject.value}\n${body.value}`);
     blanks.hidden = !left.length;
     blanks.textContent = left.length ? `Fill in before sending: ${left.map((b) => `{${b}}`).join(", ")}` : "";
     list.replaceChildren(...rows.map((r) => {
-      const box = el("input", { attrs: { type: "checkbox" }, on: { change: () => { st.picked[box.checked ? "add" : "delete"](r.client.id); drawPicked(rows); } } });
+      const box = el("input", { attrs: { type: "checkbox" }, on: { change: () => { st.held.delete(r.client.id); st.picked[box.checked ? "add" : "delete"](r.client.id); drawPicked(rows); } } });
       box.checked = st.picked.has(r.client.id);
       box.disabled = r.nameless;
       const note = r.nameless ? "No name on file" : r.sent ? `Sent on ${dateOf(r.sent)}` : "";
