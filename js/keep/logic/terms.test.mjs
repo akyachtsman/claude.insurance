@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compareTerms, comingTerm, coverChanges, foldTerms, isNextTerm, latestTerm, percentText, premiumChange, renewalRows, risePercent, rosePast, termById } from "./terms.js";
 import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
-import { renewalNotices } from "./attention.js";
+import { attentionItems, renewalNotices } from "./attention.js";
+import { reviewAsset } from "./standards.js";
+import { coverageBoard } from "../../desk/logic/coverage.js";
 
 const DEFS = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"));
 const term = (id, from, to, over = {}) => ({ id, line: "Homeowners (HO-3)", carrier: "Acme", status: "active", effectiveInDays: from, renewalInDays: to, renews: null, coverages: [], endorsements: [], deductibles: [], premiumAmount: 1000, premiumPeriod: "yr", ...over });
@@ -58,6 +60,16 @@ test("every term can be found by its id", () => {
 test("the bell is quiet about a term whose next one is on file", () => {
   const bell = (policies) => renewalNotices([{ id: "e", assets: [{ id: "h", name: "Home", type: "home", policies }] }]).length;
   assert.deepEqual([bell(chain(term("a", -345, 20))), bell(chain(term("a", -345, 20), term("b", 20, 385)))], [1, 0]);
+});
+
+test("no page asks a client to renew what is already renewed", () => {
+  const home = (policies) => [{ id: "e", owner: "c", assets: [{ id: "h", name: "Home", type: "home", meta: "", held: [], policies }] }];
+  const kindsOf = (policies) => attentionItems(home(policies)).filter((i) => i.policy).map((i) => i.kind);
+  const findings = (policies) => reviewAsset(home(policies)[0].assets[0]).map((f) => f.id).filter((id) => id.startsWith("renew-"));
+  const days = (policies) => coverageBoard({ entities: home(policies) })[0].renewsInDays;
+  const alone = chain(term("a", -345, 20)), renewed = chain(term("a", -345, 20), term("b", 20, 385));
+  assert.deepEqual([kindsOf(alone), findings(alone), days(alone)], [["expiring"], ["renew-a"], 20]);
+  assert.deepEqual([kindsOf(renewed), findings(renewed), days(renewed)], [[], [], 385]);
 });
 
 test("premiums are compared by the year", () => {
