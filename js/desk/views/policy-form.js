@@ -12,7 +12,7 @@ import { isNextTerm } from "../../keep/logic/terms.js";
 import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
-import { choiceField, clean, dayText, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
+import { choiceField, clean, dayText, deskPage, emptyState, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const NEW = "new";
 const FAILED = "That may not have been saved. Check your connection and try again.";
@@ -297,7 +297,7 @@ export async function renderEditPolicy(policyId, alive) {
     await rereadData();
     if (!alive()) return;
     window.House.toast(recheck ? "Changes saved. Now check the cover." : "Changes saved. The client's page shows them now.");
-    if (recheck) leaveTo(`#/desk/cover/${policyId}`); else finishAt(home);
+    leaveTo(recheck ? `#/desk/cover/${policyId}` : home);
   }
   const client = d.clients.find((c) => c.id === entity.owner);
   page("Edit policy", [

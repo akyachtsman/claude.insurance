@@ -14,7 +14,7 @@ import { termGap, termOnFile } from "../logic/policy-form.js";
 import { needsRenewForm, readRow } from "../logic/policy-read.js";
 import { problem } from "./policy-form.js";
 import { factsCard, pdfCard } from "./policy-read.js";
-import { dateOf, deskPage, emptyState, finishAt, leaveTo, loadFailed, pill, section } from "./shell.js";
+import { cancelLink, dateOf, deskPage, emptyState, leaveTo, loadFailed, pill, section } from "./shell.js";
 
 const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} answered` : ""}`;
 
@@ -90,7 +90,7 @@ export async function renderCoverEntry(policyId, alive) {
 
   const facts = factsCard(policy);
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: rows.length ? "Save cover" : "Confirm for this term" });
-  const acts = el("div", { class: "d-formacts d-savebar" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel" })]);
+  const acts = el("div", { class: "d-formacts d-savebar" }, [save, cancelLink(home)]);
   const say = (text) => window.House.message(save, text, { after: acts });
 
   let read = null; // what the PDF said, once its answers are used
@@ -130,7 +130,7 @@ export async function renderCoverEntry(policyId, alive) {
       return;
     }
     window.House.toast(!row ? "Saved. The client's page shows it now." : "The next term is on file. The client's page shows both.");
-    finishAt(home);
+    leaveTo(home);
   }
 
   // Each row the PDF answers, with its band opened: nothing is filled in out of sight.

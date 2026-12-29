@@ -128,14 +128,13 @@ function statePanels(build) {
   return { tabs, panels };
 }
 
-// Leave a finished form: back when the page before is where this leads, so Back
-// never returns to the form.
-export const finishAt = (href) => ((previousRoute() || "").split("?")[0] === href ? history.back() : go(href));
 // Cancel: the desk page the person came from, whichever it was, else `href`.
-export function cancelTo(href) {
+export const cancelLink = (href) => el("a", { class: "btn", attrs: { href }, text: "Cancel", on: { click: (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
+  e.preventDefault();
   const prev = previousRoute();
   if (prev && prev !== location.hash && prev.split("?")[0].split("/")[1] === "desk") history.back(); else go(href);
-}
+} } });
 
 // ← back to the desk page the person came from, else to the page's own list.
 function backControl({ href, label }) {
@@ -250,14 +249,10 @@ export function clean(pairs) {
 
 export function savingParts(label, home) {
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: label });
-  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
-    e.preventDefault();
-    cancelTo(home);
-  } } })]);
+  const acts = el("div", { class: "d-formacts" }, [save, cancelLink(home)]);
   return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
 }
-// Back skips the finished form.
+// Leave a finished form for `href`: Back skips the form, whatever page it was opened from.
 export const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
 // Why this login cannot add or change a client's records, said before anything is typed;
 // null when it can. `access`: mayAddClients().

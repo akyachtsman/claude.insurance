@@ -4,7 +4,7 @@
 import { el } from "../../dom.js";
 import { inviteClient, leadInvited, loadClientLogin, loadClients, loadLeads, mayAddClients, renameClient } from "../../supabase.js";
 import { EMAIL_MAX, NAME_MAX, clientRow, refusalText, sentText } from "../logic/client-form.js";
-import { clean, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
+import { clean, deskPage, emptyState, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const LIST = "#/desk/clients";
 const fields = (v, emailHint) => ({
@@ -97,7 +97,7 @@ export async function renderEditClient(id, alive) {
       return;
     }
     if (sent) told(sent); else window.House.toast("Changes saved.");
-    finishAt(home);
+    leaveTo(home);
   }
   page(`Edit ${client.name}`, [lockedNote(access, save), form(submit, [grid(f)], acts)]);
 }
