@@ -13,7 +13,7 @@ export const OPEN_STAGES = REQUEST_STAGES.map((s) => s.key).filter((k) => COLUMN
 export const DECIDED = { approved: { title: "Approved", pill: "pill-success" }, declined: { title: "Declined", pill: "pill-danger" } };
 
 // A claim or proof of insurance keeps its own words ("With the insurer", "Ready").
-const isChange = (kind) => !kind || kind === "change";
+export const isChange = (kind) => !kind || kind === "change";
 export const kindName = (kind) => (isChange(kind) ? "" : REQUEST_KINDS[kind].name);
 
 export function stageTitle(status, kind) {

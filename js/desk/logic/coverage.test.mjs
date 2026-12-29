@@ -80,3 +80,11 @@ test("an active policy with no renewal date still names its insurer", () => {
   assert.equal(r.renewsInDays, null);
   assert.equal(filterBoard([r], { query: "larkfield" }).length, 1);
 });
+
+test("a claim or a proof of insurance is not underwriting, and never hides a change that is", () => {
+  const req = (id, status, kind, assetId = "a") => ({ id, status, kind, assetId, owner: "c1" });
+  const rows = board([car("a"), car("b"), car("c")], [req("1", "underwriting", "claim"), req("2", "requested", "change"), req("3", "underwriting", "claim", "b"), req("4", "broker_review", "certificate", "c")]);
+  const stage = Object.fromEntries(rows.map((r) => [r.asset.id, r.stage]));
+  assert.deepEqual(stage, { a: "New", b: "", c: "" });
+  assert.deepEqual(order(filterBoard(rows, { filter: "working" })), ["a"]);
+});
