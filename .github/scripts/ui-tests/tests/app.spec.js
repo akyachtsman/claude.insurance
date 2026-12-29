@@ -8711,9 +8711,13 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   const doubted = reply;
   reply = { ok: false, reason: 'too_long' };
   await pick('long.pdf', '%PDF-1.7 too long');
+  release = new Promise((resolve) => { go = resolve; });
   await read.click();
+  await expect(card.locator('[inert]'), 'the old answers could go in while the next file is read').toContainText('Leave it out');
+  go();
   await expect(card).toContainText('This file is too long to read.');
   await expect(card.getByRole('button', { name: 'Leave it out' }), 'a refused file took the question away').toBeVisible();
+  await expect(card.locator('[inert]')).toHaveCount(0);
   await card.getByRole('button', { name: 'Remove the file' }).click();
   await card.getByRole('button', { name: 'Leave it out' }).click();
   await expect(card).toContainText('dec.pdf was left out. The form is as it was.');

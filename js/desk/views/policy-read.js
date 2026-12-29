@@ -55,13 +55,13 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("is-over"); take(e.dataTransfer.files[0]); });
 
   read.addEventListener("click", async () => {
-    say(""); // what the last file left to decide stays until another one is read
-    reading = drop.disabled = true;
+    say(""); // what the last file left to decide stays, unanswerable, until another one is read
+    reading = drop.disabled = result.inert = true;
     const done = window.House.busy(read, "Reading… up to 2 minutes");
     const from = file.name;
     const res = await asDataUrl(file).then((url) => readPolicyPdf({ policyId: policy.id, keys, pdf: url.slice(url.indexOf(",") + 1) }), () => ({ ok: false, reason: "unreadable" }));
     if (!alive()) return;
-    reading = drop.disabled = false;
+    reading = drop.disabled = result.inert = false;
     done();
     if (!res.ok) { say(refusalText(res.reason)); return; }
     show(null);
