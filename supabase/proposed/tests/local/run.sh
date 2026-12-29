@@ -44,8 +44,16 @@ for t in "$root"/proposed/tests/*.sql; do
   name=$(basename "$t" .sql)
   [ $# -eq 0 ] || [[ " $* " == *" $name "* ]] || continue
   ran=$((ran + 1)); fresh keep_run keep_tpl
-  # A check whose migration is written and not applied yet: that file goes on first.
-  for p in "$root"/proposed/*_"$name".sql; do [ -e "$p" ] && apply keep_run "$p"; done
+  # A check whose migration is written and not applied yet: that file goes on first, and before it
+  # any other it says it needs ("Needs migrations/<version>_<name>.sql") that is still a proposal too.
+  for p in "$root"/proposed/*_"$name".sql; do
+    [ -e "$p" ] || continue
+    for need in $(grep -oE 'Needs migrations/[0-9]+_[a-z_]+\.sql' "$p" | sed -E 's/.*[0-9]_(.*)\.sql/\1/'); do
+      ls "$root"/migrations/*_"$need".sql >/dev/null 2>&1 && continue
+      for q in "$root"/proposed/*_"$need".sql; do apply keep_run "$q"; done
+    done
+    apply keep_run "$p"
+  done
   # A null result, or FAIL in a notice, fails too: a step that is no check sends its row to /dev/null.
   PGOPTIONS= psql -X -q -P null='FAIL: null' -d keep_run -f "$t" >"$work/out" 2>&1; code=$?
   ok=$(grep -cE '^ ?ok ' "$work/out"); total=$((total + ok))
