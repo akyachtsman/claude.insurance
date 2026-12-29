@@ -281,6 +281,7 @@ function filePicker(files) {
         if (f.path) { gone.push(f); kept = kept.filter((k) => k !== f); } else { added = added.filter((a) => a !== f); if (f.left) gone.push({ id: f.left.id, path: f.left.file_path }); }
         if (chips.has(f)) { URL.revokeObjectURL(chips.get(f)); chips.delete(f); }
         draw();
+        list.dispatchEvent(new Event("input", { bubbles: true })); // a change like typing: Esc doesn't drop it
         photo.focus();
       });
       return el("li", {}, [chips.has(f) ? el("img", { attrs: { src: chips.get(f), alt: "" } }) : window.House.icon(f.kind === "photo" ? "camera" : "paperclip"), el("span", { text: label }), off]);
