@@ -102,6 +102,15 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   return node;
 }
 
+// Asks before a term that has not begun replaces the one in force. → may it be saved
+export async function mayReplaceTerm(effective, policy, opener) {
+  const next = startsEarly({ effective }, policy);
+  return !next || window.House.confirm({
+    title: "Replace the term in force?", confirm: "Save the new term", opener,
+    body: `This term starts on ${dayText(next)}, and the one on file runs until ${dayText(policy.renewalDate)}. Only one can be on file. If you save now, the client sees this policy as not started until then.`,
+  });
+}
+
 // Start date, renewal date and premium. → { node, fill(facts), save() } where save()
 // shows any mistake beside its field and returns { ok, facts }.
 export function factsCard(policy) {
@@ -141,14 +150,7 @@ export function factsCard(policy) {
       ].filter(Boolean).join(" ");
       from.hidden = !from.textContent;
     },
-    // Asks before a term that has not begun replaces the one in force. → may it be saved
-    async mayReplace(opener) {
-      const next = startsEarly({ effective: inputs.effective.value }, policy);
-      return !next || window.House.confirm({
-        title: "Replace the term in force?", confirm: "Save the new term", opener,
-        body: `This term starts on ${dayText(next)}, and the one on file runs until ${dayText(policy.renewalDate)}. Only one can be on file. If you save now, the client sees this policy as not started until then.`,
-      });
-    },
+    mayReplace: (opener) => mayReplaceTerm(inputs.effective.value, policy, opener),
     save() {
       const res = factsToSave(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])), policy);
       for (const key of Object.keys(inputs)) window.House.message(inputs[key], res.errors[key] || "", { after: inputs[key] });

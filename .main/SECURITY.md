@@ -49,10 +49,15 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_companies` and `desk_underwriters` hold the names and contact details of real people: only the
   brokers of that brokerage read or change them (`20261225184704_underwriter_list.sql`). Anyone can
   change the demo brokerage's list, so no real person goes in it.
-  A broker's only write to a client's policy is `save_policy_record` (`policies.terms`, `terms_checked_at`, the start
-  and renewal dates, the premium and its period; it calls `save_policy_terms`), and only
-  `save_coverage_checklist` writes `coverage_checklists`. Both check the brokerage, the role and the second step, refuse
-  a save over a version not read, and log each change in `coverage_log`, which only that brokerage's brokers read.
+  A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
+  `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
+  `change_policy`: what a policy says about itself, never its loan number or documents. `rename_client`: the client's
+  name, not logged. The last three refuse a brokerage marked `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step.
+  A change to a policy or the checklist is refused over a version not read, and logged in `coverage_log`, which only that
+  brokerage's brokers read. A new asset or entity with no policy is not logged. `save_policy_record` and `save_policy_terms`
+  can still be called directly, and check only the version of the cover.
+  `desk_client_logins` shows a broker the sign-in address of their own brokerage's clients, whether each was invited and
+  has signed in; it is empty for a `demo` brokerage and for everyone else.
   `terms` refuses seven digits in a row, so no account or loan number goes in it.
 - **Addresses:** the typed address goes to the Census Bureau from our server; its point goes to FEMA and the National
   Weather Service from the browser when it is saved (and to the Weather Service again once the zones are 180 days old).
@@ -88,7 +93,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - **`service_role` holds no table privileges here** (only REFERENCES/TRIGGER/TRUNCATE); `BYPASSRLS` skips policies, not privileges. It works only where a
   migration grants it explicitly: `help_queries` (select, insert, delete), `help_settings`
   (select), `enhancement_notifications` (select, insert), and EXECUTE on `claim_notification`,
-  `renewal_reminder_clients`, `claim_renewal_reminders`, `new_leads_waiting` and `claim_new_leads`.
+  `renewal_reminder_clients`, `claim_renewal_reminders`, `new_leads_waiting`, `claim_new_leads` and `add_client`.
   Edge Functions read client tables as the caller (publishable key + their JWT). A new server-only
   table needs its own explicit grant **and** a line in `handler.ts`'s doc comment.
 - **Permissive policies OR their `using` and their `with check` independently.** For an UPDATE one

@@ -130,7 +130,10 @@ export async function renderAssetFile(id, alive) {
   deskPage({
     active: "", title: asset.name, back,
     sub: [client && client.name, entity && entity.name, assetMeta(asset.type).label].filter(Boolean).join(" · "),
-    actions: [el("a", { class: "btn btn-primary", attrs: { href: `#/desk/finder?asset=${asset.id}` } }, [el("span", { text: "Find an underwriter" })])],
+    actions: [
+      role === "broker" ? addPolicy(`asset=${asset.id}`) : null,
+      el("a", { class: "btn btn-primary", attrs: { href: `#/desk/finder?asset=${asset.id}` } }, [el("span", { text: "Find an underwriter" })]),
+    ],
   }, [
     el("div", { class: "grid d-two" }, [
       section("Cover", covers.length ? el("ul", { class: "d-list" }, covers.map((c) => el("li", {}, [
@@ -149,6 +152,7 @@ export async function renderAssetFile(id, alive) {
       { label: "Renews", sort: (p) => p.renewalInDays, cell: (p) => (renews(p) ? renewText : dayText)(p.renewalInDays) || "No date" },
       { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
       ...(role === "broker" && isListed(asset) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
+      ...(role === "broker" ? [{ label: "Edit", cell: (p) => el("a", { class: "row-open", attrs: { href: `#/desk/policy/${p.id}`, "aria-label": `Edit ${p.line || "policy"}` }, text: "Edit" }) }] : []),
     ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
     el("section", {}, [
       el("h2", { class: "d-h2", text: "Underwriting" }),
@@ -158,6 +162,7 @@ export async function renderAssetFile(id, alive) {
   ]);
 }
 
+const addPolicy = (about) => el("a", { class: "btn", attrs: { href: `#/desk/policy/new?${about}` } }, [el("span", { text: "Add a policy" })]);
 function placeRows(asset) {
   const place = placeOf(asset);
   return place ? [["Address", place.address], ["Flood zone", floodText(place.flood).replace(/^Flood zone /, "")]] : [];
@@ -229,8 +234,8 @@ export async function renderClient(id, alive) {
   const client = d.clients.find((c) => c.id === id);
   if (!client) { deskPage({ active: "clients", title: "Client not found", back }, [emptyState({ title: "This client is not on your list." })]); return; }
   const rows = d.rows.filter((r) => r.client && r.client.id === id);
-  deskPage({ active: "clients", title: client.name, sub: `${rows.length} asset${rows.length === 1 ? "" : "s"}, most urgent first.`, back }, [
-    rows.length ? boardTable(rows, { withClient: false }) : emptyState({ title: "No assets yet.", text: "Assets appear here as soon as the client adds them." }),
+  deskPage({ active: "clients", title: client.name, sub: `${rows.length} asset${rows.length === 1 ? "" : "s"}, most urgent first.`, back, actions: [addPolicy(`client=${id}`)] }, [
+    rows.length ? boardTable(rows, { withClient: false }) : emptyState({ title: "No assets yet.", text: "The client can add them, or you can with Add a policy." }),
     viewersSection(people),
   ].filter(Boolean));
 }

@@ -20,7 +20,8 @@
   - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/leads`, `/lead/:id`, `/underwriters`,
     `/underwriter/:id` (`/edit`, and `/underwriter/new`), `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
     `/outreach` (with `/draft?asset=&about=`, `/write`, `/messages`, `/standard`, `/updates`), `/settings`,
-    `/cover/:policyId` (record what a policy covers), `/client-list` (the rows clients see). `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
+    `/policy/new` (add a policy, and its asset and owner when new; `?asset=`, or `?client=`, and `line`, `carrier`, `premium`, `period`, `effective`, `renewal` fill it in),
+    `/policy/:id` (correct one), `/cover/:policyId` (record what a policy covers), `/client-list` (the rows clients see). `dispatchDesk` sends a client to `#/keep`; `dispatchKeep` sends staff to
     `#/desk`; `mayOpen` (`js/desk/views/shell.js`) holds which pages each staff role has.
   - Origin-aware back via a router nav stack (`js/nav.js`). Toggles `body.in-keep` / `body.in-desk` to swap site chrome.
 
@@ -110,7 +111,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   Keep's `messageThread`), `leads.js` (the website's questionnaires, and one of them), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
-  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `client-list.js` (the
+  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `policy-form.js` (add a policy, or correct one), `client-list.js` (the
   brokerage's checklist of the rows clients see, a panel for each state), `storms.js` (Storm watch: who is inside a
   weather warning, and the line about it on the board).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
@@ -118,7 +119,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
   message, lists the blanks left, and picks who a message to many goes to), `cover-entry` (the form's rows, what a typed amount becomes, what is
-  saved), `policy-read` (what a read PDF does to that form), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
+  saved), `policy-form` (what that form offers, checks and sends), `policy-read` (what a read PDF does to the cover form), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
   how a gap was settled, for both sides.
 - What a broker records sits in `policies.terms`, one `{ has, value }` for each parameter key; a key that is not there
   was never recorded. It outranks the policy's typed text everywhere: `withRecorded` (`logic/coverage-details.js`)
