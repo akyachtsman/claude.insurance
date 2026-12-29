@@ -29,9 +29,13 @@ function sheetOf(packet) {
 }
 
 // The PDF a browser saves is named after the page.
+let titleWas = null;
 function printAs(name) {
-  const was = document.title;
-  window.addEventListener("afterprint", () => { document.title = was; }, { once: true });
+  // Pressed twice before the first print is over, the page's own title is still the one kept.
+  if (titleWas === null) {
+    titleWas = document.title;
+    window.addEventListener("afterprint", () => { document.title = titleWas; titleWas = null; }, { once: true });
+  }
   document.title = name;
   window.print();
 }
@@ -49,7 +53,7 @@ export async function renderPacket(id, params, alive) {
   }
   const { asset, entity } = found;
   const client = clients.find((c) => c.id === entity.owner) || null;
-  const suggested = params.get("cover") || askedFor({ asset, missing: toFind({ asset, entity, settings }) }, dayText);
+  const suggested = params.get("cover") || askedFor({ asset, entity, missing: toFind({ asset, entity, settings }) }, dayText);
   const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, assetState(asset)) }));
   // `asked` stays null until the broker writes their own, so a gap closed since is not
   // still asked for.

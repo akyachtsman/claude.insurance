@@ -156,7 +156,8 @@ body.in-desk .site-footer { display: none; }
 @media (min-width: 1200px) { .d-stats--six { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 
 /* The submission packet: the questions, and the page the underwriter gets. */
-.d-page > [role="status"]:empty { display: none; }
+/* Out of the way while empty, but still there for a screen reader to hear it fill. */
+.d-page > [role="status"]:empty { position: absolute; }
 .d-packet { padding: var(--space-6); }
 .d-packet h2 { margin-bottom: var(--space-1); }
 .d-packet section { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }

@@ -89,6 +89,13 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   assert.equal(from([policy({ renewalInDays: 25 }), next]), "", "nothing is left to ask for");
   assert.equal(from([policy({ line: "Auto", renewalInDays: 25 }), next]), "Auto, renews day 25", "another line's successor changes nothing");
   assert.equal(from([policy({ renewalInDays: null })]), "Homeowners", "active with no renewal date on file");
+  assert.equal(from([policy(), policy({ line: "Windstorm", renewalInDays: 0 })]), "Windstorm, ends day 0", "due today, no automatic renewal");
+  assert.equal(from([policy(), policy({ line: "Flood", renewalInDays: -9 })], ["Flood"]), "Flood, ended day -9", "said once");
+  assert.equal(from([policy(), policy({ renewalInDays: -9 })]), "Homeowners", "it was renewed");
+  assert.equal(from([policy({ renewalInDays: -90 })]), "", "ended long ago");
+  const umbrella = (over) => policy({ line: "Umbrella", ...over });
+  const elsewhere = { assets: [{ policies: [umbrella({ effectiveInDays: 25, renewalInDays: 390 })] }] };
+  assert.equal(askedFor({ asset: asset({ policies: [umbrella({ renewalInDays: 25 })] }), entity: elsewhere }, dayText), "", "its successor is filed under another asset");
   assert.equal(from([policy({ status: "cancelled", renewalInDays: 5 })]), "", "an ended policy is not renewing");
 });
 

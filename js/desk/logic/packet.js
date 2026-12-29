@@ -22,19 +22,24 @@ const linesOf = (text) => String(text || "").split("\n").map((l) => l.trim()).fi
 const isChange = (r) => !r.kind || r.kind === "change" || !Object.hasOwn(REQUEST_KINDS, r.kind);
 const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
 
-// What to start the "Asking for" box with, one a line: the cover that is missing and what
-// is about to renew. With neither, the asset is being taken to market as it stands. A
+// What to start the "Asking for" box with, one a line: the cover that is missing, what is
+// about to renew and what ran out lately. With none, the asset is being taken to market
+// as it stands. A policy whose successor is on file, bound or running, is not asked for. A
 // request the client typed is not copied in: its words are theirs (openAsks shows it to
 // the broker instead). `dayText` turns days from now into a date.
-export function askedFor({ asset, missing = [] }, dayText) {
-  // A policy whose successor is bound and only waiting to start is not asked for.
-  const next = listed(asset).filter((p) => policyKind(p) === "pending");
-  const current = listed(asset).filter((p) => carries(p) && !isReplaced(p, next, []));
-  const renewing = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW)
-    .map((p) => `${p.line}, ${awaitingRenewal(p) ? "was due to renew" : "renews"} ${dayText(p.renewalInDays)}`);
-  const lines = [...missing, ...renewing];
+export function askedFor({ asset, entity, missing = [] }, dayText) {
+  const own = listed(asset), around = entityPolicies(entity);
+  const waiting = (p) => policyKind(p) === "pending";
+  const ranOut = (p) => policyKind(p) === "exp" && !awaitingRenewal(p) && p.renewalInDays > -RENEWAL_WINDOW;
+  const current = own.filter((p) => (carries(p) && !isReplaced(p, own.filter(waiting), around.filter(waiting)))
+    || (ranOut(p) && !isReplaced(p, own, around)));
+  const when = (p) => (awaitingRenewal(p) ? "was due to renew" : !ranOut(p) ? "renews" : p.renewalInDays === 0 ? "ends" : "ended");
+  const due = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW);
+  const dated = new Set(due.map((p) => String(p.line).toLowerCase()));
+  const lines = [...missing.filter((t) => !dated.has(t.toLowerCase())), ...due.map((p) => `${p.line}, ${when(p)} ${dayText(p.renewalInDays)}`)];
   return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
 }
+
 // Titles of the cover an asset lacks, less any already bound and only waiting to start.
 export function toFind({ asset, entity, settings }) {
   const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
