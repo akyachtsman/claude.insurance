@@ -21,7 +21,7 @@ test("a client who ended access is left, not kept", () => {
 });
 
 test("a viewer opens the records and nothing that writes", () => {
-  for (const sub of [undefined, "", "insurance", "policy", "asset", "entity", "documents", "review", "shared"]) assert.ok(viewerMayOpen(sub), String(sub));
+  for (const sub of [undefined, "", "insurance", "policy", "asset", "entity", "review", "shared"]) assert.ok(viewerMayOpen(sub), String(sub));
   for (const sub of ["request", "requests", "conversation", "messages", "shop", "add-asset", "add-entity", "help", "made-up"]) assert.ok(!viewerMayOpen(sub), sub);
 });
 test("only pages about the person stay open when the records are locked", () => {

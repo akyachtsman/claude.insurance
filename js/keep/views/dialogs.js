@@ -24,7 +24,7 @@ export function dialogField(label, control, { required = false } = {}) {
 
 // A dialog around a form. `save` does the work and resolves to "" when it is
 // done, or to what went wrong, which stays on screen with the typing kept.
-export function formDialog({ title, intro, body, submit, save, opener }) {
+export function formDialog({ title, intro, body, submit, busy = "Saving…", save, opener }) {
   const error = el("p", { class: "k-error", attrs: { role: "alert" } });
   const act = el("button", { class: "btn btn-primary", text: submit, attrs: { type: "submit" } });
   const close = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Close", title: "Close", "data-dialog-close": "" } }, [window.House.icon("x")]);
@@ -45,7 +45,7 @@ export function formDialog({ title, intro, body, submit, save, opener }) {
     if (act.disabled) return;
     error.textContent = "";
     act.disabled = true;
-    act.textContent = "Saving…";
+    act.textContent = busy;
     window.House.dialog.setBusy(box, true);
     const problem = await save();
     window.House.dialog.setBusy(box, false);

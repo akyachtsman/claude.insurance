@@ -2784,6 +2784,7 @@ const KEEP_USERS = {
   k: { uid: '33333333-3333-3333-3333-333333333333', email: 'broker@example.com', name: 'Demo Broker', role: 'broker' },
   // Not a demo address, which is refused a password reset and two-step sign-in.
   c: { uid: '55555555-5555-5555-5555-555555555555', email: 'client@harborline.test', name: 'Real Client', role: 'client' },
+  r: { uid: '66666666-6666-6666-6666-666666666666', email: 'broker@harborline.test', name: 'Real Broker', role: 'broker' },
   w: { uid: '44444444-4444-4444-4444-444444444444', email: 'underwriter@example.com', name: 'Demo Underwriter', role: 'underwriter' },
 };
 
@@ -9025,6 +9026,324 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// POLICY DOCUMENTS (S110–S111, offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios
+// Who can read a row or a file is the database's job, proved in
+// supabase/proposed/tests/policy_documents.sql. These check the screens over an answer.
+// ─────────────────────────────────────────────────────────────────────────────
+const documentRow = (id, policy_id, name, over = {}) => ({
+  id, policy_id, owner: KEEP_USERS.a.uid, kind: 'declarations', name, file_type: 'application/pdf', file_path: `${policy_id}/${id}.pdf`,
+  added_by: 'k', added_at: '2026-12-20T18:00:00Z', filed_at: '2026-12-20T18:00:05Z', removed_at: null, ...over,
+});
+// The table and the bucket, answering as the database does: it picks the path, files a
+// row only once its file is there, and lists what is not removed.
+async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.filed_at).map((r) => r.file_path))) {
+  const log = [], refuse = {};
+  const answer = (route, body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'access-control-allow-headers': '*', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const options = (route) => route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' } });
+  await page.route(/\/rest\/v1\/policy_documents/, async (route) => {
+    const req = route.request(), url = new URL(req.url()), one = /pgrst\.object/.test(req.headers()['accept'] || '');
+    if (req.method() === 'OPTIONS') return options(route);
+    if (refuse.table) return answer(route, refuse.table, refuse.table.code === 'PGRST205' ? 404 : 500);
+    if (req.method() === 'GET') return answer(route, rows.filter((r) => (url.searchParams.get('removed_at') === 'is.null') === !r.removed_at));
+    const body = req.postDataJSON();
+    log.push({ [req.method()]: Object.keys(body).sort().join(' '), ...(body.name ? { name: body.name, kind: body.kind, type: body.file_type, policy: body.policy_id } : {}) });
+    if (req.method() === 'POST') {
+      if (refuse.full) return answer(route, { code: '54000', message: 'too many documents on this policy' }, 400);
+      const row = documentRow(`new${rows.length}`, body.policy_id, body.name, { ...body, added_at: new Date().toISOString(), filed_at: null });
+      rows.unshift(row);
+      return answer(route, one ? row : [row], 201);
+    }
+    if (refuse.change) return answer(route, { message: 'down' }, 500);
+    const row = rows.find((r) => `eq.${r.id}` === url.searchParams.get('id') && !r.removed_at);
+    if (row && body.filed_at && !files.has(row.file_path)) return answer(route, { code: '23514', message: 'the file has not been uploaded' }, 400);
+    if (row) Object.assign(row, body);
+    if (refuse.lose) return route.abort();
+    return answer(route, one ? row : row ? [{ id: row.id }] : []);
+  });
+  await page.route(/\/storage\/v1\//, async (route) => {
+    const req = route.request(), url = new URL(req.url()), path = decodeURIComponent(url.pathname).replace(/^\/storage\/v1\/object\//, '');
+    if (req.method() === 'OPTIONS') return options(route);
+    if (path.startsWith('sign/')) {
+      // "No content" keeps the page where it is, as a download does.
+      if (req.method() === 'GET') { log.push({ opened: path.slice(5), as: url.searchParams.get('download') }); return route.fulfill({ status: 204 }); }
+      return answer(route, { signedURL: `/object/${path}?token=t` });
+    }
+    if (path.startsWith('list/')) { const { prefix } = req.postDataJSON(); return answer(route, [...files].filter((f) => f.startsWith(`${prefix}/`)).map((f) => ({ name: f.slice(prefix.length + 1), id: f }))); }
+    if (req.method() === 'DELETE') { const { prefixes } = req.postDataJSON(); log.push({ deleted: prefixes }); prefixes.forEach((f) => files.delete(f)); return answer(route, []); }
+    log.push({ uploaded: path, type: (req.postDataBuffer().toString('latin1').match(/^Content-Type: *(.*?)\r?$/im) || [])[1] });
+    await refuse.wait;
+    if (refuse.upload) return answer(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
+    files.add(path.replace('policy-files/', ''));
+    return answer(route, { Key: path, Id: 'i' });
+  });
+  return { log, refuse, files };
+}
+const PDF_FILE = { name: 'scan 001.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') };
+
+test('S110: a broker adds a document to a policy, and removes one', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  const day = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
+  tables.policies.push({ ...tables.policies[0], id: 'p3', line: 'Umbrella' },
+    { ...tables.policies[0], id: 'old', line: 'Umbrella', status: 'cancelled', renewal_date: day(-300) });
+  // As the database sends them: the oldest first.
+  tables.policies.reverse();
+  // The one in force renews by itself and is days past its date: still ahead of a cancelled one.
+  Object.assign(tables.policies.find((p) => p.id === 'p3'), { renewal_date: day(-5), auto_renew: true });
+  await seedDesk(page, 'r', { tables });
+  const rows = [
+    documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'Full policy 2026', { kind: 'policy', added_by: 'other', filed_at: null }),
+    documentRow('gone', 'p1', 'Wrong file', { removed_at: '2026-12-21T00:00:00Z' }),
+  ];
+  // "Wrong file" was removed, and its file could not be deleted at the time.
+  const { log, refuse, files } = await routeDocuments(page, rows, new Set(['p1/d1.pdf', 'p1/gone.pdf']));
+  const card = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Documents', exact: true }) });
+  const line = (name) => card.locator('li', { hasText: name });
+  const dialog = page.locator('dialog.dialog[open]');
+
+  await page.goto('./#/desk/asset/home1');
+  await expect(card.locator('li')).toHaveCount(2, { timeout: 15_000 });
+  await expect(line('Declarations page')).toContainText('Homeowners · Added Dec 20, 2026');
+  await expect(line('Full policy 2026')).toContainText('Upload not finished');
+  await expect(line('Full policy 2026').getByRole('button', { name: /^Download/ })).toHaveCount(0);
+  // Only the leftover file goes; the one in use stays.
+  await expect.poll(() => log).toEqual([{ deleted: ['p1/gone.pdf'] }]);
+  expect([...files]).toEqual(['p1/d1.pdf']);
+  await line('Declarations page').getByRole('button', { name: 'Download Declarations page' }).click();
+  await expect.poll(() => log.at(-1)).toEqual({ opened: 'policy-files/p1/d1.pdf', as: 'Declarations page.pdf' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
+
+  // Refusals: nothing is sent.
+  log.length = 0;
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  expect(await fitProblems(dialog)).toEqual([]);
+  const add = dialog.getByRole('button', { name: 'Add', exact: true });
+  await add.click();
+  await expect(dialog.locator('.k-error')).toHaveText('Choose a file.');
+  await page.locator('#document-file').setInputFiles({ name: 'card.pdf', mimeType: 'application/pdf', buffer: Buffer.from('<html>') });
+  await expect(dialog).toContainText('card.pdf is not a PDF or a photo this can keep.');
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  await expect(dialog.locator('.upload')).toContainText('scan 001.pdf');
+  // The name follows the kind until the broker writes their own.
+  const name = dialog.getByLabel('Name the client sees'), kind = dialog.getByLabel('What it is');
+  await expect(name).toHaveValue('Declarations page');
+  await kind.selectOption('id_cards');
+  await expect(name).toHaveValue('ID card');
+  await name.fill(' ');
+  await add.click();
+  await expect(dialog.locator('.k-error')).toHaveText('Give the document a name.');
+  expect(log).toEqual([]);
+
+  // With no connection the login has not changed, and the form keeps what was typed.
+  await name.fill('ID card, Pat');
+  await page.route(/\/auth\/v1\/user/, (route) => route.abort());
+  await add.click();
+  await expect(dialog.locator('.k-error')).toHaveText('That was not saved. Check your connection and try again.');
+  await page.unroute(/\/auth\/v1\/user/);
+  expect(log).toEqual([]);
+
+  // An upload that fails takes back what it started, and the form keeps what was typed.
+  // Two policies of one line are told apart, and one in force is chosen, not the oldest.
+  const policy = dialog.getByLabel('Policy');
+  await expect(policy).toHaveValue('p3');
+  await expect(policy.locator('option[value="old"]')).toHaveText(/^Umbrella · .*to \w+ \d+, \d{4} · Cancelled$/);
+  await expect(policy.locator('option[value="p1"]')).toHaveText('Homeowners');
+  refuse.upload = true;
+  await add.click();
+  await expect(dialog.locator('.k-error')).toHaveText('That file could not be sent. Please try again.');
+  expect(log.map((l) => Object.keys(l)[0])).toEqual(['POST', 'uploaded', 'PATCH', 'deleted']);
+  expect(rows[0].removed_at).toBeTruthy();
+  refuse.upload = false;
+  // Closed after that, the page still has its records, and the form opens again.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(async () => (await import(new URL('js/supabase.js', document.baseURI).href)).documentsState())).toBe('ok');
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  // Leaving the file chooser empty-handed leaves the dialog open.
+  await page.locator('#document-file').dispatchEvent('cancel', { bubbles: true });
+  await expect(add).toBeVisible();
+  // A real PDF the computer has no type for is sent as what it is.
+  await page.locator('#document-file').setInputFiles({ name: 'scan', mimeType: '', buffer: PDF_FILE.buffer });
+  await name.fill('ID card, Pat');
+  refuse.full = true;
+  await add.click();
+  await expect(dialog.locator('.k-error')).toContainText('it holds 20 documents at a time');
+  refuse.full = false;
+  log.length = 0;
+  await kind.selectOption('certificate');
+  await expect(name, 'a name the broker wrote was replaced').toHaveValue('ID card, Pat');
+  await kind.selectOption('id_cards');
+  await add.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(line('ID card, Pat')).toContainText('Umbrella');
+  expect(log).toEqual([
+    { POST: 'file_type kind name policy_id', name: 'ID card, Pat', kind: 'id_cards', type: 'application/pdf', policy: 'p3' },
+    { uploaded: `policy-files/${rows[0].file_path}`, type: 'application/pdf' }, { PATCH: 'filed_at' },
+  ]);
+
+  // Removing asks first, then the row and the file both go.
+  log.length = 0;
+  await line('Declarations page').getByRole('button', { name: 'Remove Declarations page' }).click();
+  await expect(dialog).toContainText('The client loses it from Homeowners at once');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(log).toEqual([]);
+  await line('Declarations page').getByRole('button', { name: 'Remove Declarations page' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(line('Declarations page')).toHaveCount(0);
+  expect(log).toEqual([{ PATCH: 'removed_at' }, { deleted: ['p1/d1.pdf'] }]);
+
+  // One a colleague removed meanwhile is not "still there".
+  rows.unshift(documentRow('d9', 'p1', 'Shared'));
+  await page.reload();
+  await expect(line('Shared')).toHaveCount(1, { timeout: 15_000 });
+  rows[0].removed_at = '2026-12-22T00:00:00Z';
+  await line('Shared').getByRole('button', { name: 'Remove Shared' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(line('Shared')).toHaveCount(0);
+  await expect(page.getByText('Shared was already removed.')).toBeVisible();
+
+  // A removal with no answer: nothing is claimed, and the list is read again.
+  rows.unshift(documentRow('d8', 'p1', 'Lost reply'));
+  await page.reload();
+  await line('Lost reply').getByRole('button', { name: 'Remove Lost reply' }).click({ timeout: 15_000 });
+  refuse.lose = true;
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog).toContainText('Lost reply may not have been removed');
+  refuse.lose = false;
+  await page.keyboard.press('Escape');
+  await expect(line('Lost reply')).toHaveCount(0);
+
+  // Neither the last step nor taking it back got through: said, and the list shows what is there.
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  refuse.change = true;
+  await add.click();
+  await expect(dialog.locator('.k-error')).toContainText('may have been saved');
+  refuse.change = false;
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card.locator('li', { hasText: 'Upload not finished' })).toHaveCount(2);
+
+  // Leaving during an upload: the next page keeps its records, and the result is still said.
+  let sent;
+  refuse.wait = new Promise((done) => { sent = done; });
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  await name.fill('Sent late');
+  await add.click();
+  await expect.poll(() => Object.keys(log.at(-1))[0]).toBe('uploaded');
+  await page.goto('./#/desk');
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await page.goto('./#/desk/asset/home1');
+  await expect(line('Sent late')).toContainText('Upload not finished');
+  sent();
+  await expect(page.getByText('Sent late was added.')).toBeVisible();
+  await expect(line('Sent late').getByRole('button', { name: 'Download Sent late' })).toBeVisible();
+  await page.goto('./#/desk');
+  expect(await page.evaluate(async () => (await import(new URL('js/supabase.js', document.baseURI).href)).getEntities().length)).toBeGreaterThan(0);
+
+  // One failed reading of the documents alone does not take the desk down, or the list away.
+  refuse.table = { message: 'down' };
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await page.goto('./#/desk/asset/home1');
+  await expect(line('ID card, Pat')).toHaveCount(1);
+
+  // A database with nowhere to keep them yet: the page has no such part.
+  refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(card).toHaveCount(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S110b: the shared demo login sees the documents and can only download them', async ({ page, renderWitness }) => {
+  renderWitness();
+  await seedDesk(page, 'k');
+  const { log } = await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('gone', 'p1', 'Wrong file', { removed_at: '2026-12-21T00:00:00Z' })], new Set(['p1/d1.pdf', 'p1/gone.pdf']));
+  await page.goto('./#/desk/asset/home1');
+  const card = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Documents', exact: true }) });
+  await expect(card).toContainText('it cannot add or remove documents', { timeout: 15_000 });
+  await expect(card.getByRole('button')).toHaveCount(1);
+  await card.getByRole('button', { name: 'Download Declarations page' }).click();
+  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d1.pdf', as: 'Declarations page.pdf' }]);
+});
+
+test('S111: a client downloads the real file of each document, and nothing where there is none', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  // A name with no file behind it, from before there were files, is not offered.
+  tables.policies[1].documents = [{ kind: 'policy', name: 'Old name' }];
+  await routeTables(page, tables);
+  const docs = [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'ID card, José’s car', { kind: 'id_cards', file_type: 'image/png', file_path: 'p1/d2.png' })];
+  const { log, refuse } = await routeDocuments(page, docs);
+
+  await page.goto('./#/keep/documents');
+  await expect(page.locator('.k-doctable tbody tr')).toHaveCount(2);
+  await expect(page.locator('.k-doctable')).toContainText('Dec 20, 2026');
+  await expect(page.locator('#app')).not.toContainText('Old name');
+  await page.getByRole('button', { name: 'Download ID card, José’s car' }).click();
+  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d2.png', as: 'ID card, José’s car.png' }]);
+  await page.getByRole('searchbox', { name: 'Search documents' }).fill('declarations');
+  await expect(page.locator('.k-doctable tbody tr:visible')).toHaveCount(1);
+
+  await page.goto('./#/keep/policy/p1');
+  await page.getByRole('button', { name: 'Download Declarations page' }).click();
+  await expect.poll(() => log.length).toBe(2);
+  await page.goto('./#/keep/policy/p2');
+  await expect(page.locator('#app')).toContainText('No documents on file yet. Your broker adds them here.');
+  await page.goto('./#/keep/insurance');
+  // A scroll closes the menu, so the one that brings the button into view comes first.
+  const menu = page.getByRole('button', { name: '2 documents' });
+  await menu.evaluate((b) => new Promise((done) => { b.scrollIntoView({ block: 'center', behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Declarations page' }).click();
+  await expect.poll(() => log.length).toBe(3);
+
+  // A full policy's menu stays on the screen and scrolls to its last file.
+  const full = Array.from({ length: 18 }, (_, i) => documentRow(`x${i}`, 'p1', `Endorsement ${i + 1}`));
+  docs.push(...full);
+  await page.reload();
+  const long = page.getByRole('button', { name: '20 documents' });
+  await long.evaluate((b) => new Promise((done) => { b.scrollIntoView({ block: 'center', behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  await long.click();
+  const open = page.locator('.k-dd.is-open .k-dd__menu');
+  const [top, bottom, height] = await open.evaluate((m) => { const r = m.getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; });
+  expect(top, 'the menu starts above the screen').toBeGreaterThanOrEqual(0);
+  expect(bottom, 'the menu ends below the screen').toBeLessThanOrEqual(height);
+  await open.evaluate((m) => new Promise((done) => { m.scrollTop = m.scrollHeight; setTimeout(done, 100); }));
+  await expect(open.getByRole('menuitem').last()).toBeInViewport({ ratio: 1 });
+
+  // A read that failed is not "none on file".
+  refuse.table = { message: 'down' };
+  await page.goto('./#/keep/documents');
+  await page.reload();
+  await expect(page.locator('.k-empty')).toContainText("couldn't be loaded");
+  await page.goto('./#/keep/insurance');
+  await expect(page.locator('#app')).toContainText('Not loaded');
+  // Once read, one failed reading later does not take them away.
+  refuse.table = null;
+  await page.goto('./#/keep/documents');
+  await page.reload();
+  await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
+  refuse.table = { message: 'down' };
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await page.goto('./#/keep/insurance');
+  await page.goto('./#/keep/documents');
+  await expect(page.locator('.k-doctable tbody tr')).toHaveCount(20);
+  refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
+  await page.reload();
+  await expect(page.locator('.k-empty')).toHaveText('No documents on file yet.');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // READ-ONLY SHARING (S85–S87, offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios
 // Which rows a named person can read is the database's job, proved in
@@ -9036,7 +9355,6 @@ function sharedTables(over = {}) {
   const own = (rows) => rows.map((r) => ({ ...r, owner: VIEWED.owner }));
   const t = browseTables(VIEWED.owner);
   t.assets[1].attrs = { state: 'FL' };
-  t.policies[0].documents = ['Declarations page'];
   return {
     shared_owners: [{ ...VIEWED }], shared_entities: t.entities, shared_assets: own(t.assets), shared_policies: own(t.policies),
     shared_relationships: own([{ id: 'rel1', from_entity: 'e1', to_entity: 'e2', role: 'Owner', stake: '100%', created_at: '2026-01-01T00:00:00Z' }]),
@@ -9124,10 +9442,10 @@ test('S86: someone a client named reads every record and can change nothing', as
   // Every page of the records opens, names the client, and offers no way to write.
   const pages = { 'insurance': '.k-ptable', 'summary': '.k-sched__sheet', 'what-if': '.k-wi', 'list': '.k-enttable', 'grid': '.k-etile', 'entities': '.k-relsvg',
     'entity/e2': 'h1:text-is("Coastal Cafe")', 'assets': '.k-atable', 'asset/a1': 'h1:text-is("Harbour House")', 'asset/a3': 'h1:text-is("Van")',
-    'policy/p1': 'h1:text-is("Homeowners (HO-3)")', 'policy/p2': 'h1:text-is("Flood (NFIP)")', 'documents': '.k-doctable', 'review': '.k-rev' };
-  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'add-asset', 'add-entity', 'help'];
+    'policy/p1': 'h1:text-is("Homeowners (HO-3)")', 'policy/p2': 'h1:text-is("Flood (NFIP)")', 'review': '.k-rev' };
+  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'add-asset', 'add-entity', 'help', 'documents'];
   // An allow-list: a new button on these pages is a decision about viewers, not an oversight.
-  const HARMLESS = /^(coverage possibilities.*|clear filters|add( renewal)? to calendar|download .+|\d+ documents?|print or save as pdf|vertical|horizontal|ownership|by type|fit to screen|zoom (in|out)|how we check|sign out)$/i;
+  const HARMLESS = /^(coverage possibilities.*|clear filters|add( renewal)? to calendar|download spreadsheet|print or save as pdf|vertical|horizontal|ownership|by type|fit to screen|zoom (in|out)|how we check|sign out)$/i;
   for (const [route, shown] of Object.entries(pages)) {
     await page.goto(`./#/keep/${route}`);
     await expect(page.locator(shown).first(), route).toBeVisible();
@@ -9162,7 +9480,7 @@ test('S86: someone a client named reads every record and can change nothing', as
   await expect(page.locator('.k-et', { hasText: /^You$/ })).toHaveCount(0);
 
   // An address typed by hand goes home, and the search does not offer it.
-  for (const route of ['request/p1', 'add-asset', 'shop/a1', 'requests', 'help']) {
+  for (const route of ['request/p1', 'add-asset', 'shop/a1', 'requests', 'help', 'documents']) {
     await page.goto(`./#/keep/${route}`);
     await expect(page, route).toHaveURL(/#\/keep$/);
   }
