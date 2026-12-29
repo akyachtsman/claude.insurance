@@ -62,22 +62,24 @@ export function floodText(flood) {
 // or at moderate risk, it stays unanswered, and flood cover is still suggested.
 const floodAnswer = (flood) => ({ high: true, low: false }[flood && flood.risk]);
 
-// The Census Bureau answers with its nearest address, which can be another street or side:
-// "200 N Spring St" finds 200 S Spring St. Is every word of the one found in what was
-// typed, and the side of town the same? Only then is it taken without asking.
-const SIDES = { NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W", NORTHEAST: "NE", NORTHWEST: "NW", SOUTHEAST: "SE", SOUTHWEST: "SW" };
-const SIDE = /^[NS]?[EW]?$/;
-const wordsOf = (text) => String(text).toUpperCase().replace(/['.]/g, "").split(/[^A-Z0-9]+/).filter(Boolean).map((w) => SIDES[w] || w);
+// The Census Bureau answers with its nearest address, which can be another street: "200 N
+// Spring St" finds 200 S Spring St. Is the one found what was typed, word for word but for
+// spelling? Only then is it taken without asking. A city, state or ZIP may be left out.
+const SPELLED = {
+  NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W", NORTHEAST: "NE", NORTHWEST: "NW", SOUTHEAST: "SE", SOUTHWEST: "SW",
+  STREET: "ST", SAINT: "ST", AVENUE: "AVE", AV: "AVE", BOULEVARD: "BLVD", DRIVE: "DR", ROAD: "RD", LANE: "LN", COURT: "CT",
+  PLACE: "PL", TERRACE: "TER", CIRCLE: "CIR", HIGHWAY: "HWY", PARKWAY: "PKWY", TRAIL: "TRL", SQUARE: "SQ", PLAZA: "PLZ",
+  ALLEY: "ALY", CAUSEWAY: "CSWY", EXPRESSWAY: "EXPY", COVE: "CV", POINT: "PT", HEIGHTS: "HTS", FT: "FORT", MOUNT: "MT",
+};
+const wordsOf = (text) => text.toUpperCase().replace(/['.]/g, "").split(/[^A-Z0-9]+/).filter(Boolean).map((w) => SPELLED[w] || w);
 export function isTyped(address, typed) {
-  const [street, ...rest] = address.split(", "), last = rest.pop() || "", zip = (last.match(/\d{5}$/) || [""])[0];
-  const said = wordsOf(typed), found = wordsOf(street);
-  const zipSaid = said.slice(1).find((w) => /^\d{5}$/.test(w));
-  if (zipSaid && zip && zipSaid !== zip) return false;
-  // The kind of street is often left out or written in full, so "St" for "Street" is not asked
-  // about. It is the last plain word, unless it is the only name there, as in "W Broadway".
-  const names = found.slice(1).filter((w) => !SIDE.test(w)), kind = names.length > 1 && names.findLast((w) => !/\d/.test(w));
-  const words = [...found.filter((w) => w !== kind), ...(zipSaid ? [] : rest.flatMap(wordsOf))];
-  return words.every((w) => said.includes(w)) && wordsOf(String(typed).replace(UNIT, " ")).every((w) => !SIDE.test(w) || found.includes(w) || rest.flatMap(wordsOf).includes(w));
+  const [street, ...rest] = address.split(", "), [state, zip = ""] = (rest.pop() || "").split(" ");
+  const named = (US_STATES.find(([code]) => code === state) || [])[1];
+  let text = String(typed).trim().replace(/\b(\d{5})-\d{4}$/, "$1");
+  if (named) text = text.replace(new RegExp(`\\b${named}(?=\\W*(\\d{5})?$)`, "i"), state);
+  const said = wordsOf(text), added = wordsOf(text.replace(UNIT, " ")), road = wordsOf(street), city = rest.flatMap(wordsOf);
+  const all = [...road, ...city, state, zip];
+  return road.every((w) => said.includes(w)) && added.every((w) => all.includes(w)) && (said.lastIndexOf(zip) > 0 || city.every((w) => said.includes(w)));
 }
 
 // The Census Bureau finds the building and drops the unit, so the typed one is put back:
@@ -108,7 +110,7 @@ export function withPlace(attrs, place) {
   const said = old ? old.said : next.floodZone, saidState = old ? old.saidState : uw.state;
   if (place) uw.place = { ...place, ...(said === undefined ? {} : { said }), ...(saidState ? { saidState } : {}) };
   else delete uw.place;
-  if (!place && old && uw.state === old.state) {
+  if (!place && old && (uw.state || "") === (LISTED.includes(old.state) ? old.state : "")) {
     if (saidState) uw.state = saidState;
     else delete uw.state;
   }
