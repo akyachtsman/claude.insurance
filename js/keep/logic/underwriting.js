@@ -158,7 +158,7 @@ export function answerRows(asset) {
 // The request a client sends to have an asset shopped. The answers go in its
 // text as well as on the asset: staff can always read the request, and the
 // asset only once their brokerage has access to it.
-const SHOP = "Shop for cover: ";
+export const SHOP = "Shop for cover: ";
 export function shopRequest(asset, note) {
   const answers = answerRows(asset).map(([q, a]) => `- ${q}: ${a}`).join("\n");
   const text = String(note || "").trim();

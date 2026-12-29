@@ -7545,7 +7545,7 @@ test('S49: every desk page fits the screen, with one way back and its menu reach
   const width = page.viewportSize().width;
   const pages = { '': 0, '/pipeline': 0, '/leads': 0, '/lead/l-new': 1, '/lead/nope': 1, '/underwriters': 0, '/finder': 0, '/clients': 0, '/outreach': 0, '/settings': 0,
     '/outreach/write': 1, '/outreach/messages': 1, '/outreach/standard': 1, '/outreach/updates': 1, '/outreach/draft?asset=boat1&about=uninsured': 1, '/outreach/draft?asset=nope': 1,
-    '/asset/home1': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1 };
+    '/asset/home1': 1, [`/client/${KEEP_USERS.a.uid}`]: 1, '/underwriter/u-sam-castellan': 1, '/underwriter/new': 1, '/asset/nope': 1, '/underwriter/nope': 1, '/packet/home1': 1, '/packet/nope': 1 };
   const problems = [];
   const target = await minTarget(page);
   for (const [path, backs] of Object.entries(pages)) {
@@ -9086,4 +9086,88 @@ test('S92b: the demo says its leads are invented, and a brokerage that takes non
   tables.brokerages[0].takes_leads = true;
   await page.reload();
   await expect(page.locator('.d-page')).toContainText('No leads yet');
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 120 — a submission packet for one asset (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S120)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S120: a broker builds a submission packet, and only what an underwriter should see is on it', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.addInitScript(() => {
+    window.copied = []; window.printed = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.copied.push(t); } } });
+    window.print = () => { window.printed.push(document.title); window.dispatchEvent(new Event('afterprint')); };
+  });
+  const tables = deskTables();
+  Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: { uw: { built: 1998, traits: ['coastal'] } } });
+  Object.assign(tables.policies[0], { number: '…4471', premium_amount: 3420, premium_period: 'yr', coverages: [{ label: 'Dwelling', limit: '$920,000' }], deductibles: [['All-peril', '$5,000']] });
+  tables.enhancement_requests.push({ id: 'r-home', owner: KEEP_USERS.a.uid, asset_id: 'home1', subject: 'Raise liability to $1,000,000', message: 'Private words.', status: 'requested', created_at: `${dayOffset(-1)}T00:00:00Z` });
+  tables.desk_companies = [{ id: 'c1', name: 'Gulf Example', kind: 'insurer', market: 'surplus', network: 'none', states: ['FL'], updated_at: 'x' }];
+  tables.desk_underwriters = [{ id: 'u1', company_id: 'c1', name: 'Dana Example', email: 'dana@example.com', submit: 'Email only', needs: ['Wind inspection'], writes: ['home'], updated_at: 'x' }];
+  const sent = await seedDesk(page, 'k', { tables });
+
+  await page.goto('./#/desk/asset/home1');
+  await page.getByRole('link', { name: 'Submission packet' }).click();
+  await expect(deskH1(page)).toHaveText('Submission packet');
+  const sheet = page.locator('.d-packet');
+  for (const text of ['Submission: Lake house', 'Avery Harlow', 'Year built', '1998', 'Near the coast', 'Homeowners, Larkfield Mutual', 'In force', 'Dwelling: $920,000', 'All-peril: $5,000', '$3,420 / yr', 'Raise liability to $1,000,000']) {
+    await expect(sheet).toContainText(text);
+  }
+  await expect(sheet).toContainText(/Homeowners, renews \w+ \d+, \d{4}/);
+  await expect(page.locator('.d-packet__ask')).toContainText('Year the roof was last replaced');
+  const email = page.getByRole('link', { name: 'Write the email' });
+  await expect(email, 'no email with nobody to send it to').toBeHidden();
+
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Dana Example, Gulf Example' });
+  await expect(sheet).toContainText('For Dana Example, Gulf Example');
+  await expect(page.locator('.d-packet__ask')).toContainText('Wind inspection');
+  await page.getByLabel('Asking for').fill('Flood, <b>$250,000</b>');
+  await page.getByLabel('Note to the underwriter').fill('New roof in 2024.');
+  await page.getByLabel('Cover to start').fill('2027-02-01');
+  await expect(sheet.getByRole('listitem').first()).toHaveText('Flood, <b>$250,000</b>');
+  await expect(sheet).toContainText('Feb 1, 2027');
+  const href = new URL(await email.getAttribute('href'));
+  expect([href.protocol, href.pathname, href.searchParams.get('subject')]).toEqual(['mailto:', 'dana@example.com', 'Submission: Lake house']);
+  expect(href.searchParams.get('body')).toContain('- Flood, <b>$250,000</b>');
+
+  await page.getByLabel('Name the client').uncheck();
+  await page.getByLabel('Show current premiums').uncheck();
+  await page.getByRole('button', { name: 'Copy as text' }).click();
+  await expect(page.locator('.d-page > [role="status"]')).toContainText('Copied');
+  const [copied] = await page.evaluate(() => window.copied);
+  expect(copied).toContain('ASKING FOR\n- Flood, <b>$250,000</b>\nCover to start: Feb 1, 2027\n\nNew roof in 2024.');
+  // What stays in the brokerage: asked of the page and of the copy.
+  for (const text of [copied, await sheet.innerText()]) {
+    for (const kept of ['Harlow', '3,420', '4471', 'Private words', 'Not approved', 'Wind inspection']) expect(text, kept).not.toContain(kept);
+  }
+
+  await page.getByRole('button', { name: 'Print or save as PDF' }).click();
+  expect(await page.evaluate(() => window.printed)).toEqual(['Submission, Lake house']);
+  expect(await page.title(), 'the page keeps the PDF\'s name').not.toContain('Submission, Lake house');
+  await page.emulateMedia({ media: 'print' });
+  await expect(sheet).toBeVisible();
+  for (const gone of ['.d-side', '.d-top', '.d-head', '.d-packet__ask', '.d-back']) await expect(page.locator(gone), `${gone} is printed`).toBeHidden();
+  await page.emulateMedia({ media: null });
+
+  // What was typed is still there after a look at the asset.
+  await page.locator('.d-back').click();
+  await expect(deskH1(page)).toHaveText('Lake house');
+  await page.getByRole('link', { name: 'Submission packet' }).click();
+  await expect(page.getByLabel('Note to the underwriter')).toHaveValue('New roof in 2024.');
+  await expect(sheet).toContainText('For Dana Example');
+
+  // Opened for one cover and one underwriter, as other pages link to it.
+  await page.goto('./#/desk/packet/home1?cover=Windstorm&to=u1');
+  await expect(page.getByLabel('Asking for')).toHaveValue('Windstorm');
+  await expect(sheet).toContainText('For Dana Example, Gulf Example');
+  expect(sent, 'something was saved or sent').toEqual([]);
+
+  const under = await context.newPage();
+  await seedDesk(under, 'w');
+  await under.goto('./#/desk/packet/home1');
+  await expect(under).toHaveURL(/#\/desk\/pipeline$/, { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

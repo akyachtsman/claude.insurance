@@ -11,16 +11,12 @@ import {
   NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, companyKind, directoryRows, filterDirectory, findMarkets,
   findUnderwriter, marketName, networkInfo, traitsFor, valueRange,
 } from "../logic/markets.js";
-import { linkParts } from "../logic/directory.js";
 import { TERRITORY, approvalIn, approvals, inPanel, outside, panelName } from "../logic/territory.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
-import { dataTable, deskPage, emptyState, facts, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
+import { dataTable, deskPage, emptyState, facts, linked, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 const typeName = (t) => assetMeta(t).label;
 const networkPill = (c) => pill(networkInfo(c).label, networkInfo(c).pill);
-const linked = (note) => (note ? el("span", {}, linkParts(note).map((p) => (p.href
-  ? el("a", { attrs: { href: p.href, target: "_blank", rel: "noopener noreferrer" }, text: p.text })
-  : el("span", { text: p.text })))) : "");
 const daysText = (d) => (d == null ? "" : `${d} day${d === 1 ? "" : "s"}`);
 
 function sampleNote(directory) {

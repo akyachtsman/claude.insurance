@@ -1,0 +1,117 @@
+// desk/logic/packet.js — what goes to an underwriter about one asset: what is being
+// asked for, the asset's facts, the client's answers and the cover in place. The page,
+// the paper and the copied text are all drawn from the one packet built here.
+// Pure (packet.test.mjs).
+//
+// It leaves the brokerage, so only what is named here goes in: never a policy number,
+// what we think of the insurer, our advice on a limit, or the client's own words.
+import { assetMeta } from "../../keep/logic/asset-meta.js";
+import { awaitingRenewal, inForce } from "../../keep/logic/analysis.js";
+import { assetState } from "../../keep/logic/coverage-details.js";
+import { formatPremium, policyKind, policyStatusLabel } from "../../keep/logic/policies.js";
+import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
+import { limitLines } from "../../keep/logic/schedule.js";
+import { SHOP, answerRows, answersOf, fieldsFor } from "../../keep/logic/underwriting.js";
+import { RENEWAL_WINDOW } from "./coverage.js";
+import { dollars } from "./markets.js";
+import { mailLink } from "./leads.js";
+
+export const PACKET_LIMITS = { asked: 1000, note: 1500 };
+
+const linesOf = (text) => String(text || "").split("\n").map((l) => l.trim()).filter(Boolean);
+const isChange = (r) => !r.kind || r.kind === "change" || !Object.hasOwn(REQUEST_KINDS, r.kind);
+const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
+
+// What to start the "Asking for" box with, one a line: the cover that is missing, what
+// the client asked to change, and what is about to renew. With none of those, the
+// asset is being taken to market as it stands. `dayText` turns days from now to a date.
+export function askedFor({ asset, missing = [], requests = [] }, dayText) {
+  const asks = requests.filter((r) => isPending(r.status) && isChange(r) && !String(r.subject).startsWith(SHOP)).map((r) => r.subject);
+  const current = listed(asset).filter(inForce);
+  const renewing = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW).map((p) => `${p.line}, renews ${dayText(p.renewalInDays)}`);
+  const lines = [...missing, ...asks, ...renewing];
+  return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
+}
+
+// The questions underwriters ask about this kind of asset that nobody has answered.
+export function unanswered(asset) {
+  const { values } = answersOf(asset);
+  const uw = (asset.attrs || {}).uw || {};
+  return [
+    ...(asset.value == null ? ["Insured value"] : []),
+    ...fieldsFor(asset.type).filter((f) => values[f.key] === "" && !(f.key === "state" && assetState(asset))).map((f) => f.label),
+    ...(Array.isArray(uw.traits) ? [] : ["The yes or no questions, such as past claims"]),
+  ];
+}
+
+const status = (p) => (awaitingRenewal(p) ? "Due to have renewed, not confirmed" : ["ok", "warn"].includes(policyKind(p)) ? "In force" : policyStatusLabel(p));
+const RANK = (p) => (inForce(p) ? 0 : policyKind(p) === "pending" ? 1 : 2);
+
+function policyPart(p, { named, premiums, dayText }) {
+  const from = dayText(p.effectiveInDays), to = dayText(p.renewalInDays);
+  const pairs = (p.deductibles || []).filter((d) => Array.isArray(d) && d[0] && d[1]).map(([k, v]) => `${k}: ${v}`);
+  return {
+    title: [p.line, p.carrier].filter(Boolean).join(", "),
+    rows: [
+      ["Status", status(p)],
+      ["Term", from && to ? `${from} to ${to}` : from ? `From ${from}` : to ? `Until ${to}` : ""],
+      ["Named insured", named ? p.namedInsured : ""],
+      ["Limits", limitLines(p).map((l) => `${l.label}: ${l.limit}`)],
+      ["Deductibles", pairs],
+      ["Endorsements", (p.endorsements || []).filter((e) => typeof e === "string" && e.trim())],
+      ["Premium", premiums && p.premiumAmount != null ? formatPremium(p) : ""],
+    ].filter(([, v]) => (Array.isArray(v) ? v.length : v)),
+  };
+}
+
+// { title, to, byline, parts: [{ title, items?, rows?, text?, policies? }] }. A row's
+// value is text, or a list of lines. `named` and `premiums` are the broker's choices.
+export function buildPacket({ asset, entity, client, to, asked, start, note, named, premiums, broker, prepared }, dayText) {
+  // The client's own first entity is called "Me": their name says it.
+  const owner = entity && entity.kind !== "personal" ? entity.name : "";
+  const policies = listed(asset).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
+  return {
+    title: asset.name,
+    to: to ? [to.underwriter.name, to.company.name].filter((v, i, all) => v && all.indexOf(v) === i).join(", ") : "",
+    byline: `Prepared ${prepared} by ${[broker.name, broker.firm, broker.email].filter(Boolean).join(", ")}`,
+    parts: [
+      { title: "Asking for", items: linesOf(asked), rows: start ? [["Cover to start", start]] : [], text: String(note || "").trim() },
+      { title: "About the asset", rows: [
+        ...(named ? [["Client", client && client.name], ["Owned by", owner]] : []),
+        ["Industry", entity && entity.industry],
+        ["Type", assetMeta(asset.type).label], ["Kind", asset.meta], ["Insured value", dollars(asset.value)],
+        ...answerRows(asset),
+        ["On file", (asset.facts || []).map(String)],
+      ].filter(([, v]) => (Array.isArray(v) ? v.length : v)) },
+      { title: "Cover in place", policies, text: policies.length ? "" : "No policy on file." },
+    ],
+  };
+}
+
+export function packetText(packet) {
+  const row = ([k, v]) => (Array.isArray(v) ? [`${k}:`, ...v.map((l) => `- ${l}`)].join("\n") : `${k}: ${v}`);
+  const block = (lines) => lines.filter(Boolean).join("\n");
+  return [
+    block([`Submission: ${packet.title}`, packet.to && `For ${packet.to}`, packet.byline]),
+    ...packet.parts.flatMap((p) => [
+      block([p.title.toUpperCase(), ...(p.items || []).map((i) => `- ${i}`), ...(p.rows || []).map(row)]),
+      p.text, ...(p.policies || []).map((x) => block([x.title, ...x.rows.map(row)])),
+    ]),
+  ].filter(Boolean).join("\n\n");
+}
+
+// A letter that opens in the broker's own email, addressed and ready for the saved PDF
+// to be attached; a web page cannot attach it. Null without an address that works.
+export function packetEmail({ asset, to, asked, broker }) {
+  const link = to && mailLink(to.underwriter.email);
+  if (!link) return null;
+  const asks = linesOf(asked);
+  const body = [
+    "Hello,",
+    `Our submission for ${asset.name} is attached.${asks.length ? " We are asking for:" : ""}`,
+    asks.map((a) => `- ${a}`).join("\n"),
+    "Please tell me if you need anything else to quote.",
+    [broker.name, broker.firm].filter(Boolean).join("\n"),
+  ].filter(Boolean).join("\n\n");
+  return `${link}?subject=${encodeURIComponent(`Submission: ${asset.name}`)}&body=${encodeURIComponent(body.replace(/\n/g, "\r\n"))}`;
+}

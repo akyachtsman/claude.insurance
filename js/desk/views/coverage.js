@@ -127,7 +127,8 @@ export async function renderAssetFile(id, alive) {
   deskPage({
     active: "", title: asset.name, back,
     sub: [client && client.name, entity && entity.name, assetMeta(asset.type).label].filter(Boolean).join(" · "),
-    actions: [el("a", { class: "btn btn-primary", attrs: { href: `#/desk/finder?asset=${asset.id}` } }, [el("span", { text: "Find an underwriter" })])],
+    actions: [el("a", { class: "btn", attrs: { href: `#/desk/packet/${asset.id}` }, text: "Submission packet" }),
+      el("a", { class: "btn btn-primary", attrs: { href: `#/desk/finder?asset=${asset.id}` } }, [el("span", { text: "Find an underwriter" })])],
   }, [
     el("div", { class: "grid d-two" }, [
       section("Cover", covers.length ? el("ul", { class: "d-list" }, covers.map((c) => el("li", {}, [

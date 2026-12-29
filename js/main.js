@@ -26,6 +26,7 @@ import { renderKeepShared, renderKeepLocked, renderKeepNothingShared } from "./k
 import { isOwnPage, viewerMayOpen } from "./keep/logic/sharing.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
 import { renderCoverage as renderDeskCoverage, renderAssetFile, renderClients, renderClient } from "./desk/views/coverage.js";
+import { renderPacket } from "./desk/views/packet.js";
 import { renderPipeline } from "./desk/views/pipeline.js";
 import { renderRequest } from "./desk/views/request.js";
 import { renderLeads, renderLead } from "./desk/views/leads.js";
@@ -277,6 +278,7 @@ async function dispatchDesk(rest, params, gen) {
   switch (sub) {
     case undefined: return renderDeskCoverage(params, alive);
     case "asset": return renderAssetFile(id, alive);
+    case "packet": return renderPacket(id, params, alive);
     case "pipeline": return renderPipeline(alive);
     case "request": return renderRequest(id, alive);
     case "leads": return renderLeads(alive);
