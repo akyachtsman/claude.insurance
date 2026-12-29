@@ -21,15 +21,17 @@ const STEPS = {
   answers: (w) => saveAssetAttrs(w.assetId, (attrs) => ({ ...attrs, uw: { ...((attrs || {}).uw || {}), ...w.uw } })),
 };
 
-// The update being sent: { uid, saves, plan }, kept in this browser from the press of the button
-// until its request is in. Whether a save landed can't always be known (a reload, a lost
-// answer), so every step can be done twice with the same result: see `carryOut`.
+// The update being sent: { id, uid, saves, plan }, kept in this browser from the press of
+// the button until its request is in. Whether a save landed can't always be known (a reload,
+// a lost answer), so every step can be done twice with the same result: see `carryOut`.
+// Other tabs share it: what is stored is the truth, and a run or a drop reads it inside
+// `alone` before doing anything.
 const KEPT_KEY = "keep.changed";
 const kept = {
-  get() {
+  get(uid = getUser()?.id) {
     let work = this.held;
     try { work = JSON.parse(localStorage.getItem(KEPT_KEY)) || work; } catch { /* private mode */ }
-    return work && work.uid === getUser()?.id ? work : null;
+    return work && work.uid === uid ? work : null;
   },
   // Not once its person has signed out or someone else has signed in.
   set(work) {
@@ -39,6 +41,7 @@ const kept = {
   },
   clear() { this.held = null; try { localStorage.removeItem(KEPT_KEY); } catch { /* private mode */ } },
 };
+const alone = (fn) => oneTab("keep.changed", fn);
 // Who a login change left signed in: undefined until there is one, null for nobody.
 let signedIn;
 onAuthChange((key) => {
@@ -51,40 +54,54 @@ let saving = null;
 
 // Does what is left of the plan. Returns what went wrong, or "". A new record has its id
 // from the start, so adding it again changes nothing; an edit writes the same values; and
-// the request is sent only when the same one is not with the broker already.
+// the request is sent only when the same one is not with the broker already. A record
+// deleted meanwhile (`gone`) needs no edit, and the request goes without naming it.
 async function carryOut(work, epoch) {
   const { uid, plan } = work;
   const sameLogin = () => authEpoch() === epoch;
-  if (!sameLogin()) return "";
   kept.set(work);
   while (plan.writes.length) {
     const step = plan.writes[0];
     const res = await STEPS[step.do](step, uid, epoch);
-    if (res.ok) {
+    if (res.ok || res.gone) {
       plan.writes.shift();
       kept.set(work);
-    }
+    } else if (sameLogin()) return "Not everything was saved. Check your connection and press the button to finish.";
     if (!sameLogin()) return "";
-    if (!res.ok) return "Not everything was saved. Check your connection and press the button to finish.";
   }
-  const { ok, requests } = await loadRequests();
-  if (!sameLogin()) return "";
-  const there = alreadySent(requests, plan.request);
-  const res = there ? { ok: true, id: there.id } : ok ? await addEnhancementRequest({ ...plan.request, epoch }) : { ok: false };
-  if (res.ok) kept.clear();
-  if (!sameLogin()) return "";
-  if (!res.ok) return "Your request was not sent. Check your connection and press the button to send it.";
-  await notifyEnhancement(res.id, "requested"); // best effort; the request is saved, and one is emailed once
-  return "";
+  for (;;) {
+    const { ok, requests } = await loadRequests();
+    if (!sameLogin()) return "";
+    const there = alreadySent(requests, plan.request);
+    const res = there ? { ok: true, id: there.id } : ok ? await addEnhancementRequest({ ...plan.request, epoch }) : { ok: false };
+    if (res.ok) kept.clear();
+    if (!sameLogin()) return "";
+    if (res.ok) {
+      await notifyEnhancement(res.id, "requested"); // best effort; the request is saved, and one is emailed once
+      return "";
+    }
+    if (!res.gone || !(plan.request.policyId || plan.request.assetId || plan.request.entityId)) {
+      return "Your request was not sent. Check your connection and press the button to send it.";
+    }
+    Object.assign(plan.request, { policyId: null, assetId: null, entityId: null });
+    kept.set(work);
+  }
 }
 
 // Sends the update, from the form or from the page that finishes one. Whatever goes wrong
 // leads to that page, the one place to try again.
-async function press(work, epoch, send) {
+async function press(work, epoch, send, { fresh = false } = {}) {
   window.House.busy(send, "Sending…");
-  let problem;
+  let problem = "", stored = null, overtaken = false;
   saving = work.uid;
-  try { problem = await oneTab("keep.changed", () => carryOut(work, epoch)); } finally { saving = null; }
+  try {
+    await alone(async () => {
+      if (authEpoch() !== epoch) return;
+      stored = kept.get(work.uid);
+      overtaken = fresh ? Boolean(stored) : stored?.id !== work.id;
+      if (!overtaken) problem = await carryOut(fresh ? work : stored, epoch);
+    });
+  } finally { saving = null; }
   const reopen = () => { if (location.hash.startsWith("#/keep/changed")) go(location.hash); };
   // A login change stops the run: the page drawn for the new login says what is left.
   if (authEpoch() !== epoch) return reopen();
@@ -93,7 +110,10 @@ async function press(work, epoch, send) {
   if (authEpoch() !== epoch) return;
   // The person may have gone to another page meanwhile, and stays there.
   const here = send.isConnected;
-  if (problem && here) return renderUnfinished(work, problem);
+  // Another tab left an update unfinished after this form was opened, or ended this one.
+  if (overtaken && fresh && here) return renderUnfinished(stored, "Finish or drop this earlier update first. What you just entered was not sent.");
+  if (overtaken) { window.House.toast(fresh ? "Not sent: an earlier update has to be finished first. Open Something changed." : "This update was already sent or dropped in another tab.", { error: true }); return reopen(); }
+  if (problem && here) return renderUnfinished(kept.get() || work, problem);
   if (problem) window.House.toast("Your update was cut off. Open Something changed to finish it.", { error: true });
   else window.House.toast(work.saves ? "Your records are updated and your broker has your request." : "Sent to your broker.");
   if (here) go("#/keep/requests");
@@ -145,10 +165,35 @@ function renderUnfinished(work, problem) {
     drop.disabled = true;
     press(work, epoch, send);
   });
-  drop.addEventListener("click", () => {
-    kept.clear();
-    window.House.toast("Not sent. Anything already saved is still in your records.");
-    go(location.hash);
+  drop.addEventListener("click", async () => {
+    if (drop.disabled) return;
+    window.House.message(send, "");
+    const done = window.House.busy(drop, "Checking…");
+    send.disabled = true;
+    const said = await alone(async () => {
+      const now = kept.get(work.uid);
+      if (now?.id !== work.id) return "This update was already sent or dropped in another tab.";
+      // The request is the last step: once it was tried, it may have arrived unheard.
+      if (!now.plan.writes.length) {
+        const { ok, requests } = await loadRequests();
+        if (!ok || authEpoch() !== epoch) return "";
+        const there = alreadySent(requests, now.plan.request);
+        if (there) {
+          kept.clear();
+          await notifyEnhancement(there.id, "requested");
+          return "Your broker already has this request. It is under My requests.";
+        }
+      }
+      kept.clear();
+      return "Not sent. Anything already saved is still in your records.";
+    });
+    if (authEpoch() !== epoch) return;
+    if (said) window.House.toast(said);
+    if (!send.isConnected) return;
+    if (said) return go(location.hash);
+    done();
+    send.disabled = false;
+    window.House.message(send, "We could not check whether your broker already has it. Check your connection and try again.", { after: buttons });
   });
   const view = page("requests", [
     backLink("#/keep", "home"),
@@ -235,7 +280,7 @@ function renderEvent(event, params, about) {
     set.disabled = true;
     const ids = { entity: crypto.randomUUID(), asset: crypto.randomUUID(), owner: crypto.randomUUID() };
     const plan = settle(planFor(event, ctx, values), ids);
-    press({ uid: getUser().id, saves: plan.writes.length > 0, plan }, epoch, send);
+    press({ id: crypto.randomUUID(), uid: getUser().id, saves: plan.writes.length > 0, plan }, epoch, send, { fresh: true });
   });
 
   draw();

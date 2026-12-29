@@ -9332,10 +9332,56 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(page.locator('.toast.err')).toContainText('Open Something changed to finish it');
   await expect(page).toHaveURL(/#\/keep\/entities$/);
   expect(writes[0].body.attrs).toEqual({});
+  // Another tab has a form open from before: its update waits for this one, and saves nothing.
+  const unfinished = await page.evaluate(() => localStorage.getItem('keep.changed'));
+  await page.evaluate(() => localStorage.removeItem('keep.changed'));
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('2026 Kia EV6');
+  await page.evaluate((text) => localStorage.setItem('keep.changed', text), unfinished);
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('What you just entered was not sent');
+  await expect(page.locator('.k-sub')).toContainText('Bought a car: BMW 2002');
+  // Dropped in another tab, it is not sent from this one.
+  down = '';
+  await page.evaluate(() => localStorage.removeItem('keep.changed'));
+  await finish.click();
+  await expect(page.locator('.toast.err')).toContainText('already sent or dropped');
+  await expect(page.locator('h1')).toHaveText('You bought a car');
+  await page.evaluate((text) => localStorage.setItem('keep.changed', text), unfinished);
+  await page.goto('./#/keep');
   await page.goto('./#/keep/changed');
   await page.getByRole('button', { name: "Don't send it" }).click();
+  await expect(page.locator('.toast')).toContainText('Not sent.');
   await expect(page.locator('.k-choice--link')).toHaveCount(5);
+  // One that did arrive is not called unsent.
+  const told1 = JSON.parse(unfinished).plan.request;
+  tables.enhancement_requests.push({ id: 'arrived', status: 'requested', kind: 'change', created_at: new Date().toISOString(), subject: told1.subject, message: told1.message, policy_id: told1.policyId, asset_id: told1.assetId, entity_id: told1.entityId });
+  await page.evaluate((text) => localStorage.setItem('keep.changed', text), unfinished);
+  await page.goto('./#/keep');
+  await page.goto('./#/keep/changed');
+  await page.getByRole('button', { name: "Don't send it" }).click();
+  await expect(page.locator('.toast')).toContainText('Your broker already has this request');
   expect(told()).toEqual(['POST assets']);
+
+  // The asset is deleted before the update is finished: the request goes without naming it.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/renovation?asset=a1');
+  await field('Where the work stands').selectOption('Finished');
+  await field('Swimming pool').check();
+  await field('What the property is worth now (US dollars)').fill('970,000');
+  down = 'assets';
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Not everything was saved');
+  down = '';
+  const home = tables.assets.splice(tables.assets.findIndex((a) => a.id === 'a1'), 1)[0];
+  const refuse = (route) => (route.request().method() === 'POST' && JSON.parse(route.request().postData()).asset_id === 'a1'
+    ? route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"23503","message":"violates foreign key constraint"}' }) : route.fallback());
+  await page.route(/\/rest\/v1\/enhancement_requests/, refuse);
+  await finish.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(writes.at(-1)).toMatchObject({ method: 'POST', table: 'enhancement_requests', body: { asset_id: null, policy_id: null } });
+  await page.unroute(/\/rest\/v1\/enhancement_requests/, refuse);
+  tables.assets.unshift(home);
 
   // The same person signs in again in another tab while the first save is on its way: it is
   // still counted as saved, so finishing sends only what is left.

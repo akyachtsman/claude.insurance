@@ -860,7 +860,7 @@ async function changed(query, label) {
   if (error || !data || !data.length) {
     console.warn(`${label} failed —`, error ? error.message : "no row matched");
     // 23503: the database's own refusal to delete what still has a policy.
-    return { ok: false, hasPolicies: error?.code === "23503" };
+    return { ok: false, gone: !error, hasPolicies: error?.code === "23503" };
   }
   invalidate();
   return { ok: true };
@@ -902,7 +902,7 @@ export async function saveAssetAttrs(assetId, change) {
     const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
     if (read.error || !read.data) {
       if (read.error) console.warn("saveAssetAttrs read failed —", read.error.message);
-      return { ok: false };
+      return { ok: false, gone: !read.error };
     }
     const attrs = change(read.data.attrs);
     const { data, error } = await supabase.from("assets").update({ attrs })
@@ -960,7 +960,8 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
       context: context || null, kind,
     })
     .select().single();
-  if (error) return { ok: false, error: error.message };
+  // 23503: a record it names is no longer there.
+  if (error) return { ok: false, gone: error.code === "23503", error: error.message };
   return { ok: true, id: data.id };
 }
 
