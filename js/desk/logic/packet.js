@@ -8,7 +8,7 @@
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, isReplaced } from "../../keep/logic/analysis.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
-import { formatPremium, policyKind, policyStatusLabel } from "../../keep/logic/policies.js";
+import { formatPremium, policyKind, policyStatusLabel, renews } from "../../keep/logic/policies.js";
 import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
 import { limitLines } from "../../keep/logic/schedule.js";
 import { answerRows, answersOf, fieldsFor } from "../../keep/logic/underwriting.js";
@@ -72,7 +72,7 @@ export function unanswered(asset) {
   ];
 }
 
-const status = (p) => (awaitingRenewal(p) ? "Due to have renewed, not confirmed" : ["ok", "warn"].includes(policyKind(p)) ? "In force" : policyStatusLabel(p));
+const status = (p) => (awaitingRenewal(p) ? "Due to have renewed, not confirmed" : renews(p) ? "In force" : policyStatusLabel(p));
 const RANK = (p) => (carries(p) ? 0 : policyKind(p) === "pending" ? 1 : 2);
 
 function policyPart(p, { named, premiums, dayText }) {

@@ -1,7 +1,7 @@
 // desk/views/packet.js — the submission packet for one asset: the broker says what they
 // are asking for and who it goes to, sees the page the underwriter will get, and prints
 // it, copies it or writes the email. Nothing is saved or sent from here.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { fetchRules, findAsset, getUser, loadClients, loadDirectory, loadRequests, refreshData } from "../../supabase.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { requestsFor } from "../logic/coverage.js";
@@ -93,7 +93,7 @@ export async function renderPacket(id, params, alive) {
 
   const field = (label, control, hint) => {
     control.classList.add("input");
-    return el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: control.id }, text: label }), control, hint ? el("p", { class: "card-sub", text: hint }) : null]);
+    return labelled(label, control, hint ? el("p", { class: "card-sub", text: hint }) : null);
   };
   const input = (tag, key, value, attrs) => {
     const node = el(tag, { attrs: { id: `d-packet-${key}`, autocomplete: "off", ...attrs } });

@@ -3,13 +3,13 @@
 // and the insurance updates clients see. Writing to many clients at once is
 // outreach-write.js. A message is sent into the client's account, where they read
 // it when they next sign in; nothing is emailed.
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, fetchRules, getEntities, getUser, loadClients, loadDecisions, loadMessages, loadRequests, refreshData, saveDecisions, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issueDate, issuesFor } from "../../keep/logic/briefings.js";
 import { standardRows } from "../../keep/logic/standards.js";
-import { EXAMPLE, MESSAGE_KINDS, blanksIn, fill, messagesByKind } from "../logic/messages.js";
+import { EXAMPLE, MESSAGE_KINDS, SUBJECT_MAX, blanksIn, fill, messagesByKind } from "../logic/messages.js";
 import { JOB_FILTERS, draftFor, filterJobs, outreachJobs, ownSubject, settleRows } from "../logic/outreach.js";
 import { renderWrite } from "./outreach-write.js";
 import { copyText, dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, rowLink, section, selectField, viewState } from "./shell.js";
@@ -117,7 +117,7 @@ async function renderDraft(params, alive) {
   }
   const epoch = authEpoch();
   const draft = draftFor(job, message, DRAFT());
-  const subject = el("input", { class: "input", attrs: { id: "d-subject", type: "text", maxlength: "200" } });
+  const subject = el("input", { class: "input", attrs: { id: "d-subject", type: "text", maxlength: String(SUBJECT_MAX) } });
   const body = el("textarea", { class: "input d-body", attrs: { id: "d-body", rows: "14", maxlength: "4000" } });
   subject.value = draft.subject;
   body.value = draft.body;
@@ -180,9 +180,9 @@ async function renderDraft(params, alive) {
     job.sent ? el("div", { class: "banner d-banner", attrs: { role: "note" }, text: `Sent on ${dateOf(job.sent.at)}. ${job.sent.readAt ? "The client has read it." : "The client has not read it yet."}` }) : null,
     el("div", { class: "grid d-two" }, [
       section("Message", [
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-subject" }, text: "Subject" }), subject,
-          fixed ? el("p", { class: "card-sub", text: "This stays as it is, so the list knows what you wrote about." }) : null]),
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-body" }, text: "Message" }), body]),
+        labelled("Subject", subject,
+          fixed ? el("p", { class: "card-sub", text: "This stays as it is, so the list knows what you wrote about." }) : null),
+        labelled("Message", body),
         blanks,
         el("div", { class: "d-req__acts" }, [send, copy("Copy message", body, "Message copied."), copy("Copy subject", subject, "Subject copied.")]),
         status,
@@ -199,7 +199,7 @@ async function renderDraft(params, alive) {
           el("p", { text: `${job.decision.decision === "declined" ? "The client chose to keep things as they are" : "Marked as not needed"} on ${dateOf(job.decision.at)}.${job.decision.reason ? ` Reason: ${job.decision.reason}` : ""}` }),
           el("div", { class: "d-req__acts" }, [reopen]), settleStatus,
         ], { sub: "It stays settled for a year, then comes back to the list." }) : section("Not needed for this client?", [
-          el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "d-reason" }, text: "Reason" }), reason]),
+          labelled("Reason", reason),
           el("div", { class: "d-req__acts" }, [dismiss]), settleStatus,
         ], { sub: "This takes it off the list. The client sees the reason in their coverage review." }),
         before.length ? section("Sent about this asset", before.map((m) => el("details", { class: "d-ruled d-msg" }, [

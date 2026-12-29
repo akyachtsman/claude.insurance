@@ -1,14 +1,15 @@
 // keep/views/coverage-details.js — "Coverage possibilities", the drop-down in the box that
 // names an asset: every parameter an asset of a listed kind can be insured for in its state,
 // most popular first, and what is on file for each (logic/coverage-details.js decides both).
-import { el } from "../../dom.js";
+import { el, labelled } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
 import { ensureData, loadChecklists, saveAssetAttrs, viewing } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
-import { PANEL_STATES, assetState, attrsInState, bandTitle, coverageDetails, isListed, listOf, plainPanel, shownPanel, stateName } from "../logic/coverage-details.js";
-import { US_STATES } from "../logic/underwriting.js";
+import { PANEL_STATES, assetState, attrsInState, bandTitle, coverageDetails, isListed, listOf, plainPanel, shownPanel } from "../logic/coverage-details.js";
+import { shortDay } from "../logic/format.js";
+import { US_STATES, stateName } from "../logic/underwriting.js";
 import { expiryBadge, ilink, renderGuard } from "./shell.js";
 
 // The list for this asset, with the rows its brokerage shows clients (every row with
@@ -60,7 +61,6 @@ const WHY = {
   unclear: "Your records don't say whether this policy is in force. Ask your broker to confirm.",
 };
 
-const dayOf = (stamp) => new Date(stamp).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const ASK = { denied: "Ask my broker about this", ended: "Ask my broker about this", none: "Ask my broker to check", unclear: "Ask my broker to check" };
 
 function rowEl(r, asset) {
@@ -74,7 +74,7 @@ function rowEl(r, asset) {
     ...r.from.map(({ policy, text, recorded }) => el("p", { class: "k-cov__from" }, [
       el("span", { text: "On file: " }), ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"),
       text.length ? el("span", { text: ` · ${text.join(" · ")}` }) : null,
-      recorded && policy.termsCheckedAt ? el("span", { text: ` · Checked by your broker on ${dayOf(policy.termsCheckedAt)}` }) : null,
+      recorded && policy.termsCheckedAt ? el("span", { text: ` · Checked by your broker on ${shortDay(policy.termsCheckedAt)}` }) : null,
       expiryBadge(policy),
     ])),
     ASK[r.status] && !viewing() ? el("p", {}, [ilink(`#/keep/request?asset=${asset.id}&row=${r.key}`, ASK[r.status])]) : null,
@@ -110,7 +110,7 @@ function stateQuestion(asset) {
     [["", "Choose a state"], ...US_STATES].map(([v, t]) => el("option", { attrs: { value: v }, text: t })));
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Show its list" });
   const line = el("div", { class: "k-cov__askrow" }, [
-    el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "cov-state" }, text: ["home", "business", "commercial-space", "other"].includes(asset.type) ? "Which state is it in?" : "Which state is it kept in?" }), pick]), save,
+    labelled(["home", "business", "commercial-space", "other"].includes(asset.type) ? "Which state is it in?" : "Which state is it kept in?", pick), save,
   ]);
   const form = el("form", { class: "k-cov__ask", attrs: { novalidate: "novalidate" } }, [line]);
   const current = renderGuard();
