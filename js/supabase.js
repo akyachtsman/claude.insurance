@@ -1038,7 +1038,7 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
     .insert({ policy_id: policyId, kind, name, file_type: type }).select().single();
   if (error) {
     console.warn("addDocument failed —", error.message);
-    return { ok: false, error: error.code === "54000" ? "This policy already holds 20 documents. Remove one first." : "That was not saved. Check your connection and try again." };
+    return { ok: false, error: error.code === "54000" ? "This policy is full: it holds 20 documents at a time, and 300 over its life." : "That was not saved. Check your connection and try again." };
   }
   const doc = adaptDocument(row);
   const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank

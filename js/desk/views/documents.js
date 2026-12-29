@@ -4,6 +4,7 @@ import { el } from "../../dom.js";
 import { addDocument, authEpoch, clearRemoved, documentsState, ensureData, getUser, removeDocument } from "../../supabase.js";
 import { DOC_KINDS, DOC_NAME_MAX, DOC_TYPES, documentProblem, kindLabel, typeOfFile } from "../../keep/logic/docfile.js";
 import { isDemoAddress } from "../../keep/logic/auth-link.js";
+import { inForce } from "../../keep/logic/analysis.js";
 import { policyKind, policyStatusLabel } from "../../keep/logic/policies.js";
 import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { documentButton } from "../../keep/views/shell.js";
@@ -68,7 +69,7 @@ function removeButton({ doc, on }, redraw) {
 function addDialog(asset, opener, demo) {
   const epoch = authEpoch();
   const policy = el("select", {}, asset.policies.map((p) => el("option", { attrs: { value: p.id }, text: policyName(p, asset) })));
-  const rank = (p) => ["ok", "warn", "pending"].indexOf(policyKind(p)) + 1 || 9; // the one in force first
+  const rank = (p) => (inForce(p) ? 0 : ["ended", "exp"].includes(policyKind(p)) ? 2 : 1); // the one in force first, one that is over last
   policy.value = [...asset.policies].sort((a, b) => rank(a) - rank(b))[0].id;
   let unsure = false;
   const kind = el("select", {}, Object.entries(DOC_KINDS).map(([k, text]) => el("option", { attrs: { value: k }, text })));
