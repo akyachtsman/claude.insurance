@@ -20,7 +20,7 @@ import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { quoteSets } from "./keep/logic/quotes.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
-import { placementsFrom } from "./desk/logic/placements.js";
+import { isBound, placementsFrom } from "./desk/logic/placements.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -748,11 +748,14 @@ export async function endWaitingLines(lines) {
   return { ok: !error && (data || []).length === lines.length };
 }
 // The client reads a quote from here on. One changed by someone else meanwhile is left
-// alone, as is a placement another broker has closed, whose quotes no client sees.
+// alone, as is a placement another broker has closed or bound, where no client can choose.
 export async function showQuotes(placementId, lines) {
-  const at = await supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle();
-  if (at.error) return { ok: false };
-  if (!at.data || at.data.closed_at) return { ok: true, shown: 0 };
+  const [at, now] = await Promise.all([
+    supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle(),
+    supabase.from("placement_lines").select("placement_id,stage").eq("placement_id", placementId),
+  ]);
+  if (at.error || now.error) return { ok: false };
+  if (!at.data || at.data.closed_at || now.data.some(isBound)) return { ok: true, shown: 0 };
   const { data, error } = await supabase.from("placement_lines").update({ stage: "offered" })
     .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
   if (error) console.warn("showQuotes failed —", error.message);

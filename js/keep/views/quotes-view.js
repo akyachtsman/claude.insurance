@@ -14,9 +14,7 @@ const chosenDay = (q) => dayOf(isoDay(new Date(q.chosenAt)));
 
 function askHref(set) {
   if (set.requestId) return `#/keep/conversation/${encodeURIComponent(set.requestId)}`;
-  const q = new URLSearchParams({ message: `About the ${set.cover} quotes for ${set.assetName}:\n\n` });
-  if (set.assetId) q.set("asset", set.assetId);
-  return `#/keep/request?${q}`;
+  return `#/keep/request?${new URLSearchParams({ asset: set.assetId, message: `About the ${set.cover} quotes for ${set.assetName}:\n\n` })}`;
 }
 
 // What the set is waiting for, above its table.
@@ -55,7 +53,7 @@ function comparison(set, redraw) {
 }
 
 function choice(set, q, redraw) {
-  if (q.stage !== "offered" || (q === set.pick && !q.changed)) {
+  if (q.stage !== "offered" || (q === set.pick && !q.changed && !q.past)) {
     const text = q.stage === "offered" ? "Chosen" : q.stage === "bound" ? "Bound" : "Policy issued";
     return [el("span", { class: "k-exp k-exp--ok" }, [icon("check", { size: 14 }), el("span", { text })]), q.stage === "offered" ? el("span", { class: "k-quotes__sub", text: chosenDay(q) }) : null];
   }
@@ -102,7 +100,7 @@ export async function renderKeepQuotes(id) {
   const empty = !ok ? "Your quotes couldn't be loaded. Please reload the page."
     : shown.length ? "" : id ? `These quotes are no longer open. Ask ${BROKER_NAME} if you expected to see them.` : `No quotes yet. When ${BROKER_NAME} has some for you to compare, they appear here.`;
   mount(page("assets", [
-    alone && alone.assetId ? backLink(`#/keep/asset/${encodeURIComponent(alone.assetId)}`, alone.assetName) : backLink("#/keep", "home"),
+    alone ? backLink(`#/keep/asset/${encodeURIComponent(alone.assetId)}`, alone.assetName) : backLink("#/keep", "home"),
     el("h1", { class: "k-h1", text: alone ? `${alone.cover} quotes` : "Quotes" }),
     el("p", { class: "k-sub", text: alone ? `For ${alone.assetName}, gathered by ${BROKER_NAME}.` : `What insurers offered, gathered by ${BROKER_NAME}.` }),
     empty ? el("div", { class: "k-empty", text: empty }) : null,

@@ -16,6 +16,10 @@ test("one set for each cover being placed, lowest yearly price first", () => {
   assert.equal(premiumOf({ premium: 99.5, period: "mo" }), "$99.50 / mo");
 });
 
+test("quotes for something the client has removed are left out", () => {
+  assert.deepEqual(quoteSets([row("A", { asset_id: null })], NOW), []);
+});
+
 test("where a set stands, and which of its quotes can be chosen", () => {
   const states = {
     open: one(row("A"), row("B", { valid_until: "2026-12-01" })),

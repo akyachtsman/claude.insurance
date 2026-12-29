@@ -265,9 +265,8 @@ async function showToClient({ p, quoted, opener }) {
 // Under the line the client asked for.
 function chosenNote(p, l) {
   if (!p.choice || p.choice.lineId !== l.id) return null;
-  const day = dateOf(p.choice.at), ended = isExpired(l, today()), asked = l.stage === "offered" && !p.closedAt && !p.lines.some(isBound) && !ended;
-  if (ended) return el("div", { class: "card-sub d-chose", text: `Client chose it ${day}. It is past its date, so they are told to choose another or ask you for a new one.` });
-  return el("div", { class: "card-sub d-chose", text: p.choice.changed ? `Client chose it ${day} at ${premiumText(p.choice)}. The terms have changed since${asked ? ", so they are asked to choose again" : ""}.` : `Client chose it ${day}` });
+  const since = p.choice.changed ? ` at ${premiumText(p.choice)}. The terms have changed since.` : isExpired(l, today()) ? ". It is past its date." : "";
+  return el("div", { class: "card-sub d-chose", text: `Client chose it ${dateOf(p.choice.at)}${since}` });
 }
 
 function linesTable(p, redraw) {
@@ -376,7 +375,7 @@ export async function renderPlacement(id, alive) {
     });
   }
 
-  const quoted = res.canShow && !p.closedAt && !p.lines.some(isBound) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
+  const quoted = res.canShow && p.assetId && !p.closedAt && !p.lines.some(isBound) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
   const showBtn = quoted.length ? el("button", { class: "btn btn-primary", attrs: { type: "button", id: "d-show" }, text: "Show quotes to client" }) : null;
   if (showBtn) showBtn.addEventListener("click", async () => { if (await showToClient({ p, quoted, opener: showBtn })) redraw("#d-show"); });
 

@@ -15,6 +15,7 @@ export const yearlyNote = (q) => (q.period === "mo" ? `${dollars(yearly(q))} for
 export function quoteSets(rows, now = new Date()) {
   const sets = new Map();
   for (const r of rows) {
+    if (!r.asset_id) continue; // the client has removed what it was for
     if (!sets.has(r.placement_id)) sets.set(r.placement_id, { id: r.placement_id, assetId: r.asset_id, assetName: r.asset_name, cover: r.cover, requestId: r.request_id, quotes: [] });
     sets.get(r.placement_id).quotes.push({
       id: r.id, company: r.company_name, surplus: r.market === "surplus", stage: r.stage, premium: Number(r.premium), period: r.premium_period,

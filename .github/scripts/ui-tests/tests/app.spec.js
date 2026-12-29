@@ -10066,6 +10066,7 @@ test('S120: a client compares the quotes shown to them and chooses one', async (
   await page.reload();
   await expect(page.locator('.k-notice')).toContainText("Alder Mutual's quote is past its date", { timeout: 15_000 });
   await expect(choose('Birch Specialty')).toBeVisible();
+  await expect(cells('Your choice').nth(1)).toHaveText('Past its date');
 
   // Bound: no more choosing.
   // Two of them share this cover, and a bound one does not end with its quote.
@@ -10134,6 +10135,14 @@ test('S121: a broker shows quotes to the client and sees which one they chose', 
   expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
   expect(messages).toHaveLength(0);
   tables.placements[0].closed_at = null;
+  // Nor once another has been bound.
+  await page.reload();
+  await show.click({ timeout: 15_000 });
+  Object.assign(tables.placement_lines[2], { stage: 'bound' });
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('has changed since you opened it');
+  expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
+  Object.assign(tables.placement_lines[2], { stage: 'declined' });
   await page.reload();
   await show.click({ timeout: 15_000 });
   await dialog.getByRole('button', { name: 'Show', exact: true }).click();
@@ -10160,7 +10169,6 @@ test('S121: a broker shows quotes to the client and sees which one they chose', 
   tables.placement_lines[1].premium = 5600;
   await page.goto('./#/desk/placement/pl1');
   await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
-  await expect(line('Bo')).toContainText('asked to choose again');
   await expect(page.locator('.d-stageline')).toContainText('With client');
   // Setting the stage by hand shows it too, and the form says so.
   await page.getByRole('button', { name: 'Update Una' }).click();
@@ -10173,10 +10181,13 @@ test('S121: a broker shows quotes to the client and sees which one they chose', 
   await expect(dialog.getByText('The client sees this quote')).toBeVisible();
   await page.keyboard.press('Escape');
   // The chosen one has ended: it is the client's turn again.
-  Object.assign(tables.placement_lines.find((l) => l.id === 'bo'), { valid_until: dayOffset(-1) });
+  const ended = tables.placement_lines.find((l) => l.id === 'bo');
+  ended.valid_until = dayOffset(-1);
+  Object.assign(choices[0], { premium: ended.premium, valid_until: ended.valid_until });
   await page.reload();
   await expect(line('Bo')).toContainText('It is past its date', { timeout: 15_000 });
-  // Bound on other terms: the client is asked nothing more, and there is nothing more to show them.
+  // Bound on other terms: that is said, and there is nothing more to show them.
+  choices[0].premium = 5000;
   tables.placement_lines.find((l) => l.id === 'bo').stage = 'bound';
   tables.placement_lines.find((l) => l.id === 'una').stage = 'quoted';
   await page.reload();
