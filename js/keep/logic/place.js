@@ -5,6 +5,7 @@
 // broker reads it and the people a client shares their records with do not:
 //   { address, state, lat, lng, zones: ["forecast/FLZ173", …], flood: { zone, risk } | null, at: "2026-12-28" }
 // Only a looked-up address is kept: a typed one has no point to check.
+// `said` and `saidState` hold the client's own flood answer and state from before it.
 
 import { US_STATES } from "./underwriting.js";
 
@@ -61,6 +62,34 @@ export function floodText(flood) {
 // or at moderate risk, it stays unanswered, and flood cover is still suggested.
 const floodAnswer = (flood) => ({ high: true, low: false }[flood && flood.risk]);
 
+// The Census Bureau answers with its nearest address, which can be another street: "200 N
+// Spring St" finds 200 S Spring St. Is the one found what was typed, word for word but for
+// spelling? Only then is it taken without asking. A city, state or ZIP may be left out.
+const SPELLED = {
+  NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W", NORTHEAST: "NE", NORTHWEST: "NW", SOUTHEAST: "SE", SOUTHWEST: "SW",
+  STREET: "ST", SAINT: "ST", AVENUE: "AVE", AV: "AVE", BOULEVARD: "BLVD", DRIVE: "DR", ROAD: "RD", LANE: "LN", COURT: "CT",
+  PLACE: "PL", TERRACE: "TER", CIRCLE: "CIR", HIGHWAY: "HWY", PARKWAY: "PKWY", TRAIL: "TRL", SQUARE: "SQ", PLAZA: "PLZ",
+  ALLEY: "ALY", CAUSEWAY: "CSWY", EXPRESSWAY: "EXPY", COVE: "CV", POINT: "PT", HEIGHTS: "HTS", FT: "FORT", MOUNT: "MT",
+};
+const wordsOf = (text) => text.toUpperCase().replace(/['.]/g, "").split(/[^A-Z0-9]+/).filter(Boolean).map((w) => SPELLED[w] || w);
+const SIDE = /^[NS]?[EW]?$/;
+export function isTyped(address, typed) {
+  const [street, ...rest] = address.split(", "), [state, zip = ""] = (rest.pop() || "").split(" ");
+  const named = (US_STATES.find(([code]) => code === state) || [])[1], road = wordsOf(street), city = rest.flatMap(wordsOf);
+  let text = String(typed).trim().replace(/\b(\d{5})-\d{4}$/, "$1")
+    .replace(UNIT, (_, kind, n) => (!kind && road.includes(n) ? ` ${n} ` : " "));
+  if (named) text = text.replace(new RegExp(`\\b${named}(?=\\W*(\\d{5})?$)`, "i"), state);
+  const parts = text.split(",").map(wordsOf), said = parts.flat(), withZip = Boolean(zip) && said.length > road.length && said.at(-1) === zip;
+  // In order, and with the commas where they belong: "Dixie Hwy S, Miami" is not "Dixie Hwy, South Miami".
+  const commas = parts.map((_, i) => parts.slice(0, i + 1).flat().length);
+  const same = [city, []].some((c) => [[state], []].some((s) => {
+    const tail = [...c, ...s, ...(withZip ? [zip] : [])], ends = [road.length, road.length + c.length, road.length + c.length + s.length, said.length];
+    return (c.length || withZip) && said.join(" ") === [...road, ...tail].join(" ") && commas.every((at) => ends.includes(at));
+  }));
+  // With no comma and no ZIP, a side of town could be the street's or the city's.
+  return same && (withZip || commas[0] === road.length || !SIDE.test(road.at(-1)));
+}
+
 // The Census Bureau finds the building and drops the unit, so the typed one is put back:
 // ("400 S Pointe Dr, Miami Beach, FL 33139", "400 s pointe dr apt 4b") → "400 S Pointe Dr Apt 4B, Miami …"
 const UNIT = /(?:\b(unit|apt|apartment|suite|ste)\b\.?|#)\s*#?\s*([a-z]{0,2}\d[\w-]*|ph|[a-z])(?![\w'])/gi;
@@ -85,10 +114,14 @@ export function withPlace(attrs, place) {
   const next = { ...(attrs || {}) }, uw = { ...(next.uw || {}) };
   next.uw = uw;
   const old = uw.place, before = floodAnswer(old && old.flood);
-  // The client's own answer from before any address, put back when the map's no longer holds.
-  const said = old ? old.said : next.floodZone;
-  if (place) uw.place = { ...place, ...(said === undefined ? {} : { said }) };
+  // The client's own answers from before any address, put back when the address's no longer hold.
+  const said = old ? old.said : next.floodZone, saidState = old ? old.saidState : uw.state;
+  if (place) uw.place = { ...place, ...(said === undefined ? {} : { said }), ...(saidState ? { saidState } : {}) };
   else delete uw.place;
+  if (!place && old && (uw.state || "") === (LISTED.includes(old.state) ? old.state : "")) {
+    if (saidState) uw.state = saidState;
+    else delete uw.state;
+  }
   // The other forms list the states only, so a territory is no answer to theirs.
   if (place && LISTED.includes(place.state)) uw.state = place.state;
   else if (place && place.state) delete uw.state;
