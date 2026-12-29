@@ -98,6 +98,7 @@ body.in-desk .site-footer { display: none; }
 .d-list li:last-child { border-bottom: 0; }
 .d-list .card-sub { display: block; }
 .d-list .pill { flex: none; }
+.d-list--tight li { padding: var(--space-1) 0; }
 
 /* Pipeline: one column a stage, stacked on a phone. */
 .d-board { display: grid; gap: var(--space-4); grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }

@@ -1,5 +1,5 @@
-// The mailbox every email is sent from, for notify-enhancement and
-// notify-renewal. Both functions are redeployed when this file changes.
+// The mailbox every email is sent from, for notify-enhancement,
+// notify-renewal and notify-lead. A change here redeploys them all.
 import nodemailer from "npm:nodemailer@10.6.7";
 import { isReservedAddress } from "./emails.ts";
 import type { Body } from "./frame.ts";
