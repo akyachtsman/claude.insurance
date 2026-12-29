@@ -49,7 +49,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   - `assets.js` — assets table, asset detail, add-asset.
   - `policies-view.js` — policy detail, request form, My requests.
   - `shop-view.js` — Shop this asset: underwriting answers saved to `assets.attrs.uw`, then a request.
-  - `changed-view.js` — Something changed: one button carries out the steps `logic/life-events` planned, then sends the request. After the first save the answers are fixed, and pressing again carries on from the step that failed.
+  - `changed-view.js` — Something changed: one button carries out the steps `logic/life-events` planned, then sends the request. After the first save the answers are fixed, and pressing again carries on from the step that failed. What is left is kept in `sessionStorage` until it is sent or dropped, and the page offers to finish it before anything new.
   - `shell.js` — shared chrome: app frame, header menus, search, back-nav, doc download,
     formatters, `KEEP_NAV`, `originRoute()`, `BACK_ELIGIBLE`.
   - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.

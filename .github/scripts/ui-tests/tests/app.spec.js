@@ -9198,6 +9198,8 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.getByRole('link', { name: 'Something changed' }).click();
   await page.getByRole('link', { name: /renting out a home/ }).click();
   await expect(field('Which home')).toHaveValue('a1');
+  await page.reload();
+  await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep/changed?asset=a1', { timeout: 15_000 });
   await field('What you rent out').selectOption('The whole home');
   await field('Who stays there').selectOption('A tenant on a lease');
   await send.click();
@@ -9220,7 +9222,8 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   expect(told()).toEqual(['PATCH assets', 'PATCH assets', 'POST enhancement_requests']);
   expect(tables.assets[0]).toMatchObject({ value: 950000, attrs: { uw: { roof: Number(dayOffset(0).slice(0, 4)) } } });
 
-  // A company: the second save fails, and the next press carries on from there.
+  // A company: the second save fails, the person leaves and even reloads, and what is left
+  // is offered to finish, with nothing added twice.
   writes.length = 0;
   await page.goto('./#/keep/changed/company');
   await field('Company name').fill('Bright Wiring LLC');
@@ -9231,8 +9234,19 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   down = 'entity_relationships';
   await send.click();
   await expect(page.locator('.k-shop')).toContainText('Not everything was saved');
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-cmd__chips')).toBeVisible();
+  await page.goto('./#/keep/changed');
+  await expect(page.locator('h1')).toHaveText('Finish your last update');
+  await page.reload();
+  await expect(page.locator('h1')).toHaveText('Finish your last update', { timeout: 15_000 });
+  await expect(sent).toContainText('Bright Wiring LLC is added to your entities, owned by Me (100%).');
+  await fits();
+  const finish = page.getByRole('button', { name: 'Finish and send to my broker' });
+  await finish.click();
+  await expect(page.locator('.k-shop')).toContainText('Not everything was saved');
   down = '';
-  await send.click();
+  await finish.click();
   await expect(page.locator('h1')).toHaveText('My requests');
   expect(told()).toEqual(['POST entities', 'POST entity_relationships', 'POST assets', 'POST enhancement_requests']);
   const firm = tables.entities.at(-1).id;
@@ -9253,5 +9267,33 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(field('Their name')).toBeHidden();
   await field('What they have').selectOption("Driver's license");
   await expect(sent).toContainText('Nothing changes. Your broker is told.');
+
+  // Leaving while a save is on its way does not bring the person back. Its request then
+  // fails, so it waits to be finished, and can be dropped without sending.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('BMW 2002');
+  down = 'enhancement_requests';
+  let letGo;
+  const held = new Promise((r) => { letGo = r; });
+  await page.route(/\/rest\/v1\/assets/, async (route) => { if (route.request().method() === 'POST') await held; await route.fallback(); });
+  await send.click();
+  await expect(field('Year, make and model')).toBeDisabled();
+  await page.goto('./#/keep/entities');
+  await expect(page.locator('h1')).toHaveText('Entities');
+  letGo();
+  await expect(page.locator('.toast.err')).toContainText('Open Something changed to finish it');
+  await expect(page).toHaveURL(/#\/keep\/entities$/);
+  expect(writes[0].body.attrs || {}).toEqual({});
+  await page.goto('./#/keep/changed');
+  await page.getByRole('button', { name: "Don't send it" }).click();
+  await expect(page.locator('.k-choice--link')).toHaveCount(5);
+  expect(told()).toEqual(['POST assets']);
+
+  // Records that could not be read are not "nothing on file".
+  await page.route(/\/rest\/v1\/assets/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  await page.goto('./#/keep/changed/rental');
+  await page.reload();
+  await expect(page.locator('.k-empty')).toContainText("couldn't be loaded", { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

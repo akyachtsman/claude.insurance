@@ -4,7 +4,7 @@
 import { el, mount } from "../../dom.js";
 import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, notifyEnhancement, saveAssetAttrs, updateAsset } from "../../supabase.js";
+import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, ensureData, getEntities, getUser, notifyEnhancement, onAuthChange, recordsFailed, saveAssetAttrs, updateAsset } from "../../supabase.js";
 import { isoDay } from "../logic/days.js";
 import { LIFE_EVENTS, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers } from "../logic/life-events.js";
 import { ASSET_GROUPS } from "./assets.js";
@@ -30,12 +30,88 @@ const STEPS = {
   answers: (w) => saveAssetAttrs(w.assetId, (attrs) => ({ ...attrs, uw: { ...((attrs || {}).uw || {}), ...w.uw } })),
 };
 
+// An update that was cut off after its first save, kept for this tab until it is finished:
+// { uid, plan, made }. Without it, leaving the page would lose which steps are done.
+const KEPT_KEY = "keep.changed";
+const kept = {
+  get() {
+    let work = this.held || null;
+    try { work = JSON.parse(sessionStorage.getItem(KEPT_KEY)) || work; } catch { /* private mode: only a reload is affected */ }
+    return work && work.uid === getUser()?.id ? work : null;
+  },
+  set(work) { this.held = work; try { sessionStorage.setItem(KEPT_KEY, JSON.stringify(work)); } catch { /* private mode */ } },
+  clear() { this.held = null; try { sessionStorage.removeItem(KEPT_KEY); } catch { /* private mode */ } },
+};
+onAuthChange((key) => { if (!key) kept.clear(); });
+
+// The login whose update is being saved right now, or null.
+let saving = null;
+
+// Does what is left of the plan. Returns what went wrong, or "".
+async function carryOut(work, epoch) {
+  const { plan, made } = work;
+  const sameLogin = () => authEpoch() === epoch;
+  while (plan.writes.length) {
+    const step = plan.writes[0];
+    const res = await STEPS[step.do](step, made);
+    if (!sameLogin()) return "";
+    if (!res.ok) return "Not everything was saved. Check your connection and press the button again to finish.";
+    plan.writes.shift();
+    plan.begun = true;
+    kept.set(work);
+  }
+  const res = await addEnhancementRequest({ ...plan.request, assetId: plan.request.assetId || made.asset, entityId: plan.request.entityId || made.entity, epoch });
+  if (!sameLogin()) return "";
+  if (!res.ok) return plan.begun ? "Your records are updated, but the request was not sent. Press the button again to send it." : "The request was not sent. Check your connection and try again.";
+  kept.clear();
+  await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
+  return "";
+}
+
+// The press of the button, on the form and on the page that finishes a cut-off update.
+// `unlock` runs when it can be pressed again.
+async function press(work, epoch, send, buttons, unlock) {
+  const done = window.House.busy(send, "Sending…");
+  let problem;
+  saving = epoch;
+  try { problem = await carryOut(work, epoch); } finally { if (saving === epoch) saving = null; }
+  if (authEpoch() !== epoch) return;
+  // Each save dropped the records from memory; the menus on the page still read them.
+  await ensureData().catch(() => null);
+  if (authEpoch() !== epoch) return;
+  const { begun } = work.plan, here = send.isConnected;
+  if (problem && here) {
+    done();
+    unlock();
+    window.House.message(send, problem, { after: buttons });
+    return;
+  }
+  if (problem) window.House.toast(begun ? "Your update was cut off. Open Something changed to finish it." : "Your request was not sent. Open Something changed to try again.", { error: true });
+  else window.House.toast(begun ? "Your records are updated and your broker has your request." : "Sent to your broker.");
+  // The person may have gone to another page meanwhile, and stays there.
+  if (here) go("#/keep/requests");
+  else if (location.hash.startsWith("#/keep/changed")) go(location.hash);
+}
+
+// What sending does, in the two places it is shown.
+const effects = (plan) => [
+  el("h2", { text: "In your records" }),
+  plan.changes.length ? el("ul", {}, plan.changes.map((t) => el("li", { text: t }))) : el("p", { text: "Nothing changes. Your broker is told." }),
+  el("h2", { text: "Your broker gets" }),
+  el("p", { text: plan.request.message }),
+];
+
 export function renderKeepChanged(id, params) {
   const event = lifeEvent(id);
-  if (event) return renderEvent(event, params);
-  const about = params.get("asset") ? `?${new URLSearchParams({ asset: params.get("asset") })}` : "";
+  const from = getEntities().flatMap((e) => e.assets || []).find((a) => a.id === params.get("asset"));
+  const about = from ? `?${new URLSearchParams({ asset: from.id })}` : "";
+  const notice = (text) => mount(page("requests", [backLink("#/keep", "home"), el("h1", { class: "k-h1", text: "Something changed" }), el("div", { class: "k-empty", text })], { read: true }));
+  if (recordsFailed()) return notice("Your records couldn't be loaded, so they can't be updated. Please reload the page.");
+  if (saving === authEpoch()) return notice("Your last update is still being sent. This page opens when it is done.");
+  if (kept.get()) return renderUnfinished(kept.get());
+  if (event) return renderEvent(event, params, about);
   mount(page("requests", [
-    backLink("#/keep", "home"),
+    from ? backLink(`#/keep/asset/${from.id}`, from.name) : backLink("#/keep", "home"),
     el("h1", { class: "k-h1", text: "Something changed" }),
     el("p", { class: "k-sub", text: "Pick what happened. A few questions update your records and tell your broker what to check." }),
     el("nav", { class: "k-choices", attrs: { "aria-label": "What happened" } }, LIFE_EVENTS.map((e) =>
@@ -50,10 +126,37 @@ export function renderKeepChanged(id, params) {
   ]));
 }
 
-function renderEvent(event, params) {
+// An update whose first steps are saved and the rest are not.
+function renderUnfinished(work) {
+  const epoch = authEpoch();
+  const send = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Finish and send to my broker" });
+  const drop = el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Don't send it" });
+  const buttons = el("div", { class: "k-shop__acts" }, [send, drop]);
+  send.addEventListener("click", () => {
+    if (send.disabled) return;
+    window.House.message(send, "");
+    drop.disabled = true;
+    press(work, epoch, send, buttons, () => { drop.disabled = false; });
+  });
+  drop.addEventListener("click", () => {
+    kept.clear();
+    window.House.toast("Not sent. What was already saved is still in your records.");
+    go(location.hash);
+  });
+  const view = page("requests", [
+    backLink("#/keep", "home"),
+    el("h1", { class: "k-h1", text: "Finish your last update" }),
+    el("p", { class: "k-sub", text: `“${work.plan.request.subject}” was cut off part-way. Some of it is already saved. Finishing does only what is left.` }),
+    el("div", { class: "card k-shop" }, [el("section", { class: "k-chg__sent", attrs: { "aria-label": "What this update does" } }, effects(work.plan)), buttons]),
+  ], { read: true });
+  mount(view);
+  window.House.init(view);
+}
+
+function renderEvent(event, params, about) {
   const ctx = { entities: getEntities(), today: isoDay(new Date()), businessKinds: BUSINESS_KINDS };
   const head = [
-    backLink("#/keep/changed", "something changed"),
+    backLink(`#/keep/changed${about}`, "something changed"),
     el("h1", { class: "k-h1", text: event.title }),
     el("p", { class: "k-sub", text: event.why }),
   ];
@@ -67,7 +170,6 @@ function renderEvent(event, params) {
 
   // Shared by one demo login, so a login change stops what this page was doing.
   const epoch = authEpoch();
-  const sameLogin = () => authEpoch() === epoch;
   const questions = questionsOf(event, ctx);
   // Opened from an asset: the questions that can be about it start on it.
   const start = (q) => (q.key === "asset" && optionsFor(q).some(([k]) => k === params.get("asset")) ? params.get("asset") : q.start || "");
@@ -100,38 +202,15 @@ function renderEvent(event, params) {
     for (const f of fields) f.node.hidden = !open.has(f.q);
     const { ok, values } = readAnswers(event, ctx, raw);
     if (!ok) { sent.replaceChildren(el("p", { text: "Answer the questions above to see what changes in your records and what your broker is asked." })); return; }
-    const plan = planFor(event, ctx, values);
-    sent.replaceChildren(
-      el("h2", { text: "In your records" }),
-      plan.changes.length ? el("ul", {}, plan.changes.map((t) => el("li", { text: t }))) : el("p", { text: "Nothing changes. Your broker is told." }),
-      el("h2", { text: "Your broker gets" }),
-      el("p", { text: plan.request.message }),
-    );
+    sent.replaceChildren(...effects(planFor(event, ctx, values)));
   }
 
   // Set by the first press that passes: from then on the answers are fixed, and pressing
   // again carries on from the step that failed, so nothing is added twice.
-  let plan = null;
-  const made = {};
+  let work = null;
   const set = el("fieldset", { class: "k-chg__form" }, [
     el("div", { class: "k-shop__fields" }, fields.map((f) => f.node)),
   ]);
-
-  async function carryOut() {
-    while (plan.writes.length) {
-      const step = plan.writes[0];
-      const res = await STEPS[step.do](step, made);
-      if (!sameLogin()) return "";
-      if (!res.ok) return "Not everything was saved. Check your connection and press the button again to finish.";
-      plan.writes.shift();
-      plan.begun = true;
-    }
-    const res = await addEnhancementRequest({ ...plan.request, assetId: plan.request.assetId || made.asset, entityId: plan.request.entityId || made.entity, epoch });
-    if (!sameLogin()) return "";
-    if (!res.ok) return plan.begun ? "Your records are updated, but the request was not sent. Press the button again to send it." : "The request was not sent. Check your connection and try again.";
-    await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
-    return "";
-  }
 
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [set, sent, buttons]);
   form.addEventListener("input", draw);
@@ -140,7 +219,7 @@ function renderEvent(event, params) {
     if (send.disabled) return;
     for (const f of fields) window.House.message(f.input, "");
     window.House.message(send, "");
-    if (!plan || !plan.begun) {
+    if (!work || !work.plan.begun) {
       const { ok, values, errors } = readAnswers(event, ctx, typed());
       if (!ok) {
         const wrong = fields.filter((f) => errors[f.q.key]);
@@ -148,23 +227,10 @@ function renderEvent(event, params) {
         wrong[0].input.focus();
         return;
       }
-      plan = planFor(event, ctx, values);
+      work = { uid: getUser().id, plan: planFor(event, ctx, values), made: {} };
     }
-    const done = window.House.busy(send, "Sending…");
     set.disabled = true;
-    const problem = await carryOut();
-    if (!sameLogin()) return;
-    // Each save dropped the records from memory; the menus above still read them.
-    await ensureData().catch(() => null);
-    if (!sameLogin()) return;
-    if (problem) {
-      done();
-      set.disabled = Boolean(plan.begun);
-      window.House.message(send, problem, { after: buttons });
-      return;
-    }
-    window.House.toast(plan.begun ? "Your records are updated and your broker has your request." : "Sent to your broker.");
-    go("#/keep/requests");
+    await press(work, epoch, send, buttons, () => { set.disabled = Boolean(work.plan.begun); });
   });
 
   draw();

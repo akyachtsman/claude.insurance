@@ -41,7 +41,7 @@ test("a new car goes under its owner with its state, year and loan, and names th
   const p = tell("car", { name: " 2026 Honda CR-V ", owner: "me", date: "2026-12-20", paid: "Leased", value: "$38,000", state: "FL", replaces: "c1", note: "Two keys." });
   assert.deepEqual(p.writes, [{ do: "asset", entityId: "me", type: "auto", name: "2026 Honda CR-V", meta: "Car, truck or SUV", value: 38000, facts: ["Leased"], attrs: { uw: { state: "FL", year: 2026 } } }]);
   assert.deepEqual(p.changes, ["2026 Honda CR-V is added to Me."]);
-  assert.match(p.request.message, /^I bought a car\.\n\n- Year, make and model: 2026 Honda CR-V\n/);
+  assert.match(p.request.message, /^I leased a car\.\n\n- Year, make and model: 2026 Honda CR-V\n/);
   for (const words of ["December 20, 2026", "$38,000", "Florida", "Quote gap cover", "It replaces Tesla (Personal auto, Geico)", "Two keys."]) assert.ok(p.request.message.includes(words), words);
   assert.equal(p.request.entityId, "me");
   assert.equal(validateRequest(p.request).ok, true);
@@ -53,6 +53,21 @@ test("a car a company owns is a commercial vehicle, and a paid one needs no lend
   assert.deepEqual([p.writes[0].facts, p.writes[0].attrs, p.writes[0].value], [[], {}, null]);
   assert.doesNotMatch(p.request.message, /gap cover|replaces/i);
   assert.match(p.request.message, /my company's vehicle policy/);
+});
+
+test("the first line of the message says only what the answers say", () => {
+  const first = (id, raw) => tell(id, raw).request.message.split("\n")[0];
+  const work = (status) => first("renovation", { asset: "h1", status, jobs: ["roof"] });
+  assert.deepEqual(["Finished", "Under way", "Planned"].map(work), ["I renovated Harbour House.", "I'm renovating Harbour House.", "I'm planning to renovate Harbour House."]);
+  assert.equal(first("driver", { who: "sam", license: "Driver's license" }), "Sam started driving.");
+  assert.equal(first("driver", { who: "sam", license: "Learner's permit" }), "Sam is learning to drive.");
+  assert.equal(first("rental", { asset: "h1", part: "Part of it, and I still live there", stays: "Both" }), "I'm renting out part of Harbour House.");
+  assert.equal(first("company", { name: "Harbour Holdings", type: "LLC", does: "holds" }), "I formed Harbour Holdings.");
+});
+
+test("a model named like a year is not the car's year", () => {
+  const year = (name) => tell("car", { name, owner: "me", date: "2026-12-20" }).writes[0].attrs;
+  assert.deepEqual([year("BMW 2002"), year("1974 BMW 2002"), year("20265 Kia")], [{}, { uw: { year: 1974 } }, {}]);
 });
 
 test("the same car twice, a bad amount and a missing name are refused", () => {
@@ -99,7 +114,7 @@ test("a home rented out whole is then read as a landlord's, address kept; a room
   const p = tell("rental", { asset: "h1", part: "The whole home", stays: "Guests for short stays", rent: "3000" }, ctx);
   assert.deepEqual(p.writes, [{ do: "update", assetId: "h1", patch: { meta: "Rental property · Naples, FL" } }]);
   assert.equal(homeForm({ ...ctx.entities[0].assets[0], ...p.writes[0].patch }), "landlord");
-  assert.match(p.request.message, /^I'm renting out a home\./);
+  assert.match(p.request.message, /^I'm renting out Harbour House\./);
   assert.match(p.request.message, /short stays are covered/);
   assert.deepEqual(tell("rental", { asset: "h1", part: "Part of it, and I still live there", stays: "Both" }).writes, []);
   ctx.entities[0].assets[0].meta = "Condo";

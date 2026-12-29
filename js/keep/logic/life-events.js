@@ -63,14 +63,17 @@ const car = {
     const work = owner.kind === "business";
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
     const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
-    const year = work ? null : (v.name.match(/\b(?:19|20)\d\d\b/) || [])[0];
+    // Only in front: the 2002 of "BMW 2002" is a model.
+    const year = work ? null : (v.name.match(/^(?:19|20)\d\d\b/) || [])[0];
+    const got = v.paid === "Leased" ? "leased" : "bought";
     const uw = { ...(v.state ? { state: v.state } : {}), ...(year ? { year: Number(year) } : {}) };
     const loan = v.paid === "Financed" || v.paid === "Leased";
     return {
+      says: `I ${got} a car.`,
       changes: [`${v.name} is added to ${owner.name}.`],
       writes: [{ do: "asset", entityId: owner.id, type: work ? "commercial-auto" : "auto", name: v.name, meta: work ? "Commercial vehicle" : "Car, truck or SUV",
         value: v.value === "" ? null : v.value, facts: loan ? [v.paid] : [], attrs: Object.keys(uw).length ? { uw } : {} }],
-      subject: `Bought a car: ${v.name}`,
+      subject: `${got === "leased" ? "Leased" : "Bought"} a car: ${v.name}`,
       asks: [
         `Add this car to my ${work ? "company's vehicle" : "car"} policy, or start one, from the day I got it.`,
         "Check that the liability limits are still right, and what collision and comprehensive cost.",
@@ -109,6 +112,7 @@ const renovation = {
     const uw = { ...(v.area ? { area: v.area } : {}), ...(v.roof ? { roof: v.roof } : {}) };
     const worth = v.value !== undefined && v.value !== "";
     return {
+      says: `${finished(v) ? "I renovated" : v.status === "Planned" ? "I'm planning to renovate" : "I'm renovating"} ${asset.name}.`,
       changes: [
         worth ? `${asset.name}: value becomes ${usd(v.value)}.` : null,
         uw.area ? `${asset.name}: floor area becomes ${uw.area.toLocaleString("en-US")} square feet.` : null,
@@ -159,6 +163,7 @@ const driver = {
     const row = v.asset ? findRow(ctx, v.asset) : null;
     const policy = row && livePolicy(row.asset, ["auto"]);
     return {
+      says: `${name} ${v.license === "Driver's license" ? "started driving" : "is learning to drive"}.`,
       changes: [isNew(v) ? `${name} is added to your entities as a person.` : null],
       writes: [isNew(v) ? { do: "entity", kind: "person", name, typeLabel: v.relation } : null],
       subject: `New driver: ${name}`,
@@ -195,9 +200,10 @@ const rental = {
     const whole = v.part === "The whole home";
     const rest = String(asset.meta || "").split("·").map((s) => s.trim()).filter((s) => s && !LIVED_IN.some((k) => same(k, s)));
     return {
+      says: `I'm renting out ${whole ? "" : "part of "}${asset.name}.`,
       changes: [whole ? `${asset.name} becomes a rental property, and is checked against what a landlord should carry.` : null],
       writes: [whole ? { do: "update", assetId: asset.id, patch: { meta: [RENTAL, ...rest].join(" · ") } } : null],
-      subject: `Renting out ${asset.name}`,
+      subject: `Renting out ${whole ? "" : "part of "}${asset.name}`,
       asks: [
         "Tell me whether my policy still covers the home while it is rented, and quote a landlord policy if it does not.",
         "Include liability to the people staying there, and the rent I would lose after a fire.",
@@ -234,6 +240,7 @@ const company = {
     const me = account(ctx), run = works(v);
     const attrs = { ...(typeof v.employees === "number" ? { employees: v.employees } : {}), ...(typeof v.revenue === "number" ? { revenue: v.revenue } : {}), ...(v.state ? { uw: { state: v.state } } : {}) };
     return {
+      says: `I formed ${v.name}.`,
       changes: [
         `${v.name} is added to your entities${me ? `, owned by ${me.name}${v.share ? ` (${v.share}%)` : ""}` : ""}.`,
         run ? "Its business is added as an asset, and checked for the cover it should carry." : null,
@@ -319,7 +326,7 @@ export function planFor(event, ctx, values) {
     .map((q) => `- ${q.label.replace(" (US dollars)", "")}: ${shown(q, values[q.key])}`);
   if (p.policy) answers.push(`- Policy on file: ${policyName(p.policy)}`);
   const message = [
-    `${event.title}.`.replace(/^You're /, "I'm ").replace(/^You /, "I "),
+    p.says,
     answers.join("\n"),
     ["Please:", ...p.asks.filter(Boolean).map((a) => `- ${a}`)].join("\n"),
     values.note,
