@@ -8,7 +8,7 @@ import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch,
 import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { isoDay } from "../logic/days.js";
 import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "../logic/life-events.js";
-import { backLink, noticePanel, page } from "./shell.js";
+import { backLink, noticePanel, page, renderGuard } from "./shell.js";
 import { control, oneTab } from "./shop-view.js";
 
 const BUSINESS_KINDS = ASSET_GROUPS.flatMap((g) => g.items).filter((i) => i.type === "business").map((i) => i.label);
@@ -64,6 +64,7 @@ async function carryOut(plan, epoch) {
 }
 
 export function renderKeepChanged(id, params) {
+  renderGuard(); // ends a page still reading its records, which would otherwise be drawn over this form
   const event = lifeEvent(id);
   const from = getEntities().flatMap((e) => e.assets || []).find((a) => a.id === params.get("asset"));
   const about = from ? `?${new URLSearchParams({ asset: from.id })}` : "";

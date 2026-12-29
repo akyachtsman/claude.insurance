@@ -9851,6 +9851,33 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(page.locator('h1')).toHaveText('My requests');
   expect(told()).toEqual(['POST entities', 'POST enhancement_requests']);
 
+  // Home, opened just before the form and still reading, is not drawn over it. The browser
+  // tells of a new address a moment late; here Home begins in that moment.
+  const gate = () => { let lift; const until = new Promise((r) => { lift = r; }); return { lift, until }; };
+  const records = gate(), requests = gate();
+  const late = async (route) => {
+    if (route.request().method() === 'GET') await (route.request().url().includes('/enhancement_requests') ? requests : records).until;
+    await route.fallback();
+  };
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets');
+  await page.route(/\/rest\/v1\/(entities|enhancement_requests)/, late);
+  const reading = page.waitForRequest((q) => q.url().includes('/rest/v1/entities'));
+  await page.evaluate(async () => { (await import('./js/supabase.js')).invalidate(); location.hash = '#/keep'; });
+  await reading;
+  const homeReads = page.waitForRequest((q) => q.url().includes('/rest/v1/enhancement_requests'));
+  await page.evaluate(() => history.replaceState(null, '', '#/keep/changed/company'));
+  records.lift();
+  await homeReads;
+  await page.evaluate(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+  await field('Company name').fill('Still Here LLC');
+  const homeRead = page.waitForResponse((r) => r.url().includes('/rest/v1/enhancement_requests'));
+  requests.lift();
+  await homeRead;
+  await page.waitForTimeout(500);
+  await expect(field('Company name')).toHaveValue('Still Here LLC');
+  await page.unroute(/\/rest\/v1\/(entities|enhancement_requests)/, late);
+
   // Records that could not be read are not "nothing on file".
   await page.route(/\/rest\/v1\/assets/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
   await page.goto('./#/keep/changed/rental');
