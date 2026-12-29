@@ -185,7 +185,11 @@ export async function renderNewPolicy(params, alive) {
       asset: fresh ? made.row : { id: fixed ? fixed.asset.id : who.asset.input.value }, policy: pol && pol.row,
     };
     // A save whose answer was lost may have gone through, as a policy or as an asset.
-    if (tried) await refreshData(0);
+    // Unless that can be seen, sending again could add it twice.
+    if (tried && !(await refreshData(0)).ok) {
+      if (alive()) { done(); say(FAILED); }
+      return;
+    }
     const there = tried && (findPolicy(id) || findAsset(id));
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
     if (!alive()) return;

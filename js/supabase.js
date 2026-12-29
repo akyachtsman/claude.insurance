@@ -290,7 +290,8 @@ let cachedAt = 0;
 // load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
 export function invalidate() { cache = null; cacheGen += 1; }
-// A save went without an answer: the rows stay on screen, and the next page reads them again.
+// A save went without an answer, or was refused as stale: the rows stay on screen, and the
+// next page reads them again.
 function expire() { cachedAt = 0; }
 
 // Optionally pass the already-known signed-in user (the route guard has it) to
@@ -646,7 +647,7 @@ export async function savePolicyRecord(policy, terms, facts) {
     p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
     p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(sent.map(([column, was, now]) => [column, { was: was ?? null, now: now ?? was ?? null }])) },
   });
-  if (res.ok) invalidate();
+  if (res.ok) invalidate(); else expire();
   return res;
 }
 // One policy PDF, as base64, read by Claude for the Record cover form. Nothing is kept.
