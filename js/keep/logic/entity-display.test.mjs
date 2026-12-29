@@ -2,7 +2,7 @@
 // Run: node --test js/keep/logic/entity-display.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { entityCategory, entitySubtype, entityColorSuffix, entityRelStyleKey, entityAvatarIcon, entityMapSub, entityIndustry, isIndividual } from "./entity-display.js";
+import { entityCategory, entitySubtype, entityColorSuffix, entityAvatarIcon, entityMapSub, entityIndustry, isIndividual } from "./entity-display.js";
 
 test("entityIndustry returns the business industry, empty otherwise", () => {
   assert.equal(entityIndustry({ kind: "business", subtype: "LLC", industry: "Media" }), "Media");
@@ -24,12 +24,6 @@ test("entityColorSuffix maps kind to the shared colour key", () => {
   assert.equal(entityColorSuffix({ kind: "trust" }), "trust");
   assert.equal(entityColorSuffix({ kind: "business", subtype: "LLC" }), "biz");
   assert.equal(entityColorSuffix({ kind: "business", subtype: "Nonprofit Corporation" }), "np");
-});
-
-test("entityRelStyleKey is the same mapping as the colour suffix (no drift)", () => {
-  for (const e of [{ kind: "personal" }, { kind: "person" }, { kind: "trust" }, { kind: "business", subtype: "LLC" }]) {
-    assert.equal(entityRelStyleKey(e), entityColorSuffix(e));
-  }
 });
 
 test("entitySubtype prefers the real subtype, skips generic words, falls back", () => {
