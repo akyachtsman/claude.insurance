@@ -10817,6 +10817,9 @@ test('S130: telling the Keep what changed updates the records and sends the brok
     await field('What it does').selectOption('Trades');
     await field('Employees').fill('3');
   };
+  await page.goto('./#/keep/changed');
+  await page.getByRole('link', { name: 'Write to your broker' }).click();
+  await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep/changed');
   await page.goto('./#/keep/changed/company');
   await expect(field('Employees')).toBeHidden();
   await found('Bright Wiring LLC');

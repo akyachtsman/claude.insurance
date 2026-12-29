@@ -217,6 +217,18 @@ test("finished work changes the value, floor area and roof year; unfinished work
   assert.deepEqual(tell("renovation", { asset: "h1", status: "Finished", jobs: ["other"], value: "" }).writes, []);
 });
 
+test("the policy named for a building is the one that rebuilds it", () => {
+  const named = (type, ...lines) => {
+    const ctx = CTX();
+    ctx.entities[0].assets.push(asset("x", type, "The place", { policies: lines.map((l) => live(l, l, "Chubb")) }));
+    return tell("renovation", { asset: "x", status: "Planned", jobs: ["roof"] }, ctx).request.policyId;
+  };
+  assert.equal(named("commercial-space", "Commercial earthquake", "Commercial crime", "General liability", "Commercial property"), "Commercial property");
+  for (const line of ["Property", "Business owner's policy (BOP)", "Commercial package"]) assert.equal(named("commercial-space", "Commercial umbrella", line), line);
+  assert.equal(named("commercial-space", "General liability"), null);
+  assert.equal(named("home", "Homeowners earthquake", "Flood (NFIP)", "Homeowners (HO-3)"), "Homeowners (HO-3)");
+});
+
 test("a new driver becomes a person on file, and one already there is not added again", () => {
   const p = tell("driver", { who: "new", name: "Ana", relation: "Child", license: "Learner's permit", age: "15", asset: "c1", away: "Yes" });
   assert.deepEqual(p.writes, [{ do: "entity", kind: "person", name: "Ana", typeLabel: "Child" }]);

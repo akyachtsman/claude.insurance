@@ -16,7 +16,7 @@
 // ctx: { entities, relationships, today: "2026-12-29", businessKinds } — the kinds of business Add asset offers.
 
 import { inForce } from "./analysis.js";
-import { homeForm } from "./coverage-details.js";
+import { businessKind, homeForm } from "./coverage-details.js";
 import { ENTITY_TYPE_GROUPS } from "./entity-types.js";
 import { longDay, usd } from "./format.js";
 import { parsePct, totalStake } from "./ownership.js";
@@ -38,6 +38,13 @@ const optionsOf = (rows) => rows.map((r) => [r.asset.id, r.asset.name]);
 const account = (ctx) => ctx.entities.find((e) => e.kind === "personal") || null;
 const livePolicy = (asset, keys) => (asset.policies || []).find((p) => inForce(p) && keys.includes(policyPresentation(p).key)) || null;
 const HOME_POLICY = ["home", "dwelling", "condo"];
+// The policy that pays to rebuild a home or a commercial space, not one beside it.
+const buildingPolicy = (asset) => (asset.policies || []).find((p) => {
+  const line = p.line || "";
+  if (!inForce(p) || /earthquake|flood|difference in conditions|wrap-?\s?around/i.test(line)) return false;
+  return asset.type === "home" ? HOME_POLICY.includes(policyPresentation(p).key)
+    : !businessKind(line) && /property|building|package|owner|\bbop\b/i.test(line);
+}) || null;
 
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
@@ -123,7 +130,7 @@ const renovation = {
   ],
   plan: (ctx, v) => {
     const { asset, entity } = findRow(ctx, v.asset);
-    const policy = livePolicy(asset, asset.type === "home" ? HOME_POLICY : ["business"]);
+    const policy = buildingPolicy(asset);
     const has = (job) => v.jobs.includes(job);
     const uw = { ...(v.area ? { area: v.area } : {}), ...(v.roof ? { roof: v.roof } : {}) };
     const worth = v.value !== undefined && v.value !== "";
@@ -215,7 +222,7 @@ const rental = {
   ],
   plan: (ctx, v) => {
     const { asset, entity } = findRow(ctx, v.asset);
-    const policy = livePolicy(asset, HOME_POLICY);
+    const policy = buildingPolicy(asset);
     const whole = v.part === "The whole home", later = Boolean(v.date) && v.date > ctx.today;
     const already = homeForm(asset) === "landlord", turns = whole && !already;
     const rest = String(asset.meta || "").split("·").map((s) => s.trim()).filter((s) => s && !LIVED_IN.some((k) => same(k, s)));
