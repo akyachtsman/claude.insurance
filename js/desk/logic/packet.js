@@ -6,7 +6,7 @@
 // It leaves the brokerage, so only what is named here goes in: never a policy number,
 // what we think of the insurer, our advice on a limit, or the client's own words.
 import { assetMeta } from "../../keep/logic/asset-meta.js";
-import { analyzeAsset, awaitingRenewal, entityPolicies, isReplaced } from "../../keep/logic/analysis.js";
+import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, isReplaced } from "../../keep/logic/analysis.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { formatPremium, policyKind, policyStatusLabel } from "../../keep/logic/policies.js";
 import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
@@ -30,20 +30,22 @@ const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
 export function askedFor({ asset, entity, missing = [] }, dayText) {
   const own = listed(asset), around = entityPolicies(entity);
   const waiting = (p) => policyKind(p) === "pending";
-  const ranOut = (p) => policyKind(p) === "exp" && !awaitingRenewal(p) && p.renewalInDays > -RENEWAL_WINDOW;
+  const ranOut = (p) => hasEnded(p) && (policyKind(p) === "exp" || /laps|expir|renewed/i.test(p.status))
+    && p.renewalInDays != null && p.renewalInDays <= 0 && p.renewalInDays > -RENEWAL_WINDOW;
   const current = own.filter((p) => (carries(p) && !isReplaced(p, own.filter(waiting), around.filter(waiting)))
     || (ranOut(p) && !isReplaced(p, own, around)));
   const when = (p) => (awaitingRenewal(p) ? "was due to renew" : !ranOut(p) ? "renews" : p.renewalInDays === 0 ? "ends" : "ended");
   const due = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW);
-  const dated = new Set(due.map((p) => String(p.line).toLowerCase()));
-  const lines = [...missing.filter((t) => !dated.has(t.toLowerCase())), ...due.map((p) => `${p.line}, ${when(p)} ${dayText(p.renewalInDays)}`)];
+  // A gap left by one of these is that same cover.
+  const lines = [...missing.filter((m) => !due.includes(m.policy)).map((m) => m.title), ...due.map((p) => `${p.line}, ${when(p)} ${dayText(p.renewalInDays)}`)];
   return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
 }
 
-// Titles of the cover an asset lacks, less any already bound and only waiting to start.
+// The cover an asset lacks, less any already bound and only waiting to start: its title,
+// and the policy that carried it if one ended.
 export function toFind({ asset, entity, settings }) {
   const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
-  return [...mustHave, ...recommended].filter((c) => c.status === "gap" && c.basis !== "pending").map((c) => c.title);
+  return [...mustHave, ...recommended].filter((c) => c.status === "gap" && c.basis !== "pending").map(({ title, policy }) => ({ title, policy }));
 }
 export const openAsks = (requests) => requests.filter((r) => isPending(r.status) && isChange(r));
 
@@ -73,7 +75,7 @@ function policyPart(p, { named, premiums, dayText }) {
       ["Limits", limitLines(p).map((l) => `${l.label}: ${l.limit}`)],
       ["Deductibles", pairs],
       ["Endorsements", (p.endorsements || []).filter((e) => typeof e === "string" && e.trim())],
-      ["Premium", premiums && p.premiumAmount != null ? formatPremium(p) : ""],
+      ["Premium", premiums && carries(p) && p.premiumAmount != null ? formatPremium(p) : ""],
     ].filter(([, v]) => (Array.isArray(v) ? v.length : v)),
   };
 }
@@ -83,7 +85,9 @@ function policyPart(p, { named, premiums, dayText }) {
 export function buildPacket({ asset, entity, client, to, asked, start, note, named, premiums, broker, prepared }, dayText) {
   // The client's own first entity is called "Me": their name says it.
   const owner = entity && entity.kind !== "personal" ? entity.name : "";
-  const policies = listed(asset).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
+  // An ended policy that another in force took over from is history, not a lapse.
+  const own = listed(asset), running = own.filter(carries), around = entityPolicies(entity).filter(carries);
+  const policies = own.filter((p) => !hasEnded(p) || !isReplaced(p, running, around)).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
   const items = linesOf(asked), words = String(note || "").trim();
   return {
     title: asset.name,

@@ -76,11 +76,14 @@ test("cover in force comes first; an ended policy says so and a replaced one is 
   ] }) }, dayText);
   assert.deepEqual(parts[2].policies.map((p) => [p.title.split(",")[0], p.rows[0][1]]),
     [["Renewing", "Due to have renewed, not confirmed"], ["Home", "Renewal date not on file"], ["Wind", "Cover not started"], ["Flood", "Cancelled"]]);
+  const terms = buildPacket({ ...base, asset: asset({ policies: [policy({ renewalInDays: -90 }), policy(), policy({ line: "Wind", status: "cancelled", premiumAmount: 7777 })] }) }, dayText).parts[2].policies;
+  assert.deepEqual(terms.map((p) => p.rows[0][1]), ["In force", "Cancelled"], "last year's term is not a lapse");
+  assert.ok(!JSON.stringify(terms).includes("7,777"), "a premium nobody pays now");
   assert.equal(buildPacket({ ...base, asset: asset({ policies: [] }) }, dayText).parts[2].text, "No policy on file.");
 });
 
 test("asking for starts from gaps and near renewals, or else the cover it has", () => {
-  const from = (policies, missing) => askedFor({ asset: asset({ policies }), missing }, dayText);
+  const from = (policies, missing) => askedFor({ asset: asset({ policies }), missing: (missing || []).map((title) => ({ title })) }, dayText);
   assert.equal(from([policy({ renewalInDays: 25 })], ["Flood"]), "Flood\nHomeowners, renews day 25");
   assert.equal(from([policy({ renewalInDays: -3, autoRenew: true })]), "Homeowners, was due to renew day -3");
   assert.equal(from([policy()]), "Homeowners");
@@ -90,7 +93,10 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   assert.equal(from([policy({ line: "Auto", renewalInDays: 25 }), next]), "Auto, renews day 25", "another line's successor changes nothing");
   assert.equal(from([policy({ renewalInDays: null })]), "Homeowners", "active with no renewal date on file");
   assert.equal(from([policy(), policy({ line: "Windstorm", renewalInDays: 0 })]), "Windstorm, ends day 0", "due today, no automatic renewal");
-  assert.equal(from([policy(), policy({ line: "Flood", renewalInDays: -9 })], ["Flood"]), "Flood, ended day -9", "said once");
+  assert.equal(from([policy(), policy({ line: "Windstorm", status: "lapsed", renewalInDays: -5 })]), "Windstorm, ended day -5");
+  const lake = asset({ attrs: { floodZone: true }, policies: [policy(), policy({ line: "Flood (NFIP)", renewalInDays: -9 })] });
+  const lakeAsks = askedFor({ asset: lake, missing: toFind({ asset: lake, settings: {} }) }, dayText);
+  assert.deepEqual(lakeAsks.split("\n").filter((l) => /flood/i.test(l)), ["Flood (NFIP), ended day -9"], "said once");
   assert.equal(from([policy(), policy({ renewalInDays: -9 })]), "Homeowners", "it was renewed");
   assert.equal(from([policy({ renewalInDays: -90 })]), "", "ended long ago");
   const umbrella = (over) => policy({ line: "Umbrella", ...over });
@@ -100,7 +106,7 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
 });
 
 test("cover bound but not started yet is not asked for again", () => {
-  const find = (policies) => { const a = asset({ policies }); return toFind({ asset: a, entity: { assets: [a] }, settings: {} }).filter((t) => /flood/i.test(t)); };
+  const find = (policies) => { const a = asset({ policies }); return toFind({ asset: a, entity: { assets: [a] }, settings: {} }).filter((m) => /flood/i.test(m.title)); };
   assert.equal(find([policy()]).length, 1);
   assert.deepEqual(find([policy(), policy({ line: "Flood", effectiveInDays: 5 })]), []);
   assert.equal(find([policy(), policy({ line: "Flood", status: "cancelled" })]).length, 1);
