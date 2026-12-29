@@ -71,7 +71,8 @@ and checks its caller itself.
 ## notify-enhancement
 - Every table access goes through the caller's client under RLS ([RULINGS.md](RULINGS.md)). The
   staff member's role comes from their own `profiles` row; on `requested` the client's email comes
-  from their own JWT. Callers: the Keep's request forms (`requested`, as the client);
+  from their own JWT. The client's name comes from `profiles` (staff read it through `desk_clients`), and only a
+  client's `requested` is sent. Callers: the Keep's request forms (`requested`, as the client);
   `advanceRequest()` (the new stage) and `sendMessage()` (`message`) in `js/supabase.js`, as staff.
   There is no service-role caller path.
 - Who is emailed: `requested` and a change's `approved` go to the broker and the client; every other

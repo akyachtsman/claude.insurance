@@ -57,6 +57,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - **Addresses:** the typed address goes to the Census Bureau from our server; its point goes to FEMA and the National
   Weather Service from the browser when it is saved (and to the Weather Service again once the zones are 180 days old).
   No name goes with it. The security page and the help guide say so.
+- **Requests and ownership links** (`20261229015340_requests_by_clients_only.sql`): only a client files a request, and a
+  request or a link names only that client's own asset, entity or policy.
 - **Outreach:** a broker may insert an `outreach_messages` row only for a client of their own brokerage who
   has not opted out of that kind (`private.outreach_allowed`; the kind comes from `outreach_campaigns`, never
   from the page). The client may update only `read_at`. `outreach_decisions` is append-only for everyone.
@@ -120,6 +122,10 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - A SECURITY DEFINER function that authorizes on `auth.uid()` cannot be called with a service-role
   client: `auth.uid()` is NULL there and every predicate matches nothing.
 - Narrow a `select` when its last consumer disappears.
+- After any new table, view or access rule, run `supabase/proposed/tests/who_reaches_what.sql` on a local copy: it tries
+  every kind of person against every table, view and stored file, and fails on a table it does not name. A new insert rule also needs its own tries there: only its columns are swept.
+- Never take a name or a role from `user_metadata`: any signed-in person can edit their own. `profiles` is the source.
+  `notify-renewal` still greets a client by it, in an email only that client gets.
 - After any new table, re-run both `.main/SUPABASE_AUDIT.md` (claude.directives) *Supabase Defaults* check queries (in the footer of
   `20261029231313_revoke_unused_table_privileges.sql`).
 
@@ -173,8 +179,8 @@ A session asks the owner for the reading and never claims the setting from this 
 1. Create the auth user through the dashboard or the Admin API. Never a hand-written
    `insert into auth.users`: NULL `confirmation_token`, `recovery_token`, `email_change_token_new`
    or `email_change` make GoTrue answer HTTP 500 "Database error querying schema".
-2. Create the `profiles` row with the right `role` as `postgres` (dashboard SQL editor). Nothing
-   else creates it; without it the Keep works and the Help desk refuses every question. Set
+2. Create the `profiles` row with the right `role` and their `full_name` (emails use it) as `postgres` (dashboard SQL editor). Nothing
+   else creates it; without it the Keep opens, but filing a request and every Help desk question are refused. Set
    `brokerage_id` too, for clients and staff: without it the person sees nothing of a brokerage and no staff member sees them. Never
    place a real client in the demo brokerage: its staff logins are published.
 3. Before the first real client: rotate the broker and underwriter passwords out of the repo, or
