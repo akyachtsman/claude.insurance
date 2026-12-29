@@ -126,7 +126,7 @@ function depreciationSection(asset) {
 
 export async function renderKeepAsset(id) {
   const found = findAsset(id);
-  if (!found) return renderKeepAssets(new URLSearchParams()); // unknown asset → the assets list, not entities
+  if (!found) return redirect("#/keep/assets"); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
   const current = renderGuard();
   const [settings, { ok, requests }, list] = await Promise.all([fetchRules(), loadRequests(), loadCoverageList(asset)]);

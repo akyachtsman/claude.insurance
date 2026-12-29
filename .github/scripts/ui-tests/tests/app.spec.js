@@ -10798,11 +10798,13 @@ test('S89: requests that cannot be read are never shown as none, and an owner th
   await page.goto('./#/keep/insurance');
   await page.reload();
   await expect(main).toContainText("Your records couldn't be loaded.", { timeout: 15_000 });
-  for (const at of ['assets', 'add-asset', 'documents', 'policy/gone']) {
+  for (const at of ['assets', 'add-asset', 'documents', 'policy/gone', 'asset/a1', 'request/p1']) {
     await page.goto(`./#/keep/${at}`);
     await expect(main, at).toContainText("Your records couldn't be loaded.");
     await expect(page, at).toHaveURL(new RegExp(`#/keep/${at}$`));
   }
+  await page.goto('./#/keep/request?message=Am+I+covered'); // about no record, so it can be sent
+  await expect(main.locator('textarea')).toHaveValue('Am I covered');
   await page.goto('./#/keep');
   await expect(main).toContainText("Your records couldn't be loaded, so your cover can't be checked.");
   await expect(main).not.toContainText('At a glance');
