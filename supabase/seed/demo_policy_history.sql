@@ -52,5 +52,5 @@ where p.id = t.id;
 
 commit;
 
--- Undo: update public.policies set renews = null, then delete the rows whose ids are
+-- Undo: delete the rows whose ids are (their links go with them, and no other row changes)
 --   md5('history:' || <policy id> || ':' || <n>)::uuid for the four policies above.

@@ -51,6 +51,16 @@ test("a cancelled renewal leaves the term before it in force; with neither in fo
   assert.equal(chain(term("a", 10, 375), term("b", 375, 740))[0].id, "a");
 });
 
+test("a renewal that ran its course ended the term before it, whatever that one's dates", () => {
+  for (const to of [null, 30]) {
+    const open = term("a", -735, to), [p] = chain(open, term("b", -370, -5));
+    assert.deepEqual([p.id, p.next, policyKind(p)], ["b", null, "exp"]);
+    assert.equal(chain(open, term("b", -370, -5, { status: "expired" }))[0].id, "b");
+    assert.equal(chain(open, term("b", -370, -5, { status: "cancelled" }))[0].id, "a");
+    assert.equal(chain(open, term("b", -370, -5, { status: "quoted" }))[0].id, "a");
+  }
+});
+
 test("policies without a term before them stand alone, and one whose earlier term is gone still shows", () => {
   const list = foldTerms([term("a", -10, 355), term("b", -10, 355, { renews: "gone" }), term("c", -10, 355)]);
   assert.deepEqual([ids(list), list[1].past, list[1].next], [["a", "b", "c"], [], null]);
@@ -276,6 +286,11 @@ test("a recorded cover is held against the last term's once, under whatever titl
   // The home's own wind cover is still there when a separate wind policy is recorded.
   const wind = (terms) => withRecorded(term("x", -5, 360, { coverages: [{ label: "Windstorm", limit: "$10,000" }], terms }), DEFS.home);
   assert.deepEqual(coverChanges(wind({}), wind({ "home.windstorm_policy": at("") }), "home", DEFS.home).map((c) => c.kind), ["added"]);
+  // A list's recorded total is compared; one that only adds up its items is not.
+  const listed = (value, ring = "$22,000") => withRecorded(term("x", -5, 360, { line: "Scheduled personal property", coverages: [{ label: "Diamond ring", limit: ring }, { label: "Watch", limit: "$10,000" }], terms: value ? { "valuables.scheduled": at(value) } : {} }), DEFS.valuables);
+  const totals = (a, b) => coverChanges(a, b, "valuables", DEFS.valuables).map((c) => [c.was, c.now, c.kind]);
+  assert.deepEqual([totals(listed("$60,000"), listed("$32,000")), totals(listed("$60,000"), listed(""))], Array(2).fill([["$60,000", "$32,000", "less"]]));
+  assert.deepEqual([totals(listed(""), listed("$32,000")), totals(listed(""), listed("", "$20,000"))], [[], [["$22,000", "$20,000", "less"]]]);
   // Items the broker recorded as gone are not still compared one by one.
   const rings = (terms) => withRecorded(term("x", -5, 360, { line: "Scheduled personal property", coverages: [{ label: "Diamond ring", limit: "$22,000" }], terms }), DEFS.valuables);
   assert.ok(coverChanges(rings({}), rings({ "valuables.scheduled": { has: false } }), "valuables", DEFS.valuables).some((c) => c.kind === "dropped"));

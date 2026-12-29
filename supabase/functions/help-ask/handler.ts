@@ -484,19 +484,23 @@ const CONTENTS = ["contents", "personal property", "business personal property"]
 export const todayInUS = (now = new Date()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(now);
 
 // Each renewal is a row of its own that names the term before it. The policy's own is the
-// newest term that is running, or else the newest that has begun; the ones that began before
-// it go, since their dates and limits would pass for today's. One still to come, or called
-// off, is named as a later term. (The app's own rule: js/keep/logic/terms.js, `currentOf`.)
+// newest term that is running, or else the newest that has begun; one that ran its course
+// ended those before it, whatever their dates. The ones that began before the policy's own
+// go, since their dates and limits would pass for today's. One still to come, or called off,
+// is named as a later term. (The app's own rule: js/keep/logic/terms.js, `currentOf`.)
+const RAN = ["active", "expired", "lapsed", "non-renewed", "nonrenewed", "non renewed"];
 export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date" | "renewal_date">>(rows: T[], today: string): (T & { name: string })[] {
   const byId = new Map(rows.map((r) => [r.id, r] as const));
   const before = (r: T) => (r.renews ? byId.get(r.renews) : undefined);
   const firstOf = (r: T) => { let p = r; for (let b = before(p); b; b = before(p)) p = b; return p.id; };
   const from = (r: T) => r.effective_date ?? "";
-  const runs = (r: T) => (r.status ?? "").trim().toLowerCase() === "active" && (r.renewal_date == null || r.renewal_date > today);
-  const own = new Map<string, T>();
-  for (const r of rows.filter((r) => from(r) <= today)) {
-    const last = own.get(firstOf(r));
-    if (!last || (runs(r) === runs(last) ? from(r) > from(last) : runs(r))) own.set(firstOf(r), r);
+  const status = (r: T) => (r.status ?? "").trim().toLowerCase();
+  const runs = (r: T) => status(r) === "active" && (r.renewal_date == null || r.renewal_date > today);
+  const own = new Map<string, T>(), settled = new Set<string>();
+  for (const r of rows.filter((r) => from(r) <= today).sort((a, b) => (from(a) < from(b) ? 1 : from(a) > from(b) ? -1 : 0))) {
+    const id = firstOf(r);
+    if (!own.has(id) || (!settled.has(id) && runs(r))) own.set(id, r);
+    if (RAN.includes(status(r))) settled.add(id);
   }
   return rows.flatMap((r) => {
     const now = own.get(firstOf(r));

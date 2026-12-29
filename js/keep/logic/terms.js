@@ -6,12 +6,14 @@ import { policySays } from "./coverage-details.js";
 import { annualPremium, isPastTerm, policyKind, statusIsAffirmative, statusIsEnded, statusIsStopped, termsOf } from "./policies.js";
 
 // Which term counts today: the newest in force; with none, the newest that has begun; and
-// before any has, the first.
+// before any has, the first. A term that ran its course ended the ones before it, whatever
+// their own dates say, or leave out.
 function currentOf(chain) {
-  const newest = [...chain].reverse();
-  const begun = (p) => !(p.effectiveInDays > 0);
-  return newest.find((p) => begun(p) && ["ok", "warn", null].includes(policyKind(p))) || newest.find(begun) || chain[0];
+  const begun = [...chain].reverse().filter((p) => !(p.effectiveInDays > 0));
+  const standing = begun.find((p) => runs(p) || statusIsAffirmative(p.status) || (statusIsEnded(p.status) && !statusIsStopped(p.status)));
+  return (standing && runs(standing) ? standing : begun[0]) || chain[0];
 }
+const runs = (p) => ["ok", "warn", null].includes(policyKind(p));
 
 // Rows of policies → the ones to show. Each term gets `previous` and `current`, and the one
 // that counts today also `next`, and `past`: every other term, newest first. A renewal that
@@ -104,7 +106,10 @@ export function coverChanges(was, now, type, defs = [], shown = null) {
   const after = new Map(policySays(now, type, defs).map((s) => [s.key, s]));
   const hidden = (...says) => Boolean(shown) && says.every((s) => !s || (s.recordedOnly && !shown.has(s.key)));
   const pairs = [...before.map((a) => [a, after.get(a.key)]), ...[...after.values()].filter((b) => !before.some((a) => a.key === b.key)).map((b) => [undefined, b])];
+  // Where the total of a list is only the sum of its items, they are compared one by one.
+  const itemsTell = (a, b) => [a, b].some((s) => s && s.summed) && !(a && b && a.carries && b.carries && !(a.summed && b.summed));
   for (const [a, b] of pairs) {
+    if (itemsTell(a, b)) continue;
     if (hidden(a, b)) continue;
     const { name, fact, deductible } = b || a;
     const had = Boolean(a && a.carries), has = Boolean(b && b.carries);

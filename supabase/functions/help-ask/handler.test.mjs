@@ -1012,6 +1012,8 @@ test("the facts of a term still to come can't pass for the policy's own", async 
     ["Home", "Home, later term from 2026-07-01", "Home, later term from 2026-07-02"]);
   // Cancelled part way: the term before it has ended and is not the policy's own again.
   assert.deepEqual(names(term("a", null, "2024-12-01", "active", "2025-12-01"), term("b", "a", "2025-12-01", "cancelled", "2026-12-01")), [["b", "Home"]]);
+  // Ran its course: the one before it, with no end on file, is not running again.
+  for (const over of [["expired", "2025-12-20"], ["active", "2025-12-20"]]) assert.deepEqual(names(term("a", null, "2023-12-20"), term("b", "a", "2024-12-20", ...over)), [["b", "Home"]]);
   // Called off while the term before it still runs.
   assert.deepEqual(names(term("b", "a", "2026-05-01", "cancelled", "2027-05-01"), term("a", null, "2025-07-01", "active", "2026-07-01")), [["b", "Home, later term from 2026-05-01"], ["a", "Home"]]);
   assert.deepEqual(names(term("a", null, "2025-07-01"), { ...term("z", null, "2025-07-01"), line: "Auto" }), [["a", "Home"], ["z", "Auto"]]);
