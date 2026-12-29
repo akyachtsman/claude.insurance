@@ -31,7 +31,7 @@ Owned by: Harlow Rentals LLC
 Industry: Rentals
 Type: Home
 Kind: Single-family home · Naples, FL
-Insured value: $920,000
+Estimated value: $920,000
 Year built: 1998
 In a high-risk flood zone: Yes
 Also: Near the coast
@@ -84,6 +84,10 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   assert.equal(from([policy({ renewalInDays: 25 })], ["Flood"]), "Flood\nHomeowners, renews day 25");
   assert.equal(from([policy({ renewalInDays: -3, autoRenew: true })]), "Homeowners, was due to renew day -3");
   assert.equal(from([policy()]), "Homeowners");
+  const next = policy({ effectiveInDays: 25, renewalInDays: 390 });
+  assert.equal(from([policy({ renewalInDays: 25 }), next], ["Flood"]), "Flood", "its successor is bound");
+  assert.equal(from([policy({ renewalInDays: 25 }), next]), "", "nothing is left to ask for");
+  assert.equal(from([policy({ line: "Auto", renewalInDays: 25 }), next]), "Auto, renews day 25", "another line's successor changes nothing");
   assert.equal(from([policy({ renewalInDays: null })]), "Homeowners", "active with no renewal date on file");
   assert.equal(from([policy({ status: "cancelled", renewalInDays: 5 })]), "", "an ended policy is not renewing");
 });
@@ -111,7 +115,7 @@ test("the broker is shown the client's open requests to change cover, and nothin
 
 test("what is not on file is listed, and a state in the asset's own words counts as answered", () => {
   assert.deepEqual(unanswered(asset()), ["Year the roof was last replaced", "Floor area (square feet)", "Main building material"]);
-  assert.deepEqual(unanswered(asset({ type: "auto", meta: "", facts: [], value: null, attrs: {} })), ["Insured value", "State", "Model year", "Miles driven a year", "The yes or no questions, such as past claims"]);
+  assert.deepEqual(unanswered(asset({ type: "auto", meta: "", facts: [], value: null, attrs: {} })), ["Estimated value", "State", "Model year", "Miles driven a year", "The yes or no questions, such as past claims"]);
 });
 
 test("the email is addressed and keeps its line breaks; without a good address there is none", () => {

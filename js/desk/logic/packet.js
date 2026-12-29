@@ -6,7 +6,7 @@
 // It leaves the brokerage, so only what is named here goes in: never a policy number,
 // what we think of the insurer, our advice on a limit, or the client's own words.
 import { assetMeta } from "../../keep/logic/asset-meta.js";
-import { analyzeAsset, awaitingRenewal, entityPolicies } from "../../keep/logic/analysis.js";
+import { analyzeAsset, awaitingRenewal, entityPolicies, isReplaced } from "../../keep/logic/analysis.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { formatPremium, policyKind, policyStatusLabel } from "../../keep/logic/policies.js";
 import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
@@ -27,7 +27,9 @@ const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
 // request the client typed is not copied in: its words are theirs (openAsks shows it to
 // the broker instead). `dayText` turns days from now into a date.
 export function askedFor({ asset, missing = [] }, dayText) {
-  const current = listed(asset).filter(carries);
+  // A policy whose successor is bound and only waiting to start is not asked for.
+  const next = listed(asset).filter((p) => policyKind(p) === "pending");
+  const current = listed(asset).filter((p) => carries(p) && !isReplaced(p, next, []));
   const renewing = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW)
     .map((p) => `${p.line}, ${awaitingRenewal(p) ? "was due to renew" : "renews"} ${dayText(p.renewalInDays)}`);
   const lines = [...missing, ...renewing];
@@ -45,7 +47,7 @@ export function unanswered(asset) {
   const { values } = answersOf(asset);
   const uw = (asset.attrs || {}).uw || {};
   return [
-    ...(asset.value == null ? ["Insured value"] : []),
+    ...(asset.value == null ? ["Estimated value"] : []),
     ...fieldsFor(asset.type).filter((f) => values[f.key] === "" && !(f.key === "state" && assetState(asset))).map((f) => f.label),
     ...(Array.isArray(uw.traits) ? [] : ["The yes or no questions, such as past claims"]),
   ];
@@ -87,7 +89,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
       { title: "About the asset", rows: [
         ...(named ? [["Client", client && client.named && client.name], ["Owned by", owner]] : []),
         ["Industry", entity && entity.industry],
-        ["Type", assetMeta(asset.type).label], ["Kind", asset.meta], ["Insured value", dollars(asset.value)],
+        ["Type", assetMeta(asset.type).label], ["Kind", asset.meta], ["Estimated value", dollars(asset.value)],
         ...answerRows(asset),
         ["On file", (asset.facts || []).map(String)],
       ].filter(([, v]) => (Array.isArray(v) ? v.length : v)) },
