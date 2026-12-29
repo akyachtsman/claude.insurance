@@ -31,7 +31,7 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
   entities `name, kind`; assets `name, type, value`; policies `line, carrier, number, status,
   effective_date, renewal_date, premium_amount, premium_period, coverages, terms` (coverages capped at 20
   lines per policy, `terms`, the covers a broker recorded, at 60). A recorded cover replaces the typed
-  limit; two policies on one line are named with their asset, then their number (`toldApart`), and each
+  limit; two policies on one line are named with their asset, then their number, then who holds it (`toldApart`), and each
   asset says which entity holds it (`entity_id` is read for this, never sent). A cover's name comes from the served `content/coverage-parameters.json`, or its key if that fails. An earlier
   term of a policy is left out once a later one has begun, and one still to come is named as a later term (`withoutPastTerms`; `id` and `renews` are read for this, never sent). A renewal whose cover the broker has not checked is said to be carried over (`terms_checked_at` is read, never sent). The invite check selects `profiles` `id` only.
 - COVER WORDS: up to 8 of the app's own descriptions (`pays` in `coverage-parameters.json`) for the covers

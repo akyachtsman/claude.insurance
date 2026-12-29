@@ -29,3 +29,4 @@ for (const [script, ...args] of hasKey ? request.steps : []) {
   if (res.status === 0) clean++; else failed++;
 }
 console.log(`steps: ${clean} ended cleanly, ${failed} did not`);
+if (!hasKey || failed) process.exitCode = 1;

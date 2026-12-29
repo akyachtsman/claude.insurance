@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { handle, todayInUS } from "../../supabase/functions/help-ask/handler.ts";
-import { CEILING, LEDGER, spentSoFar } from "../lib/claude.mjs";
+import { CEILING, record, spentSoFar } from "../lib/claude.mjs";
 import { fakeDb } from "../lib/fakedb.mjs";
 import { callFunction, restDb } from "../lib/live.mjs";
 import { liveCases, MERCER_FACTS } from "./cases-live.mjs";
@@ -70,7 +70,7 @@ for (const c of todo) {
   const billed = !!body.answer || body.reason === "incomplete";
   const args = billed ? await shown(login, c).catch(() => null) : null;
   const usd = billed ? estimate(args, body.answer) : 0;
-  if (billed) { appendFileSync(LEDGER, JSON.stringify({ at: new Date().toISOString(), tag: `help-live:${login}`, model: body.model ?? null, usd, est: true, id: c.id }) + "\n"); spent += usd; }
+  if (billed) { record({ at: new Date().toISOString(), tag: `help-live:${login}`, model: body.model ?? null, usd, est: true, id: c.id }); spent += usd; }
   if (!body.answer) { console.log(`\n${c.id}: no answer (${res.status} ${body.reason ?? body.error ?? ""})`); if (!billed) continue; }
   appendFileSync(file, JSON.stringify({
     id: c.id, rep: 0, login, model: body.model ?? null, status: res.status, ms: res.ms, at: new Date().toISOString(),

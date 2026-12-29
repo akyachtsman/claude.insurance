@@ -39,7 +39,8 @@ export function spentSoFar() {
 }
 
 let spent = null;
-function record(entry) {
+export function record(entry) {
+  if (spent == null) spent = spentSoFar();
   mkdirSync(dirname(LEDGER), { recursive: true });
   appendFileSync(LEDGER, JSON.stringify(entry) + "\n");
   spent += entry.usd;
@@ -56,11 +57,15 @@ export function client({ tag, maxRetries = 2 } = {}) {
   const sdk = new Anthropic({ apiKey, baseURL: "https://api.anthropic.com", maxRetries });
   if (spent == null) spent = spentSoFar();
   const calls = [], self = {};
+  // A call that never got its answer (no connection, a rate limit, a fault on the other side)
+  // says nothing about the case, so the runner must not save it. A refused document (400) does.
+  const noted = (e) => { if (![400, 413, 422].includes(e?.status)) self.failed = e; return e; };
   const billed = async (kind, fn, args) => {
     // Kept as well as thrown: a function's own handle() turns what is thrown here into "no answer".
     if (spent >= CEILING) throw self.over = new OverBudget(spent);
     const started = Date.now();
-    const res = await fn();
+    let res;
+    try { res = await fn(); self.failed = null; } catch (e) { throw noted(e); }
     const usd = costOf(res.model ?? args.model, res.usage);
     const call = { at: new Date().toISOString(), tag, kind, model: res.model ?? args.model, usage: res.usage, usd, ms: Date.now() - started, stop: res.stop_reason ?? null };
     record(call);
@@ -72,7 +77,7 @@ export function client({ tag, maxRetries = 2 } = {}) {
     messages: {
       create: (args, opts) => billed("create", () => sdk.messages.create(args, opts), args),
       // Free, so not in the ledger.
-      countTokens: (args, opts) => sdk.messages.countTokens(args, opts),
+      countTokens: (args, opts) => sdk.messages.countTokens(args, opts).catch((e) => { throw noted(e); }),
     },
   });
 }
@@ -93,7 +98,8 @@ export function stubClient(reply) {
   };
 }
 
-/** Run `work` over `items`, at most `limit` at once. One failure never stops the rest. */
+/** Run `work` over `items`, at most `limit` at once. One failure never stops the rest, and any
+ *  item left undone is said and makes the step end as failed: a rerun picks it up. */
 export async function pool(items, limit, work) {
   const out = new Array(items.length);
   let next = 0, stop = null;
@@ -105,6 +111,11 @@ export async function pool(items, limit, work) {
     }
   }));
   if (stop) console.error(String(stop.message));
+  const failures = out.filter((o) => o?.error), undone = failures.length + items.length - next;
+  if (undone > 0) {
+    process.exitCode = 1;
+    console.error(`${undone} of ${items.length} not done. ${[...new Set(failures.map((f) => f.error))].slice(0, 5).join(" | ")}`);
+  }
   return out;
 }
 

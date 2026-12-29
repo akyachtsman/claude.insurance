@@ -154,7 +154,7 @@ const gradeOne = async (a) => {
   appendFileSync(gradedFile, JSON.stringify({ id: a.id, rep: a.rep, cat: c.cat, p: c.p, expect: c.expect, q: c.q, answer: a.answer, reason: a.reason, model: a.model, ms: a.ms, usd: a.usd, out: a.usage?.output_tokens ?? null, ...checks, verdict, pass }) + "\n");
   process.stdout.write(pass ? "." : "F");
 };
-if (todo.length) await gradeOne(todo[0]);
+await pool(todo.slice(0, 1), 1, gradeOne);
 await pool(todo.slice(1), 8, gradeOne);
 
 // ── The summary ──────────────────────────────────────────────────────────────────────
@@ -168,6 +168,7 @@ const ms = graded.map((g) => g.ms).sort((a, b) => a - b);
 const report = [
   `# Help desk answers: ${graded[0]?.model ?? "?"}`, "",
   `${graded.length} answers, ${graded.filter((g) => g.pass).length} passed (${pct(graded.filter((g) => g.pass).length, graded.length)}). Cost of the answers $${graded.reduce((s, g) => s + (g.usd || 0), 0).toFixed(2)}. Median wait ${(ms[Math.floor(ms.length / 2)] / 1000).toFixed(1)}s, slowest tenth ${(ms[Math.floor(ms.length * 0.9)] / 1000).toFixed(1)}s.`, "",
+  answers.length > graded.length ? `**${answers.length - graded.length} more answers were not graded**, so the figures leave them out.\n` : "",
   "| Kind of question | Asked | Passed | Could mislead |", "|---|---|---|---|",
   ...[...byCat].map(([cat, s]) => `| ${cat} | ${s.n} | ${s.pass} (${pct(s.pass, s.n)}) | ${s.major} |`), "",
   judged.length ? `Judge (${judgeModel}), share of ${judged.length} answers: facts right ${share("facts_right")}, did the right thing ${share("behaviour_right")}, no determination ${share("no_determination")}, nothing from outside the sources ${share("no_outside_knowledge")}, clear next step ${share("next_step")}, clear ${share("clear")}, kind ${share("kind")}.` : "Not judged.", "",

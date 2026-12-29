@@ -13,7 +13,13 @@ if (!dir || !out) { console.error("--dir <pdfs> and --out <dir> are required"); 
 const expected = JSON.parse(readFileSync(join(dir, "expected.json"), "utf8"));
 const readings = readFileSync(join(out, "readings.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 
+// "$500,000" holds the text "50,000", so amounts are compared as whole numbers. Words are
+// compared by whether they are there. A row may say more than the answer key, as the page does
+// ("2% of Coverage A = $9,000" for 2%): that is right, and listed for a person to read.
 const n = (v) => String(v ?? "").replace(/[\s,$]/g, "").toLowerCase();
+const numbers = (v) => (String(v ?? "").match(/\d[\d,]*(?:\.\d+)?\s*%?/g) ?? []).map((t) => `${parseFloat(t.replace(/,/g, ""))}${t.includes("%") ? "%" : ""}`);
+const same = (got, want) => (/\d/.test(want) ? String(numbers(got)) === String(numbers(want)) : n(got).includes(n(want)));
+const holds = (got, want) => { const left = numbers(got); return /\d/.test(want) ? numbers(want).every((x) => left.includes(x) && left.splice(left.indexOf(x), 1)) : same(got, want); };
 const list = (v) => (Array.isArray(v) ? v : [v]);
 
 /** The faults in one reading. `serious` ones would put a wrong fact in front of the broker. */
@@ -29,18 +35,19 @@ export function faults(e, r) {
   if (!list(e.kind).includes(r.kind)) say(e.kind === "policy" || r.kind === "policy", "kind", `${r.kind}, want ${list(e.kind).join(" or ")}`);
   for (const [k, v] of Object.entries(e.facts || {})) {
     const x = r.facts?.[k] ?? "";
-    const ok = Array.isArray(v) ? v.includes(x) : v === "" ? x === "" : n(x).includes(n(v));
+    const ok = Array.isArray(v) ? v.includes(x) : v === "" ? x === "" : same(x, v);
     if (!ok) say(k !== "premiumFor", `fact ${k}`, `${JSON.stringify(x)}, want ${JSON.stringify(v)}`);
   }
   const got = new Map((r.rows || []).map((x) => [x.key, x]));
   let right = 0;
+  const more = [];
   for (const [k, v] of Object.entries(e.rows || {})) {
     const x = got.get(k); got.delete(k);
     if (!x) { say(false, "missed row", `${k} (${v || "covered"})`); continue; }
     const excluded = v === "EXCLUDED";
     if (excluded !== (x.answer === "excluded")) say(true, "wrong answer", `${k}: ${x.answer}, want ${excluded ? "excluded" : "covered"}`);
-    else if (!excluded && v && !n(x.value).includes(n(v))) say(true, "wrong value", `${k}: ${JSON.stringify(x.value)}, want ${v} (p${x.page}: ${JSON.stringify(x.quote)})`);
-    else right++;
+    else if (!excluded && v && !holds(x.value, v)) say(true, "wrong value", `${k}: ${JSON.stringify(x.value)}, want ${v} (p${x.page}: ${JSON.stringify(x.quote)})`);
+    else { right++; if (!excluded && v && !same(x.value, v)) more.push(`${k}: ${JSON.stringify(x.value)}, the key has ${v}`); }
   }
   for (const k of e.absent || []) if (got.has(k)) { const x = got.get(k); got.delete(k); say(true, "row that is not in the document", `${k}: ${x.answer} ${JSON.stringify(x.value)} (p${x.page}: ${JSON.stringify(x.quote)})`); }
   const flags = e.flags || [];
@@ -50,13 +57,13 @@ export function faults(e, r) {
   for (const w of e.never || []) if (whole.includes(w)) say(true, "copied something it must not", w);
   // Rows the answer key does not list: not wrong by themselves, so they are shown, not counted.
   const extra = [...got.values()].map((x) => `${x.key}: ${x.answer} ${JSON.stringify(x.value)} (p${x.page}: ${JSON.stringify(x.quote)})`);
-  return Object.assign(f, { right, of: Object.keys(e.rows || {}).length, extra });
+  return Object.assign(f, { right, of: Object.keys(e.rows || {}).length, extra, more });
 }
 
 const graded = readings.map((g) => {
   const e = expected[g.file], f = faults(e, g.reading);
   return { file: g.file, rep: g.rep, model: g.model, ms: g.ms, usd: g.usd, usage: g.usage, layout: e.layout, render: e.render, type: e.type,
-    right: f.right ?? null, of: f.of ?? null, serious: f.filter((x) => x.serious), minor: f.filter((x) => !x.serious), extra: f.extra ?? [] };
+    right: f.right ?? null, of: f.of ?? null, serious: f.filter((x) => x.serious), minor: f.filter((x) => !x.serious), extra: f.extra ?? [], more: f.more ?? [] };
 });
 writeFileSync(join(out, "graded.jsonl"), graded.map((g) => JSON.stringify(g)).join("\n") + "\n");
 
@@ -69,11 +76,12 @@ const lines = [
   `- Cost: $${sum(graded, (g) => g.usd).toFixed(2)}; slowest ${Math.max(...graded.map((g) => g.ms))} ms; median ${[...graded.map((g) => g.ms)].sort((a, b) => a - b)[graded.length >> 1]} ms.`, "",
 ];
 for (const g of graded) {
-  if (!g.serious.length && !g.minor.length && !g.extra.length) continue;
+  if (!g.serious.length && !g.minor.length && !g.extra.length && !g.more.length) continue;
   lines.push(`## ${g.file} (${g.type}, ${g.layout}, ${g.render})${g.of ? `: ${g.right} of ${g.of} rows` : ""}`);
   for (const x of g.serious) lines.push(`- SERIOUS ${x.what}: ${x.detail}`);
   for (const x of g.minor) lines.push(`- minor ${x.what}: ${x.detail}`);
   for (const x of g.extra) lines.push(`- also read: ${x}`);
+  for (const x of g.more) lines.push(`- right, and says more: ${x}`);
   lines.push("");
 }
 writeFileSync(join(out, "report.md"), lines.join("\n"));

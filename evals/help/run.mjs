@@ -60,8 +60,8 @@ await pool(jobs, concurrency, async ({ c, rep }) => {
     anthropic, loadGuide: async () => guide, loadCoverNames: async () => coverNames,
     appUrl: "https://example.test", hasKeys: true,
   });
-  // Not asked, so not saved: a later run with room left asks it.
-  if (real.over) throw real.over;
+  // Not answered, so not saved: a later run asks it.
+  if (real.over ?? real.failed) throw real.over ?? real.failed;
   const body = await res.json();
   const call = real.calls.at(-1);
   appendFileSync(file, JSON.stringify({

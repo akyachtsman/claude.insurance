@@ -741,9 +741,17 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   const both = named([row("a3", "1"), row("a3", "9".repeat(60), { name: "Personal auto, later term from 2027-02-11" }), row("a1", "2")])[1];
   assert.ok(both.length <= 120 && both.endsWith(`(${"9".repeat(30)}), later term from 2027-02-11`), both);
 
+  const home = (asset_id, number, more = {}) => ({ line: "Homeowners", name: "Homeowners", asset_id, number, ...more });
+  const two = new Map([["h1", "Home"], ["h2", "Home"]]), held = new Map([["h1", "Blue LLC"], ["h2", "Rivera Trust"]]);
+  const homes = (rows, by) => toldApart(rows, two, by).map((p) => p.name);
+  assert.deepEqual(homes([home("h1", null), home("h2", null)], held), ["Homeowners on Home held by Blue LLC", "Homeowners on Home held by Rivera Trust"]);
+  assert.deepEqual(homes([home("h1", "7"), home("h2", "8")], held), ["Homeowners on Home (7)", "Homeowners on Home (8)"]);
+  assert.deepEqual(homes([home("h1", null), home("h2", null)]), ["Homeowners on Home, 1 of 2 with this name", "Homeowners on Home, 2 of 2 with this name"]);
+  assert.deepEqual(homes([home("h1", null), home("h1", null)], held), ["Homeowners, 1 of 2 with this name", "Homeowners, 2 of 2 with this name"]);
+
   // Through the desk: every limit line names its own car.
   let sent = "";
-  const policy = (id, asset_id, status, limit) => ({ id, asset_id, line: "Personal auto", status, coverages: [{ label: "Collision deductible", limit }] });
+  const policy = (id, asset_id, status, limit) => ({ id, asset_id, line: "Personal auto", status, coverages: [{ label: "Collision deductible", limit }, { label: "Wind", limit: "5% deductible" }, { label: "Towing", limit: "$500 ($50 deductible)" }] });
   const { d } = deps({
     tables: seed({ entities: [{ id: "e1", owner: OWNER, name: "Blue LLC", kind: "business" }],
       assets: [{ id: "a1", entity_id: "e1", name: "Tesla", type: "auto", value: 41000 }, { id: "a2", entity_id: "e1", name: "Honda", type: "auto", value: null }],
@@ -752,6 +760,7 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   });
   await ask(d);
   for (const line of ['policy "Personal auto on Tesla" "Collision deductible": "$500"', 'policy "Personal auto on Honda" "status": "cancelled"',
+    'on Tesla" "Wind": "5% deductible"', 'on Tesla" "Towing limit": "$500 ($50 deductible)"',
     'asset "Tesla" "held by": "Blue LLC"', 'asset "Tesla" "value on file": "$41,000"']) assert.ok(sent.includes(line), `missing: ${line}`);
 });
 
