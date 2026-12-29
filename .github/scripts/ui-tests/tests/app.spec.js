@@ -8872,7 +8872,7 @@ test('S87: a client can switch to records shared with them; a locked one asks fo
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// POLICY DOCUMENTS (S110–S111, offline)
+// POLICY DOCUMENTS (S110–S112, offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios
 // Who can read a row or a file is the database's job, proved in
 // supabase/proposed/tests/policy_documents.sql. These check the screens over an answer.
@@ -9060,5 +9060,89 @@ test('S111: a client downloads the real file of each document, and nothing where
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
   await page.reload();
   await expect(page.locator('.k-empty')).toHaveText('No documents on file yet.');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S112: ID cards kept on a device open with no connection, follow the records, and go at sign-out', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, browseTables(u.uid));
+  const card = (id, over) => documentRow(id, 'p1', `ID card ${id}`, { kind: 'id_cards', ...over });
+  const rows = [card('d1', { file_type: 'image/png', file_path: 'p1/d1.png' }), card('d2'), documentRow('d3', 'p1', 'Declarations page')];
+  await routeDocuments(page, rows);
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const fetched = [];
+  let down = false;
+  await page.route(/\/storage\/v1\/object\/policy-files\//, (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    fetched.push(route.request().url().split('/').pop());
+    return down ? route.fulfill({ status: 500, headers: CORS, body: '{}' }) : route.fulfill({ headers: { ...CORS, 'content-type': 'image/png' }, body: PNG });
+  });
+  await page.route(/\/auth\/v1\/logout/, (route) => route.fulfill({ status: 204, headers: CORS }));
+  const workers = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
+  const flip = page.getByRole('switch', { name: 'Keep ID cards on this device' });
+  const row = page.locator('.k-savedcards');
+
+  // Off until it is asked for: nothing fetched, no worker.
+  await page.goto('./#/keep/documents');
+  await expect(flip).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
+  expect(fetched).toEqual([]);
+  expect(await workers()).toBe(0);
+  await flip.click();
+  await expect(row).toContainText('2 saved. They open with no connection');
+  expect(fetched.sort()).toEqual(['d1.png', 'd2.pdf']);
+  await expect(page.locator('#app')).toContainText('Declarations page');
+
+  // No connection: the Keep's own address opens the cards, and only the cards.
+  await context.setOffline(true);
+  await page.goto('./').catch(() => {});
+  await expect(page.getByRole('heading', { name: 'ID cards' })).toBeVisible();
+  await expect(page.locator('#offline')).toBeVisible();
+  await expect(page.locator('#cards li')).toHaveCount(2);
+  await expect.poll(() => page.locator('#cards img').evaluate((i) => i.naturalWidth)).toBe(1);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Open the card' }).click()]);
+  expect(file.suggestedFilename()).toBe('ID card d2.pdf');
+  await expect(page.locator('body')).not.toContainText('Declarations page');
+
+  // Back online the Keep loads again, and a card the broker replaced replaces the copy.
+  await context.setOffline(false);
+  Object.assign(rows[1], { removed_at: '2026-12-28T00:00:00Z' });
+  rows.push(card('d4', { file_type: 'image/png', file_path: 'p1/d4.png' }));
+  await page.getByRole('link', { name: 'Open the Keep' }).click();
+  await page.goto('./#/keep/documents');
+  await expect(row).toContainText('2 saved.', { timeout: 15_000 });
+  await expect.poll(() => fetched).toEqual(['d1.png', 'd2.pdf', 'd4.png']);
+  await page.goto('./id-cards.html');
+  await expect(page.locator('#cards li')).toHaveCount(2);
+  await expect(page.locator('#cards')).toContainText('ID card d4');
+  await expect(page.locator('#cards')).not.toContainText('ID card d2');
+
+  // Cards left by someone whose session ran out go when the next person's records load.
+  await page.evaluate(async () => { const s = await import('./js/keep/card-store.js'); await s.setOwner('someone else'); });
+  await page.goto('./#/keep/documents');
+  await expect(flip).toHaveAttribute('aria-checked', 'false', { timeout: 15_000 });
+  expect(await workers()).toBe(0);
+  // One that can't be fetched is said, not counted as saved.
+  down = true;
+  await flip.click();
+  await expect(row).toContainText('2 could not be saved');
+  await flip.click();
+  await expect(flip).toHaveAttribute('aria-checked', 'false');
+  down = false;
+  await flip.click();
+  await expect(row).toContainText('2 saved.');
+
+  // Signing out deletes them and the worker.
+  await page.goto('./#/keep/account');
+  await page.locator('#app').getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.locator('.k-authcard')).toBeVisible();
+  await expect.poll(workers).toBe(0);
+  await page.goto('./id-cards.html');
+  await expect(page.locator('#none')).toBeVisible();
+  await expect(page.locator('#cards li')).toHaveCount(0);
+
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

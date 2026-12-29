@@ -1094,6 +1094,13 @@ export async function fileLink(path, name, bucket = FILE_BUCKET) {
   return data.signedUrl;
 }
 
+// A stored file's bytes, or null.
+export async function downloadStored(path, bucket) {
+  const { data, error } = await supabase.storage.from(bucket).download(path);
+  if (error) { console.warn("downloadStored failed —", error.message); return null; }
+  return data.arrayBuffer();
+}
+
 // ── Policy documents (policy_documents, the policy-files bucket) ─────────────
 export const DOC_BUCKET = "policy-files";
 // "ok", "failed" (could not be read) or "off" (the database has nowhere to keep them yet).

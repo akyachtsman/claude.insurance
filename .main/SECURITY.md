@@ -72,6 +72,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   only to the path the database gave that broker, once, and is deleted only after its row is removed. At most 20 files a
   policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
   The demo broker login is published: made-up documents only.
+- **ID cards on a device** (`saved-cards.js`): off until the client turns it on; the copies then open without signing in, for
+  anyone who can unlock the device. Sign-out, or another login's records loading, deletes them; a session that only runs out does not.
 - **Public lead capture:** `anon` holds INSERT-only on `leads` (column/shape checks, no SELECT) and
   SELECT-only on `rule_settings`; honeypot field; revisit a CAPTCHA if abused.
 - **Vendored client:** `js/vendor/supabase-js.js`, pinned 2.112.4, reproducible through

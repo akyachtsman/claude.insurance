@@ -1,0 +1,37 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { cardsOf, cardChanges } from "./saved-cards.js";
+
+const doc = (id, kind = "id_cards") => ({ id, kind, name: `Card ${id}`, type: "image/png", path: `p/${id}.png` });
+const entities = [{ assets: [
+  { name: "Model Y", policies: [{ line: "Auto", carrier: "Acme", renewalDate: "2027-03-01", documents: [doc("a"), doc("b", "policy")] }] },
+  { name: "Boat", policies: [{ line: "Watercraft", documents: [doc("c")] }, { line: "Umbrella", documents: [] }] },
+] }];
+
+test("cardsOf: only ID cards, each with its policy and asset", () => {
+  assert.deepEqual(cardsOf(entities), [
+    { id: "a", path: "p/a.png", name: "Card a", type: "image/png", line: "Auto", carrier: "Acme", asset: "Model Y", ends: "2027-03-01" },
+    { id: "c", path: "p/c.png", name: "Card c", type: "image/png", line: "Watercraft", carrier: "", asset: "Boat", ends: null },
+  ]);
+});
+
+test("cardChanges: a replaced card is fetched, the old one dropped, a kept one relabelled with its file", () => {
+  const changes = cardChanges(cardsOf(entities), [{ id: "a", name: "Old name", data: "file" }, { id: "x", data: "gone" }]);
+  assert.deepEqual(changes.fetch.map((c) => c.id), ["c"]);
+  assert.deepEqual(changes.drop, ["x"]);
+  assert.deepEqual(changes.relabel.map((c) => [c.id, c.name, c.data]), [["a", "Card a", "file"]]);
+});
+
+// The offline page works only if sw.js keeps every file it asks for.
+test("sw.js keeps id-cards.html and everything it loads", () => {
+  const root = new URL("../../../", import.meta.url), read = (f) => readFileSync(new URL(f, root), "utf8");
+  const kept = JSON.parse(read("sw.js").match(/const FILES = (\[[^\]]*\])/)[1]);
+  for (const f of kept) assert.ok(existsSync(new URL(f, root)), `${f} is missing`);
+  const html = read("id-cards.html"), page = read("js/cards-page.js");
+  const loads = [...html.matchAll(/<(?:link|script)[^>]*(?:href|src)="([^"]+)"/g)].map((m) => m[1]).filter((f) => !f.startsWith("icons/"));
+  const imports = [...page.matchAll(/from "\.\/([^"]+)"/g)].map((m) => `js/${m[1]}`);
+  assert.ok(loads.length >= 2 && imports.length >= 1);
+  for (const f of [...loads, ...imports]) assert.ok(kept.includes(f), `${f} is not kept by sw.js`);
+  assert.doesNotMatch(read("js/keep/card-store.js"), /^import /m);
+});

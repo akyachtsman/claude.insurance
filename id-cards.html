@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>ID cards on this device — Harborline</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <style>
+    body { margin: 0 auto; max-width: 480px; padding: 16px; background: var(--color-bg); color: var(--color-text-primary); font: 400 var(--font-base)/1.45 var(--font-sans); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    h1 { font: 700 var(--font-2xl) var(--font-display); margin: 0; }
+    h2 { font: 700 var(--font-lg) var(--font-display); margin: 0; }
+    p { margin: 0; }
+    a { color: var(--color-info); font-weight: 700; }
+    #keep, .open { display: inline-flex; align-items: center; min-height: var(--size-target-min); }
+    #offline, #none, li p { color: var(--color-text-secondary); font-size: var(--font-sm); }
+    ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
+    li { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 12px; }
+    li .over { color: var(--color-danger); font-weight: 700; }
+    img { display: block; width: 100%; height: auto; margin-top: 8px; border-radius: var(--radius-sm); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ID cards</h1>
+    <a id="keep" href="./#/keep">Open the Keep</a>
+  </header>
+  <main>
+    <p id="offline" hidden>No connection. These are the copies saved on this device.</p>
+    <p id="none" hidden>No ID cards are saved on this device. In the Keep, open Documents and turn on “ID cards on this device”.</p>
+    <ul id="cards"></ul>
+  </main>
+  <script type="module" src="js/cards-page.js"></script>
+</body>
+</html>

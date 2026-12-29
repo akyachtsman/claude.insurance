@@ -28,6 +28,7 @@ import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadM
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
+import { savedCardsRow } from "./saved-cards.js";
 import { secondStepCard } from "./second-step.js";
 import { peopleSection } from "./sharing.js";
 
@@ -430,6 +431,7 @@ export async function renderKeepDocuments() {
     originBackRow(),
     el("h1", { class: "k-h1", text: "Documents" }),
     el("p", { class: "k-sub", text: rows.length ? `Every document across your policies — ${rows.length} on file.` : `The policies, declarations pages and ID cards ${BROKER_NAME} adds appear here.` }),
+    savedCardsRow(),
     rows.length ? search : null,
     rows.length ? table.wrap : el("div", { class: "k-empty", text: documentsState() === "failed" ? "Your documents couldn't be loaded. Reload the page to try again." : "No documents on file yet." }),
     empty,
@@ -493,7 +495,7 @@ const SECURITY_CARDS = [
   // provider. A privacy card that overstates is worse than one that says less.
   { ic: "spark", t: "The Help desk uses AI", b: "When you ask the Help desk a question, your question, the last few questions and answers in that conversation and a summary of your own records are sent to our AI provider (Anthropic) to answer it. No other client's records are ever included." },
   { ic: "doc", t: "Policy documents and AI", b: "Your broker can have the same provider read a policy document, to fill in what your policy covers. Your broker checks every answer before it is saved. Reading does not keep the document here, and the provider deletes it within 30 days. (Email is the only other way anything leaves the Keep: a request you send is emailed to your broker and to you, and as it moves on you get short emails that name it.)" },
-  { ic: "lock", t: "Your policy files", b: "The policies, declarations pages and ID cards your broker adds are kept in private storage. Only you and your broker can open them, through a link that works for a minute. People you let view your records can't." },
+  { ic: "lock", t: "Your policy files", b: "The policies, declarations pages and ID cards your broker adds are kept in private storage. Only you and your broker can open them, through a link that works for a minute. People you let view your records can't. ID cards you keep on a device stay there until you sign out." },
   { ic: "mail", t: "Invite-only access", b: "Accounts exist only by broker invitation. There is no public sign-up to your portal." },
   { ic: "check", t: "Least privilege", b: "The public website can only submit a request — it can never read client data. Privileged keys stay on our servers and never reach your browser." },
   { ic: "briefcase", t: "Never sold", b: "Your information is used only to advise you on coverage. We never sell or share it for marketing." },

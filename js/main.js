@@ -36,6 +36,7 @@ import { renderCoverEntry } from "./desk/views/cover-entry.js";
 import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
+import { checkSavedCards } from "./keep/views/saved-cards.js";
 import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 
@@ -191,6 +192,7 @@ async function dispatchKeep(rest, params, gen) {
   // without this the page below renders under whatever session arrives next,
   // including none.
   if (gen !== dispatchGen) return;
+  checkSavedCards();
   // Staff have their own portal; nothing in the Keep is for them.
   if (isStaff()) return location.replace("#/desk");
   const instead = viewerPage(rest);
@@ -291,6 +293,7 @@ async function dispatchDesk(rest, params, gen) {
   }
   await ensureData(session.user);
   if (gen !== dispatchGen) return;
+  checkSavedCards();
   if (!isStaff()) return location.replace("#/keep");
   const { role } = getUser();
   if (!mayOpen(role, sub)) return location.replace(deskHome(role));
