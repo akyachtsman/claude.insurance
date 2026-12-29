@@ -13,6 +13,11 @@ export function el(tag, opts = {}, children = []) {
   return node;
 }
 
+// A form control under its label, tied to it by the control's id. `more` goes below.
+export function labelled(text, control, ...more) {
+  return el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: control.id }, text }), control, ...more]);
+}
+
 export function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }

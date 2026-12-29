@@ -42,7 +42,7 @@ export function renderKeepSecondStep(factorId, onDone) {
 // The card on the Security page. It draws itself once it knows whether the second
 // step is on, and says so when that can't be read.
 export function secondStepCard() {
-  const action = el("div", { class: "twofa__act" });
+  const action = el("div");
   const state = el("p", { attrs: { role: "status" }, text: "Checking…" });
   const button = (label, cls, run) => {
     const b = el("button", { class: `btn ${cls}`, attrs: { type: "button" }, text: label });
