@@ -5,9 +5,7 @@
 
 html, body { margin: 0; padding: 0; }
 
-/* What is scrolled to, a control that takes focus included, stops below the sticky bars:
-   69px in the Keep, 49px on the public site. */
-html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+html { scroll-behavior: smooth; }
 
 body {
   background: var(--color-bg);
@@ -101,6 +99,11 @@ p { margin: 0; }
 /* The page's content takes focus when the route changes, for a keyboard or a screen
    reader. It is not a control, so it draws no ring around the whole page. */
 #app:focus-visible, #app :is(.k-viewbar, .k-wrap, .d-main):focus-visible { outline: none; }
+
+/* The skip link scrolls to it, and it stops below the 69px of sticky bars. Not a
+   scroll-padding on <html>: a control in a sticky bar would then scroll the page each time
+   it takes focus. */
+#app :is(.k-viewbar, .k-wrap) { scroll-margin-top: 72px; }
 
 /* The house link is accent, which is 4.26:1 on this canvas; info passes. */
 .link-action { color: var(--color-info); }

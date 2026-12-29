@@ -125,7 +125,7 @@ label.legacy-field > .field-label { display: block; font-weight: 600; margin-bot
 .summary-back { margin: var(--space-8) 0 var(--space-12); font-weight: 600; }
 
 /* ── Send to a broker (summary) ──────────────────────────────────────────── */
-.share { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-8); box-shadow: var(--shadow-sm); scroll-margin-top: 24px; }
+.share { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-8); box-shadow: var(--shadow-sm); scroll-margin-top: 96px; }
 .share__h { font-size: var(--font-3xl); font-weight: 600; line-height: 1.2; outline: none; }
 .share__sub { color: var(--color-text-secondary); margin-top: var(--space-2); }
 .share__body { max-width: 520px; margin-top: var(--space-5); }

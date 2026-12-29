@@ -6097,6 +6097,14 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
   const onBlue = page.locator('.band--deep a').first();
   await onBlue.focus();
   expect((await outline(onBlue)).color, 'the blue band hides an outline of its own colour').toBe('rgb(255, 255, 255)');
+  // Focus in the sticky header leaves the page where it was being read.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => window.scrollTo(0, 700));
+  const at = await page.evaluate(() => window.scrollY);
+  expect(at, 'the page is too short to scroll').toBeGreaterThan(300);
+  for (const control of await page.locator('.site-header :is(a, summary):visible').all()) await control.focus();
+  // Within a line: a card settling above moves the page a few pixels by itself.
+  expect(Math.abs(await page.evaluate(() => window.scrollY) - at), 'the header scrolls the page away').toBeLessThan(40);
   // An address that only sends on to another is still a first load.
   await page.goto('about:blank');
   await page.goto('./#/hub');

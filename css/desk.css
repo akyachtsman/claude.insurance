@@ -181,7 +181,7 @@ body.in-desk .site-footer { display: none; }
 .d-savebar { position: sticky; bottom: 0; align-items: center; padding: var(--space-3) 0; background: var(--color-bg); border-top: 1px solid var(--color-border); }
 .d-savebar [role="status"]:empty { display: none; }
 @media (max-width: 620px) { .d-formacts.d-savebar .btn { flex: 1 1 0; padding-inline: var(--space-2); } .d-savebar [role="status"] { flex: 1 0 100%; order: -1; } }
-.d-cover__row .input, .d-ticks .checkbox { scroll-margin-block: 88px 160px; }
+.d-cover__row .input, .d-ticks .checkbox { scroll-margin-block: 160px; }
 
 /* The checklist of rows clients see. */
 .d-ticks__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-top: var(--space-4); }
