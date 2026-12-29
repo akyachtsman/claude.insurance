@@ -2,11 +2,10 @@
 // the Add entity form, and the "Edit owners" dialog on an entity and the map.
 
 import { el } from "../../dom.js";
-import { go } from "../../main.js";
 import { icon } from "../../icons.js";
-import { ensureData, getEntities, getEntity, getOwners, getRelationships, loadOwners, saveOwners } from "../../supabase.js";
+import { getEntities, getEntity, getOwners, getRelationships, loadOwners, saveOwners } from "../../supabase.js";
 import { OWNERSHIP_ROLES, totalStake, validateOwnership, ownershipChanges, ownedBelow } from "../logic/ownership.js";
-import { dialogField, formDialog } from "./dialogs.js";
+import { dialogField, formDialog, refresh } from "./dialogs.js";
 
 let uid = 0;
 
@@ -70,7 +69,7 @@ export async function editOwners({ entityId = "", opener }) {
   const which = el("select", {}, targets.map((e) => el("option", { attrs: { value: e.id }, text: e.name })));
   which.value = targets.some((e) => e.id === entityId) ? entityId : targets[0].id;
   const box = el("div", {});
-  let editor, stale = false;
+  let editor, stale = false, failed = false;
   function draw() {
     const id = which.value, below = ownedBelow(getRelationships(), id);
     const stored = getOwners(id);
@@ -81,6 +80,7 @@ export async function editOwners({ entityId = "", opener }) {
   which.addEventListener("change", draw);
   draw();
   const fixed = entityId && getEntity(entityId);
+  const from = location.hash;
   const saved = await formDialog({
     title: fixed ? `Owners of ${fixed.name}` : "Edit owners",
     intro: "Give each owner a stake, up to 100% in total. Leave the stake empty for a role with no share, such as a trustee.",
@@ -99,8 +99,10 @@ export async function editOwners({ entityId = "", opener }) {
       if (!v.ok) return v.error;
       const res = await saveOwners(which.value, ownershipChanges(getOwners(which.value), rows));
       // Part of it may be stored, so the next try starts from what is.
+      failed = !res.ok;
       return res.ok ? "" : redraw();
     },
   });
-  if (saved) { await ensureData(); go(location.hash); }
+  // Cancelled after a save that failed, which may have stored part: once that can be read.
+  if (saved || (failed && await loadOwners())) await refresh(from, from);
 }

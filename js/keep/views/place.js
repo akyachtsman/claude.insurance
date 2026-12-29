@@ -1,11 +1,10 @@
 // keep/views/place.js — an asset's address: asking for it, finding it, and showing it
 // with its flood zone. What it is for is logic/place.js.
 import { el } from "../../dom.js";
-import { go } from "../../main.js";
-import { ensureData, findAddress, saveAssetAttrs, viewing } from "../../supabase.js";
+import { findAddress, saveAssetAttrs, viewing } from "../../supabase.js";
 import { describePlace } from "../../weather.js";
 import { floodText, isTyped, keepKnown, placeOf, takesAddress, withPlace, withUnit } from "../logic/place.js";
-import { dialogField, formDialog } from "./dialogs.js";
+import { dialogField, formDialog, refresh } from "./dialogs.js";
 
 const WHY_NOT = {
   invalid: "Type the street, city and state, such as 123 Main St, Miami Beach, FL.",
@@ -72,8 +71,7 @@ async function editPlace(asset, opener) {
   });
   if (!saved) return;
   if (kept) window.House.toast(kept.flood ? `${floodText(kept.flood)}.` : "Saved. FEMA couldn't be reached, so its flood zone isn't known yet.");
-  await ensureData();
-  go(location.hash);
+  await refresh();
 }
 
 // The address line under an asset's name. A viewer is not shown one: their copy of the

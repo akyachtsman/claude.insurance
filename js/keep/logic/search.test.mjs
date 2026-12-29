@@ -89,6 +89,13 @@ test("searchRecords: respects the limit", () => {
   assert.ok(searchRecords("a", ENTITIES, 2).length <= 2);
 });
 
+test("searchRecords: an entity shows its type, whichever column holds it", () => {
+  const sub = (over) => searchRecords("cafe", [{ id: "e", name: "Cafe", assets: [], ...over }])[0].sub;
+  assert.equal(sub({ label: null, subtype: "LLC" }), "LLC");
+  assert.equal(sub({ label: "Family trust" }), "Family trust");
+  assert.equal(sub({}), "Entity");
+});
+
 test("the closest match comes first: the whole name, then its start, then its middle", () => {
   const people = ["Old Marina", "Marina Way", "Marina"].map((name, i) => ({ id: String(i), name, assets: [] }));
   assert.deepEqual(searchRecords("marina", people).map((r) => r.label), ["Marina", "Marina Way", "Old Marina"]);

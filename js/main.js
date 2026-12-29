@@ -13,7 +13,7 @@ import {
   renderKeepLogin, renderKeepLanding, renderKeepInsurance, renderKeepEntityList, renderKeepEntityGrid, renderKeepEntities, renderKeepEntity,
   renderKeepAsset, renderKeepAddAsset, renderKeepAddEntity, renderKeepPolicy, renderKeepAssets,
   renderKeepRequest, renderKeepRequests,
-  renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
+  renderKeepUnread, renderKeepDocuments, renderKeepAccount, renderKeepSecurity,
 } from "./keep/views/keep.js";
 import { renderKeepHelp } from "./keep/views/help-view.js";
 import { renderKeepConversation } from "./keep/views/conversation.js";
@@ -47,6 +47,13 @@ import { createNavStack, createHistorySignal } from "./nav.js";
 export function go(hash) {
   if (location.hash === hash) route();
   else location.hash = hash;
+}
+
+// Send the visitor on from an address that shows no page. Neither the browser's Back nor
+// the page's own returns to it.
+export function redirect(hash) {
+  if (nav.dropTop() === hash) history.back(); // they came from there
+  else location.replace(hash);
 }
 
 // Navigation stack for "origin-aware back" (.main/CODING.md, Standards).
@@ -117,24 +124,25 @@ async function route() {
 
 async function dispatch(parts, params, gen) {
   const [top, sub] = parts;
+  const alive = () => gen === dispatchGen; // the page is still the one asked for
   switch (top) {
     case undefined:
       return renderLanding();
     case "residential":
     case "commercial":
-      return renderSection(top);
+      return renderSection(top, alive);
     case "coverage":
-      return renderCoverage(sub);
+      return renderCoverage(sub, alive);
     case "qualify":
-      return renderQualify(params);
+      return renderQualify(params, alive);
     case "summary":
-      return renderSummary();
+      return renderSummary(alive);
     case "keep":
       return dispatchKeep(parts.slice(1), params, gen);
     case "desk":
       return dispatchDesk(parts.slice(1), params, gen);
     case "hub": // back-compat with the old default route
-      location.replace("#/residential");
+      redirect("#/residential");
       return;
     default:
       return renderLanding();
@@ -172,8 +180,8 @@ async function dispatchKeep(rest, params, gen) {
   // The last gate before a signed-in view mounts (see `dispatchGen`).
   if (gen !== dispatchGen) return;
   // Staff have their own portal; nothing in the Keep is for them.
-  if (isStaff()) return location.replace("#/desk");
-  const instead = viewerPage(rest);
+  if (isStaff()) return redirect("#/desk");
+  const instead = viewerPage(rest, params);
   if (instead) return instead();
 
   switch (sub) {
@@ -232,14 +240,21 @@ async function dispatchKeep(rest, params, gen) {
   }
 }
 
+const RECORD_PAGES = ["insurance", "summary", "what-if", "list", "grid", "entities", "entity", "assets", "asset", "policy", "shop", "add-asset", "add-entity", "documents", "updates"];
+
 // What someone who only views gets in place of the page asked for, or null for the
 // page itself. It refuses routes and adds none: every route is a `case` above.
-function viewerPage([sub]) {
+function viewerPage([sub, id], params) {
   const theirs = viewing();
   if (theirs) {
-    if (!viewerMayOpen(sub)) return () => location.replace("#/keep");
-    return theirs.locked && !isOwnPage(sub) ? renderKeepLocked : null;
+    if (!viewerMayOpen(sub)) return () => redirect("#/keep");
+    if (theirs.locked && !isOwnPage(sub)) return renderKeepLocked;
   }
+  // A list that could not be read is not an empty one, nor is a record in it gone. The
+  // other pages say so themselves.
+  const aboutOne = sub === "request" && (id || params.get("asset")); // a general request needs none
+  if (recordsFailed() && (aboutOne || RECORD_PAGES.includes(sub))) return renderKeepUnread;
+  if (theirs) return null;
   // Someone who only views, once no client shares with them, or a new client whose
   // profile is not set up yet: nothing tells them apart, so the page speaks to both.
   const nothing = !getUser().isClient && !getEntities().length && !recordsFailed();
@@ -272,9 +287,9 @@ async function dispatchDesk(rest, params, gen) {
   }
   await ensureData(session.user);
   if (gen !== dispatchGen) return;
-  if (!isStaff()) return location.replace("#/keep");
+  if (!isStaff()) return redirect("#/keep");
   const { role } = getUser();
-  if (!mayOpen(role, sub)) return location.replace(deskHome(role));
+  if (!mayOpen(role, sub)) return redirect(deskHome(role));
 
   // Desk views load their own rows, so each checks this again before mounting.
   const alive = () => gen === dispatchGen;
