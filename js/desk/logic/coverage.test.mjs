@@ -103,3 +103,11 @@ test("a client's sum counts only what is in underwriting, and skips assets with 
   const [sum] = clientSummaries([{ id: "c1", name: "Pat" }], rows);
   assert.deepEqual([sum.assets, sum.working, sum.renewsInDays], [3, 1, 200]);
 });
+
+test("a claim or a proof of insurance is not underwriting, and never hides a change that is", () => {
+  const req = (id, status, kind, assetId = "a") => ({ id, status, kind, assetId, owner: "c1" });
+  const rows = board([car("a"), car("b"), car("c")], [req("1", "underwriting", "claim"), req("2", "requested", "change"), req("3", "underwriting", "claim", "b"), req("4", "broker_review", "certificate", "c")]);
+  const stage = Object.fromEntries(rows.map((r) => [r.asset.id, r.stage]));
+  assert.deepEqual(stage, { a: "New", b: "", c: "" });
+  assert.deepEqual(order(filterBoard(rows, { filter: "working" })), ["a"]);
+});
