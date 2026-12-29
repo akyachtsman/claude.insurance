@@ -54,6 +54,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   a save over a version not read, and log each change in `coverage_log`, which only that brokerage's brokers read.
   `terms` refuses seven digits in a row, so no account or loan number goes in it.
   There is still no lead-reading UI: brokers get leads via Supabase and email.
+- **Addresses:** the typed address goes to the Census Bureau from our server; its point goes to FEMA and the National
+  Weather Service from the browser when it is saved (and to the Weather Service again once the zones are 180 days old).
+  No name goes with it. The security page and the help guide say so.
 - **Outreach:** a broker may insert an `outreach_messages` row only for a client of their own brokerage who
   has not opted out of that kind (`private.outreach_allowed`; the kind comes from `outreach_campaigns`, never
   from the page). The client may update only `read_at`. `outreach_decisions` is append-only for everyone.

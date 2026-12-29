@@ -7,15 +7,20 @@ import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
 import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, sharedBlanks } from "../logic/messages.js";
-import { dateOf, deskPage, emptyState, loadFailed, section, selectField } from "./shell.js";
+import { dateOf, deskPage, emptyState, loadFailed, section, selectField, viewState } from "./shell.js";
 
+// `?storm=1` is a message about one weather warning, handed over by Storm watch
+// (storms.js): only the clients inside it are listed, and {items} is what each has there.
 export async function renderWrite(params, alive) {
+  const storm = params.get("storm") ? viewState("storm-letter", {}).letter : null;
+  if (params.get("storm") && !storm) { location.replace("#/desk/storms"); return; } // reloaded: ask again who is inside
   const [library, briefings, { ok: clientsOk, clients }, sent, tree] = await Promise.all([
     getOutreachMessages().catch(() => null), getBriefings().catch(() => null), loadClients(), loadMessages(), refreshData(),
   ]);
   if (!alive()) return;
   const page = {
-    active: "outreach", title: "Write to all clients", back: { href: "#/desk/outreach", label: "Outreach" },
+    active: "outreach", back: { href: "#/desk/outreach", label: "Outreach" },
+    title: storm ? `Write to clients inside the ${storm.event}` : "Write to all clients",
     sub: "One message, sent to each client's account with their own name on it.",
   };
   if (!library || !briefings || !clientsOk || !sent.ok || !tree.ok) { deskPage(page, [loadFailed(() => renderWrite(params, alive))]); return; }
@@ -27,9 +32,10 @@ export async function renderWrite(params, alive) {
   const epoch = authEpoch();
   const entities = getEntities();
   const choices = everyoneMessages(library);
+  const listed = storm ? clients.filter((c) => storm.only.has(c.id)) : clients;
   const types = [...new Set(entities.flatMap((e) => (e.assets || []).map((a) => a.type)))];
   const [issue] = issuesFor(briefings, []);
-  const st = { message: choices.find((m) => m.id === params.get("message")) || choices[0], type: "", picked: new Set(), busy: false };
+  const st = { message: choices.find((m) => m.id === (storm ? "special" : params.get("message"))) || choices[0], type: "", picked: new Set(), busy: false };
 
   const subject = el("input", { class: "input", attrs: { id: "w-subject", type: "text", maxlength: "200" } });
   const body = el("textarea", { class: "input d-body", attrs: { id: "w-body", rows: "14", maxlength: "3500" } });
@@ -41,17 +47,19 @@ export async function renderWrite(params, alive) {
   const label = el("span", { text: "" });
   const send = el("button", { class: "btn btn-primary", attrs: { type: "button" }, on: { click: sendAll } }, [label]);
 
-  const wordsIn = (field, client, assets) => personal(field.value.trim(), client, issuesFor(briefings, assets)[0]);
+  const wordsIn = (field, client, assets) => personal(field.value.trim(), client,
+    storm ? { mine: storm.only.get(client.id).map((title) => ({ title })) } : issuesFor(briefings, assets)[0]);
   // A name can take a subject past the limit the field holds it to.
   const subjectFor = (client, assets) => wordsIn(subject, client, assets).slice(0, SUBJECT_MAX);
   const who = () => recipients(subjectFor,
-    { clients, entities, messages: sent.messages, campaign: st.message.id, type: st.type });
+    { clients: listed, entities, messages: sent.messages, campaign: st.message.id, type: st.type });
   const wordsFor = (r) => ({ subject: subjectFor(r.client, r.assets), body: wordsIn(body, r.client, r.assets) });
 
   function choose() {
     const shared = { broker: getUser().name, issue: issue ? issue.title : "" };
-    subject.value = fill(st.message.subject, shared);
-    body.value = fill(st.message.body, shared);
+    const words = storm || st.message;
+    subject.value = fill(words.subject, shared);
+    body.value = fill(words.body, shared);
     unchecked.hidden = st.message.id !== "briefing" || Boolean(issue && issue.reviewedBy);
     pickAll();
   }
@@ -121,7 +129,7 @@ export async function renderWrite(params, alive) {
   body.addEventListener("input", draw);
   choose();
   deskPage(page, [
-    el("div", { class: "toolbar d-toolbar" }, [
+    storm ? null : el("div", { class: "toolbar d-toolbar" }, [
       selectField("Message", choices.map((m) => [m.id, m.name]), st.message.id, (id) => { st.message = choices.find((m) => m.id === id); status.replaceChildren(); choose(); }),
       selectField("Clients who hold", [["", "Any asset"], ...types.map((t) => [t, assetMeta(t).label])], "", (t) => { st.type = t; pickAll(); }),
     ]),

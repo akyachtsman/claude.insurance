@@ -249,6 +249,18 @@ function responding(asset, entity, event) {
   return { policy: silent, ended, refused };
 }
 
+// The deductible a storm meets, for a warning to state before one arrives:
+// { policy, ended, refused, deductible }. `deductible` is null when the policy has none
+// for wind of its own: the general one is not said to be the hurricane's.
+export function stormDeductible(asset, entity) {
+  const event = eventsFor(asset).find((e) => e.id === "storm");
+  if (!event) return null;
+  const { policy, ended, refused } = responding(asset, entity, event);
+  const own = policy && (isLine("windstorm")(policy) || deductibleRow(policy, STORM));
+  const row = own && coverRow(policy, event);
+  return { policy, ended, refused, deductible: own ? deductibleFor(policy, event, row ? limitAmount(row.limit) : null, null) : null };
+}
+
 // Where the slider starts and ends for this asset.
 export function lossRange(asset, event) {
   const value = asset.value > 0 ? asset.value : null;

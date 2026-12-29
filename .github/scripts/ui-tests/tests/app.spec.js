@@ -5807,7 +5807,8 @@ async function routeTables(page, tables, stamps = {}) {
     if (!tables[table]) return route.fallback();
     const filters = [...url.searchParams].filter(([, v]) => /^(eq|in)\./.test(v));
     // "assets.entity_id" filters by the row's parent, as an embedded table does.
-    const value = (row, k) => { const [parent, col] = k.split('.'); return String(col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]); };
+    const text = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v));
+    const value = (row, k) => { const [parent, col] = k.split('.'); return text(col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]); };
     const matches = (row) => filters.every(([k, v]) => (v.startsWith('eq.') ? value(row, k) === v.slice(3)
       : v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).includes(value(row, k))));
     const body = req.postData() ? JSON.parse(req.postData()) : null;
@@ -8869,5 +8870,196 @@ test('S87: a client can switch to records shared with them; a locked one asks fo
   await expect(section).toContainText('dana@books.test');
   await expect(section).toContainText('Not opened yet');
   await expect(section).not.toContainText('Old Adviser');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// STORM AND FLOOD WATCH (S100–S102, offline)
+// ════════════════════════════════════════════════════════════════════════════
+// The Census Bureau (through find-address), FEMA and the National Weather Service,
+// answering `state`: { matches, flood, alerts, down }. Returns what each was asked.
+const placeRow = (address, over = {}) => ({ address, state: 'FL', lat: 26.14, lng: -81.79,
+  zones: ['forecast/FLZ069', 'county/FLC021', 'fire/FLZ069'], flood: { zone: 'AE', risk: 'high' }, at: dayOffset(0), ...over });
+const stormAlert = (event, over = {}) => ({ geometry: null, properties: { id: event, event, status: 'Actual', messageType: 'Alert',
+  ends: '2030-01-02T22:00:00-05:00', expires: '2030-01-02T22:00:00-05:00', affectedZones: ['https://api.weather.gov/zones/forecast/FLZ069'], ...over } });
+async function routeWeather(page, state = {}) {
+  const asked = [];
+  const json = (route, body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  await page.route(/\/functions\/v1\/find-address/, (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    asked.push({ find: JSON.parse(route.request().postData()) });
+    return json(route, { ok: true, matches: state.matches || [] });
+  });
+  await page.route(/hazards\.fema\.gov/, (route) => (state.down ? json(route, {}, 503) : json(route, { features: (state.flood || []).map((attributes) => ({ attributes })) })));
+  await page.route(/api\.weather\.gov/, (route) => {
+    const url = new URL(route.request().url());
+    asked.push({ nws: url.pathname, area: url.searchParams.get('area') });
+    if (state.down) return json(route, {}, 503);
+    if (url.pathname.startsWith('/points/')) return json(route, { properties: { forecastZone: 'https://api.weather.gov/zones/forecast/FLZ069', county: 'https://api.weather.gov/zones/county/FLC021', fireWeatherZone: 'https://api.weather.gov/zones/fire/FLZ069' } });
+    return json(route, { features: state.alerts || [] });
+  });
+  return asked;
+}
+const AE = { FLD_ZONE: 'AE', ZONE_SUBTY: null, SFHA_TF: 'T' };
+
+test('S100: an address on a home finds its flood zone, shows the missing flood cover, and can be changed and removed', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  tables.policies = tables.policies.filter((p) => p.id !== 'p2');
+  tables.assets[0].attrs = { uw: { built: 1990 } };
+  await routeTables(page, tables);
+  const one = { address: '1 TEST WAY, NAPLES, FL, 34102', state: 'FL', lat: 26.14, lng: -81.79 }, two = { ...one, address: '1 TEST WAY N, NAPLES, FL, 34102' };
+  const state = { matches: [], flood: [AE] };
+  const asked = await routeWeather(page, state);
+
+  // Home asks for one, since nothing can be watched without it.
+  await page.goto('./#/keep');
+  await page.getByRole('link', { name: 'add an address to Harbour House' }).click();
+  const box = page.locator('.k-ahero'), dialog = page.getByRole('dialog');
+  await expect(box).toContainText('No address yet');
+  await box.getByRole('button', { name: 'Add address' }).click();
+  const field = dialog.getByLabel('Address');
+  await field.fill('1 test way');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('No address matches that');
+  // Two answers: the client says which, and nothing is saved until then.
+  state.matches = [one, two];
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('radio')).toHaveCount(2);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Choose the right address');
+  expect(tables.assets[0].attrs).toEqual({ uw: { built: 1990 } });
+  expect(await fitProblems(dialog)).toEqual([]);
+  await dialog.getByText(two.address).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText('Flood zone AE, high risk');
+  await expect(box).toContainText(two.address);
+  expect(tables.assets[0].attrs).toEqual({ floodZone: true, uw: { built: 1990, state: 'FL', place: { ...placeRow(two.address), at: expect.any(String) } } });
+  await expect(page.locator('.k-notice', { hasText: 'missing' })).toContainText('Flood');
+  expect(asked.filter((a) => a.find)).toEqual([{ find: { address: '1 test way' } }, { find: { address: '1 test way' } }]);
+  expect(await fitProblems(box)).toEqual([]);
+
+  // It is there after a reload, and the shopping form takes the map's answer.
+  await page.reload();
+  await expect(box).toContainText(two.address);
+  await page.goto('./#/keep/shop/a1');
+  await expect(page.getByLabel('In a high-risk flood zone')).toHaveValue('Yes');
+  await expect(page.getByText("From FEMA's flood map")).toBeVisible();
+  await page.getByRole('button', { name: 'Save without sending' }).click();
+  await expect(box).toContainText(two.address);
+
+  // Another address, with FEMA down: the old zone does not stay with it.
+  state.down = true;
+  state.matches = [one];
+  await box.getByRole('button', { name: 'Edit address' }).click();
+  await field.fill('1 test way, naples');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText('Flood zone not checked', { timeout: 15_000 });
+  expect('floodZone' in tables.assets[0].attrs).toBe(false);
+  // Emptied, it is removed.
+  await box.getByRole('button', { name: 'Edit address' }).click();
+  await field.fill('');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(box).toContainText('No address yet');
+  expect(tables.assets[0].attrs.uw.place).toBeUndefined();
+  expect(tables.assets[0].attrs.uw.built).toBe(1990);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S101: a client inside a warning sees it at home, what to do, and their hurricane deductible', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  tables.assets[0].attrs = { floodZone: true, uw: { state: 'FL', place: placeRow('1 TEST WAY, NAPLES, FL, 34102') } };
+  Object.assign(tables.policies[0], { coverages: [{ label: 'Dwelling', limit: '$900,000' }], deductibles: [['All other perils', '$5,000'], ['Hurricane', '2%']] });
+  await routeTables(page, tables);
+  const state = { alerts: [stormAlert('Hurricane Warning', { ends: null }), stormAlert('Flood Watch'), stormAlert('Wind Advisory')] };
+  const asked = await routeWeather(page, state);
+
+  await page.goto('./#/keep');
+  const notice = page.locator('.k-notice');
+  await expect(notice).toContainText('for Harbour House', { timeout: 15_000 });
+  await expect(notice).toContainText('Hurricane Warning, no end time yet. Flood Watch, until Wed, Jan 2, 10 PM');
+  await expect(notice).not.toContainText('Wind Advisory');
+  // Asked by state: the address and its place on the map stay here.
+  expect(asked).toEqual([{ nws: '/alerts/active', area: 'FL' }]);
+  expect(await fitProblems(page.locator('.k-page--home'))).toEqual([]);
+  await notice.getByRole('link').click();
+
+  const storm = page.locator('.k-notice', { has: page.getByRole('heading', { name: 'Hurricane Warning and Flood Watch' }) });
+  await expect(storm).toContainText('Follow your local officials first');
+  await expect(storm).toContainText(/Hurricane deductible.*\$18,000 \(2%\)/s);
+  await expect(storm).toContainText(/Flood cover.*no longer in force/s);
+  await expect(storm).toContainText('Never walk or drive through flood water');
+  expect(await fitProblems(page.locator('.k-page--assets'))).toEqual([]);
+
+  // Nothing over it: nothing is said. No answer: that is said, never an all clear.
+  state.alerts = [stormAlert('Hurricane Warning', { affectedZones: ['https://api.weather.gov/zones/forecast/FLZ070'] })];
+  await page.reload();
+  await expect(page.locator('.k-ahero')).toContainText('1 TEST WAY');
+  await expect.poll(() => asked.length).toBe(2);
+  await expect(storm).toHaveCount(0);
+  state.down = true;
+  await page.goto('./#/keep');
+  await page.reload();
+  await expect(page.locator('.k-storm__off')).toContainText("couldn't be checked", { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S102: the desk sees which clients are inside a warning, and writes to only them', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  tables.assets[0].attrs = { floodZone: true, uw: { place: placeRow('1 TEST WAY, NAPLES, FL, 34102') } };
+  tables.assets.push({ id: 'shop1', entity_id: 'e2', type: 'commercial-space', name: 'Clinic', value: 500000, held: [], attrs: { uw: { place: placeRow('9 FAR RD, MIAMI, FL, 33101', { zones: ['forecast/FLZ074'], lat: 25.77, lng: -80.19 }) } } });
+  const sent = await seedDesk(page, 'k', { tables });
+  const state = { alerts: [stormAlert('Hurricane Warning')] };
+  await routeWeather(page, state);
+
+  await page.goto('./#/desk');
+  await expect(page.locator('.d-storm__line')).toContainText('Hurricane Warning: 1 client inside', { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Open storm watch' }).click();
+  await expect(deskH1(page)).toHaveText('Storm watch');
+  const card = page.locator('.d-storm');
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('tbody tr')).toHaveCount(1);
+  await expect(card).toContainText(/Lake house.*Avery Harlow.*Wed, Jan 2, 10 PM.*AE, high risk.*No flood policy on file/s);
+  await expect(page.locator('.d-ruled summary')).toHaveText('1 without an address, so not watched');
+  expect(await fitProblems(page.locator('.d-page'))).toEqual([]);
+
+  await card.getByRole('button', { name: 'Write to 1 client' }).click();
+  await expect(deskH1(page)).toHaveText('Write to clients inside the Hurricane Warning');
+  await expect(page.locator('.d-pick__row')).toHaveText(['Avery Harlow']);
+  await expect(page.locator('.d-msg__body')).toContainText('- Lake house');
+  await expect(page.locator('.d-blanks')).toBeHidden();
+  await page.getByRole('button', { name: 'Send to 1 client' }).click();
+  await page.getByRole('dialog').or(page.getByRole('alertdialog')).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.d-sendlog')).toContainText('Sent to 1 of 1 client.');
+  expect(sent).toHaveLength(1);
+  expect(sent[0].body).toMatchObject({ owner: KEEP_USERS.a.uid, campaign: 'special' });
+  expect(sent[0].body.body).toMatch(/^Hello Avery,\n\nThe National Weather Service has issued a Hurricane Warning/);
+  expect(sent[0].body.body).not.toMatch(/[{}]/);
+
+  // Reloaded, the letter is gone, and who is inside is read again.
+  await page.reload();
+  await expect(deskH1(page)).toHaveText('Storm watch', { timeout: 15_000 });
+  await card.getByRole('link', { name: 'Lake house' }).click();
+  await expect(page.locator('.d-facts')).toContainText(/Address.*1 TEST WAY.*AE, high risk/s);
+
+  // No answer is not an all clear, and Try again asks again.
+  state.down = true;
+  await page.goto('./#/desk/storms');
+  await page.reload();
+  await expect(page.locator('.empty-state')).toContainText('could not be reached', { timeout: 15_000 });
+  Object.assign(state, { down: false, alerts: [] });
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.empty-state')).toContainText('No warnings over any client property');
+  await expect(page.locator('.empty-state')).toContainText('2 properties checked');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

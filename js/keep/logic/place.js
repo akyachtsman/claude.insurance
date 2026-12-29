@@ -1,0 +1,72 @@
+// keep/logic/place.js — where an asset is: the address the client gave, the point it
+// stands on, its flood zone and its weather zones. Pure (place.test.mjs).
+//
+// It is kept in `attrs.uw.place`, with the other underwriting answers, so the client's
+// broker reads it and the people a client shares their records with do not:
+//   { address, state, lat, lng, zones: ["forecast/FLZ173", …], flood: { zone, risk } | null, at: "2026-12-28" }
+// Only a looked-up address is kept: a typed one has no point to check.
+
+export const PLACE_TYPES = ["home", "commercial-space", "business", "watercraft", "other"];
+export const takesAddress = (asset) => PLACE_TYPES.includes(asset.type);
+
+const ZONE = /^(forecast|county|fire)\/[A-Z]{2}[CZ]\d{3}$/;
+const RISKS = ["high", "near", "moderate", "low", "unknown", "unmapped"];
+
+// The asset's place, or null for none or one that does not read as one.
+export function placeOf(asset) {
+  const p = asset && asset.attrs && asset.attrs.uw && asset.attrs.uw.place;
+  if (!p || typeof p !== "object" || typeof p.address !== "string" || !p.address || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return null;
+  const flood = p.flood && RISKS.includes(p.flood.risk) ? { zone: String(p.flood.zone || ""), risk: p.flood.risk } : null;
+  return {
+    address: p.address, state: /^[A-Z]{2}$/.test(p.state) ? p.state : "", lat: p.lat, lng: p.lng,
+    zones: (Array.isArray(p.zones) ? p.zones : []).filter((z) => ZONE.test(z)), flood, at: String(p.at || ""),
+  };
+}
+
+// "https://api.weather.gov/zones/forecast/FLZ173" → "forecast/FLZ173", or "" for another kind.
+export function zoneOf(url) {
+  const z = String(url || "").split("/").slice(-2).join("/");
+  return ZONE.test(z) ? z : "";
+}
+
+// ── Flood zone ──────────────────────────────────────────────────────────────
+// FEMA's rows for the point itself, and for 30 meters around it: the point is worked
+// out from the street number, so a home at a zone's edge can land on either side.
+const zoneRisk = (row) => {
+  const zone = String(row.FLD_ZONE || "").trim();
+  if (row.SFHA_TF === "T") return "high";
+  if (zone !== "X") return "unknown"; // D, open water, not included
+  return !row.ZONE_SUBTY || /minimal/i.test(row.ZONE_SUBTY) ? "low" : "moderate";
+};
+export function floodFrom(here, around) {
+  const worst = (rows) => rows.map((r) => ({ zone: String(r.FLD_ZONE || "").trim(), risk: zoneRisk(r) }))
+    .sort((a, b) => RISKS.indexOf(a.risk) - RISKS.indexOf(b.risk))[0];
+  const at = worst(here), by = worst(around);
+  if (!at) return by && by.risk === "high" ? { zone: "", risk: "near" } : { zone: "", risk: "unmapped" };
+  return at.risk !== "high" && by && by.risk === "high" ? { zone: at.zone, risk: "near" } : at;
+}
+
+const RISK_TEXT = { high: "high risk", near: "next to a high-risk zone", moderate: "moderate risk", low: "low risk", unknown: "risk not studied by FEMA" };
+export function floodText(flood) {
+  if (!flood) return "Flood zone not checked";
+  if (flood.risk === "unmapped") return "Not on FEMA's flood map";
+  return `Flood zone${flood.zone ? ` ${flood.zone}` : ""}, ${RISK_TEXT[flood.risk]}`;
+}
+
+// The answer to "In a high-risk flood zone", where the map gives one. Beside such a zone,
+// or at moderate risk, it stays unanswered, and flood cover is still suggested.
+const floodAnswer = (flood) => ({ high: true, low: false }[flood && flood.risk]);
+
+// The asset's new `attrs` with this place, or without one (null). The state and the
+// flood answer follow the address; an answer the map did not give is the client's own.
+export function withPlace(attrs, place) {
+  const next = { ...(attrs || {}) }, uw = { ...(next.uw || {}) };
+  next.uw = uw;
+  const before = floodAnswer(uw.place && uw.place.flood);
+  if (place) Object.assign(uw, { place, ...(place.state ? { state: place.state } : {}) });
+  else delete uw.place;
+  const now = floodAnswer(place && place.flood);
+  if (now !== undefined) next.floodZone = now;
+  else if (before !== undefined && next.floodZone === before) delete next.floodZone;
+  return next;
+}

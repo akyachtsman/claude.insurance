@@ -1,8 +1,8 @@
 # Edge Functions and deploys — claude.insurance
 
-Four functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
-(enhancement-request emails), `notify-renewal` (renewal reminders) and `policy-read` (reads a policy
-PDF for a broker). All deploy with `verify_jwt` ON except `notify-renewal`, which deploys with it OFF
+Five functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
+(enhancement-request emails), `notify-renewal` (renewal reminders), `policy-read` (reads a policy
+PDF for a broker) and `find-address` (looks up an address with the Census Bureau). All deploy with `verify_jwt` ON except `notify-renewal`, which deploys with it OFF
 and checks its caller itself.
 
 ## Deploying
@@ -40,6 +40,14 @@ and checks its caller itself.
   it in the Dashboard. `desk-ask` was such a retired stub, deleted 2026-10-14; it is cited in
   comments and is **not** an older name for `help-ask`. It was the only local gateway control, so
   gateway behaviour can no longer be re-probed from a session.
+
+## find-address
+- `{ address }` → `{ ok, matches: [{ address, state, lat, lng }] }`, at most five. It exists because the Census
+  geocoder allows no browser to read it. It reads and stores nothing.
+- What crosses to the Census Bureau: the typed address. Logs hold a cause, never an address.
+- Any signed-in caller, 15 a minute for each person on one running copy: the demo logins are published. No key and
+  no bill is behind it, so the cap only keeps the door from being a public relay.
+- FEMA and the National Weather Service answer the browser, so `js/weather.js` asks them itself.
 
 ## policy-read
 - The Record cover form (`#/desk/cover/:policyId`) sends `{ policyId, keys, pdf }`, the PDF as base64, and gets suggestions

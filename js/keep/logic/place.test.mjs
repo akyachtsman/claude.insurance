@@ -1,0 +1,71 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { floodFrom, floodText, placeOf, takesAddress, withPlace, zoneOf } from "./place.js";
+import { analyzeAsset } from "./analysis.js";
+import { answersOf, attrsWith } from "./underwriting.js";
+import { SETTINGS } from "../../test-settings.mjs";
+
+const PLACE = { address: "1 Test Way, Naples, FL 34102", state: "FL", lat: 26.14, lng: -81.79, zones: ["forecast/FLZ069", "county/FLC021", "fire/FLZ069"], flood: { zone: "AE", risk: "high" }, at: "2026-12-28" };
+const X = { FLD_ZONE: "X", ZONE_SUBTY: "AREA OF MINIMAL FLOOD HAZARD", SFHA_TF: "F" }, AE = { FLD_ZONE: "AE", ZONE_SUBTY: null, SFHA_TF: "T" };
+
+test("a place is read back only when it has an address and a point", () => {
+  assert.deepEqual(placeOf({ attrs: { uw: { place: PLACE } } }), PLACE);
+  for (const place of [null, "1 Test Way", { ...PLACE, address: "" }, { ...PLACE, lat: "26" }]) assert.equal(placeOf({ attrs: { uw: { place } } }), null);
+  assert.equal(placeOf({}), null);
+  const odd = placeOf({ attrs: { uw: { place: { ...PLACE, state: "Florida", zones: ["forecast/FLZ069", "x", 4], flood: { zone: "AE", risk: "dire" } } } } });
+  assert.deepEqual([odd.state, odd.zones, odd.flood], ["", ["forecast/FLZ069"], null]);
+});
+
+test("a car has no fixed address", () => {
+  assert.equal(takesAddress({ type: "home" }), true);
+  assert.equal(takesAddress({ type: "auto" }), false);
+});
+
+test("weather zones are named by kind and code", () => {
+  assert.equal(zoneOf("https://api.weather.gov/zones/fire/CAZ362"), "fire/CAZ362");
+  assert.equal(zoneOf("https://api.weather.gov/zones/coastal/AMZ651"), "");
+  assert.equal(zoneOf(null), "");
+});
+
+test("the flood zone is the riskiest at the point, and says when a high-risk one is beside it", () => {
+  assert.deepEqual(floodFrom([X, AE], [X, AE]), { zone: "AE", risk: "high" });
+  assert.deepEqual(floodFrom([X], [X]), { zone: "X", risk: "low" });
+  assert.deepEqual(floodFrom([X], [X, AE]), { zone: "X", risk: "near" });
+  assert.deepEqual(floodFrom([{ ...X, ZONE_SUBTY: "0.2 PCT ANNUAL CHANCE FLOOD HAZARD" }], []), { zone: "X", risk: "moderate" });
+  assert.deepEqual(floodFrom([{ FLD_ZONE: "D", SFHA_TF: "F" }], []), { zone: "D", risk: "unknown" });
+  assert.deepEqual(floodFrom([], []), { zone: "", risk: "unmapped" });
+  assert.equal(floodText({ zone: "AE", risk: "high" }), "Flood zone AE, high risk");
+  assert.equal(floodText({ zone: "X", risk: "near" }), "Flood zone X, next to a high-risk zone");
+  assert.equal(floodText({ zone: "", risk: "unmapped" }), "Not on FEMA's flood map");
+  assert.equal(floodText(null), "Flood zone not checked");
+});
+
+test("saving a place keeps the other answers and answers the state and flood questions", () => {
+  const attrs = { employees: 3, uw: { built: 1990, state: "CA", traits: ["coastal"] } };
+  const next = withPlace(attrs, PLACE);
+  assert.deepEqual(next, { employees: 3, floodZone: true, uw: { built: 1990, state: "FL", traits: ["coastal"], place: PLACE } });
+  assert.deepEqual(attrs, { employees: 3, uw: { built: 1990, state: "CA", traits: ["coastal"] } }, "the original is untouched");
+  assert.equal(withPlace(next, { ...PLACE, flood: { zone: "X", risk: "low" } }).floodZone, false);
+  // The next address's zone is not known: the old map answer goes with the old address.
+  assert.equal("floodZone" in withPlace(next, { ...PLACE, flood: null }), false);
+  assert.equal("floodZone" in withPlace(next, null), false);
+  assert.equal("place" in withPlace(next, null).uw, false);
+  // The client's own answer stays where the map has none.
+  assert.equal(withPlace({ floodZone: true }, { ...PLACE, flood: null }).floodZone, true);
+  assert.deepEqual(withPlace(undefined, null), { uw: {} });
+});
+
+test("a home in a high-risk zone with no flood policy is a gap", () => {
+  const home = (flood) => ({ type: "home", value: 900000, policies: [], held: [], attrs: withPlace({}, { ...PLACE, flood }) });
+  const flood = (asset) => analyzeAsset(asset, SETTINGS).recommended.find((c) => c.id === "flood");
+  assert.equal(flood(home({ zone: "AE", risk: "high" })).status, "gap");
+  assert.equal(flood(home({ zone: "X", risk: "low" })), undefined);
+  assert.ok(flood(home({ zone: "X", risk: "near" })), "beside one, it is still suggested");
+});
+
+test("the Shop form keeps the place when it saves", () => {
+  const asset = { type: "home", attrs: withPlace({}, PLACE) };
+  const saved = attrsWith(asset, { ...answersOf(asset), values: { ...answersOf(asset).values, built: "1990" } });
+  assert.deepEqual(saved.attrs.uw.place, PLACE);
+  assert.equal(saved.attrs.floodZone, true);
+});

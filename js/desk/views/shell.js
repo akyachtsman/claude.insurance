@@ -24,6 +24,7 @@ export const DESK_NAV = [
   { key: "finder", label: "Market finder", icon: "search", roles: BROKER },
   { key: "clients", label: "Clients", icon: "briefcase", roles: BROKER },
   { key: "outreach", label: "Outreach", icon: "mail", roles: BROKER },
+  { key: "storms", label: "Storm watch", icon: "flood", roles: BROKER },
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.

@@ -1,0 +1,146 @@
+// keep/logic/alerts.js — National Weather Service warnings: which of them matter for
+// property cover, which assets they cover, and what each means for the client. Pure
+// (alerts.test.mjs); js/weather.js does the asking.
+import { eventsFor, stormDeductible, whatIf } from "./what-if.js";
+
+// The events watched, by what they threaten. Advisories and statements are left out:
+// they are frequent, and nobody has to act on their cover because of one.
+const KINDS = {
+  hurricane: ["Hurricane Warning", "Hurricane Watch", "Tropical Storm Warning", "Tropical Storm Watch", "Storm Surge Warning", "Storm Surge Watch", "Extreme Wind Warning"],
+  flood: ["Flood Warning", "Flood Watch", "Flash Flood Warning", "Flash Flood Watch", "Coastal Flood Warning", "Coastal Flood Watch"],
+  fire: ["Fire Warning", "Red Flag Warning", "Fire Weather Watch"],
+};
+const KIND_OF = new Map(Object.entries(KINDS).flatMap(([kind, events]) => events.map((e) => [e, kind])));
+export const EVENTS_WATCHED = [...KIND_OF.keys()];
+export const KIND_ICON = { hurricane: "alert", flood: "flood", fire: "alert" };
+
+// "2027-01-02T22:00:00-05:00" → "Sat, Jan 2, 10 PM": the clock where the property is,
+// which is what the service writes, whatever the reader's own time zone.
+export function untilText(ends) {
+  const m = /^(\d{4})-(\d\d)-(\d\d).(\d\d):(\d\d)/.exec(ends || "");
+  if (!m) return "";
+  const [y, mo, d, h, min] = m.slice(1).map(Number);
+  return new Date(Date.UTC(y, mo - 1, d, h, min)).toLocaleString("en-US", {
+    timeZone: "UTC", weekday: "short", month: "short", day: "numeric", hour: "numeric", ...(min ? { minute: "2-digit" } : {}),
+  }).replace(/\u202f/g, " ");
+}
+
+// The service's answer → the alerts in force: { id, event, kind, level, zones, shape, ends }.
+// One with no end of its own stays until the notice expires; `ends` is then "".
+export function readAlerts(json, now = Date.now()) {
+  if (!json || !Array.isArray(json.features)) return null;
+  return json.features.flatMap(({ geometry, properties: p }) => {
+    if (!p || !KIND_OF.has(p.event) || p.status !== "Actual" || p.messageType === "Cancel") return [];
+    const over = Date.parse(p.ends || p.expires || "");
+    if (Number.isFinite(over) && over <= now) return [];
+    return [{
+      id: String(p.id || ""), event: p.event, kind: KIND_OF.get(p.event), level: /Watch$/.test(p.event) ? "watch" : "warning",
+      zones: (p.affectedZones || []).map((z) => String(z).split("/").slice(-2).join("/")),
+      shape: geometry && /^(Multi)?Polygon$/.test(geometry.type) ? (geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates) : null,
+      ends: p.ends || "",
+    }];
+  });
+}
+
+const inRing = (ring, x, y) => ring.reduce((inside, [xi, yi], i) => {
+  const [xj, yj] = ring[(i || ring.length) - 1];
+  return (yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi ? !inside : inside;
+}, false);
+
+// A drawn area is the alert's exact reach; its zones are then only the counties it touches.
+export function covers(alert, place) {
+  if (alert.shape) return alert.shape.some(([outer, ...holes]) => inRing(outer, place.lng, place.lat) && !holes.some((h) => inRing(h, place.lng, place.lat)));
+  return alert.zones.some((z) => place.zones.includes(z));
+}
+
+// The alerts over one place, one for each event, warnings first.
+const RANK = (a) => EVENTS_WATCHED.indexOf(a.event) + (a.level === "watch" ? 100 : 0);
+export function alertsAt(alerts, place) {
+  const found = new Map();
+  for (const a of alerts.filter((x) => covers(x, place))) {
+    const had = found.get(a.event);
+    if (!had || (had.ends && (!a.ends || a.ends > had.ends))) found.set(a.event, a);
+  }
+  // A watch adds nothing beside the warning for the same thing.
+  return [...found.values()].filter((a) => a.level === "warning" || !found.has(a.event.replace(/Watch$/, "Warning")))
+    .sort((a, b) => RANK(a) - RANK(b));
+}
+
+// ── What to do ──────────────────────────────────────────────────────────────
+const OFFICIALS = "Follow your local officials first. If they tell you to leave, leave.";
+const PHOTOS = "Photograph every room, the roof and the outside now, while nothing is damaged.";
+const AFTER = "If there is damage, stop it getting worse, keep every receipt, and report it soon.";
+const STEPS = {
+  hurricane: [OFFICIALS, PHOTOS, "Close the shutters, bring in anything loose, and take your ID and policy papers with you.", AFTER],
+  flood: [OFFICIALS, "Never walk or drive through flood water.", PHOTOS, "Move what matters upstairs or off the floor.", AFTER],
+  fire: [OFFICIALS, "Have a bag packed and the car ready, facing out.", PHOTOS, "Clear leaves from the roof, the gutters and five feet around the walls, and avoid anything that makes a spark.", AFTER],
+};
+// Insurers stop selling and changing cover once a storm is on its way.
+export const LOCKED = "Insurers usually stop new cover and changes once a hurricane or tropical storm watch is out.";
+// One list for everything over a place, however many kinds: the first step stays first and
+// the last stays last.
+export function stepsFor(kinds) {
+  const all = [...new Set([].concat(kinds).flatMap((k) => STEPS[k]))].filter((s) => s !== AFTER);
+  return [...all, AFTER];
+}
+
+// ── What it would cost ──────────────────────────────────────────────────────
+const usd = (n) => `$${n.toLocaleString("en-US")}`;
+const deductibleText = (d) => (/\$/.test(d.text) || d.amount == null ? d.text : d.amount === 0 ? "None" : `${usd(d.amount)} (${d.text})`);
+const NO_FLOOD = "No flood policy on file. Home policies don't pay for flooding, and a new federal flood policy usually takes 30 days to start.";
+const line = (label, text, ok = true) => ({ label, text, ok });
+
+function hurricaneLine(asset, entity) {
+  const { policy, ended, refused, deductible } = stormDeductible(asset, entity);
+  const label = "Hurricane deductible";
+  if (policy) return line(label, deductible ? deductibleText(deductible) : "Not on file.", Boolean(deductible));
+  if (refused || ended) return line("Wind cover", ended ? `The ${ended.line} policy is no longer in force.` : `The ${refused.line} policy leaves wind out.`, false);
+  return line("Wind cover", "No policy on file covers wind.", false);
+}
+
+function coverLine(id, label, asset, entity, none) {
+  const event = eventsFor(asset).find((e) => e.id === id);
+  const { policy, ended, limitText, deductible } = whatIf({ asset, entity, event, loss: 1 });
+  if (!policy) return line(label, ended ? `The ${ended.line} policy is no longer in force.` : none, false);
+  const d = deductible ? `, ${deductibleText(deductible)} deductible` : "";
+  return line(label, `${limitText || "Amount not on file"}${d}`);
+}
+
+// What the policies on file say about it, in words for the client and the broker alike:
+// [{ label, text, ok }]. Homes only: the
+// words on a business policy are too varied to state one line for them.
+export function costLines(kinds, asset, entity) {
+  if (!eventsFor(asset).some((e) => e.id === "storm")) return [];
+  const any = (...ks) => ks.some((k) => [].concat(kinds).includes(k));
+  return [
+    any("hurricane") && hurricaneLine(asset, entity),
+    any("hurricane", "flood") && coverLine("flood", "Flood cover", asset, entity, NO_FLOOD),
+    any("fire") && coverLine("fire", "Fire cover", asset, entity, "No home policy on file."),
+  ].filter(Boolean);
+}
+
+// ── The broker's side ───────────────────────────────────────────────────────
+// Board rows inside each event, worst event first: [{ event, kind, level, ends, rows }].
+export function byEvent(rows, hits) {
+  const groups = new Map();
+  for (const row of rows) for (const hit of hits.get(row.asset.id) || []) {
+    const g = groups.get(hit.event) || { event: hit.event, kind: hit.kind, level: hit.level, rows: [] };
+    g.rows.push({ ...row, hit });
+    groups.set(hit.event, g);
+  }
+  return [...groups.values()].sort((a, b) => RANK(a) - RANK(b));
+}
+
+// The message ready to send to the clients inside one event. {items} becomes each
+// client's own properties. The day keeps a later storm from looking already sent.
+export function stormMessage({ event, kind }, now = new Date()) {
+  const day = now.toLocaleDateString("en-US", { month: "long", day: "numeric" });
+  return {
+    subject: `${event}, ${day}: what to do now`,
+    body: ["Hello {first_name},", `The National Weather Service has issued a ${event} that covers:\n{items}`,
+      `What to do:\n${stepsFor(kind).map((s) => `- ${s}`).join("\n")}`,
+      ...(kind === "hurricane" ? [LOCKED] : []),
+      "Open the property in your account to see what your policies say about this. Reply here if you need me.",
+      "{broker}"].join("\n\n"),
+  };
+}
