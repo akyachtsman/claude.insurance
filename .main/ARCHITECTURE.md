@@ -3,7 +3,8 @@
 ## Routes and shell
 - `index.html` — app shell; sets `data-theme="harbor"`; loads `js/main.js` (ES module). Its
   `SHEETS` list, the `<noscript>` copy of it, and `MODULES` (every module on the browser graph,
-  cache-busted together) are checked by `check-asset-manifest.js`.
+  cache-busted together) are checked by `check-asset-manifest.js`. The stamp is the page's own
+  `Last-Modified`, which GitHub Pages sets per deploy: files are kept between visits, and a kept page asks once for a newer deploy.
 - `js/main.js` — hash router.
   - Public: `#/`, `#/residential`, `#/commercial`, `#/coverage/:id`, `#/qualify`, `#/summary`.
   - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),

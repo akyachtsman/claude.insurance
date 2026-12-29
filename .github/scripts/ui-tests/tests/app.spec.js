@@ -5971,6 +5971,83 @@ const savedFile = async (page, press) => {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 95 — The page loads once, styled, in its own chrome (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S95)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S95: files are kept until a deploy, a newer deploy is picked up once, and nothing shows unstyled', async ({ page, context, renderWitness, browserName }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const home = page.locator('.hero h1');
+  const stamps = [];
+  page.on('request', (r) => {
+    const { pathname, searchParams } = new URL(r.url());
+    if (/\/(js|css|styles)\/.*\.(js|css)$/.test(pathname)) stamps.push(searchParams.get('v'));
+  });
+  // The first paint waits for the sheets, the last of which comes late.
+  await page.route(/css\/desk\.css/, async (route) => { await new Promise((ok) => setTimeout(ok, 700)); await route.fallback(); });
+  await page.goto('./');
+  await expect(home).toBeVisible({ timeout: 15_000 });
+  if (browserName === 'chromium') {
+    const [painted, styled] = await page.evaluate(() => [
+      performance.getEntriesByName('first-contentful-paint')[0].startTime,
+      Math.max(...performance.getEntriesByType('resource').filter((r) => /\.css/.test(r.name)).map((r) => r.responseEnd)),
+    ]);
+    expect(painted, 'the page painted before its styles arrived').toBeGreaterThan(styled);
+  }
+  expect(stamps.length).toBeGreaterThan(20);
+  expect(new Set(stamps).size, 'the files of one page carry more than one stamp').toBe(1);
+  expect(stamps[0], 'a file is fetched without a stamp').toBeTruthy();
+  // The same deploy, visited again, names the same files. (GitHub's own servers can
+  // date one deploy a second apart, so this is asked of the local copy only.)
+  if (!LIVE_TARGET) {
+    await page.reload();
+    await expect(home).toBeVisible({ timeout: 15_000 });
+    expect(new Set(stamps).size, 'a second visit downloads the app again').toBe(1);
+  }
+
+  // A page the browser kept past a deploy starts again, once.
+  const late = await context.newPage();
+  let loads = 0, asked = 0;
+  late.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
+  const newer = new Date(Date.now() + 86_400_000).toUTCString();
+  await late.route((url) => url.pathname.endsWith('/'), (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback();
+    asked += 1;
+    return route.fulfill({ status: 200, headers: { 'last-modified': newer }, body: '' });
+  });
+  await late.goto('./');
+  await expect.poll(() => [loads, asked], { message: 'a newer deploy should reload the page exactly once' }).toEqual([2, 2]);
+  await expect(late.locator('.hero h1')).toBeVisible({ timeout: 15_000 });
+  expect(loads, 'the page went on reloading').toBe(2);
+  // Never with an emailed link in the address: its tokens are used once.
+  asked = 0;
+  await late.goto('about:blank');
+  await late.goto('./#error_code=otp_expired');
+  await expect(late.locator('#app h1')).toBeVisible({ timeout: 15_000 });
+  expect(asked, 'an emailed link must not be reloaded').toBe(0);
+  await late.close();
+
+  // Before the app is here, a client or broker address shows nothing of the public site.
+  for (const [route, isPublic] of [['#/', true], ['#/keep/list', false], ['#/desk', false]]) {
+    const early = await context.newPage();
+    let release;
+    const held = new Promise((ok) => { release = ok; });
+    await early.route(/js\/main\.js/, async (r) => { await held; await r.fallback(); });
+    await early.goto(`./${route}`, { waitUntil: 'commit' });
+    await expect(early.locator('.boot span'), route).toBeVisible();
+    await expect(early.locator('.site-header'), route).toBeVisible({ visible: isPublic });
+    if (isPublic) await expect(early.locator('.site-footer'), 'the footer jumps when the page arrives').not.toBeInViewport();
+    else await expect(early.locator('.site-footer'), route).toBeHidden();
+    release();
+    await expect(early.locator('#app h1, .k-authcard').first()).toBeVisible({ timeout: 15_000 });
+    await expect(early.locator('.boot')).toHaveCount(0);
+    await early.close();
+  }
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 58 — Policies and assets can be filtered, and Back keeps it (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S58)
 // ─────────────────────────────────────────────────────────────────────────────
