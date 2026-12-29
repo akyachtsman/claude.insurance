@@ -1,0 +1,94 @@
+-- Access checks for 20261229_policy_history.sql. Run on a LOCAL copy of the schema only: it
+-- writes rows. Every line of output must start with "ok".
+insert into auth.users (id, email, email_confirmed_at) values
+  ('00000000-0000-0000-0000-00000000000a', 'a@test.invalid', now()), ('00000000-0000-0000-0000-00000000000b', 'b@test.invalid', now()),
+  ('00000000-0000-0000-0000-00000000000c', 'broker@test.invalid', now()), ('00000000-0000-0000-0000-00000000000d', 'under@test.invalid', now()),
+  ('00000000-0000-0000-0000-00000000000e', 'elsewhere@test.invalid', now()), ('00000000-0000-0000-0000-00000000000f', 'viewer@test.invalid', now()),
+  ('00000000-0000-0000-0000-000000000009', 'locked@test.invalid', now()), ('00000000-0000-0000-0000-000000000008', 'demo@example.com', now()),
+  ('00000000-0000-0000-0000-000000000007', 'democlient@example.com', now());
+insert into public.brokerages (id, name, demo) values
+  ('20000000-0000-0000-0000-000000000001', 'Ours', false), ('20000000-0000-0000-0000-000000000002', 'Elsewhere', false),
+  ('20000000-0000-0000-0000-000000000003', 'Published', true);
+insert into public.profiles (id, full_name, role, brokerage_id) values
+  ('00000000-0000-0000-0000-00000000000a', 'A', 'client', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-00000000000b', 'B', 'client', '20000000-0000-0000-0000-000000000002'),
+  ('00000000-0000-0000-0000-00000000000c', 'C', 'broker', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-00000000000d', 'D', 'underwriter', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-00000000000e', 'E', 'broker', '20000000-0000-0000-0000-000000000002'),
+  ('00000000-0000-0000-0000-000000000009', 'L', 'broker', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-000000000008', 'P', 'broker', '20000000-0000-0000-0000-000000000003'),
+  ('00000000-0000-0000-0000-000000000007', 'Q', 'client', '20000000-0000-0000-0000-000000000003');
+-- "9" has a confirmed authenticator and signs in here with the password only.
+insert into auth.mfa_factors (user_id, status) values ('00000000-0000-0000-0000-000000000009', 'verified');
+insert into public.entities (id, owner, kind, name) values
+  ('30000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'personal', 'A'),
+  ('30000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000007', 'personal', 'Q');
+insert into public.assets (id, entity_id, type, name) values
+  ('40000000-0000-0000-0000-000000000001', '30000000-0000-0000-0000-000000000001', 'home', 'Home'),
+  ('40000000-0000-0000-0000-000000000003', '30000000-0000-0000-0000-000000000003', 'home', 'Demo home');
+-- The first term, in its last weeks.
+create function pg_temp.today() returns date language sql as $$ select (now() at time zone 'America/Los_Angeles')::date $$;
+insert into public.policies (id, asset_id, status, line, form, carrier, naic, number, named_insured, effective_date, renewal_date, premium_amount,
+  premium_period, billing_status, payment_plan, coverages, interests, documents, terms, terms_checked_at)
+select x.id::uuid, x.asset::uuid, 'active', 'Homeowners (HO-3)', 'HO-3', 'Gulf Mutual', '12345', 'HO-123456789', 'A', pg_temp.today() - 353, pg_temp.today() + 12, 2400,
+  'yr', 'Paid in full', 'Annual', '[{"label": "Dwelling", "limit": "$500,000"}]', '[["Loan", "99887766"]]', '["Declarations page"]', '{"home.flood": {"has": false, "value": ""}}', now()
+from (values ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001'), ('50000000-0000-0000-0000-000000000009', '40000000-0000-0000-0000-000000000003')) x (id, asset);
+
+create function pg_temp.check_as(who text, label text, q text, want text) returns text language plpgsql as $$
+declare got text;
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000' || who, 'aal', 'aal1')::text, true);
+  execute 'set local role ' || case when who = '0' then 'anon' else 'authenticated' end;
+  begin
+    execute q into got;
+  exception when others then got := sqlstate;
+  end;
+  reset role;
+  return case when got is not distinct from want then 'ok   ' else 'FAIL ' end || label || ' [' || coalesce(got, 'null') || ']';
+end $$;
+create function pg_temp.new(over jsonb default '{}') returns text language sql as $$
+  select (jsonb_build_object('line', 'Homeowners (HO-3)', 'carrier', ' Gulf Mutual ', 'effective_date', pg_temp.today() + 12, 'renewal_date', pg_temp.today() + 377,
+    'premium_amount', 2700, 'premium_period', 'yr') || over)::text $$;
+create function pg_temp.renew(policy int, id int, new text, terms text default null) returns text language sql as $$
+  select format('select public.renew_policy(%L, %L, %L, %s)', '50000000-0000-0000-0000-00000000000' || policy, '50000000-0000-0000-0000-00000000000' || id, new, quote_nullable(terms)) $$;
+create function pg_temp.due() returns text language sql as $$ select coalesce(string_agg(d.days_left::text, ','), 'none') from private.renewals_due() d where d.client::text like '%a' $$;
+
+\t on
+begin;
+select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'before the renewal, a reminder can be due [' || pg_temp.due() || ']';
+
+-- ── Who may ──
+select pg_temp.check_as(w, 'nobody else renews it: ' || w, pg_temp.renew(1, 2, pg_temp.new()), '42501') from unnest(array['a', 'b', 'd', 'e', 'f', '0', '9', '8']) w;
+select pg_temp.check_as('8', 'nor the published demo broker its own client''s', pg_temp.renew(9, 2, pg_temp.new()), '42501');
+select pg_temp.check_as('c', 'refused: ' || n::text, pg_temp.renew(1, 2, pg_temp.new(n)), '22023') from unnest(array[
+  jsonb_build_object('effective_date', null), jsonb_build_object('renewal_date', null), jsonb_build_object('effective_date', pg_temp.today() - 353),
+  jsonb_build_object('effective_date', pg_temp.today() - 400), jsonb_build_object('renewal_date', pg_temp.today() + 12), '{"carrier": " "}', '{"premium_amount": -1}']) n;
+select pg_temp.check_as('c', 'terms that hold an account number are refused, and nothing is filed', pg_temp.renew(1, 2, pg_temp.new(), '{"home.dwelling": {"has": true, "value": "1234567"}}'), '23514');
+select pg_temp.check_as('c', 'nothing was', 'select count(*) from public.desk_policies', '1');
+
+-- ── An early renewal ──
+select pg_temp.check_as('c', 'the broker files the next term', pg_temp.renew(1, 2, pg_temp.new()), 'true');
+select pg_temp.check_as('c', 'the same form sent twice files it once', pg_temp.renew(1, 2, pg_temp.new()), '23505');
+select pg_temp.check_as('c', 'a second next term is not filed', pg_temp.renew(1, 3, pg_temp.new()), 'false');
+select pg_temp.check_as('a', 'the term in force is untouched', $$select concat_ws(' ', premium_amount, billing_status, renews is null, terms_checked_at is not null, status) from public.policies where id::text like '%1'$$, '2400 Paid in full t t active');
+select pg_temp.check_as('a', 'the new one carries over what was not said, unchecked', $$select concat_ws(' ', carrier, naic, number, premium_amount, payment_plan, billing_status is null, coverages #>> '{0,limit}', interests #>> '{0,1}', documents, terms ? 'home.flood', terms_checked_at is null, renews) from public.policies where id::text like '%2'$$,
+  'Gulf Mutual 12345 HO-123456789 2700 Annual t $500,000 99887766 [] t t 50000000-0000-0000-0000-000000000001');
+select pg_temp.check_as('c', 'the desk sees the link, never the lender', $$select (to_jsonb(p) ->> 'renews') || ' ' || (to_jsonb(p) ? 'interests') || ' ' || number from public.desk_policies p where renews is not null$$, '50000000-0000-0000-0000-000000000001 false …6789');
+select pg_temp.check_as('c', 'it is in the log, with four characters of the number', $$select key || ' ' || (became ->> 'number') || ' ' || staff_name from public.coverage_log$$, 'policy.renewed 6789 C');
+select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'no reminder about a term already renewed [' || pg_temp.due() || ']';
+select pg_temp.check_as('c', 'the next term called off', $$select public.change_policy('50000000-0000-0000-0000-000000000002', '{"status": {"was": "active", "now": "cancelled"}}')$$, 'true');
+select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'brings the reminder back [' || pg_temp.due() || ']';
+
+-- ── The term after, with its cover and another insurer ──
+select pg_temp.check_as('c', 'with the cover read from its PDF', pg_temp.renew(2, 4, pg_temp.new(jsonb_build_object('carrier', 'Palm Mutual', 'effective_date', pg_temp.today() + 377, 'renewal_date', pg_temp.today() + 742)),
+  '{"home.flood": {"has": true, "value": "$250,000"}}'), 'true');
+select pg_temp.check_as('a', 'checked, and without the old insurer''s number', $$select concat_ws(' ', terms #>> '{home.flood,value}', terms_checked_at is not null, number is null, naic is null) from public.policies where id::text like '%4'$$, '$250,000 t t t');
+
+-- ── Reading ──
+select pg_temp.check_as(w, 'policies on the desk: ' || w, 'select count(*) from public.desk_policies', n) from (values ('c', '3'), ('a', '0'), ('d', '0'), ('e', '0'), ('f', '0'), ('9', '0'), ('8', '1'), ('0', '42501')) v (w, n);
+select pg_temp.check_as(w, 'links: ' || w, 'select count(*) from private.policy_links()', n) from (values ('c', '3'), ('a', '0'), ('d', '0'), ('e', '0'), ('f', '0'), ('9', '0'), ('8', '1'), ('0', '42501')) v (w, n);
+select pg_temp.check_as('a', 'the client names a viewer', $$with x as (insert into public.access_grants (email, name) values ('viewer@test.invalid', 'V') returning 1) select count(*) from x$$, '1');
+select pg_temp.check_as('f', 'who reads each term and the links', 'select count(*) || '' '' || count(renews) from public.shared_policies', '3 2');
+select pg_temp.check_as('f', 'and cannot renew', pg_temp.renew(4, 5, pg_temp.new()), '42501');
+select pg_temp.check_as(w, 'the link is closed to a direct write: ' || w, $$with x as (update public.policies set renews = null returning 1) select count(*) from x$$, '42501') from unnest(array['a', 'c', '0']) w;
+rollback;

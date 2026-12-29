@@ -51,6 +51,13 @@ export function policyStatusLabel(policy) {
   }
 }
 
+// Is the next term on file, active, and starting no later than this one ends?
+// (`next` comes from terms.js.)
+export function isRenewed(policy) {
+  const { next, renewalInDays } = policy || {};
+  return Boolean(next) && statusIsAffirmative(next.status) && next.effectiveInDays != null && renewalInDays != null && next.effectiveInDays <= renewalInDays;
+}
+
 // Badge state for a policy.
 //
 // Takes the policy, not its days: `status` comes first, then cover start, then the renewal
@@ -60,6 +67,7 @@ export function policyStatusLabel(policy) {
 //
 // Kinds: "nostatus" · "ended" · "unknown" · "pending" · null (no renewal date) ·
 // "exp" · "warn" · "ok". Only "ok" and "warn" mean in force.
+// A policy about to end whose next term is on file (isRenewed) is "ok".
 //
 // `ended` is a status known to be terminal, and loud; `unknown` is any other that is not
 // "in force", shown neutrally, because the policy may simply not be bound yet.
@@ -79,7 +87,7 @@ export function policyKind(policy) {
   const d = p.renewalInDays;
   if (d == null) return null;  // unknown — not a state, absent data
   if (d <= 0) return "exp";    // due today / expired / lapsed
-  if (d <= 30) return "warn";  // expiring soon
+  if (d <= 30 && !isRenewed(p)) return "warn";  // expiring soon
   return "ok";                 // active
 }
 

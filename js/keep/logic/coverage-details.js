@@ -278,14 +278,14 @@ function linesOf(policy) {
   return [
     ...(policy.coverages || []).filter(Boolean).map((c) => {
       const limit = String(c.limit || "").trim();
-      return { from: "coverage", label: normal(c.label), value: limit, denied: isNothing(limit), text: [c.label, limit].filter(Boolean).join(": ") };
+      return { from: "coverage", name: String(c.label || ""), label: normal(c.label), value: limit, denied: isNothing(limit), text: [c.label, limit].filter(Boolean).join(": ") };
     }),
     ...(policy.endorsements || []).filter((e) => typeof e === "string").map((e) => {
       const read = readEndorsement(e);
-      return { from: "endorsement", ...read, denied: read.value !== "" && isNothing(read.value), text: e };
+      return { from: "endorsement", name: e.replace(AMOUNT, " ").replace(/\s+/g, " ").trim(), ...read, denied: read.value !== "" && isNothing(read.value), text: e };
     }),
     ...(policy.deductibles || []).filter(Array.isArray).map(([label, amount]) => ({
-      from: "deductible", label: deductibleLabel(label), value: String(amount || "").trim(),
+      from: "deductible", name: `${label}${/deductible/i.test(label) ? "" : " deductible"}`, label: deductibleLabel(label), value: String(amount || "").trim(),
       text: `${label}${/deductible/i.test(label) ? "" : " deductible"}: ${amount}`,
     })),
   ];
@@ -352,6 +352,31 @@ function readable(policy, type, defs) {
 // What the policy's own text says, before a broker has recorded anything.
 export function textSays(def, policy, type, defs) {
   return readPolicy(def, readable(policy, type, defs));
+}
+// Everything one policy says, once each: the list's own parameters, then whatever else is
+// typed on it. `defs` is empty for a kind of asset with no list.
+// → [{ key, name, carries, value, fact, deductible }]
+export function policySays(policy, type, defs) {
+  const lines = linesOf(policy), used = new Set(), out = [];
+  const r = defs.length ? readable(policy, type, defs) : null;
+  if (r) {
+    for (const def of defs) {
+      const says = saysOf(def, r);
+      // A list of items is compared item by item.
+      if (!says || (def.items && r.items.length)) continue;
+      says.used.forEach((l) => used.add(l.text));
+      out.push({ key: def.key, name: def.name, carries: says.carries, value: says.value, fact: Boolean(def.fact), deductible: def.value === "deductible" });
+    }
+  }
+  const rest = new Map();
+  for (const l of lines.filter((x) => !used.has(x.text))) {
+    const deductible = l.from === "deductible", gone = l.turnedDown !== undefined && l.turnedDown !== l.label;
+    const key = `${deductible ? "deductible" : "typed"}:${gone ? l.turnedDown : l.label}`, had = rest.get(key);
+    const value = l.value || "Included";
+    if (had) { had.value = `${had.value} / ${value}`; continue; }
+    rest.set(key, { key, name: l.name, carries: !l.denied && !gone, value, fact: false, deductible });
+  }
+  return [...out, ...rest.values()];
 }
 // The policies this one is besides the home or car policy itself ("flood").
 export function separateKinds(policy, type) {
