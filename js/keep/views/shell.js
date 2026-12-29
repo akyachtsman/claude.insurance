@@ -631,7 +631,7 @@ function page(active, contentChildren, opts = {}) {
 let renders = 0;
 function renderGuard() {
   const mine = ++renders, hash = location.hash, epoch = authEpoch();
-  return () => mine === renders && location.hash === hash && authEpoch() === epoch;
+  return Object.assign(() => mine === renders && location.hash === hash && authEpoch() === epoch, { epoch });
 }
 
 // How a save ended, for a client who has left the form's page by then. `here` is the
@@ -1055,7 +1055,7 @@ function requestStepper(status, kind) {
 
 
 export {
-  brokerName, loadCardOrder, saveCardOrder, buildReminderSettings,
+  brokerName, isDemo, loadCardOrder, saveCardOrder, buildReminderSettings,
   money, saveFile, openFile, documentButton, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, ranTo, startDate, expiryBadge, policiesSection, primaryEntity,

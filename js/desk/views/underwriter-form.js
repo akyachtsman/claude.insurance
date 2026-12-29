@@ -3,14 +3,13 @@
 // The company is part of the form: it holds the network status and the states,
 // and several underwriters can share it.
 import { el, labelled } from "../../dom.js";
-import { go } from "../../main.js";
 import { loadDirectory, removeUnderwriter, saveCompany, saveUnderwriter } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { TRAIT_ASKS } from "../../keep/logic/underwriting.js";
 import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES } from "../logic/markets.js";
 import { approvalScopes, companyFrom, companyRow, sameCompany, scoped, traitChoices, traitsForTypes, underwriterRow } from "../logic/directory.js";
 import { TERRITORY, approvalIn, panelName } from "../logic/territory.js";
-import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, selectField, textField } from "./shell.js";
+import { cancelLink, choiceField, deskPage, emptyState, leaveTo, loadFailed, section, selectField, textField } from "./shell.js";
 
 const LIST = "#/desk/underwriters";
 const labels = (map) => Object.entries(map).map(([k, v]) => [k, v.label || v]);
@@ -105,7 +104,7 @@ export async function renderUnderwriterForm(id, alive) {
   // ── Saving ──
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: id ? "Save changes" : "Add underwriter" });
   const remove = id ? el("button", { class: "btn btn-danger", attrs: { type: "button" }, text: "Remove from the list" }) : null;
-  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: back.href }, text: "Cancel" }), remove]);
+  const acts = el("div", { class: "d-formacts" }, [save, cancelLink(back.href), remove]);
   const say = (text) => window.House.message(save, text, { after: acts });
   const typed = (fields) => Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.input.value]));
 
@@ -152,7 +151,7 @@ export async function renderUnderwriterForm(id, alive) {
       return;
     }
     window.House.toast(id ? "Changes saved." : `${personRes.row.name} is on your list.`);
-    finishAt(back.href);
+    leaveTo(back.href);
   }
 
   if (remove) {
@@ -168,7 +167,7 @@ export async function renderUnderwriterForm(id, alive) {
       if (!alive()) return;
       if (!res.ok) { done(); say("They were not removed. Reload the page and try again."); return; }
       window.House.toast(`${u.name} was removed.`);
-      go(LIST);
+      leaveTo(LIST);
     });
   }
 

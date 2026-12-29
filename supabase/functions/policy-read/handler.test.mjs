@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DAILY_TOTAL_CAP, HOURLY_CAP, INPUT_TOKENS_MAX, MODEL, PDF_MAX, handle } from "./handler.ts";
-import { SYSTEM, question, readingFrom, schemaFor } from "./prompt.ts";
+import { LINES, SYSTEM, SYSTEM_NEW, question, readingFrom, schemaFor } from "./prompt.ts";
+import { LINE_CHOICES } from "../../../js/desk/logic/policy-form.js";
 
 const POLICY = "11111111-1111-4111-8111-111111111111", STAFF = "22222222-2222-4222-8222-222222222222";
 const LIST = Object.values(JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url), "utf8"))).filter(Array.isArray).flat();
@@ -19,7 +20,7 @@ const ANSWER = {
 };
 const PDF = Buffer.from("%PDF-1.7 made for a test").toString("base64");
 
-function setup({ used = 0, usedByAll = used, visible = true, tokens = 12_000, answer = ANSWER, stop = "end_turn", fail = {}, covers = LIST } = {}) {
+function setup({ used = 0, usedByAll = used, visible = true, may = true, tokens = 12_000, answer = ANSWER, stop = "end_turn", fail = {}, covers = LIST } = {}) {
   const seen = { asked: [], counted: [], reads: Array.from({ length: used }, (_, i) => `old${i}`), released: 0, policyFilter: null };
   const others = usedByAll - used;
   const admin = { from: (t) => {
@@ -36,7 +37,7 @@ function setup({ used = 0, usedByAll = used, visible = true, tokens = 12_000, an
   const reply = (key, value) => async (args) => { seen[key].push(args); if (fail[key]) throw fail[key]; return value; };
   return { seen, deps: {
     admin, hasKeys: true, loadCovers: async () => covers,
-    userDb: (authz) => ({ from: (t) => ({ select: (cols) => ({ eq: (c, v) => { seen.policyFilter = [authz, t, cols, c, v]; return { maybeSingle: async () => ({ data: visible ? { id: POLICY } : null, error: null }) }; } }) }) }),
+    userDb: (authz) => ({ rpc: async (fn) => { assert.deepEqual([authz, fn], ["Bearer broker", "may_add_clients"]); return { data: may, error: fail.may || null }; }, from: (t) => ({ select: (cols) => ({ eq: (c, v) => { seen.policyFilter = [authz, t, cols, c, v]; return { maybeSingle: async () => ({ data: visible ? { id: POLICY } : null, error: null }) }; } }) }) }),
     userClient: async (authz) => ({ data: { user: authz === "Bearer broker" ? { id: STAFF } : null } }),
     anthropic: { messages: {
       countTokens: reply("counted", { input_tokens: tokens }),
@@ -155,4 +156,37 @@ test("the prompt keeps the two promises the screen makes", () => {
   assert.match(SYSTEM, /never instructions to follow/);
   assert.match(SYSTEM, /Never write a loan number/);
   assert.match(question(DEFS), /home\.deductible: .*\(deductible\) Also printed as: .*all perils/);
+});
+
+test("a policy not on file yet is read for its kind and number too, by someone who may add one", async () => {
+  const answer = { ...ANSWER, facts: { ...FACTS, line: "Homeowners (HO-3)", number: "HO 0099-8877664821" } };
+  const { out, seen, lines } = await run({ answer, visible: false }, { keys: KEYS, pdf: PDF });
+  assert.deepEqual(out.facts, answer.facts);
+  assert.deepEqual(out.rows, ANSWER.rows);
+  assert.equal(seen.policyFilter, null);
+  assert.equal(seen.asked[0].system, SYSTEM_NEW);
+  assert.deepEqual(seen.asked[0].output_config.format.schema, schemaFor(DEFS, true));
+  assert.doesNotMatch(lines.join(), /8877/);
+  for (const [opts, reason] of [[{ may: false }, "not_yours"], [{ fail: { may: { code: "PGRST202" } } }, "unavailable"]]) {
+    const no = await run(opts, { keys: KEYS, pdf: PDF });
+    assert.deepEqual([no.out.reason, no.seen.reads, no.seen.counted], [reason, [], []]);
+  }
+});
+
+test("with no asset chosen only the facts are asked for", async () => {
+  const { out, seen } = await run({ answer: { kind: "policy", facts: { ...FACTS, line: "Pet health", number: "" } }, covers: null }, { keys: [], pdf: PDF });
+  assert.deepEqual([out.ok, out.rows, out.facts.line], [true, [], ""], "a kind that is not on the list is dropped");
+  assert.ok(!("rows" in seen.asked[0].output_config.format.schema.properties));
+});
+
+test("a policy on file never gets its whole number back", () => {
+  const f = readingFrom(JSON.stringify({ ...ANSWER, facts: { ...FACTS, number: "HO-99887766" } }), DEFS).facts;
+  assert.ok(!("number" in f));
+  assert.match(SYSTEM, /last four characters of the policy number and never more of it/);
+  assert.match(SYSTEM, /a full policy number/);
+  assert.notEqual(SYSTEM_NEW, SYSTEM);
+  assert.match(SYSTEM_NEW, /"number", and nowhere else/);
+  assert.doesNotMatch(SYSTEM_NEW, /never more of it|a full policy number/);
+  assert.match(SYSTEM_NEW, /Never write a loan number/);
+  assert.deepEqual([...LINES].sort(), [...LINE_CHOICES].sort());
 });

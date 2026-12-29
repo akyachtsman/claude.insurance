@@ -2,7 +2,7 @@
 // "Read from a PDF", which sends the file to be read and hands back suggestions, and the
 // policy's dates and premium. The file is never stored, and nothing here saves.
 import { el, labelled } from "../../dom.js";
-import { mayAddClients, readPolicyPdf } from "../../supabase.js";
+import { authEpoch, mayAddClients, readPolicyPdf } from "../../supabase.js";
 import { formatPremium, statusIsStopped } from "../../keep/logic/policies.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
 import { mayNotHaveRun, termOnFile } from "../logic/policy-form.js";
@@ -19,7 +19,23 @@ const asDataUrl = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-// `onRead(reading)` fills the form and returns { filled, changed }, how many rows.
+// A PDF read on "Add a policy" also answers the rows of the form that comes next, so it is
+// read, and paid for, once. The dates and premium were settled there, and so was what kind
+// of document it is.
+let handed = null;
+export function handOver(policyId, reading, from) {
+  handed = { policyId, from, login: authEpoch(), reading: { ...reading, kind: "policy", facts: { ...reading.facts, effective: "", renewal: "", premium: "" } } };
+}
+
+const rowsFilled = ({ filled, changed }, from) => [
+  `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from ${from}.`,
+  changed ? `${changed} ${changed === 1 ? "differs" : "differ"} from the answer that was here.` : "",
+  "Check each one against the page: saving records them as your answer. A row the PDF says nothing about was left alone.",
+].filter(Boolean).join(" ");
+
+// `keys()` is the coverage rows to ask about, or a sentence on why none can be asked yet. `onRead(reading, from)` fills the form and
+// returns { filled, changed }, how many rows, or the sentence to show.
+// → { node, take() }: `take` fills in what the page before handed over
 export function pdfCard({ policy, keys, alive, onRead }) {
   const read = el("button", { class: "btn btn-primary", attrs: { type: "button", hidden: "" }, text: "Read this PDF" });
   const pick = fileBox({
@@ -33,14 +49,16 @@ export function pdfCard({ policy, keys, alive, onRead }) {
     pick.say(""); // what the last file left to decide stays, unanswerable, until another one is read
     pick.hold(result.inert = true);
     const done = window.House.busy(read, "Reading… up to 2 minutes");
-    const file = pick.file(), from = file.name;
-    const res = await asDataUrl(file).then((url) => readPolicyPdf({ policyId: policy.id, keys, pdf: url.slice(url.indexOf(",") + 1) }), () => ({ ok: false, reason: "unreadable" }));
+    const file = pick.file(), from = file.name, asked = await keys();
+    if (!alive()) return;
+    if (typeof asked === "string") { pick.hold(result.inert = false); done(); pick.say(asked); return; }
+    const res = await asDataUrl(file).then((url) => readPolicyPdf({ policyId: policy.id, keys: asked, pdf: url.slice(url.indexOf(",") + 1) }), () => ({ ok: false, reason: "unreadable" }));
     if (!alive()) return;
     pick.hold(result.inert = false);
     done();
     if (!res.ok) { pick.say(refusalText(res.reason)); return; }
     pick.clear();
-    const wrong = doubts(res, policy);
+    const wrong = doubts(res, policy, asked.length > 0);
     if (wrong.length) ask(res, from, wrong); else use(res, from);
   });
 
@@ -60,12 +78,8 @@ export function pdfCard({ policy, keys, alive, onRead }) {
     result.replaceChildren(warning(wrong), el("p", { class: "banner d-banner", text: `Nothing is filled in yet from ${whose(res, from)}.` }), readBy(res), el("div", { class: "d-formacts" }, [yes, no]));
   }
   function use(res, from, wrong = []) {
-    const { filled, changed } = onRead(res);
-    const said = el("p", { class: "banner d-banner", attrs: { tabindex: "-1" }, text: [
-      `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from ${whose(res, from)}.`,
-      changed ? `${changed} ${changed === 1 ? "differs" : "differ"} from the answer that was here.` : "",
-      "Check each one against the page: saving records them as your answer. A row the PDF says nothing about was left alone.",
-    ].filter(Boolean).join(" ") });
+    const told = onRead(res, from);
+    const said = el("p", { class: "banner d-banner", attrs: { tabindex: "-1" }, text: typeof told === "string" ? told : rowsFilled(told, whose(res, from)) });
     result.replaceChildren(...(wrong.length ? [warning(wrong)] : []), said, readBy(res));
     return said;
   }
@@ -74,7 +88,14 @@ export function pdfCard({ policy, keys, alive, onRead }) {
     sub: "Claude reads the declarations page and fills in the form for you to check. The file goes to Anthropic, which deletes it within 30 days, and is not kept here. For now, use a made-up policy, not a real client's.",
   });
   node.classList.add("d-pdf");
-  return node;
+  return { node, take() {
+    const mine = handed && handed.policyId === policy.id && handed.login === authEpoch() ? handed : null;
+    handed = null;
+    if (!mine) return;
+    // Filed under another insurer or number than the PDF gives: asked about, like any other.
+    const wrong = doubts(mine.reading, policy);
+    if (wrong.length) ask(mine.reading, mine.from, wrong); else use(mine.reading, mine.from);
+  } };
 }
 
 const onFileUntil = ({ renewalDate }) => (renewalDate ? `the one on file runs until ${dayText(renewalDate)}` : "the one on file has no renewal date");

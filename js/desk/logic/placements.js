@@ -6,6 +6,7 @@ import { money } from "./directory.js";
 import { networkInfo } from "./markets.js";
 import { isoDay } from "../../keep/logic/days.js";
 import { quotedPremium } from "../../keep/logic/format.js";
+import { OTHER, lineOptions } from "./policy-form.js";
 
 // In order: a placement stands where its furthest line does. The database holds the
 // same keys (placement_lines.stage).
@@ -178,6 +179,19 @@ export function suggestCover({ missing = [], asset, open = [] }) {
   const key = (t) => String(t || "").trim().toLowerCase();
   const placing = new Set(open.map((p) => key(p.cover)));
   return [...missing, ...(asset.policies || []).map((p) => p.line)].find((c) => c && !placing.has(key(c))) || "";
+}
+
+// Add a policy, filled in from a bound line (logic/policy-form.js, `prefill`). A cover is
+// named freely, but the kind of policy decides which gaps it closes: it is filled in only
+// when the cover is a kind on offer for this asset, and otherwise left for the broker. So is
+// the insurer, unless `companies` (the brokerage's list) says the line's company is one: a
+// wholesaler or a managing agent quotes on an insurer's behalf.
+const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+export function policyHref(placement, line, type, companies) {
+  const kind = lineOptions(type).map(([value]) => value).find((k) => k && k !== OTHER && same(k, placement.cover));
+  const insurer = (companies || []).some((c) => c.kind === "insurer" && same(c.name, line.company));
+  const about = { asset: placement.assetId, ...(kind ? { line: kind } : {}), ...(insurer ? { carrier: line.company } : {}), ...(line.premium == null ? {} : { premium: String(line.premium), period: line.period }) };
+  return `#/desk/policy/new?${new URLSearchParams(about)}`;
 }
 
 // Who could still be added, best first: the finder's matches, then everyone else on

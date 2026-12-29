@@ -12,7 +12,7 @@ import { standardRows } from "../../keep/logic/standards.js";
 import { EXAMPLE, MESSAGE_KINDS, SUBJECT_MAX, blanksIn, fill, messagesByKind } from "../logic/messages.js";
 import { JOB_FILTERS, draftFor, filterJobs, outreachJobs, ownSubject, settleRows } from "../logic/outreach.js";
 import { renderWrite } from "./outreach-write.js";
-import { copyText, dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, rowLink, section, selectField, viewState } from "./shell.js";
+import { copyText, dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, noClients, pill, rowLink, section, selectField, viewState } from "./shell.js";
 
 const HOME = "#/desk/outreach";
 const BACK = { href: HOME, label: "Outreach" };
@@ -35,13 +35,13 @@ export function renderOutreach(sub, params, alive) {
 const DRAFT = () => ({ broker: getUser().name, dateOf: dayText });
 
 async function loadJobs() {
-  const [library, { ok: clientsOk, clients }, { ok: requestsOk, requests }, settings, tree, sent, settled] = await Promise.all([
+  const [library, { ok: clientsOk, shared, clients }, { ok: requestsOk, requests }, settings, tree, sent, settled] = await Promise.all([
     getOutreachMessages().catch((e) => { console.warn("messages failed to load —", e.message); return null; }),
     loadClients(), loadRequests(), fetchRules(), refreshData(), loadMessages(), loadDecisions(),
   ]);
   const messages = new Map(((library && library.campaigns) || []).map((m) => [m.id, m]));
   return {
-    ok: Boolean(library) && clientsOk && requestsOk && tree.ok && sent.ok && settled.ok, clients, messages, sent: sent.messages,
+    ok: Boolean(library) && clientsOk && requestsOk && tree.ok && sent.ok && settled.ok, shared, clients, messages, sent: sent.messages,
     jobs: outreachJobs({
       entities: getEntities(), clients, requests, settings, messages: sent.messages, decisions: settled.decisions,
       subjectOf: (job) => { const m = messages.get(job.messageId); return m ? ownSubject(job, m, DRAFT()) : ""; },
@@ -60,10 +60,7 @@ async function renderJobs(alive) {
   };
   if (!d.ok) { deskPage(page, [loadFailed(() => renderJobs(alive))]); return; }
   if (!d.clients.length) {
-    deskPage(page, [emptyState({
-      title: "Client records are not shared with the desk yet.",
-      text: "Once the brokerage is given access, every client who needs a message is listed here. The messages, the standard and the updates are ready to read now.",
-    })]);
+    deskPage(page, [noClients("Client records", d.shared, "Everyone who needs a message is then listed here. The messages, the standard and the updates are ready to read now.")]);
     return;
   }
   const st = viewState("outreach", { filter: "", clientId: "" });

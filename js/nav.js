@@ -8,7 +8,7 @@
 // it directly; main.js owns the single live instance.
 
 export function createNavStack() {
-  // Entries are { hash, id } — the id is the history entry's identity, not its
+  // Entries are { hash, id, at } — `at` is the entry's place in the history, and the id is the history entry's identity, not its
   // address. A HASH IS NOT AN IDENTITY: two history entries can carry the same
   // hash (visit a route, go deeper, click its breadcrumb), and every version of
   // this module that resolved a traversal by hash picked the wrong one of them.
@@ -22,6 +22,7 @@ export function createNavStack() {
     //   { id, traversal: false } — a fresh entry: an in-app link, or a load.
     //   { id, traversal: true }  — an entry we have stood on before, so this is
     //                              a browser Back/Forward, and `id` says WHICH.
+    //   Both carry `at`, the entry's place in the history, which a reload keeps.
     //   null                     — no signal at all. main.js reports this only
     //                              when history.replaceState throws, so entries
     //                              can never be stamped.
@@ -59,7 +60,7 @@ export function createNavStack() {
       // double-fire every hash navigation and is out of scope here.
       const sameEntry = !(sig && sig.traversal && sig.id != null && sig.id !== top?.id);
       // A redirect onto the page we came from is that page again, on a new entry.
-      if (top && fullHash === top.hash && sameEntry) { if (sig && !sig.traversal) top.id = sig.id; return; }
+      if (top && fullHash === top.hash && sameEntry) { if (sig && !sig.traversal) { top.id = sig.id; top.at = sig.at; } return; }
 
       if (sig && sig.traversal) {
         // Resolve by entry identity. A Forward onto an entry an earlier unwind
@@ -67,6 +68,9 @@ export function createNavStack() {
         // which is right: it is a new top, and its origin is the current one.
         const prior = stack.findIndex((e) => e.id != null && e.id === sig.id);
         if (prior >= 0) { stack.length = prior + 1; return; }
+        // A Back past the page a reload began on is not found either. What is behind it
+        // is not known, and the pages in the stack are ahead of it: start again there.
+        if (top && sig.at < top.at) stack.length = 0;
       } else if (!sig && stack.length >= 2 && stack[stack.length - 2].hash === fullHash) {
         // No signal (unstampable context) — fall back to the pre-stamp
         // heuristic, which gets single-step Back right and breadcrumbs wrong.
@@ -77,7 +81,7 @@ export function createNavStack() {
         stack.pop();
         return;
       }
-      stack.push({ hash: fullHash, id: sig ? sig.id : null });
+      stack.push({ hash: fullHash, id: sig ? sig.id : null, at: sig ? sig.at : undefined });
     },
     // The current entry's address changed in place (a filter chosen), without a
     // navigation: what comes after must return to the new address.
@@ -125,22 +129,25 @@ export function createNavStack() {
 export function createHistorySignal(history, loadToken) {
   const load = loadToken || Math.random().toString(36).slice(2, 10);
   let seq = 0;
+  let at = 0; // the place of the entry we are on: a new one always follows it
   let stampable = true;
   return function navSignal() {
     const st = history.state;
     if (st && typeof st === "object" && typeof st.navId === "string") {
-      return { id: st.navId, traversal: true };          // restored: stamped before
+      if (typeof st.navAt === "number") at = st.navAt;
+      return { id: st.navId, traversal: true, at: st.navAt }; // restored: stamped before
     }
     if (!stampable) return null;                         // no signal available
     seq += 1;
+    at += 1;
     const id = `${load}:${seq}`;
     try {
       // Preserve anything else on the entry rather than replacing the state.
-      history.replaceState({ ...(st && typeof st === "object" ? st : {}), navId: id }, "");
+      history.replaceState({ ...(st && typeof st === "object" ? st : {}), navId: id, navAt: at }, "");
     } catch {
       stampable = false;
       return null;
     }
-    return { id, traversal: false };
+    return { id, traversal: false, at };
   };
 }

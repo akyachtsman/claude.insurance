@@ -716,7 +716,7 @@ export async function mayAddClients() {
 export async function inviteClient(body) {
   const { data, error } = await supabase.functions.invoke("client-invite", { body });
   if (error) console.warn("inviteClient failed —", error.message);
-  else invalidate(); // a new client comes with an entity of their own
+  invalidate(); // a new client comes with an entity of their own, even when the answer was lost
   return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
 }
 // → { email, invitedAt, joined }, null when there is none, or { failed: true }

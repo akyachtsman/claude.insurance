@@ -1,10 +1,10 @@
 // policy-read/handler.ts — a broker sends one policy PDF and gets back suggestions for
-// the Record cover form. Nothing is stored: not the file, not the answer. The broker's
-// own save is what records anything.
+// the Record cover form, or for "Add a policy" when no policy is named. Nothing is
+// stored: not the file, not the answer. The broker's own save is what records anything.
 //
 // The logic is here, with its collaborators injected, so Node can run it in tests;
 // index.ts is the wiring (secrets, clients, the served coverage names).
-import { SYSTEM, question, readingFrom, schemaFor, type CoverDef } from "./prompt.ts";
+import { SYSTEM, SYSTEM_NEW, question, readingFrom, schemaFor, type CoverDef } from "./prompt.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -68,24 +68,28 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   let body: { policyId?: unknown; keys?: unknown; pdf?: unknown };
   try { body = await req.json(); } catch { return refuse("invalid"); }
   const { policyId, keys, pdf } = body || {};
-  if (typeof policyId !== "string" || !UUID.test(policyId)) return refuse("invalid");
-  if (!Array.isArray(keys) || !keys.length || keys.length > KEYS_MAX) return refuse("invalid");
+  // A policy not on file yet has no id, and no rows until its asset is known.
+  const isNew = policyId === undefined;
+  if (!isNew && (typeof policyId !== "string" || !UUID.test(policyId))) return refuse("invalid");
+  if (!Array.isArray(keys) || (!keys.length && !isNew) || keys.length > KEYS_MAX) return refuse("invalid");
   if (typeof pdf !== "string") return refuse("invalid");
   if (pdf.length > BASE64_MAX) return refuse("too_big");
   // "%PDF-" at the start of the file, whatever its name says.
   if (!pdf.startsWith("JVBERi0")) return refuse("not_pdf");
 
   // The view shows a policy only to a broker of the client's own brokerage, past the
-  // second sign-in step. No row: not theirs to read a document for.
-  const { data: policy, error: policyErr } = await userDb(authz)
-    .from("desk_policies").select("id").eq("id", policyId).maybeSingle();
-  if (policyErr) { log("policy", cause(policyErr)); return refuse("unavailable"); }
-  if (!policy) return refuse("not_yours");
+  // second sign-in step. No row: not theirs to read a document for. For a new policy it
+  // is whoever may add one, which the published demo login may not.
+  const db = userDb(authz);
+  const { data: theirs, error: theirsErr } = isNew ? await db.rpc("may_add_clients")
+    : await db.from("desk_policies").select("id").eq("id", policyId).maybeSingle();
+  if (theirsErr) { log("policy", cause(theirsErr)); return refuse("unavailable"); }
+  if (!theirs) return refuse("not_yours");
 
   // Names and descriptions come from the served list, never from the caller.
   const wanted = new Set(keys);
-  const defs = ((await loadCovers()) || []).filter((d) => wanted.has(d.key));
-  if (!defs.length) { log("covers", { message: "the coverage list could not be read" }); return refuse("unavailable"); }
+  const defs = ((keys.length ? await loadCovers() : null) || []).filter((d) => wanted.has(d.key));
+  if (!defs.length && keys.length) { log("covers", { message: "the coverage list could not be read" }); return refuse("unavailable"); }
 
   // One row is reserved before anything can be billed, and handed back only when
   // nothing was. A count that cannot be read refuses.
@@ -111,7 +115,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   const ask = {
     model: MODEL,
-    system: SYSTEM,
+    system: isNew ? SYSTEM_NEW : SYSTEM,
     messages: [{
       role: "user",
       content: [
@@ -136,7 +140,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   try {
     res = await anthropic.messages.create({
       ...ask, max_tokens: MAX_TOKENS,
-      output_config: { effort: "medium", format: { type: "json_schema", schema: schemaFor(defs) } },
+      output_config: { effort: "medium", format: { type: "json_schema", schema: schemaFor(defs, isNew) } },
     }, { timeout: READ_TIMEOUT });
   } catch (e) {
     log("provider", cause(e));
@@ -153,7 +157,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   }
   // By type, never content[0]: the first block can be a thinking block.
   const raw = (res.content || []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("");
-  const reading = readingFrom(raw, defs);
+  const reading = readingFrom(raw, defs, isNew);
   if (!reading) { log("answer", { stage: "shape", ...usage }); return refuse("incomplete"); }
   console.log(JSON.stringify({ where: "read", rows: reading.rows.length, asked: defs.length, ...usage }));
   return json({ ok: true, model: MODEL, ...reading });

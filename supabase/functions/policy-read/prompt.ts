@@ -9,6 +9,8 @@ export interface ReadRow { key: string; answer: "covered" | "excluded"; value: s
 export interface ReadFacts {
   insurer: string; insured: string; item: string; last4: string; effective: string; renewal: string;
   premium: string; premiumFor: string; page: number;
+  /** Only for a policy not on file yet. */
+  line?: string; number?: string;
 }
 export interface PolicyReading { kind: string; facts: ReadFacts; rows: ReadRow[] }
 
@@ -38,7 +40,21 @@ The user message lists the coverage rows the broker's form asks about. For each 
 
 Never write a loan number, an account number, a full policy number, a driver's license number or a date of birth anywhere in the answer.`;
 
+// The kinds the desk's "Add a policy" form offers (js/desk/logic/policy-form.js).
+export const LINES = [
+  "Homeowners (HO-3)", "Condo (HO-6)", "Renters (HO-4)", "Dwelling", "Windstorm", "Flood (NFIP)", "Earthquake", "Umbrella", "Personal auto",
+  "Commercial auto", "Watercraft", "Scheduled personal property", "Business owner's policy (BOP)", "Commercial property", "General liability",
+  "Workers' compensation", "Professional liability (E&O)", "Cyber liability", "Employment practices liability", "Flood",
+];
+// A policy not on file yet: the form also needs its kind and its number, which on any
+// other read stays out of the answer.
+const LAST4 = "the last four characters of the policy number and never more of it";
+export const SYSTEM_NEW = SYSTEM
+  .replace(LAST4, `the last four characters of the policy number ("last4"), the whole policy number as printed ("number", and nowhere else), what kind of policy it is ("line": the closest kind on the list, or an empty string when none fits)`)
+  .replace("an account number, a full policy number, a driver's", "an account number, a driver's");
+
 export function question(defs: CoverDef[]): string {
+  if (!defs.length) return "The form asks about no coverage rows. Read the attached document and give its kind and facts.";
   const lines = defs.map((d) => {
     const names = [...new Set([...(d.official ? [d.official] : []), ...(d.labels || []), ...(d.policyLabels || []), ...(d.value === "deductible" ? d.deductibles || [] : [])])];
     return `- ${d.key}: ${d.name}. ${d.pays || ""}${d.value === "deductible" ? " (deductible)" : ""}` +
@@ -50,20 +66,22 @@ export function question(defs: CoverDef[]): string {
 const text = { type: "string" };
 const object = (properties: Record<string, unknown>) =>
   ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-export function schemaFor(defs: CoverDef[]) {
+export function schemaFor(defs: CoverDef[], isNew = false) {
   return object({
     kind: { type: "string", enum: [...KINDS] },
     facts: object({
       insurer: text, insured: text, item: text, last4: text, effective: text, renewal: text,
       premium: text, premiumFor: { type: "string", enum: [...PREMIUM_FOR] }, page: { type: "integer" },
+      ...(isNew ? { line: { type: "string", enum: [...LINES, ""] }, number: text } : {}),
     }),
-    rows: {
+    // An enum cannot be empty, so with no rows to ask about there is no list.
+    ...(defs.length ? { rows: {
       type: "array",
       items: object({
         key: { type: "string", enum: defs.map((d) => d.key) }, answer: { type: "string", enum: ["covered", "excluded"] },
         value: text, page: { type: "integer" }, quote: text,
       }),
-    },
+    } } : {}),
   });
 }
 
@@ -78,13 +96,13 @@ function day(v: unknown): string {
 }
 
 // What Claude returned → what the page may show, or null when it is not an answer.
-export function readingFrom(raw: string, defs: CoverDef[]): PolicyReading | null {
+export function readingFrom(raw: string, defs: CoverDef[], isNew = false): PolicyReading | null {
   let data: any;
   try { data = JSON.parse(raw); } catch { return null; }
-  if (!data || !KINDS.includes(data.kind) || !Array.isArray(data.rows) || !data.facts) return null;
+  if (!data || !KINDS.includes(data.kind) || !data.facts || (defs.length && !Array.isArray(data.rows))) return null;
   const byKey = new Map(defs.map((d) => [d.key, d]));
   const rows = new Map<string, ReadRow>();
-  for (const r of data.rows) {
+  for (const r of defs.length ? data.rows : []) {
     const def = byKey.get(r?.key);
     if (!def || rows.has(def.key) || !["covered", "excluded"].includes(r.answer)) continue;
     // A deductible or another fact about the policy cannot be "not covered".
@@ -101,6 +119,7 @@ export function readingFrom(raw: string, defs: CoverDef[]): PolicyReading | null
       insurer: masked(f.insurer, FACT_MAX), insured: masked(f.insured, FACT_MAX), item: masked(f.item, FACT_MAX),
       last4: words(f.last4, 40).slice(-4), effective: day(f.effective), renewal: day(f.renewal),
       premium: words(f.premium, 40), premiumFor: PREMIUM_FOR.includes(f.premiumFor) ? f.premiumFor : "", page: page(f.page),
+      ...(isNew ? { line: LINES.includes(f.line) ? f.line : "", number: words(f.number, 40) } : {}),
     },
   };
 }
