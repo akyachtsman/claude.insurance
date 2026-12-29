@@ -8872,6 +8872,48 @@ test('S87: a client can switch to records shared with them; a locked one asks fo
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 88 — A policy that renews by itself reads the same everywhere (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S88)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S88: a policy that renews by itself, a few days past its date, is never called lapsed cover', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = browseTables(u.uid);
+  Object.assign(tables.policies[0], {
+    renewal_date: dayOffset(-5), auto_renew: true,
+    coverages: [{ label: 'Dwelling', limit: '$900,000' }], deductibles: [['All-peril', '$5,000']],
+  });
+  tables.policies[2].renewal_date = dayOffset(1);
+  await routeTables(page, tables);
+
+  // The bell, the home page and the policy's own page.
+  await page.goto('./#/keep');
+  await expect(page.locator('h1')).toContainText('Welcome back', { timeout: 15_000 });
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  const bell = page.locator('.k-notif');
+  await expect(bell).toContainText('Homeowners (HO-3) was due to renew');
+  await expect(bell).not.toContainText('Homeowners (HO-3) has lapsed');
+  await expect(bell).toContainText('General liability expires in 1 day');
+  await expect(bell).not.toContainText('1 days');
+  await expect(bell).toContainText('Flood (NFIP) has lapsed');
+  expect(await fitProblems(bell)).toEqual([]);
+  await bell.getByRole('link', { name: /Homeowners/ }).click();
+  await expect(page.locator('.k-notice', { hasText: 'Confirm that this policy renewed' })).toBeVisible();
+
+  // It still pays for a fire, and the page says what that rests on.
+  await page.goto('./#/keep/what-if?asset=a1&event=fire');
+  await expect(page.locator('.k-wi__h')).toHaveText('You would pay the $5,000 deductible');
+  await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
+  // Said too when the amount is not on file.
+  await page.getByLabel('Someone is hurt there and sues').check();
+  await expect(page.locator('.k-wi__h')).toContainText("isn't on file");
+  await expect(page.locator('.k-wi')).toContainText('This counts your Homeowners (HO-3) policy as renewed.');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // POLICY DOCUMENTS (S110–S112, offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios
 // Who can read a row or a file is the database's job, proved in
@@ -9028,14 +9070,14 @@ test('S111: a client downloads the real file of each document, and nothing where
   // A name with no file behind it, from before there were files, is not offered.
   tables.policies[1].documents = [{ kind: 'policy', name: 'Old name' }];
   await routeTables(page, tables);
-  const { log, refuse } = await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'ID card', { kind: 'id_cards', file_type: 'image/png', file_path: 'p1/d2.png' })]);
+  const { log, refuse } = await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'ID card, José’s car', { kind: 'id_cards', file_type: 'image/png', file_path: 'p1/d2.png' })]);
 
   await page.goto('./#/keep/documents');
   await expect(page.locator('.k-doctable tbody tr')).toHaveCount(2);
   await expect(page.locator('.k-doctable')).toContainText('Dec 20, 2026');
   await expect(page.locator('#app')).not.toContainText('Old name');
-  await page.getByRole('button', { name: 'Download ID card' }).click();
-  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d2.png', as: 'ID card.png' }]);
+  await page.getByRole('button', { name: 'Download ID card, José’s car' }).click();
+  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d2.png', as: 'ID card, José’s car.png' }]);
   await page.getByRole('searchbox', { name: 'Search documents' }).fill('declarations');
   await expect(page.locator('.k-doctable tbody tr:visible')).toHaveCount(1);
 

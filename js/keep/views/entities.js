@@ -1,8 +1,7 @@
 // keep/views/entities.js — the Entities domain of the Keep portal.
 // The three entity views (Rows list, Cards grid, Relationships map) and the
 // entity detail page, plus the entity table/tile builders and the drag-and-drop
-// card-reorder subsystem. Extracted from views/keep.js; hangs in the shared
-// chrome from shell.js. Public: renderKeepEntityList/Grid/Entities/Entity.
+// card-reorder subsystem. Hangs in the shared chrome from shell.js. Public: renderKeepEntityList/Grid/Entities/Entity.
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { assetStatus, entityPolicies, entitySummary } from "../logic/analysis.js";
@@ -58,7 +57,7 @@ function addEntityLink() {
 function entityValue(entity) {
   return entity.assets.reduce((t, a) => t + (a.value || 0), 0);
 }
-// Option A — a sortable table: click a column header to sort by it (Entity,
+// A sortable table: click a column header to sort by it (Entity,
 // Type, Subtype, Assets, Gaps or Value); click again to flip direction. Type is
 // the broad category (Individual/Business/Trust); Subtype is the specific kind.
 function entityTable(entities, settings) {
@@ -209,7 +208,7 @@ function enableCardDrag(grid, saveRoot) {
 }
 
 // Cards are grouped into type rows in a fixed order: Individuals, then
-// Businesses, then Trusts. Each row scrolls horizontally if it overflows.
+// Businesses, then Trusts.
 const CARD_GROUPS = [
   { title: "Individuals", match: isIndividual },
   { title: "Businesses", match: (e) => e.kind === "business" },

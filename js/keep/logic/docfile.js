@@ -1,6 +1,6 @@
 // keep/logic/docfile.js — the files a broker keeps under a policy: what each is
 // called, which files may be added, and the name one is saved under. Pure + tested.
-// The same limits as the `policy-files` bucket (20261229_policy_documents.sql).
+// The same limits as the `policy-files` bucket (20261229015251_policy_documents.sql).
 
 export const DOC_KINDS = Object.freeze({
   declarations: "Declarations page", policy: "Full policy", id_cards: "ID card", endorsement: "Endorsement",

@@ -1,7 +1,7 @@
 // node --test js/keep/logic/docfile.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { DOC_KINDS, DOC_MAX, DOC_NAME_MAX, DOC_TYPES, documentProblem, downloadName, kindLabel, typeOfFile } from "./docfile.js";
 
 const bytes = (...parts) => Uint8Array.from(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : [p])));
@@ -32,9 +32,7 @@ test("downloadName keeps the page's words and is safe as a file name", () => {
 test("an unknown kind still reads as something", () => { assert.equal(kindLabel("passport"), "Other document"); });
 
 test("the page's kinds, types and limits are the database's", () => {
-  const dirs = ["../../../supabase/migrations/", "../../../supabase/proposed/"].map((d) => new URL(d, import.meta.url));
-  const file = dirs.flatMap((d) => readdirSync(d).filter((f) => f.endsWith("policy_documents.sql")).map((f) => new URL(f, d)))[0];
-  const sql = readFileSync(file, "utf8");
+  const sql = readFileSync(new URL("../../../supabase/migrations/20261229015251_policy_documents.sql", import.meta.url), "utf8");
   const list = (re) => [...sql.match(re)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
   assert.deepEqual(list(/check \(kind in \(([^)]+)\)/), Object.keys(DOC_KINDS).sort());
   assert.deepEqual(list(/check \(file_type in \(([^)]+)\)/), Object.keys(DOC_TYPES).sort());

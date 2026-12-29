@@ -17,41 +17,17 @@
 //                            derived. The two are mutually exclusive.>,
 //                scope: "client" | "shared" (rate_limited only — WHICH cap) }
 // Credited TOPICS travel as corpus ids, never as titles: the title shown to the
-// client is read back from the corpus by creditedTopics(), per CLAUDE.md's "one
-// canonical label, one shared module" rule. A model's own wording for a screen
+// client is read back from the corpus by creditedTopics(), per the "one canonical
+// label, one shared module" rule (.main/CODING.md). A model's own wording for a screen
 // is not a label. Credited RECORDS have no corpus to resolve against — they are
 // the client's own rows — so the function sends the display line and the view
 // renders it as text.
 
-// Matches the limit the FUNCTION enforces — `handler.ts`'s QUESTION_MAX, which is
-// now the only authority for the number.
-//
-// ⚠️ TWO CORRECTIONS, and the second was still wrong after the first. This note
-// used to describe a `help_queries` CHECK constraint
-// (`char_length(btrim(question)) >= 1 and char_length(question) <= 500`); that
-// table no longer stores the question text at all, because nothing read it. The
-// first fix pointed here at `handler.ts` instead — but kept the constraint's
-// ASYMMETRY, which the handler does not share:
-//
-//     const question = payload.question.trim();          // handler.ts
-//     if (question.length > QUESTION_MAX) ... "invalid";  // the TRIMMED length
-//
-// The old CHECK capped the RAW column and tested non-blankness on the trimmed
-// text, so padding could not buy characters. The handler trims FIRST, so both
-// tests are on the trimmed text and padding is simply ignored: measured, 400
-// spaces + 500 x's (raw 900) is ACCEPTED, and 501 x's is not.
-//
-// What that retires is a whole hazard this file was built around: there is no
-// longer any way to be told a question is fine here and then have the server
-// refuse it for length, because the server normalises the same way. cleanQuestion()
-// is still the documented entry — it keeps what the client sees validated
-// identical to what is sent — but it is no longer load-bearing against a
-// server-side rejection.
+// The limit the function enforces (`handler.ts`'s QUESTION_MAX, which is the authority).
+// Both sides trim first, so padding neither buys characters nor costs them.
 export const QUESTION_MAX = 500;
 
-// How many suggestion chips the empty state offers (FR-2). The corpus is longer
-// than any sensible chip row, so the cap lives here rather than in the view —
-// one number, next to the derivation it bounds.
+// How many suggestion chips the empty state offers (FR-2).
 export const CHIP_LIMIT = 6;
 
 // Every field a corpus entry must carry: the view needs `title`/`route`/`nav` to
@@ -64,15 +40,8 @@ export const TOPIC_FIELDS = Object.freeze(["id", "title", "route", "nav", "body"
 // assistant declined (FR-8) — the refusal text IS the answer. `no_records` is
 // FR-12's "nothing on file yet", which is a correct answer, not a failure.
 //
-// ⚠️ `refused` does NOT gate the broker hand-off, and this shape used to carry a
-// `brokerHandoff` flag that said it did. The view now renders the hand-off on
-// every answer, because the flag was model-controlled end to end: a model that
-// declined in prose without the marker left the client refused with no broker
-// channel, and one that answered a coverage question AND set the marker put
-// "this needs your broker" under a coverage determination, which reads as
-// broker-endorsed. The flag is gone rather than left unread — an unread field
-// that looks like a feature is what that defect was made of. `reason` still
-// carries the distinction for anything that genuinely needs it.
+// `refused` does not gate the broker hand-off: the model sets it, so the view offers the
+// broker on every answer instead.
 export const ANSWER_REASONS = Object.freeze(["answered", "refused", "no_records"]);
 
 // Reasons there is NO answer, with the plain-language line the view shows in its
@@ -101,18 +70,9 @@ function str(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
-// The question as it should be SENT: trimmed, and "" for anything that is not a
-// usable string. NOT "and stored" — nothing stores it; help_queries keeps only
-// `owner` and `asked_at`. Callers validate and send the same value —
-//   const q = cleanQuestion(input.value);
-//   const v = validateQuestion(q); if (!v.ok) { show(v.error); return; }
-//   await askHelp(q);
-// — so the length validateQuestion measured is the length the SERVER measures.
-// The old warning here said sending the raw input instead gets "rejected by the
-// database"; there is no such rejection now, because the handler trims before it
-// caps. What is left is a smaller, real reason: one normalisation means the client
-// cannot show a character count that disagrees with the one being enforced
-// mode client-side validation exists to prevent.
+// The question as it should be SENT: trimmed, and "" for anything that is not a usable
+// string. Callers validate and send the same value, so the length measured here is the
+// length the server measures.
 export function cleanQuestion(text) {
   return str(text);
 }
@@ -120,20 +80,11 @@ export function cleanQuestion(text) {
 // Validate a question before it is sent. Returns { ok } or { ok:false, error }.
 // Errors are shown to the client, so they are sentences, not codes.
 export function validateQuestion(text) {
-  // A non-string is treated as "nothing typed" rather than thrown on. The only
-  // caller is an input's `.value`, so a non-string is a programming error — but
-  // this runs on the render path, and the help page still has to render.
-  // (requests.js's `(subject || "").trim()` throws on a number; this does not.)
+  // A non-string counts as nothing typed: this runs on the render path, so it must not throw.
   const q = str(text);
   if (!q) return { ok: false, error: "Type a question to ask the help desk." };
-  // Measured on the TRIMMED text — which is also what the handler measures, since
-  // it trims before it caps. (This said "the migration's cap is on the raw column
-  // value", describing a constraint that no longer exists on a column that no
-  // longer exists; the two now agree by construction rather than by the caller
-  // being careful.)
   if (q.length > QUESTION_MAX) {
-    // "to N or fewer", not requests.js's "under N": the limit is inclusive, and
-    // a client who hits exactly 500 should not be told 500 is too many.
+    // "or fewer": the limit is inclusive.
     return { ok: false, error: `That's too long — keep your question to ${QUESTION_MAX} characters or fewer.` };
   }
   return { ok: true };
@@ -195,37 +146,12 @@ function waitPhrase(seconds) {
 // The throttle notice, with the retry time when the function gave one and a
 // complete sentence when it did not — never a hole where the number should be.
 function rateLimitNotice(seconds, scope, window) {
-  // Two different caps reach this, and the wording has to survive both. The
-  // per-client cap clears within the hour; the SHARED daily one can be most of a
-  // day away, and it is not the reader's doing — they may have asked nothing.
-  // The first version said "You've asked a few questions in a short time" with a
-  // minute count, which rendered a 22-hour wait as "about 1333 minutes" and
-  // blamed the wrong person for it.
-  //
-  // ⚠️ That fix switched on the WAIT, which is a proxy for the cap and a wrong
-  // one. A shared-cap refusal whose window clears in under 90 minutes — the
-  // COMMON case for a rolling 24h window, not an edge — still read "You've asked
-  // a few questions in a short time", to someone who may have asked none. The
-  // function now says which cap fired and that is what decides the wording.
-  // The duration heuristic survives ONLY as a fallback for a deployed function
-  // older than this field; it is a guess, and labelled as one.
-  // ⚠️ THE `window` BRANCH EXISTS BECAUSE A NUMBER CANNOT SAY "I DO NOT KNOW".
-  // The function sends `retryAfter` only when it is derived from rows that have
-  // settled; when the refusal depends on rows that may be peers about to release,
-  // it cannot tell "clears in seconds" from "clears in an hour" and sends the
-  // WINDOW instead. Three rounds of review were spent trying to express that
-  // uncertainty as a duration — a flat hour (overstated), nothing at all (which
-  // this function read as "a few minutes", understating), and a five-second grace
-  // (understating by up to an hour, on 20 real asks inside that grace). Each
-  // wording below is true across the whole of its window, which is the property
-  // none of the three numbers had.
-  // ⚠️ `!Number.isFinite(Number(seconds))` IS WRONG HERE and was the first
-  // version: `answerShape` passes `null` when no number was sent, `Number(null)`
-  // is **0**, and 0 is finite — so this branch never fired and the whole redesign
-  // was inert, rendering the same "in a few minutes" it exists to replace. Caught
-  // by its own test on the first run, which is the only reason it is not in the
-  // commit. The test asserts the WORDING, not the branch, which is why it could
-  // catch it at all.
+  // Two caps reach this and `scope` says which: the client's own, which clears within the
+  // hour, and the shared daily one, which is not the reader's doing. Without `scope` (an
+  // older function) the length of the wait is the only guess left.
+  // `window` comes INSTEAD of `retryAfter` when the function cannot tell how long the wait
+  // is, so each of those sentences has to be true across the whole window. `answerShape`
+  // passes null for "no number", and Number(null) is 0, hence the test for more than zero.
   const haveSeconds = Number.isFinite(Number(seconds)) && Number(seconds) > 0;
   if (!haveSeconds && Number.isFinite(Number(window)) && Number(window) > 0) {
     return scope === "shared"
@@ -237,17 +163,8 @@ function rateLimitNotice(seconds, scope, window) {
   }
   const hours = scope === "shared" || (!scope && Number.isFinite(seconds) && seconds > 5400);
   if (hours) {
-    // ⚠️ A SHORT SHARED WAIT IS NOT "TODAY'S LIMIT". The shared cap can be
-    // reached by reservations that are being RELEASED — a handful of concurrent
-    // asks at the boundary — in which case the function sends a wait of seconds
-    // and the next ask is admissible almost immediately. "Reached its limit for
-    // today. Please try again in about a minute." is incoherent, and the version
-    // of this that omitted the number entirely was worse: `waitPhrase` returns ""
-    // and the fallback said **"tomorrow"**, which is the ~24h overstatement the
-    // function-side fix had just removed. Found by Codex, who checked the
-    // CONSUMER of that fix rather than the fix.
-    // Threshold is waitPhrase's own first bucket, so the two cannot disagree
-    // about what counts as short.
+    // The shared cap can also be reached for seconds, by asks that are about to be released:
+    // that is not "today's limit". 90 is waitPhrase's own first bucket.
     const s = Number(seconds);
     if (Number.isFinite(s) && s > 0 && s < 90) {
       return `The help desk is briefly at its limit. Please try again ${waitPhrase(s)}.`;
@@ -307,8 +224,7 @@ function failureKey(payload, rawAnswer, reason) {
 //     notice:      the plain-language line to show INSTEAD of an answer; "" when ok,
 //     retryAfter:  seconds the function asked us to wait, or null }
 //
-// The absent-data rule (CLAUDE.md; policyKind/renewalCounts are the precedent)
-// is enforced here: a null, blank or non-text answer yields ok:false and
+// The absent-data rule (policyKind and renewalCounts follow it too) is enforced here: a null, blank or non-text answer yields ok:false and
 // answer:"", so no reason key, notice or "null" can be printed where an answer
 // goes — and the credits are dropped with it, because naming a source for an
 // answer that does not exist would imply one. Never throws.
@@ -344,23 +260,13 @@ export function answerShape(payload) {
     reason: kind,
     notice: "",
     retryAfter: null,
-    // Which model produced the answer, and "" for everyone it was not sent to.
-    // ⚠️ THE GATE IS SERVER-SIDE: `help-ask` includes this field only when the
-    // caller's own `profiles.role` is `broker`, so its mere PRESENCE is the
-    // authorisation. A second role check in the view would read as though the
-    // field were client-safe and merely hidden, which is the opposite of the
-    // claim — the point is that a client's payload never carries it, because a
-    // payload field reaches devtools.
+    // Which model produced the answer; "" from a function that did not say.
     model: str(p.model),
     // True only from a function that reads the earlier turns (see historyFor).
     followUps: p.followUps === true,
   };
 }
 
-// Resolve credited topic ids against the corpus, so an answer can name WHICH
-// help topic it used (FR-11) with the corpus's own title and nav path. Unknown
-// ids are dropped rather than shown: an id with no topic behind it is not
-// something to put in front of a client. Order follows the ids given.
 // The earlier turns to send with the next question, so a follow-up ("and when does
 // it renew?") can be understood. Nothing is sent to a function that has not said it
 // reads them. The function applies its own limits; these keep the request small.
@@ -380,6 +286,9 @@ export function explainPolicyQuestion(policy) {
   return `Explain my ${name} in plain words: its status, dates, premium and limits.`.slice(0, QUESTION_MAX);
 }
 
+// Resolve credited topic ids against the corpus, so an answer names the help topics it
+// used (FR-11) by the corpus's own title and nav path. An id with no topic behind it is
+// dropped. Order follows the ids given.
 export function creditedTopics(guide, ids) {
   const byId = new Map();
   for (const t of topicList(guide)) {

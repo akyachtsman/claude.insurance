@@ -18,7 +18,7 @@ export function documentsSection(asset, redraw) {
   if (state === "failed") return section("Documents", el("p", { text: "The documents couldn't be loaded. Reload the page to try again." }));
   clearRemoved(asset.policies.map((p) => p.id)); // nobody waits for it
   const add = el("button", { class: "btn", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add a document" })]);
-  add.addEventListener("click", async () => { if (await addDialog(asset, add)) { window.House.toast("Added. The client can download it now."); await after(redraw); } });
+  add.addEventListener("click", async () => { if (await addDialog(asset, add)) { await after(redraw); window.House.toast("Added. The client can download it now."); } });
   const rows = asset.policies.flatMap((policy) => policy.documents.map((doc) => ({ doc, policy })));
   return section("Documents", [
     rows.length ? el("ul", { class: "d-list d-docs" }, rows.map((r) => el("li", {}, [

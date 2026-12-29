@@ -1,7 +1,12 @@
 -- Real policy documents: a broker files the declarations page, the policy or an ID
 -- card under a client's policy, and the client downloads that file.
 --
--- PROPOSED, not applied. It waits for the owner's approval.
+-- APPLIED 2026-12-28 (PT) as version 20261229015251, with the owner's approval, the
+-- statements verbatim and some comments left out. Read back afterwards: both functions'
+-- text, the five table and four file policies, the grants and the bucket's limits are
+-- this file's; both Supabase Defaults queries return no rows; the security advisor shows
+-- nothing new. Through the live API: the demo client reads and downloads what the demo
+-- broker filed and is refused every write; a visitor is refused both the row and the file.
 --
 -- Adds one table and one private bucket. No existing table, policy, function, grant or
 -- bucket changes, and no DROP anywhere (supabase/proposed/README.md).
