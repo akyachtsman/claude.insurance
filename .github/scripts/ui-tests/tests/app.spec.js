@@ -9425,6 +9425,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await add.selectOption('u-una');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(line('Una Reed')).toContainText('To send');
+  await expect(add, 'ready for the next one').toBeFocused();
   await expect(add.locator('option', { hasText: 'Una Reed' })).toHaveCount(0);
 
   // The finder opened from here adds to the same placement.
@@ -9450,6 +9451,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await save.click();
   await expect(line('Una Reed')).toContainText(/Quoted.*\$4,200 \/ yr.*\$1,850,000 dwelling.*2% hurricane/, { timeout: 15_000 });
   expect(sent.at(-1).body.reason, 'a quote carries no old refusal').toBe('');
+  await expect(line('Una Reed').getByRole('button', { name: 'Update' }), 'the page stays where it was').toBeFocused();
   expect(await line('Una Reed').locator('.d-typed', { hasText: 'Earthquake' }).evaluate((n) => n.innerText)).toBe('Flood\nEarthquake');
   await expect(line('Una Reed').getByRole('button', { name: 'Remove' }), 'one that was sent stays').toHaveCount(0);
 
@@ -9504,6 +9506,15 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Cy Marsh')).toContainText('Not taken', { timeout: 15_000 });
   await expect(line('Bo Lark')).toContainText('Declined');
   await expect(page.locator('.d-stageline')).toContainText('Bound');
+
+  // Our reason for ending it is never offered as theirs.
+  tables.placement_lines.find((l) => l.underwriter_id === 'u-cy').reason = 'Client chose another';
+  await page.reload();
+  await line('Cy Marsh').getByRole('button', { name: 'Update' }).click({ timeout: 15_000 });
+  await expect(field('Reason')).toHaveValue('Client chose another');
+  await field('Stage').selectOption('declined');
+  await expect(field('Reason')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
 
   // One left open stays open when the bound line is edited later.
   await line('Cy Marsh').getByRole('button', { name: 'Update' }).click();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
   STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText,
-  stageChoices, stageOf, suggestCover, tally, tallyText,
+  stageChoices, stageOf, stageRank, suggestCover, tally, tallyText,
 } from "./placements.js";
 
 const TODAY = "2026-12-29";
@@ -37,6 +37,10 @@ test("a placement stands where its furthest live line does", () => {
   assert.equal(placementStage(one(row("a", "declined"), row("b", "not_taken"))).label, "Not taken");
   assert.deepEqual(one(row("a", "declined"), row("b", "sent"), row("c", "bound", { premium: 1 })).lines.map((l) => l.id), ["c", "b", "a"]);
   assert.equal(stageOf("constructor").label, "");
+});
+
+test("sorted by stage, what ended is never ahead of what was bound", () => {
+  assert.deepEqual(["issued", "none", "declined", "sent", "not_taken", "bound", "ready"].sort((a, b) => stageRank(a) - stageRank(b)), ["none", "declined", "not_taken", "ready", "sent", "bound", "issued"]);
 });
 
 test("the furthest open placement speaks for the asset; a declined one never outranks a live one", () => {
