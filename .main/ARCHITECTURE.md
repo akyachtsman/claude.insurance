@@ -64,7 +64,10 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
   - `coverage-details.js` — the "Coverage possibilities" drop-down in the box that names every kind of asset (of "other", only land; `logic/coverage-details`): every parameter
     of the asset's own state that the brokerage shows clients, and what the broker recorded or the policies' text says.
     A row that is not in place links to a request about it (`#/keep/request?asset=&row=`).
-  - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. There is no service worker: nothing works offline and nothing is cached.
+  - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. Only the saved ID cards work offline (next line).
+  - `saved-cards.js` — "ID cards on this device" on the Documents page, off until turned on: the files go in IndexedDB
+    (`js/keep/card-store.js`), and `sw.js` (registered only then, gone at sign-out) opens `id-cards.html` when a page can't
+    load. It stores no app file; keep it that way, or a deploy can be held back. Whatever `id-cards.html` loads must be in its list.
   - `dialogs.js` — edit and delete dialogs for entities and assets, on `window.House`.
   - `outreach-view.js` — Coverage review, insurance updates, and the home page's latest update
     (clients only). On the review a client can keep a gap as it is; it stays in the counts.

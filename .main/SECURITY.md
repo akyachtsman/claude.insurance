@@ -88,6 +88,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   only to the path the database gave that broker, once, and is deleted only after its row is removed. At most 20 files a
   policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
   The demo broker login is published: it reads and downloads, and may not add or remove (`20261229041837_demo_documents.sql`). Made-up documents only.
+- **ID cards on a device** (`saved-cards.js`): off until the client turns it on; the copies then open without signing in, for
+  anyone who can unlock the device. Sign-out, or another login's records loading, deletes them, and so does a session the server
+  ends while the Keep is open. One that runs out while it is closed does not. A cancelled policy's card is never kept.
 - **Home inventory** (`supabase/migrations/20261229030209_home_inventory.sql`): `inventory_items`, `inventory_files` and the
   private `inventory-files` bucket are the client's alone: no broker, underwriter or named person reads them, since a
   list of valuables with photos is what a burglar would want. The client prints it or attaches it to a claim. The

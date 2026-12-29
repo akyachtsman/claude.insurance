@@ -12,9 +12,9 @@ let redraw = () => {};
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); offer = e; redraw(); });
 window.addEventListener("appinstalled", () => { offer = null; redraw(); });
 
-const installed = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+export const installed = () => window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 // An iPad reports itself as a Mac, and is told apart by its touch screen.
-const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 export function installSection() {
   if (installed()) return null;
