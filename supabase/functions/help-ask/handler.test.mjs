@@ -742,16 +742,18 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   assert.ok(both.length <= 120 && both.endsWith(`(${"9".repeat(30)}), later term from 2027-02-11`), both);
 
   const home = (asset_id, number, more = {}) => ({ line: "Homeowners", name: "Homeowners", asset_id, number, ...more });
-  const two = new Map([["h1", "Home"], ["h2", "Home"]]), held = new Map([["h1", "Blue LLC"], ["h2", "Rivera Trust"]]);
-  const homes = (rows, by) => toldApart(rows, two, by).map((p) => p.name);
-  assert.deepEqual(homes([home("h1", null), home("h2", null)], held), ["Homeowners on Home held by Blue LLC", "Homeowners on Home held by Rivera Trust"]);
-  assert.deepEqual(homes([home("h1", "7"), home("h2", "8")], held), ["Homeowners on Home (7)", "Homeowners on Home (8)"]);
-  assert.deepEqual(homes([home("h1", null), home("h2", null)]), ["Homeowners on Home, 1 of 2 with this name", "Homeowners on Home, 2 of 2 with this name"]);
-  assert.deepEqual(homes([home("h1", null), home("h1", null)], held), ["Homeowners, 1 of 2 with this name", "Homeowners, 2 of 2 with this name"]);
-
-  const near = new Map([["n1", `${"y".repeat(44)}one`], ["n2", `${"y".repeat(44)}two`]]), later = { name: "Homeowners, later term from 2027-02-11" };
-  const all = toldApart(["n1", "n2"].flatMap((id) => ["9".repeat(29) + "1", "9".repeat(29) + "2"].map((no) => home(id, no, later))), near).map((p) => p.name);
-  assert.ok(new Set(all).size === 4 && all.every((n) => n.length <= 120), "names that are the same once cut are counted");
+  assert.deepEqual(toldApart([home("h1", null), home("h1", null)], names).map((p) => p.name), ["Homeowners, 1 of 2 with this name", "Homeowners, 2 of 2 with this name"]);
+  // A later term whose own policy has another beside it still says which it follows.
+  assert.deepEqual(named([row("a1", "1"), row("a1", "2"), row("a1", "2", { name: "Personal auto, later term from 2027-02-11" })]),
+    ["Personal auto (1)", "Personal auto (2)", "Personal auto (2), later term from 2027-02-11"]);
+  // As long as names get, every one is its own, fits, and keeps its later term whole.
+  const near = new Map([["n1", `${"y".repeat(90)}one`], ["n2", `${"y".repeat(90)}two`]]);
+  for (const line of ["Homeowners", "Homeowners (HO-3)", "z".repeat(200)]) {
+    const all = toldApart(["n1", "n2"].flatMap((id) => ["9".repeat(40) + "1", "9".repeat(40) + "2"].flatMap((no) => [`${line}`, `${line}, later term from 2027-02-11`]
+      .map((name) => ({ line, name, asset_id: id, number: no })))), near).map((p) => p.name);
+    assert.equal(new Set(all).size, 8);
+    assert.ok(all.every((n, i) => n.length <= 120 && (i % 2 === 0 || n.endsWith(", later term from 2027-02-11"))), all.join("\n"));
+  }
 
   // Through the desk: every limit line names its own car.
   let sent = "";
@@ -766,6 +768,17 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   for (const line of ['policy "Personal auto on Tesla" "Collision deductible": "$500"', 'policy "Personal auto on Honda" "status": "cancelled"',
     'on Tesla" "Wind": "5% deductible"', 'on Tesla" "Towing limit": "$500 ($50 deductible)"',
     'asset "Tesla" "held by": "Blue LLC"', 'asset "Tesla" "value on file": "$41,000"']) assert.ok(sent.includes(line), `missing: ${line}`);
+
+  // Two homes with one name: the policy, the home and its holder all go by the same one.
+  const { d: d2 } = deps({
+    tables: seed({ entities: [{ id: "e1", owner: OWNER, name: "Blue LLC", kind: "business" }, { id: "e2", owner: OWNER, name: "Rivera Trust", kind: "trust" }],
+      assets: [{ id: "a1", entity_id: "e1", name: "Home", type: "home", value: null }, { id: "a2", entity_id: "e2", name: "Home", type: "home", value: 5 }],
+      policies: ["a1", "a2"].map((asset_id, i) => ({ id: `p${i}`, asset_id, line: "Homeowners", number: String(7 + i), status: "active", coverages: [{ label: "Dwelling", limit: `$${i + 1}00,000` }] })) }),
+    anthropic: { messages: { create: async (a) => { sent = a.messages[0].content; return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } },
+  });
+  await ask(d2);
+  for (const line of ['policy "Homeowners on Home held by Blue LLC" "Dwelling limit": "$100,000"', 'policy "Homeowners on Home held by Blue LLC" "on asset": "Home held by Blue LLC"',
+    'asset "Home held by Rivera Trust" "held by": "Rivera Trust"', 'asset "Home held by Rivera Trust" "value on file": "$5"']) assert.ok(sent.includes(line), `missing: ${line}`);
 });
 
 test("a word in the question brings the app's own description of it, and nothing typed", async () => {
@@ -786,6 +799,7 @@ test("a word in the question brings the app's own description of it, and nothing
   assert.deepEqual(wordsFor("what is loss of use", names, long).map((w) => w.name)[0], "Loss of use", "this question comes before the last one");
   assert.deepEqual(wordsFor("and what does that mean?", names, "what is a deductible").map((w) => w.name), ["Deductible"]);
   assert.deepEqual(wordsFor("when does my home policy renew", [{ key: "home.business", name: "Home business", pays: "x" }]), [], "one word of two is not the cover's name");
+  assert.deepEqual(["who was at fault?", "what is no-fault"].map((q) => wordsFor(q, [{ key: "auto.pip", name: "No fault", pays: "x" }]).length), [0, 1]);
   assert.ok(wordsFor("deductible ".repeat(5000), Array.from({ length: 40 }, (_, i) => ({ key: `k.${i}`, name: `Deductible ${i}`, pays: "x" }))).length <= 8);
 
   let sent = "";

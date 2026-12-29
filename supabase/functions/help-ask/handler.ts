@@ -67,8 +67,8 @@ export interface Deps {
   anthropic: { messages: { create: (args: any) => Promise<any> } };
   /** The help corpus, or null when it cannot be read. */
   loadGuide: () => Promise<HelpTopic[] | null>;
-  /** The names of the covers a broker can record, or null when unreadable. Read
-   *  only for a client who has one recorded. */
+  /** The covers a broker can record, with the app's description of each, or null when
+   *  unreadable. Read once an ask. */
   loadCoverNames?: () => Promise<CoverName[] | null>;
   appUrl: string;
   /** The raw `HELP_MODEL` secret, unvalidated. `resolveModel` is what decides
@@ -524,42 +524,47 @@ export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "li
   });
 }
 
-// Two policies on the same line ("Personal auto" on each of two cars) are told apart by what
-// they are on, then by their number, then by who holds the asset: each fact carries only its
-// policy's name, so a limit under a shared name belongs to nobody. When all of that is the
-// same they are counted ("1 of 2 with this name"), so no two ever share a name. The asset's
-// name is cut to the room the rest leaves, so that "later term from …", which comes last, is
-// not what the prompt's own limit cuts.
-export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { name: string }>(
-  policies: T[], assetName: Map<string, string>, heldBy = new Map<string, string>(),
-): T[] {
-  const on = (p: T) => (assetName.get(p.asset_id) ?? "an asset").slice(0, 50);
-  const assetsOf = new Map<string, Set<string>>(), alike = new Map<string, T[]>(), named = new Map<T, string>();
-  for (const p of policies) {
-    assetsOf.set(p.line, (assetsOf.get(p.line) ?? new Set<string>()).add(p.asset_id));
-    const spot = JSON.stringify([p.line, on(p)]);
-    alike.set(spot, [...(alike.get(spot) ?? []), p]);
+// ── Names ────────────────────────────────────────────────────────────────────
+// A fact carries only the name of the record it is about, so a limit or a holder under a
+// name two records share belongs to neither. Every record therefore goes out under a name of
+// its own. `build` makes a name with a tag in it, cut so that the tag is never what the
+// prompt's own limit cuts off. Names that come out alike get the first of `tags` that parts
+// them, or are counted.
+const NAME_MAX = FACT_LIMITS.field;
+const alike = (name: string) => name.slice(0, NAME_MAX).replace(/\s+/g, " ").trim().toLowerCase();
+const short = (text: string, max: number) => text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
+export function ownNames<T>(rows: T[], build: (row: T, tag: string) => string, tags: ((row: T) => string)[] = []): string[] {
+  const names = rows.map((r) => build(r, "")), groups = new Map<string, number[]>();
+  names.forEach((n, i) => groups.set(alike(n), [...(groups.get(alike(n)) ?? []), i]));
+  for (const at of groups.values()) {
+    if (at.length < 2) continue;
+    const counted = at.map((i, n) => build(rows[i], `, ${n + 1} of ${at.length} with this name`));
+    const best = tags.map((tag) => at.map((i) => build(rows[i], tag(rows[i]))))
+      .find((all) => new Set(all.map(alike)).size === at.length) ?? counted;
+    at.forEach((i, n) => { names[i] = best[n]; });
   }
-  const shown = (name: string) => name.slice(0, FACT_LIMITS.field);
-  const number = (p: T) => ` (${(p.number ?? "no number").slice(0, 30)})`;
-  const holder = (p: T) => heldBy.has(p.asset_id) ? ` held by ${heldBy.get(p.asset_id)!.slice(0, 20)}` : "";
-  for (const group of alike.values()) {
-    const oneNumber = new Set(group.map((p) => p.number)).size < 2;
-    const names = (tag: (p: T) => string) => group.map((p) => {
-      const rest = `${tag(p)}${p.name.slice(p.line.length)}`;
-      const room = Math.max(12, FACT_LIMITS.field - `${p.line} on ${rest}`.length);
-      return `${p.line}${assetsOf.get(p.line)!.size > 1 ? ` on ${on(p).slice(0, room)}` : ""}${rest}`;
-    });
-    const tags = oneNumber ? [() => "", holder] : [number, (p: T) => holder(p) + number(p)];
-    const tried = tags.map(names), best = tried.find((all) => new Set(all.map(shown)).size === group.length) ?? tried[0];
-    group.forEach((p, i) => named.set(p, best[i]));
-  }
-  return policies.map((p) => {
-    const name = named.get(p)!, twins = policies.filter((q) => shown(named.get(q)!) === shown(name));
-    if (twins.length < 2) return { ...p, name };
-    const count = `, ${twins.indexOf(p) + 1} of ${twins.length} with this name`, room = FACT_LIMITS.field - count.length;
-    return { ...p, name: `${(name.length <= room ? name : `${p.line}${p.name.slice(p.line.length)}`).slice(0, room)}${count}` };
-  });
+  return names;
+}
+const cut = (name: string, tag: string) => tag ? `${short(name, NAME_MAX - tag.length)}${tag}` : name;
+
+// Two policies on the same line ("Personal auto" on each of two cars) are named with what they
+// are on, then with their number. `assetName` holds names of their own. "later term from …"
+// always comes last, and whole.
+export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { name: string }>(policies: T[], assetName: Map<string, string>): T[] {
+  const later = (p: T) => p.name.slice(p.line.length), same = (p: T) => JSON.stringify([p.line, p.asset_id, p.number]);
+  const assetsOf = new Map<string, Set<string>>();
+  for (const p of policies) assetsOf.set(p.line, (assetsOf.get(p.line) ?? new Set<string>()).add(p.asset_id));
+  const room = NAME_MAX - Math.max(0, ...policies.map((p) => later(p).length));
+  // One policy and its later term share a name up to "later term".
+  const each = [...new Map(policies.map((p) => [same(p), p] as const)).values()];
+  const bases = ownNames(each, (p, tag) => {
+    if (assetsOf.get(p.line)!.size < 2) return `${short(p.line, room - tag.length)}${tag}`;
+    const line = short(p.line, Math.max(40, room - tag.length - 16));
+    return `${line} on ${short(assetName.get(p.asset_id) ?? "an asset", room - tag.length - line.length - 4)}${tag}`;
+  }, [(p) => ` (${(p.number ?? "no number").slice(0, 30)})`]);
+  const baseOf = new Map(each.map((p, i) => [same(p), bases[i]] as const));
+  const names = ownNames(policies, (p, tag) => cut(baseOf.get(same(p))!, `${tag}${later(p)}`));
+  return policies.map((p, i) => ({ ...p, name: names[i] }));
 }
 
 // The app's own description of each cover the question names, best match first, then those
@@ -568,14 +573,15 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
 // longer name is not naming it: "my home policy" is not "Home business".
 const WORDS_MAX = 8;
 const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit"];
-const wordsIn = (v: string) => v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !COMMON.includes(w)).map((w) => w === "comp" ? "compensation" : w.replace(/s$/, ""));
+const wordsIn = (v: string) => v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !COMMON.includes(w)).map((w) => w === "comp" ? "compensation" : w.length > 3 ? w.replace(/s$/, "") : w);
 export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
   const seen = new Set<string>();
   const named = (text: string) => {
     const asked = new Set(wordsIn(text));
     const share = (label: string) => {
-      const own = [...new Set(wordsIn(coverWords(label)))], hits = own.filter((w) => asked.has(w)).length;
-      return hits > 1 || hits === own.length ? hits / (own.length || Infinity) : 0;
+      const all = [...new Set(wordsIn(coverWords(label)))], own = all.filter((w) => w.length > 2), hits = own.filter((w) => asked.has(w)).length;
+      // "no fault" is named by both its words, not by "fault".
+      return hits > 1 || all.every((w) => asked.has(w)) ? hits / (own.length || Infinity) : 0;
     };
     return names.filter((n) => n.pays)
       .map((n) => ({ n, match: Math.max(...[n.name, ...(n.labels ?? [])].map(share)) }))
@@ -698,35 +704,37 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
 
   const entities = read<EntityRow>(
     await db.from("entities").select("id, name, kind").eq("owner", owner), "entities");
+  const entityNames = ownNames(entities, (e, tag) => cut(e.name, tag), [(e) => ` (${String(e.kind).slice(0, 40)})`]);
+  const entityName = new Map(entities.map((e, i) => [e.id, entityNames[i]] as const));
   for (const e of entities) {
-    facts.push({ kind: "entity", name: e.name, label: "type", value: String(e.kind) });
+    facts.push({ kind: "entity", name: entityName.get(e.id)!, label: "type", value: String(e.kind) });
   }
   const ids = entities.map((e) => e.id);
   if (!ids.length) return facts;
 
   const assets = await inChunks<AssetRow>(ids, (chunk) =>
     db.from("assets").select("id, name, type, value, entity_id").in("entity_id", chunk), "assets");
-  const entityName = new Map(entities.map((e) => [e.id, e.name] as const));
+  const assetNames = ownNames(assets, (a, tag) => cut(a.name, tag), [(a) => ` held by ${(entityName.get(a.entity_id) ?? "nobody on file").slice(0, 50)}`]);
+  const assetName = new Map(assets.map((a, i) => [a.id, assetNames[i]] as const));
   for (const a of assets) {
-    facts.push({ kind: "asset", name: a.name, label: "type", value: String(a.type) });
+    const name = assetName.get(a.id)!;
+    facts.push({ kind: "asset", name, label: "type", value: String(a.type) });
     const holder = entityName.get(a.entity_id);
     // Sent last of all: the prompt has a total bound, and who holds an asset must not push
     // out a policy's dates or limits.
-    if (holder) holders.push({ kind: "asset", name: a.name, label: "held by", value: holder });
-    if (a.value != null) facts.push({ kind: "asset", name: a.name, label: "value on file", value: dollars(a.value) });
+    if (holder) holders.push({ kind: "asset", name, label: "held by", value: holder });
+    if (a.value != null) facts.push({ kind: "asset", name, label: "value on file", value: dollars(a.value) });
   }
   const assetIds = assets.map((a) => a.id);
   if (!assetIds.length) return [...facts, ...holders];
 
-  const assetName = new Map(assets.map((a) => [a.id, a.name] as const));
   const policies = toldApart(withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
     .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, terms_checked_at, asset_id")
-    .in("asset_id", chunk), "policies"), todayInUS()), assetName, new Map(assets.flatMap((a) => entityName.has(a.entity_id) ? [[a.id, entityName.get(a.entity_id)!] as const] : [])));
+    .in("asset_id", chunk), "policies"), todayInUS()), assetName);
   // Without the names the facts are still right, named by their keys.
   let names: CoverName[] = [];
   if (loadCoverNames && policies.some((p) => Object.keys(p.terms ?? {}).length)) {
     names = await loadCoverNames() ?? [];
-    if (!names.length) console.error(JSON.stringify({ where: "cover_names", message: "the cover names could not be read" }));
   }
   for (const p of policies) {
     const on = assetName.get(p.asset_id) ?? "an asset";
@@ -1187,9 +1195,16 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // they hold no policies because a SELECT failed is the invented answer FR-12
   // forbids, and the consumer has a separate notice for exactly this. ownRecords
   // throws on a query error rather than returning [] for precisely this reason.
+  // One read an ask, for the records and for the words, and one line when it fails.
+  let covers: Promise<CoverName[] | null> | null = null;
+  const coverNames = () => covers ??= (async () => {
+    const list = await loadCoverNames?.().catch(() => null) ?? null;
+    if (loadCoverNames && !list?.length) console.error(JSON.stringify({ where: "cover_names", message: "the cover names could not be read" }));
+    return list;
+  })();
   let facts: RecordFact[];
   try {
-    facts = await ownRecords(caller, owner, loadCoverNames);
+    facts = await ownRecords(caller, owner, coverNames);
   } catch (e) {
     console.error(JSON.stringify({ where: "records", message: (e as Error)?.message ?? "unknown" }));
     return await releaseAnd("records_error");
@@ -1199,8 +1214,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // date, against renewal dates it had been given in full. Passed separately so
   // it does not take a record tag or make a record-less client look stocked.
   // Without the list a word is left to the broker to explain: never a reason to fail the ask.
-  const coverNames = await loadCoverNames?.().catch(() => null) ?? [];
-  const words = wordsFor(question, coverNames, history.at(-1)?.question);
+  const words = wordsFor(question, await coverNames() ?? [], history.at(-1)?.question);
   const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, words, today: todayInUS() });
 
   // Resolved before the billing line because it is configuration, not spend. A

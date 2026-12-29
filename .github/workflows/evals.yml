@@ -1,7 +1,7 @@
 # Tests of the two places the app calls Claude (the Help desk and "Read from a PDF"),
 # with made-up clients and made-up documents only. See evals/README.md.
 #
-# It runs only when evals/request.json changes on the one test branch below, so it never
+# It runs only when evals/request.json changes on a test branch named below, so it never
 # runs on main, on a pull request from a fork, or by itself. Each run is billed to the
 # test key, up to the ceiling the request names.
 #
@@ -12,7 +12,7 @@ name: Evals — Help desk and PDF reading (made-up data)
 
 on:
   push:
-    branches: ['claude/project-thread-k6pri9']
+    branches: ['claude/evals-*', 'claude/project-thread-k6pri9']
     paths: ['evals/request.json']
 
 permissions:

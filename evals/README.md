@@ -23,8 +23,10 @@ The key is read from `INS_EVAL_ANTHROPIC_KEY`. Without one, `--stub` proves the 
     node help/run.mjs --out /tmp/help --stub && node help/grade.mjs --out /tmp/help --stub
     python3 pdf/make.py /tmp/pdfs && node pdf/run.mjs --dir /tmp/pdfs --out /tmp/pdf --stub
 
-On GitHub the key is the repository secret `RULES_TEST_API_KEY`. Changing `request.json` on the
-test branch starts a run. The repository is public, so the run prints no answers, results or
-costs: it seals them with `ci-public.pem`, and only the holder of the other half can open them.
+On GitHub the key is the repository secret `RULES_TEST_API_KEY`. Changing `request.json` on a
+branch named `claude/evals-…` starts a run. The repository is public, so the run prints no
+answers, results or costs: it seals them with `ci-public.pem`, and only the holder of the other
+half can open them.
 
-Every run stops at the ceiling its request names.
+Every run stops at the ceiling its request names. A run with a real key on another machine needs
+`INS_EVAL_LEDGER`, a file it can write what it spends to, and stops at `INS_EVAL_CEILING` dollars.

@@ -26,10 +26,9 @@ export function costOf(model, usage) {
 }
 
 // One line per billed call, kept outside the repository so every session adds to the same
-// total. Only arash can see the bill; this is the estimate the reports quote.
+// total. An estimate from the published prices, not the bill.
 export const LEDGER = process.env.INS_EVAL_LEDGER || "/mnt/project-files/evals/ledger.jsonl";
-// This app's share of the promotional credit is $36 (the user, 2026-12-29).
-// The live checks after each deploy draw on the same credit, so the tests stop short of it.
+// Where the tests stop for good, over every run in the ledger.
 export const CEILING = Number(process.env.INS_EVAL_CEILING || 30);
 
 export function spentSoFar() {
