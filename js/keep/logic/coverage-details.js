@@ -108,11 +108,13 @@ function groupsOf(policy, type) {
   return groups;
 }
 
+// One that ended says less than its next term, which is still to start.
+const withNext = (policies) => policies.flatMap((p) => (hasEnded(p) && p.next ? [p, p.next] : [p]));
 const FORMS = { condo: "condo", "rental property": "landlord" };
 export function homeForm(asset) {
   const listed = FORMS[String(asset.meta || "").split("·")[0].trim().toLowerCase()];
   if (listed) return listed;
-  const keys = (asset.policies || []).filter((p) => !hasEnded(p)).map(facet);
+  const keys = withNext(asset.policies || []).filter((p) => !hasEnded(p)).map(facet);
   if (keys.includes("home")) return "owner";
   return keys.includes("condo") ? "condo" : keys.includes("renters") ? "renter" : keys.includes("dwelling") ? "landlord" : "owner";
 }
@@ -448,9 +450,7 @@ export function plainPanel(panels) {
 // owner, where an umbrella may be. Every row of `panel` is shown (shownPanel). → { bands: [{ id, rows }], counts, other }.
 export function coverageDetails(asset, { defs, panel, around = [] }) {
   const policies = asset.policies || [];
-  // One that ended says less than its next term, which is still to start.
-  const all = [...policies, ...around.filter((p) => !policies.includes(p) && followsOwner(p, asset.type))]
-    .flatMap((p) => (hasEnded(p) && p.next ? [p, p.next] : [p]));
+  const all = withNext([...policies, ...around.filter((p) => !policies.includes(p) && followsOwner(p, asset.type))]);
   const read = all.map((policy) => readable(policy, asset.type, defs));
   const form = formOf(asset);
   const byKey = new Map(defs.map((d) => [d.key, d]));

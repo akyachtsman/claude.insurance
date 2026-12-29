@@ -10682,6 +10682,15 @@ test('S131b: the dates of a later term typed on Record cover are filed as the ne
   await expect(form).toContainText('File the new one with Renew');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(sent).toHaveLength(4);
+
+  // A kind of policy with no row on the list has nothing to answer, and is still confirmed.
+  const first = Object.assign(tables.policies[0], { status: 'active', line: 'Earthquake', effective_date: dayOffset(-370), renewal_date: then });
+  tables.policies.push({ ...first, id: 'p2', renews: 'p1', effective_date: then, renewal_date: dayOffset(360), terms_checked_at: null });
+  await page.goto('./#/desk/cover/p2');
+  await page.reload();
+  await page.getByRole('button', { name: 'Confirm for this term' }).click({ timeout: 15_000 });
+  await expect(deskH1(page)).toHaveText('Lake house', { timeout: 15_000 });
+  expect(sent.slice(4).map((s) => [s.fn, s.body.p_policy, s.body.p_terms])).toEqual([['save_policy_cover', 'p2', first.terms]]);
 });
 
 // ════════════════════════════════════════════════════════════════════════════

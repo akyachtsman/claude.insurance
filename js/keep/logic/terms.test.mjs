@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, openTerms, outOfOrder, termOn, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
 import { draftFor, outreachJobs } from "../../desk/logic/outreach.js";
-import { coverageDetails, withRecorded } from "./coverage-details.js";
+import { coverageDetails, homeForm, withRecorded } from "./coverage-details.js";
 import { isCarriedOver, isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
 import { askedAbout, requestFor, reviewAsset, reviewEntities } from "./standards.js";
@@ -401,6 +401,8 @@ test("a policy that ended just before its next term is about that term, wherever
   assert.equal(draftFor(instead, { subject: "{date}", body: "" }, { dateOf: (d) => `day ${d}` }).subject, "day 20");
   const panel = { asset: "home", top: [{ key: "home.dwelling" }] };
   assert.equal(coverageDetails(home(term("a", -370, -5, next), term("b", 3, 368, next)), { defs: DEFS.home, panel }).bands[0].rows[0].status, "pending");
+  const condo = { line: "Condo (HO-6)" };
+  assert.equal(homeForm(home(term("a", -370, -5, condo), term("b", 3, 368, condo))), "condo", "the next term says what kind of home it is");
   // An umbrella already bought is not advised.
   const cars = (...terms) => [{ id: "e", owner: "c", assets: ["x", "y"].map((id, i) => ({ id, name: id, type: "auto", held: [], policies: i ? [] : chain(...terms.map((t) => ({ ...t, line: "Personal umbrella" }))) })) }];
   const advised = (...terms) => reviewEntities(cars(...terms), { residential: { umbrellaVehicleCount: 2 } }).items.flatMap((i) => i.findings).some((f) => f.id === "umbrella" && f.group === "consider");

@@ -6,7 +6,7 @@ import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { ensureData, findPolicy, refreshData, renewPolicy, savePolicyRecord } from "../../supabase.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
-import { policyStatusLabel } from "../../keep/logic/policies.js";
+import { isCarriedOver, policyStatusLabel } from "../../keep/logic/policies.js";
 import { bandTitle, officialName } from "../../keep/logic/coverage-details.js";
 import { stateName } from "../../keep/logic/underwriting.js";
 import { ANSWERS, VALUE_MAX, entryBands, mayMarkRest, termsFrom, typedValue } from "../logic/cover-entry.js";
@@ -81,14 +81,15 @@ export async function renderCoverEntry(policyId, alive) {
     return { band, rows: rows.map(entryRow), count: el("span", { class: "card-sub" }) };
   });
   const rows = bands.flatMap((b) => b.rows);
-  if (!rows.length) return page(title, asset.name, [emptyState({ title: "There is nothing to record for this policy.", text: `The ${list.state ? `${stateName(list.state)} ` : ""}list has no row for this kind of policy. The client still sees it under Policies.` })]);
+  // With no row to answer, a renewal is still confirmed: until then the client reads that it was not.
+  if (!rows.length && !isCarriedOver(policy)) return page(title, asset.name, [emptyState({ title: "There is nothing to record for this policy.", text: `The ${list.state ? `${stateName(list.state)} ` : ""}list has no row for this kind of policy. The client still sees it under Policies.` })]);
   const filled = rows.filter((r) => r.from).length;
 
   const recount = () => { for (const b of bands) b.count.textContent = rowsText(b.rows.filter((r) => r.pick.value).length, b.rows.length); };
   recount();
 
   const facts = factsCard(policy);
-  const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: "Save cover" });
+  const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: rows.length ? "Save cover" : "Confirm for this term" });
   const acts = el("div", { class: "d-formacts d-savebar" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel" })]);
   const say = (text) => window.House.message(save, text, { after: acts });
 
@@ -104,7 +105,7 @@ export async function renderCoverEntry(policyId, alive) {
     if (!dates.ok) return;
     const first = rows.find((r) => res.errors[r.def.key]);
     if (first) { first.node.closest("details")?.setAttribute("open", ""); first.amount.focus(); return; }
-    if (!Object.keys(res.terms).length && !policy.termsCheckedAt && Object.values(dates.facts).every((v) => v === null)) { say("Nothing is recorded yet. Answer at least one row."); return; }
+    if (rows.length && !Object.keys(res.terms).length && !policy.termsCheckedAt && Object.values(dates.facts).every((v) => v === null)) { say("Nothing is recorded yet. Answer at least one row."); return; }
     const choice = await facts.choice(dates.facts, save);
     if (!choice || !alive()) return;
     if (choice === "taken") { say("These are the dates of a later term than this page is for. The next term is already on file: record its cover from the asset's page."); return; }
@@ -175,10 +176,11 @@ export async function renderCoverEntry(policyId, alive) {
     ...policy.typed.endorsements.map((x) => ["Endorsement", x]),
   ];
   page(title, [asset.name, policy.carrier, list.state ? `${stateName(list.state)} list` : "General list, because this asset has no state on file"].filter(Boolean).join(" · "), [
-    el("p", { class: "d-lead", text: `Answer from the declarations page. A row left at “${ANSWERS[""]}” reads “Not on file” to the client, never a dash.` }),
+    el("p", { class: "d-lead", text: rows.length ? `Answer from the declarations page. A row left at “${ANSWERS[""]}” reads “Not on file” to the client, never a dash.`
+      : "The list has no row for this kind of policy. Check what is on file against the declarations page, then confirm it for this term." }),
     policy.termsCheckedAt ? el("p", { class: "card-sub", text: `Last checked on ${dateOf(Date.parse(policy.termsCheckedAt))}. Save again to confirm it for this term.` }) : null,
     filled ? el("p", { class: "banner d-banner", text: `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from the policy text. Check them: saving records them as your answer.` }) : null,
-    pdfCard({ policy, keys: rows.map((r) => r.def.key), alive, onRead: fillFrom }),
+    rows.length ? pdfCard({ policy, keys: rows.map((r) => r.def.key), alive, onRead: fillFrom }) : null,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit, change: recount } }, [facts.node, ...bands.map(bandNode), acts]),
     typed.length ? section("On file as typed", el("ul", { class: "d-bullets" }, typed.map(([k, v]) => el("li", { text: [k, v].filter(Boolean).join(": ") })))) : null,
   ]);
