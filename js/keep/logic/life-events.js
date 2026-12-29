@@ -35,7 +35,7 @@ const day = (iso) => {
 const allAssets = (ctx) => ctx.entities.flatMap((entity) => (entity.assets || []).map((asset) => ({ asset, entity })));
 const findRow = (ctx, id) => allAssets(ctx).find((r) => r.asset.id === id) || null;
 // [id, what the list shows, what the request says]. Of two with one name, the list numbers
-// them, oldest first; the request points at the one meant.
+// them, oldest first; the request points at the one meant, or says which it is.
 const numbered = (rows) => rows.map(({ id, name }, i) => {
   const like = rows.filter((r) => same(r.name, name));
   return [id, like.length > 1 ? `${name} (${rows.slice(0, i + 1).filter((r) => same(r.name, name)).length})` : name, name];
@@ -47,7 +47,7 @@ const HOME_POLICY = ["home", "dwelling", "condo"];
 // The policy that pays to rebuild a home or a commercial space, not one beside it.
 const buildingPolicy = (asset) => (asset.policies || []).find((p) => {
   const line = p.line || "";
-  if (!inForce(p) || /earthquake|flood|difference in conditions|wrap-?\s?around/i.test(line)) return false;
+  if (!inForce(p) || /earthquake|flood|difference in conditions|wrap-?\s?around|personal property|contents|warranty/i.test(line)) return false;
   return asset.type === "home" ? HOME_POLICY.includes(policyPresentation(p).key)
     : !businessKind(line) && /property|building|package|owner|\bbop\b/i.test(line);
 }) || null;
@@ -91,6 +91,9 @@ const car = {
     const work = owner.kind === "business";
     const there = chosen(sameCars, ctx, v);
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
+    // Which one, where several share its name. The new car is not counted: it may be saved already.
+    const twins = old ? allAssets(ctx).map((r) => r.asset).filter((a) => isCar(a) && a !== there && same(a.name, old.asset.name)) : [];
+    const which = twins.length > 1 ? `, number ${twins.indexOf(old.asset) + 1} of the ${twins.length} on file with that name` : "";
     const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
     // Only in front: the 2002 of "BMW 2002" is a model.
     const year = work ? "" : readField(asked("auto", "year"), (v.name.match(/^\d{4}\b/) || [])[0], Number(ctx.today.slice(0, 4))).value;
@@ -107,7 +110,7 @@ const car = {
         `Add this car to my ${work ? "company's vehicle" : "car"} policy, or start one, from the day I got it.`,
         "Check that the liability limits are still right, and what collision and comprehensive cost.",
         loan ? `The ${v.paid === "Leased" ? "leasing company" : "lender"} will need to be named on the policy. Quote gap cover too.` : null,
-        old ? `It replaces ${old.asset.name}${oldPolicy ? ` (${policyName(oldPolicy)})` : ""}. Please check with me before any cover on that one stops.` : null,
+        old ? `It replaces ${old.asset.name}${which}${oldPolicy ? ` (${policyName(oldPolicy)})` : ""}. Please check with me before any cover on that one stops.` : null,
       ],
       policy: null, assetId: there ? there.id : null, entityId: owner.id, context: v.name,
     };

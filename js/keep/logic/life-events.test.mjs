@@ -91,6 +91,15 @@ test("two of one name are told apart in a list, and the request reads as before"
   const { request } = tell("driver", { who: "sam", license: "Driver's license", asset: "c2" }, ctx);
   assert.match(request.message, /The car they drive most: tesla$/m);
   assert.equal(request.assetId, "c2");
+
+  // The car replaced is only named, so the request says which of the two, the same once the new one is saved.
+  const cars = CTX(), typed = { name: "Tesla", owner: "me", date: "2026-12-20", same: "No, add another" };
+  cars.entities[0].assets.push(asset("c2", "auto", "Tesla"));
+  const [one, two] = ["c1", "c2"].map((replaces) => tell("car", { ...typed, replaces }, cars).request.message);
+  assert.match(one, /It replaces Tesla, number 1 of the 2 on file with that name \(Personal auto, Geico\)\./);
+  assert.match(two, /It replaces Tesla, number 2 of the 2 on file with that name\./);
+  cars.entities[0].assets.push(asset("new", "auto", "Tesla"));
+  assert.equal(tell("car", { ...typed, same: "Yes", replaces: "c2" }, cars).request.message, two);
 });
 
 test("a person or a company whose name is on file is asked about, and can be another one", () => {
@@ -239,7 +248,7 @@ test("the policy named for a building is the one that rebuilds it", () => {
     ctx.entities[0].assets.push(asset("x", type, "The place", { policies: lines.map((l) => live(l, l, "Chubb")) }));
     return tell("renovation", { asset: "x", status: "Planned", jobs: ["roof"] }, ctx).request.policyId;
   };
-  assert.equal(named("commercial-space", "Commercial earthquake", "Commercial crime", "General liability", "Commercial property"), "Commercial property");
+  assert.equal(named("commercial-space", "Commercial earthquake", "Commercial crime", "General liability", "Business personal property", "Commercial property"), "Commercial property");
   for (const line of ["Property", "Business owner's policy (BOP)", "Commercial package"]) assert.equal(named("commercial-space", "Commercial umbrella", line), line);
   assert.equal(named("commercial-space", "General liability"), null);
   assert.equal(named("home", "Homeowners earthquake", "Flood (NFIP)", "Homeowners (HO-3)"), "Homeowners (HO-3)");
