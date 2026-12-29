@@ -209,14 +209,12 @@ export async function renderNewPolicy(params, alive) {
   }
 
   if (fixed) showPolicy(); else showClient();
-  // What a link filled in here, a bound quote's terms for one, goes along to the renewal.
-  const terms = new URLSearchParams(["carrier", "premium", "period", "effective"].filter((k) => params.get(k)).map((k) => [k, params.get(k)])).toString();
   const renewable = fixed && d.access.may ? fixed.asset.policies.filter((p) => !p.next) : [];
   page([
     lockedNote(d.access, save),
     renewable.length ? el("p", { class: "banner d-banner" }, [
       el("span", { text: "Is it a renewal of a policy already here? File it as the next term instead: " }),
-      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, el("a", { attrs: { href: `#/desk/policy/${p.id}/renew${terms ? `?${terms}` : ""}` }, text: p.line || "Policy" })]),
+      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, el("a", { attrs: { href: `#/desk/policy/${p.id}/renew` }, text: p.line || "Policy" })]),
     ]) : null,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
       fixed ? null : section("What it insures", [grid(who.client, who.asset), details]),

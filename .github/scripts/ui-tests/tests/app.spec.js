@@ -10631,7 +10631,6 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(page.getByLabel('Insurer', { exact: true })).toHaveValue('Alder Mutual', { timeout: 15_000 });
   await expect(page.getByLabel('Premium (optional)')).toHaveValue('4200');
   await expect(page.getByLabel('Kind of policy', { exact: true }), 'three kinds fit Homeowners, so the broker picks').toHaveValue('');
-  await expect(page.getByRole('link', { name: 'Homeowners', exact: true }), 'a renewal instead takes the same terms').toHaveAttribute('href', '#/desk/policy/p1/renew?carrier=Alder+Mutual&premium=4200&period=yr');
   await page.getByRole('link', { name: 'Cancel' }).click();
   await expect(line('Una Reed')).toContainText('Bound', { timeout: 15_000 });
   await expect(page.getByText('Policies on file for this asset:')).not.toContainText('Alder Mutual');
