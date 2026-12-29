@@ -425,6 +425,8 @@ interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
 export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean; items?: boolean }
 interface PolicyRow {
+  id: string;
+  renews: string | null;
   line: string;
   carrier: string | null;
   number: string | null;
@@ -435,6 +437,7 @@ interface PolicyRow {
   premium_period: string | null;
   coverages: unknown;
   terms: Record<string, { has?: boolean; value?: string }> | null;
+  terms_checked_at: string | null;
   asset_id: string;
 }
 
@@ -477,6 +480,50 @@ const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [
 // that label still speaks for: a combined limit goes on for the half with no answer. On
 // a separate flood policy "Building" is its flood limit, and "Contents" is another.
 const CONTENTS = ["contents", "personal property", "business personal property"];
+// The day in the last of the clients' time zones to reach it, as in private.renewals_due():
+// in UTC the next day, and with it the next term, would begin in the afternoon.
+export const todayInUS = (now = new Date()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(now);
+
+// Each renewal is a row of its own that names the term before it. Which one is the policy's
+// own today is the app's rule, step for step (js/keep/logic/terms.js, `foldTerms` and
+// `currentOf`). The ones that began before it go, since their dates and limits would pass for
+// today's; one still to come, or called off, is named as a later term.
+const RAN_OUT = ["expired", "lapsed", "non-renewed", "nonrenewed", "non renewed"];
+const STOPPED = ["cancelled", "canceled", "void", "voided", "terminated", "rescinded"];
+export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "line" | "status" | "effective_date" | "renewal_date">>(rows: T[], today: string): (T & { name: string })[] {
+  const byId = new Map(rows.map((r) => [r.id, r] as const)), followed = new Set(rows.map((r) => r.renews));
+  const before = (r: T) => (r.renews ? byId.get(r.renews) : undefined);
+  const firstOf = (r: T) => lineOf(r).at(-1)!.id;
+  const from = (r: T) => r.effective_date ?? "";
+  const status = (r: T) => (r.status ?? "").trim().toLowerCase();
+  const stopped = (r: T) => STOPPED.includes(status(r)), ended = (r: T) => stopped(r) || RAN_OUT.includes(status(r));
+  const runs = (r: T) => status(r) === "active" && (r.renewal_date == null || r.renewal_date > today);
+  // The last term of each policy, picked as foldTerms in js/keep/logic/terms.js does.
+  const lineOf = (r: T) => { const line = [r]; for (let b = before(r); b; b = before(b)) line.push(b); return line; };
+  const newest = (line: T[], is: (r: T) => boolean) => line.filter(is).map(from).sort().at(-1) ?? "";
+  const ranOut = (r: T) => ended(r) && !stopped(r) && from(r) <= today;
+  const rank = (r: T) => [ended(r) ? "0" : "1", newest(lineOf(r), (t) => !ended(t)), newest(lineOf(r), ranOut), from(r), stopped(r) ? "0" : "1", r.id];
+  const above = (a: T, b: T) => { const x = rank(a), y = rank(b), i = x.findIndex((v, n) => v !== y[n]); return i >= 0 && x[i] > y[i]; };
+  const last = new Map<string, T>(), own = new Map<string, T>();
+  for (const r of rows.filter((r) => !followed.has(r.id))) {
+    const had = last.get(firstOf(r));
+    if (!had || above(r, had)) last.set(firstOf(r), r);
+  }
+  for (const [id, end] of last) {
+    const begun = lineOf(end).filter((r) => from(r) <= today);
+    // Not renewed, with nothing after it and days left on the term before: never taken up.
+    const declined = (r: T, b?: T) => /^non[- ]?renewed$/.test(status(r)) && r === end && !!b?.renewal_date && runs(b);
+    const standing = begun.find((r, i) => status(r) === "active" || (RAN_OUT.includes(status(r)) && !declined(r, begun[i + 1])));
+    const now = standing && runs(standing) ? standing : begun[0];
+    if (now) own.set(id, now);
+  }
+  return rows.flatMap((r) => {
+    const now = own.get(firstOf(r));
+    if (now && now !== r && from(r) <= from(now)) return [];
+    return [{ ...r, name: r === now || !before(r) ? r.line : `${r.line}, later term from ${r.effective_date ?? "a date not on file"}` }];
+  });
+}
+
 export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names: CoverName[]) {
   const saved = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
   const known = names.filter((n) => saved.includes(n.key));
@@ -594,9 +641,9 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
   const assetIds = assets.map((a) => a.id);
   if (!assetIds.length) return facts;
 
-  const policies = await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
-    .select("line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, asset_id")
-    .in("asset_id", chunk), "policies");
+  const policies = withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
+    .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, terms_checked_at, asset_id")
+    .in("asset_id", chunk), "policies"), todayInUS());
   const assetName = new Map(assets.map((a) => [a.id, a.name] as const));
   // Without the names the facts are still right, named by their keys.
   let names: CoverName[] = [];
@@ -614,14 +661,14 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // flood policy cover the Tesla?". prompt.ts even uses "covers: the garage" as
     // its example of a FORGED coverage determination. The client sees this string
     // too, under "Based on". The relation is attachment; say attachment.
-    facts.push({ kind: "policy", name: p.line, label: "on asset", value: String(on) });
-    if (p.carrier) facts.push({ kind: "policy", name: p.line, label: "carrier", value: p.carrier });
+    facts.push({ kind: "policy", name: p.name, label: "on asset", value: String(on) });
+    if (p.carrier) facts.push({ kind: "policy", name: p.name, label: "carrier", value: p.carrier });
     // Selected since the first draft and never surfaced, so "what is my policy
     // number?" answered "your records don't say" while CLAUDE.md's Anthropic
     // data-scope paragraph listed it as disclosed. Reading a number back is the
     // plainest FR-8 fact there is, so the fix is to surface it, not to stop
     // selecting it — and the documented scope is now accurate either way.
-    if (p.number) facts.push({ kind: "policy", name: p.line, label: "policy number", value: String(p.number) });
+    if (p.number) facts.push({ kind: "policy", name: p.name, label: "policy number", value: String(p.number) });
     // ⚠️ STATUS AND EFFECTIVE DATE — ADDED 2026-10-09, and they are a
     // CORRECTNESS fix, not an enrichment. The prompt tells the model to work out
     // `"still active"` from today's date, and the only date it had was
@@ -641,22 +688,22 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // data-scope paragraph is updated in the same change — per its own rule that
     // widening the select is a change to that constraint, not an implementation
     // detail.
-    if (p.status) facts.push({ kind: "policy", name: p.line, label: "status", value: String(p.status) });
+    if (p.status) facts.push({ kind: "policy", name: p.name, label: "status", value: String(p.status) });
     facts.push({
-      kind: "policy", name: p.line, label: "cover starts",
+      kind: "policy", name: p.name, label: "cover starts",
       value: p.effective_date ? String(p.effective_date) : "no effective date on file",
     });
     // Absent is stated as absent. `null` renewal is a real state in this schema
     // and the repo's rule is that it is never rendered as a confident value.
     facts.push({
-      kind: "policy", name: p.line, label: "renews",
+      kind: "policy", name: p.name, label: "renews",
       value: p.renewal_date ? String(p.renewal_date) : "no renewal date on file",
     });
     if (p.premium_amount != null) {
       // The period is carried because "$2,400" alone is ambiguous between a year
       // and a month, and a client reading a premium back needs to know which.
       const per = p.premium_period ? ` / ${p.premium_period}` : "";
-      facts.push({ kind: "policy", name: p.line, label: "premium", value: `$${p.premium_amount}${per}` });
+      facts.push({ kind: "policy", name: p.name, label: "premium", value: `$${p.premium_amount}${per}` });
     }
     // COVERAGE LIMITS. `policies.coverages` is the system of record the policy
     // view renders from, and without it the feature could not answer its own
@@ -671,11 +718,16 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // every entry costs prompt tokens on every question the client asks.
     // They go last: the prompt has a total bound, and a long list of covers on one policy
     // must not push out another policy's dates.
+    // A renewal starts with the last term's cover, until the broker has read its papers. For
+    // an asset of type "other" there may be no list to record it on.
+    if (p.renews && !p.terms_checked_at && !assets.some((a) => a.id === p.asset_id && a.type === "other")) {
+      facts.push({ kind: "policy", name: p.name, label: "limits and covers", value: "carried over from the last term, and not yet confirmed by the broker for this one" });
+    }
     const recorded = recordedOn(p, names);
-    for (const f of recorded.facts) covers.push({ kind: "policy", name: p.line, ...f });
+    for (const f of recorded.facts) covers.push({ kind: "policy", name: p.name, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null) {
-        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.line, label: `${label} limit`, value: String(c.limit) });
+        for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: `${label} limit`, value: String(c.limit) });
       }
     }
   }
@@ -1069,7 +1121,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // my policy still active?" and "what renews soon?" from its own guess at the
   // date, against renewal dates it had been given in full. Passed separately so
   // it does not take a record tag or make a record-less client look stocked.
-  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, today: new Date().toISOString().slice(0, 10) });
+  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, today: todayInUS() });
 
   // Resolved before the billing line because it is configuration, not spend. A
   // rejected value is logged on every ask that uses the fallback, deliberately:

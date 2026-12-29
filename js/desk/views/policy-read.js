@@ -2,9 +2,11 @@
 // "Read from a PDF", which sends the file to be read and hands back suggestions, and the
 // policy's dates and premium. The file is never stored, and nothing here saves.
 import { el, labelled } from "../../dom.js";
-import { readPolicyPdf } from "../../supabase.js";
+import { mayAddClients, readPolicyPdf } from "../../supabase.js";
+import { formatPremium, statusIsStopped } from "../../keep/logic/policies.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
-import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
+import { mayNotHaveRun, termOnFile } from "../logic/policy-form.js";
+import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, isLaterTerm, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
 import { fileBox } from "./file-box.js";
 import { dateOf, section } from "./shell.js";
 
@@ -75,13 +77,32 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   return node;
 }
 
-// Asks before a term that has not begun replaces the one in force. → may it be saved
+const onFileUntil = ({ renewalDate }) => (renewalDate ? `the one on file runs until ${dayText(renewalDate)}` : "the one on file has no renewal date");
+// Asks before a later term is saved over the one on file. → may it be saved
 export async function mayReplaceTerm(effective, policy, opener) {
-  const next = startsEarly({ effective }, policy);
-  return !next || window.House.confirm({
-    title: "Replace the term in force?", confirm: "Save the new term", opener,
-    body: `This term starts on ${dayText(next)}, and the one on file runs until ${dayText(policy.renewalDate)}. Only one can be on file. If you save now, the client sees this policy as not started until then.`,
+  const early = startsEarly({ effective }, policy);
+  return (!early && !isLaterTerm({ effective }, policy)) || window.House.confirm({
+    title: "Replace the term on file?", confirm: "Save over it", opener,
+    body: `This term starts on ${dayText(effective)}, and ${onFileUntil(policy)}. Saving here replaces that term, so its dates and premium are lost${early ? ", and the client sees this policy as not started until then" : ""}. To keep both, use Renew on the asset's page.`,
   });
+}
+// What a save on Record cover should do with these dates.
+// → "save" over the term on file, "renew" beside it, "taken" when the next one is already
+// on file, "stopped" when this one was cancelled or not taken up, so that only Renew can file what follows
+// it, "unsure" when who may file one couldn't be checked, or null when the broker said no
+export async function termChoice(effective, facts, policy, opener) {
+  if (!isLaterTerm({ effective }, policy)) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
+  if (policy.current !== policy || policy.next) return "taken";
+  const access = await mayAddClients();
+  if (!access.ok) return "unsure";
+  if (!access.may) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
+  if (statusIsStopped(policy.status) || mayNotHaveRun(policy)) return "stopped";
+  const { premium_amount: premiumAmount, premium_period: premiumPeriod } = termOnFile(policy, facts), premium = formatPremium({ premiumAmount, premiumPeriod });
+  const said = premiumAmount == null ? "" : premium === formatPremium(policy) ? ` The premium is unchanged at ${premium}.` : ` Its premium is ${premium}.`;
+  return (await window.House.confirm({
+    title: "File this as the next term?", confirm: "File the next term", opener,
+    body: `This term starts on ${dayText(effective)}, and ${onFileUntil(policy)}. That term stays on file, and the client can compare the two.${said} To correct the dates of the term on file instead, use Edit policy.`,
+  })) ? "renew" : null;
 }
 
 // Start date, renewal date and premium. → { node, fill(facts), save() } where save()
@@ -123,7 +144,7 @@ export function factsCard(policy) {
       ].filter(Boolean).join(" ");
       from.hidden = !from.textContent;
     },
-    mayReplace: (opener) => mayReplaceTerm(inputs.effective.value, policy, opener),
+    choice: (facts, opener) => termChoice(inputs.effective.value, facts, policy, opener),
     save() {
       const res = factsToSave(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])), policy);
       for (const key of Object.keys(inputs)) window.House.message(inputs[key], res.errors[key] || "", { after: inputs[key] });

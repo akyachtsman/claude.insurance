@@ -12,7 +12,8 @@ import { markReplaced } from "./keep/logic/analysis.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
-import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
+import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/policies.js";
+import { foldTerms, termById } from "./keep/logic/terms.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
@@ -317,7 +318,7 @@ export async function ensureData(user) {
 // Where the documents alone could not be read, the ones already here stay, if nothing was
 // saved since and they are known for every policy, and the next page asks again.
 function store(tree) {
-  const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies));
+  const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies.flatMap(termsOf)));
   const had = new Map(cache && !stale && !cache.failed && cache.documents === "ok" ? policies(cache).map((p) => [p.id, p.documents]) : []);
   const kept = tree.documents === "failed" && !tree.failed && had.size > 0 && policies(tree).every((p) => had.has(p.id));
   if (kept) {
@@ -430,7 +431,9 @@ async function loadTree(knownUser) {
 
   // Index policies under their asset, assets under their entity.
   const docsByPolicy = groupBy((docRes.data || []).map(adaptDocument), (d) => d.policyId);
-  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r, docsByPolicy[r.id]), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
+  // A policy's earlier terms and its next one hang behind the one that counts today.
+  const policies = foldTerms(policyRows.map((r) => withRecorded(adaptPolicy(r, docsByPolicy[r.id]), defs[listOf(typeOf.get(r.asset_id))] || [])));
+  const polByAsset = groupBy(policies, (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
   const entities = markReplaced(entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed))));
@@ -545,6 +548,8 @@ function adaptPolicy(row, documents = []) {
     // What the broker recorded for each coverage parameter, and when.
     terms: row.terms || {},
     termsCheckedAt: row.terms_checked_at || null,
+    // The term before this one (logic/terms.js).
+    renews: row.renews || null,
   };
 }
 
@@ -742,11 +747,30 @@ export async function loadNumberSeen(policyId) {
   return { ok: !error, seen: data && data[0] ? data[0].id : null };
 }
 // `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
+// `taken`: a renewal that was called off can't be brought back beside the one that replaced it.
 export async function changePolicy(id, changes) {
   const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
   invalidate(); // refused as stale, or without an answer, what is on screen is old too
-  if (error) { console.warn("changePolicy failed —", error.message); return notSaved(error); }
+  if (error) { console.warn("changePolicy failed —", error.message); return { ...notSaved(error), taken: error.code === "23505" }; }
   return data ? { ok: true } : { ok: false, stale: true };
+}
+
+// The next term of a policy, beside the one on file. `id` is the new term's own, so
+// sending the same form twice files it once. `terms` is its cover, or null when that is
+// still to be recorded. `policy` is the term on file as the page read it.
+// → { ok, again } | { ok: false, taken, refused, invalid }
+export async function renewPolicy({ policy, id, row, terms = null }) {
+  const seen = {
+    status: policy.status, line: policy.line, form: policy.form, carrier: policy.carrier, effective_date: policy.effectiveDate, renewal_date: policy.renewalDate,
+    premium_amount: policy.premiumAmount, premium_period: policy.premiumPeriod,
+    named_insured: policy.namedInsured, auto_renew: policy.autoRenew, terms_checked_at: policy.termsCheckedAt,
+  };
+  const { data, error } = await supabase.rpc("renew_policy", { p_policy: policy.id, p_id: id, p_new: row, p_terms: terms, p_seen: seen });
+  invalidate(); // as in changePolicy
+  if (error && error.code !== "23505") { console.warn("renewPolicy failed —", error.message); return notSaved(error); }
+  // The same id again is this form, filed by an earlier try; a second renewal of the term is not.
+  if (error) return /another term already stands/.test(error.message) ? { ok: false, taken: true } : { ok: true, again: true };
+  return data ? { ok: true } : { ok: false, taken: true };
 }
 
 // Take an underwriter off the list, and their company with the last of its people.
@@ -831,11 +855,12 @@ export function findAsset(assetId) {
   return { asset, entity: cache.entityById.get(asset._entityId) || null };
 }
 
+// Any term of a policy, an earlier or a next one too.
 export function findPolicy(policyId) {
   if (!cache) return null;
   for (const entity of cache.entities) {
     for (const asset of entity.assets) {
-      const policy = (asset.policies || []).find((p) => p.id === policyId);
+      const policy = termById(asset.policies || [], policyId);
       if (policy) return { entity, asset, policy };
     }
   }

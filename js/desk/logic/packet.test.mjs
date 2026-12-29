@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { askedFor, buildPacket, openAsks, packetEmail, packetText, toFind, unanswered } from "./packet.js";
+import { askedFor, buildPacket, filesOn, openAsks, packetEmail, packetText, toFind, unanswered } from "./packet.js";
+import { foldTerms } from "../../keep/logic/terms.js";
 
 const dayText = (d) => (d == null ? "" : `day ${d}`);
 const policy = (over = {}) => ({ line: "Homeowners", carrier: "Larkfield Mutual", number: "…1892", namedInsured: "Avery & Sam Harlow", status: "active", effectiveInDays: -100, renewalInDays: 265, premiumAmount: 3420, premiumPeriod: "yr",
@@ -170,4 +171,14 @@ test("the email is addressed and keeps its line breaks; without a good address t
   assert.ok(packetEmail({ ...base, asked: "Flood, high limit\n".repeat(55) }).length < 1000, "a long list stays on the PDF");
   assert.equal(packetEmail({ ...base, to: null }), null);
   assert.equal(packetEmail({ ...base, to: { ...base.to, underwriter: { name: "X", email: "a@b.co?bcc=x@y.co" } } }), null);
+});
+
+test("a renewal on file is read as a policy of its own, and an earlier term is left out", () => {
+  const terms = (...rows) => foldTerms(rows.map((r, i) => policy({ id: `t${i}`, renews: i ? `t${i - 1}` : null, documents: [{ name: `File ${i}`, filed: true }], ...r })));
+  const last = { effectiveInDays: -710, renewalInDays: -345 }, now = { effectiveInDays: -345, renewalInDays: 20 }, next = { effectiveInDays: 20, renewalInDays: 385 };
+  const asked = (...rows) => { const a = asset({ policies: terms(...rows) }); return askedFor({ asset: a, entity: { assets: [a] } }, dayText); };
+  assert.deepEqual([asked(last, now), asked(last, now, next)], ["Homeowners, renews day 20", ""], "bound, it is not asked for");
+  const renewed = asset({ policies: terms(last, now, next) });
+  assert.deepEqual(buildPacket({ ...base, asset: renewed }, dayText).parts[2].policies.map((p) => p.rows[1][1]), ["day -345 to day 20", "day 20 to day 385"]);
+  assert.deepEqual(filesOn(renewed).map((f) => f.doc.name), ["File 1", "File 2"]);
 });
