@@ -20,4 +20,5 @@ a local copy of the schema.
 | file | why it is waiting |
 |---|---|
 | `20261229_client_quotes.sql` | Waits for the owner's yes; it builds on `migrations/20261229014631_placements.sql`. The client reads the quotes their broker shows them and says which one they want: one table, one view, one function. Checks: `tests/client_quotes.sql`. |
+| `20261229_demo_documents.sql` | The owner said yes on 2026-12-28; waits for its review. The published demo broker login may look at policy documents, not add or remove them. Checks: `tests/demo_documents.sql`. |
 | `20261006_profiles_no_client_insert.sql` | **Its security effect is already LIVE** — the `revoke insert` was applied 2026-10-09 as step 2 of `migrations/20261005120100_profiles_role_not_self_assignable.sql`, and verified as a client session (42501). What is left is its `drop policy` line alone: redundant (the policy is now narrower *and* dormant) and unrunnable through the Supabase MCP, which hangs on any DROP. A one-statement tidy-up for the Dashboard SQL editor, not a gate. |

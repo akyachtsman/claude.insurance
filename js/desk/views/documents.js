@@ -27,11 +27,12 @@ export function documentsSection(asset, redraw) {
   const state = documentsState();
   if (state === "off" || !asset.policies.length) return null;
   if (state === "failed") return section("Documents", el("p", { text: "The documents couldn't be loaded. Reload the page to try again." }));
-  clearRemoved(asset.policies.map((p) => p.id)); // nobody waits for it
+  // Its login is public, so the database takes nothing from it (demo_documents.sql).
   const demo = isDemoAddress(getUser().email);
+  if (!demo) clearRemoved(asset.policies.map((p) => p.id)); // nobody waits for it
   const add = el("button", { class: "btn", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add a document" })]);
   add.addEventListener("click", async () => {
-    const { added, unsure } = await addDialog(asset, add, demo);
+    const { added, unsure } = await addDialog(asset, add);
     if (added || unsure) await redraw();
     if (added) window.House.toast("Added. The client can download it now.");
   });
@@ -40,9 +41,9 @@ export function documentsSection(asset, redraw) {
     rows.length ? el("ul", { class: "d-list d-docs" }, rows.map((r) => el("li", {}, [
       el("div", {}, [el("b", { text: r.doc.name }), el("span", { class: "card-sub", text: about(r) })]),
       r.doc.filed ? null : pill("Upload not finished", "pill-warning"),
-      el("div", { class: "d-docs__acts" }, [r.doc.filed ? documentButton(r.doc) : null, removeButton(r, redraw)]),
+      el("div", { class: "d-docs__acts" }, [r.doc.filed ? documentButton(r.doc) : null, demo ? null : removeButton(r, redraw)]),
     ]))) : el("p", { text: "No documents yet." }),
-    add,
+    demo ? el("p", { class: "card-sub", text: "This is the shared demo login, so it cannot add or remove documents." }) : add,
   ], { sub: "Policies, declarations pages and ID cards the client can download." });
 }
 
@@ -61,7 +62,7 @@ function removeButton({ doc, on }, redraw) {
   return b;
 }
 
-function addDialog(asset, opener, demo) {
+function addDialog(asset, opener) {
   const epoch = authEpoch();
   const policy = el("select", {}, asset.policies.map((p) => el("option", { attrs: { value: p.id }, text: policyName(p, asset) })));
   const rank = (p) => (inForce(p) ? 0 : ["ended", "exp"].includes(policyKind(p)) ? 2 : 1); // the one in force first, one that is over last
@@ -79,7 +80,6 @@ function addDialog(asset, opener, demo) {
   });
   return formDialog({
     title: "Add a document", submit: "Add", busy: "Uploading…", opener,
-    intro: demo ? "This is the demo login, which anyone can open. Use a made-up document, never a real client's." : "",
     body: [pick.node, asset.policies.length > 1 ? dialogField("Policy", policy) : null, dialogField("What it is", kind), dialogField("Name the client sees", name, { required: true })].filter(Boolean),
     save: async () => {
       const file = pick.file();
