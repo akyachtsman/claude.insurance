@@ -37,17 +37,21 @@ const followed = (p, own, around) => {
 export function askedFor({ asset, entity, missing = [] }, dayText) {
   const own = listed(asset), around = entityPolicies(entity);
   // The next term of `p`: not started yet, or running since about when `p` renews. One that
-  // began long before is a second policy beside it, and both renew.
+  // began long before, or nobody knows when, may be a second policy beside it: both are asked for.
   const next = (p) => (o) => policyKind(o) === "pending"
     || (carries(o) && p.renewalInDays != null && o.effectiveInDays != null && o.effectiveInDays > p.renewalInDays - RENEWAL_WINDOW);
   const ranOut = (p) => hasEnded(p) && (policyKind(p) === "exp" || /laps|expir|renewed/i.test(p.status))
-    && p.renewalInDays != null && p.renewalInDays <= 0 && p.renewalInDays > -RENEWAL_WINDOW;
+    && (p.renewalInDays == null || p.renewalInDays > -RENEWAL_WINDOW);
   const current = own.filter((p) => (carries(p) && !followed(p, own.filter(next(p)), around.filter(next(p))))
     || (ranOut(p) && !followed(p, own, around)));
-  const when = (p) => (awaitingRenewal(p) ? "was due to renew" : !ranOut(p) ? "renews" : p.renewalInDays === 0 ? "ends" : "ended");
-  const due = current.filter((p) => p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW);
+  const when = (p) => {
+    const d = p.renewalInDays;
+    if (ranOut(p) && (d == null || d > 0)) return "no longer in force";
+    return `${awaitingRenewal(p) ? "was due to renew" : !ranOut(p) ? "renews" : d === 0 ? "ends" : "ended"} ${dayText(d)}`;
+  };
+  const due = current.filter((p) => ranOut(p) || (p.renewalInDays != null && p.renewalInDays <= RENEWAL_WINDOW));
   // A gap left by one of these is that same cover.
-  const lines = [...missing.filter((m) => !due.includes(m.policy)).map((m) => m.title), ...due.map((p) => `${p.line}, ${when(p)} ${dayText(p.renewalInDays)}`)];
+  const lines = [...missing.filter((m) => !due.includes(m.policy)).map((m) => m.title), ...due.map((p) => `${p.line}, ${when(p)}`)];
   return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
 }
 

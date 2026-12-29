@@ -96,6 +96,7 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   assert.equal(from([policy({ renewalInDays: null })]), "Homeowners", "active with no renewal date on file");
   assert.equal(from([policy(), policy({ line: "Windstorm", renewalInDays: 0 })]), "Windstorm, ends day 0", "due today, no automatic renewal");
   assert.equal(from([policy(), policy({ line: "Windstorm", status: "lapsed", renewalInDays: -5 })]), "Windstorm, ended day -5");
+  assert.equal(from([policy(), policy({ line: "Windstorm", status: "lapsed", renewalInDays: 100 })]), "Windstorm, no longer in force", "lapsed partway through its term");
   const lake = asset({ attrs: { floodZone: true }, policies: [policy(), policy({ line: "Flood (NFIP)", renewalInDays: -9 })] });
   const lakeAsks = askedFor({ asset: lake, missing: toFind({ asset: lake, settings: {} }) }, dayText);
   assert.deepEqual(lakeAsks.split("\n").filter((l) => /flood/i.test(l)), ["Flood (NFIP), ended day -9"], "said once");
