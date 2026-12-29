@@ -105,7 +105,7 @@ export function statusOptions(status) {
 // ── Starting the form ───────────────────────────────────────────────────────
 // A year on, which is how long most policies run. "" when the day is not one.
 export function yearAfter(day) {
-  if (!isDay(day)) return "";
+  if (!isDay(day) || day < "1900") return ""; // a year half typed reads as 0202
   const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
   return isDay(next) && new Date(`${next}T12:00Z`).toISOString().startsWith(next) ? next : `${next.slice(0, 8)}28`;
 }

@@ -15,6 +15,8 @@ import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, textF
 const NEW = "new";
 const FAILED = "That was not saved. Check your connection and try again.";
 const REFUSED = "This was not saved: your login may not change this client's records.";
+const INVALID = "This was not saved: one of these details was refused. Check the lengths, dates and amounts.";
+const problem = (res) => (res.refused ? REFUSED : res.invalid ? INVALID : FAILED);
 const grid = (...fields) => el("div", { class: "d-formgrid d-formgrid--tight" }, fields.map((f) => f.node));
 const half = (field) => { field.node.classList.add("d-half"); return field; }; // two to a line on a phone
 const optionsOf = (pairs) => pairs.map(([value, text]) => el("option", { attrs: { value }, text }));
@@ -39,10 +41,12 @@ function policyFields(v, { type, insurers, number, status }) {
   const names = el("datalist", { attrs: { id: "policy-insurers" } }, insurers.map((name) => el("option", { attrs: { value: name } })));
   f.carrier.input.setAttribute("list", names.id);
   const showOther = () => { f.other.node.hidden = f.line.input.value !== OTHER; };
-  // The kinds on offer follow the asset; a kind already typed in is kept.
+  // The kinds on offer follow the asset. A kind typed in is kept; one picked from the
+  // list goes when the next asset does not offer it.
   function setType(next) {
-    const now = f.line.input.value === OTHER ? f.other.input.value : f.line.input.value || v.line;
-    const parts = lineParts(now, next);
+    const picked = f.line.input.value === OTHER ? "" : f.line.input.value;
+    let parts = lineParts(picked || f.other.input.value || (f.line.input.options.length ? "" : v.line), next);
+    if (picked && parts.line === OTHER) parts = { line: "", other: "" };
     f.line.input.replaceChildren(...optionsOf(lineOptions(next)));
     f.line.input.value = parts.line;
     f.other.input.value = parts.other;
@@ -71,7 +75,11 @@ function clean(pairs) {
 
 function savingParts(label, home) {
   const save = el("button", { class: "btn btn-primary", attrs: { type: "submit" }, text: label });
-  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel" })]);
+  const acts = el("div", { class: "d-formacts" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel", on: { click: (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // opens it in another tab
+    e.preventDefault();
+    finishAt(home);
+  } } })]);
   return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
 }
 // Why this login cannot save, said before anything is typed; null when it can.
@@ -103,6 +111,7 @@ export async function renderNewPolicy(params, alive) {
   if (!d.clients.length) return page([emptyState({ title: "There are no clients yet.", text: "A policy belongs to a client's asset. It can be added once the client is on your list." })]);
 
   const id = crypto.randomUUID();
+  let tried = ""; // what a save without an answer sent
   const { save, acts, say } = savingParts("Add policy", home);
   const policy = policyFields({ ...prefill(params), insured: "", form: "" }, { type: fixed ? fixed.asset.type : "", insurers: d.insurers });
 
@@ -163,19 +172,24 @@ export async function renderNewPolicy(params, alive) {
     const picked = fixed ? none : { errors: { client: who.client.input.value ? "" : "Choose the client.", asset: who.client.input.value && !who.asset.input.value ? "Choose the asset." : "" } };
     if (!clean([[who, picked], [asset, made || none], [owner, by], [policy.f, pol || none]])) return;
     const done = window.House.busy(save, "Saving…");
-    const res = await addClientRecord({
+    const record = {
       id, clientId: fixed ? fixed.entity.owner : who.client.input.value,
       entity: !fresh ? null : ownerIsNew ? by.row : { id: owner.owner.input.value },
       asset: fresh ? made.row : { id: fixed ? fixed.asset.id : who.asset.input.value }, policy: pol && pol.row,
-    });
+    };
+    // A save whose answer was lost may have gone through, as a policy or as an asset.
+    if (tried) await refreshData(0);
+    const there = tried && (findPolicy(id) || findAsset(id));
+    const res = there ? { ok: true, again: true } : await addClientRecord(record);
     if (!alive()) return;
-    if (!res.ok) { done(); say(res.refused ? REFUSED : FAILED); return; }
+    if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried ||= JSON.stringify(record); return; }
     await ensureData();
     if (!alive()) return;
-    window.House.toast(res.again ? "This was already saved." : pol ? "Policy added. Now record what it covers." : "Asset added.");
-    // Sent twice, the answer names no asset: a policy is found by its own id.
-    const now = pol ? findPolicy(id) : findAsset(id);
-    leaveTo(!now ? home : pol && isListed(now.asset) ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
+    const filed = findPolicy(id), now = filed || findAsset(id);
+    const older = res.again && tried !== JSON.stringify(record);
+    window.House.toast(older ? "An earlier try was saved, perhaps without your last changes. Check it here."
+      : res.again ? "This was already saved." : pol ? "Policy added. Now record what it covers." : "Asset added.");
+    leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : filed && isListed(now.asset) ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
   }
 
   page([
@@ -218,7 +232,7 @@ export async function renderEditPolicy(policyId, alive) {
     if (!alive()) return;
     if (!saved.ok) {
       done();
-      say(saved.stale ? "Someone changed this policy since you opened the page. Nothing was saved. Reload to see the latest." : saved.refused ? REFUSED : FAILED);
+      say(saved.stale ? "Someone changed this policy since you opened the page. Nothing was saved. Reload to see the latest." : problem(saved));
       return;
     }
     await ensureData();

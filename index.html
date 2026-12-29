@@ -9,26 +9,39 @@
   <meta name="apple-mobile-web-app-title" content="Harborline">
   <title>Harborline Insurance — Understand your coverage</title>
   <meta name="description" content="Learn what insurance coverage fits your household or business in plain language, then share your list with a licensed broker if you want to. A summary, not a quote.">
-  <!-- Stylesheets with per-load cache-busting, mirroring the JS bootstrap below.
-       Static <link>s would be served from cache, so a deploy that changes both
-       CSS and JS could load fresh JS (new class names) against stale CSS (old
-       rules) and render broken. Injecting each sheet with a fresh ?v= keeps CSS
-       and JS in lockstep. Runs synchronously in <head> (render-blocking, no
-       FOUC); <noscript> falls back to plain links. -->
+  <!-- One version stamp for every stylesheet and module: when this page was deployed.
+       GitHub Pages gives every file the deploy's own Last-Modified, so the stamp moves
+       with each deploy and a browser keeps the files it has until then. A server that
+       sends no Last-Modified gets a new stamp on every load.
+       The sheets are written, not appended: a <link> a script appends does not hold back
+       the first paint, and the page showed unstyled. <noscript> has plain links. -->
   <script>
     (function () {
-      var V = Date.now().toString(36);
+      var made = Date.parse(document.lastModified) || Date.now();
+      // Tens of seconds: two of GitHub's servers can date one deploy a second apart.
+      var V = window.HARBORLINE_V = Math.round(made / 1e4).toString(36);
       // Order is load-bearing: the house styles/components.css comes after the
       // tokens and BEFORE this project's own sheets, so the project's rules win
       // where they overlap the house page base; styles/legacy.css holds back
       // what is left of that base on the screens not moved yet (.legacy-screen).
       var SHEETS = ["styles/tokens.css", "css/fonts.css", "styles/components.css", "styles/legacy.css", "css/base.css", "css/components.css", "css/views.css", "css/forms.css", "css/motion.css", "css/keep.css", "css/keep-features.css", "css/desk.css"];
       SHEETS.forEach(function (href) {
-        var l = document.createElement("link");
-        l.rel = "stylesheet";
-        l.href = href + "?v=" + V;
-        document.head.appendChild(l);
+        document.write('<link rel="stylesheet" href="' + href + "?v=" + V + '">');
       });
+      // The browser may keep this page itself for ten minutes, and with it the last
+      // deploy's stamp. Ask once, and start again if a newer one is out. Never with an
+      // emailed link's tokens in the address, nor once someone may be typing.
+      if (/^(#\/|$)/.test(location.hash)) {
+        fetch(location.pathname, { cache: "no-cache" }).then(function (r) {
+          var live = Date.parse(r.headers.get("last-modified"));
+          r.text().catch(function () {}); // an answer nobody reads is logged as an aborted request
+          if (!r.ok || !(live - made > 1e4) || performance.now() > 3000) return;
+          // Once per deploy: a server still handing out the old page would loop.
+          if (sessionStorage.getItem("hl-deploy") === String(live)) return;
+          sessionStorage.setItem("hl-deploy", String(live));
+          location.reload();
+        }).catch(function () {});
+      }
     })();
   </script>
   <noscript>
@@ -44,9 +57,16 @@
     <link rel="stylesheet" href="css/keep.css">
     <link rel="stylesheet" href="css/keep-features.css">
     <link rel="stylesheet" href="css/desk.css">
+    <style>.boot { display: none; }</style>
   </noscript>
 </head>
 <body>
+  <!-- A client or broker address never shows the public header, even before js/main.js
+       is here to say which chrome the page has. -->
+  <script>
+    if (/^#\/desk(\/|\?|$)/.test(location.hash)) document.body.className = "in-desk";
+    else if (/^#(\/keep(\/|\?|$)|.*(access_token|error_code)=)/.test(location.hash)) document.body.className = "in-keep";
+  </script>
   <a class="skip-link legacy-screen" href="#app">Skip to content</a>
 
   <!-- Persistent site chrome. Brand is placeholder broker branding for the mockup. -->
@@ -78,6 +98,8 @@
 
   <main id="app" tabindex="-1">
     <noscript>This guide requires JavaScript to be enabled.</noscript>
+    <!-- A screen tall, so the footer does not jump when the page arrives. -->
+    <p class="boot"><span>Loading…</span></p>
   </main>
 
   <footer class="site-footer legacy-screen">
@@ -162,16 +184,14 @@
     </defs>
   </svg>
 
-  <!-- App bootstrap with automatic cache-busting. ES-module relative imports do
-       NOT inherit a ?v= query, so a stamp on main.js alone wouldn't refresh the
-       other modules. Instead we inject an import map that stamps every module
-       with a per-load token, so a new deploy is always picked up without a
-       manual hard refresh. Build-free; degrades to normal loading if import
-       maps are unsupported or anything throws. -->
+  <!-- App bootstrap. A module's relative imports do not inherit a ?v=, so a stamp on
+       main.js alone would not refresh the others: an import map gives every module the
+       deploy's stamp (see <head>). Degrades to plain loading if import maps are
+       unsupported or anything throws. -->
   <script>
     (function () {
       try {
-        var V = Date.now().toString(36);
+        var V = window.HARBORLINE_V;
         var MODULES = [
           "js/main.js", "js/dom.js", "js/svg.js", "js/icons.js", "js/motion.js",
           "js/store.js", "js/content.js", "js/rules.js", "js/lead.js", "js/nav.js", "js/supabase.js",
@@ -188,9 +208,9 @@
           "js/keep/views/schedule.js", "js/keep/views/dialogs.js", "js/keep/views/outreach-view.js", "js/keep/views/messages-view.js", "js/keep/views/shop-view.js", "js/keep/views/sharing.js",
           "js/keep/views/conversation.js", "js/keep/views/second-step.js",
           "js/desk/logic/client-list.js", "js/desk/logic/cover-entry.js", "js/desk/logic/coverage.js", "js/desk/logic/markets.js", "js/desk/logic/messages.js", "js/desk/logic/policy-form.js", "js/desk/logic/policy-read.js",
-          "js/desk/logic/outreach.js", "js/desk/logic/pipeline.js", "js/desk/logic/directory.js", "js/desk/logic/territory.js",
+          "js/desk/logic/outreach.js", "js/desk/logic/pipeline.js", "js/desk/logic/directory.js", "js/desk/logic/territory.js", "js/desk/logic/leads.js",
           "js/desk/views/shell.js", "js/desk/views/client-list.js", "js/desk/views/cover-entry.js", "js/desk/views/coverage.js", "js/desk/views/pipeline.js", "js/desk/views/policy-form.js", "js/desk/views/policy-read.js",
-          "js/desk/views/request.js", "js/desk/views/underwriters.js", "js/desk/views/underwriter-form.js", "js/desk/views/outreach.js", "js/desk/views/outreach-write.js", "js/desk/views/settings.js",
+          "js/desk/views/request.js", "js/desk/views/underwriters.js", "js/desk/views/underwriter-form.js", "js/desk/views/outreach.js", "js/desk/views/outreach-write.js", "js/desk/views/settings.js", "js/desk/views/leads.js",
           "js/views/coverage.js", "js/views/landing.js", "js/views/qualify.js",
           "js/views/section.js", "js/views/summary.js",
           // Vendored third party. It MUST be listed: js/supabase.js is cache-busted

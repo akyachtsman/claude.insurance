@@ -100,7 +100,7 @@ export async function renderCoverEntry(policyId, alive) {
     if (!alive()) return;
     if (!saved.ok) {
       done();
-      say(saved.stale ? "Another broker has saved this policy's cover since you opened the page. Nothing was saved. Reload to see their version."
+      say(saved.stale ? "This policy has been changed since you opened the page. Nothing was saved. Reload to see the latest."
         : "That was not saved. Check your connection and try again.");
       return;
     }
