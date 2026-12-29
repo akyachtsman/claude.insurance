@@ -9507,6 +9507,13 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Cy Marsh')).toContainText('Not taken', { timeout: 15_000 });
   await expect(line('Bo Lark')).toContainText('Declined');
   await expect(page.locator('.d-stageline')).toContainText('Bound');
+  // What was bound can be filed as a policy, filled in from the quote; Back returns here.
+  await expect(page.getByRole('link', { name: 'File the policy' }), 'on the bound line only').toHaveCount(1);
+  await line('Una Reed').getByRole('link', { name: 'File the policy' }).click();
+  await expect(page.getByLabel('Insurer', { exact: true })).toHaveValue('Alder Mutual', { timeout: 15_000 });
+  await expect(page.getByLabel('Premium (optional)')).toHaveValue('4200');
+  await page.goBack();
+  await expect(line('Una Reed')).toContainText('Bound', { timeout: 15_000 });
 
   // Our reason for ending it is never offered as theirs.
   tables.placement_lines.find((l) => l.underwriter_id === 'u-cy').reason = 'Client chose another';
@@ -9652,8 +9659,10 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
 
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
   Object.assign(tables.placements[0], { asset_id: null });
+  Object.assign(tables.placement_lines[0], { stage: 'bound', premium: 4200 });
   await page.goto(`./#/desk/placement/${tables.placements[0].id}`);
   await expect(page.locator('.d-sub')).toContainText('Lake house', { timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'File the policy' })).toHaveCount(0);
   await expect(add.locator('optgroup')).toHaveCount(1);
   await expect(add.locator('optgroup')).toHaveAttribute('label', 'Your list');
 

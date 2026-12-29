@@ -165,6 +165,12 @@ export function suggestCover({ missing = [], asset, open = [] }) {
   return [...missing, ...(asset.policies || []).map((p) => p.line)].find((c) => c && !placing.has(key(c))) || "";
 }
 
+// Add a policy, filled in from a bound line (logic/policy-form.js, `prefill`).
+export function policyHref(placement, line) {
+  const about = { asset: placement.assetId, line: placement.cover, carrier: line.company, ...(line.premium == null ? {} : { premium: String(line.premium), period: line.period }) };
+  return `#/desk/policy/new?${new URLSearchParams(about)}`;
+}
+
 // Who could still be added, best first: the finder's matches, then everyone else on
 // the list. `rows` are { underwriter, company }.
 export function candidates(matches, everyone, lines) {

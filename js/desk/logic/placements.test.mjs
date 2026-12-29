@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText,
+  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, policyHref, premiumText,
   stageChoices, stageOf, stageRank, suggestCover, tally, tallyText,
 } from "./placements.js";
+import { prefill } from "./policy-form.js";
 
 const TODAY = "2026-12-29";
 const row = (id, stage, more = {}) => ({
@@ -133,6 +134,13 @@ test("who can be added leaves out who is on it, and says who has approved you", 
   const r = (id, network) => ({ underwriter: { id, name: id }, company: { name: "Alder", network } });
   const got = candidates([r("u-a", "in"), r("u-b", "in")], [r("u-a", "in"), r("u-b", "in"), r("u-c", "none")], one(row("a", "sent")).lines);
   assert.deepEqual(got, { fits: [["u-b", "u-b, Alder (in network)"]], others: [["u-c", "u-c, Alder (not approved)"]] });
+});
+
+test("a bound line fills in the policy form, whatever the names hold", () => {
+  const filled = (over) => { const p = one(row("a", "bound", { company_name: "Smith & Co = #1", ...over })), [path, query] = policyHref(p, p.lines[0]).split("?"); return [path, new URLSearchParams(query)]; };
+  const [path, params] = filled({ premium: "4200.50", premium_period: "mo" });
+  assert.deepEqual([path, params.get("asset")], ["#/desk/policy/new", "a"]);
+  assert.deepEqual(prefill(params), { line: "Flood", carrier: "Smith & Co = #1", effective: "", renewal: "", premium: "4200.5", period: "mo" });
 });
 
 test("days at a stage", () => {

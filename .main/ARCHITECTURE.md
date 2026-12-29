@@ -139,7 +139,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   insurer or underwriter in it: the repo is public.
 - A placement is one cover being shopped for one asset (`placements`), with a line for each underwriter approached
   (`placement_lines`): stage, dates, premium, limits, deductible, what it leaves out. Broker only. A line keeps the
-  underwriter's name as sent, so it outlives a change to the list. Once somebody is approached, the board shows the
+  underwriter's name as sent, so it outlives a change to the list. A bound line opens `/policy/new` filled in
+  (`policyHref`). Once somebody is approached, the board shows the
   placement's furthest stage. `loadPlacements()` answers `shared: false` on a database without the tables, and the
   desk then shows no sign of placements.
 - The list shows approved, through a partner and not approved as separate parts (`byApproval`); all three are the

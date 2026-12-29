@@ -14,7 +14,7 @@ import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { approvalIn, writingIn } from "../logic/territory.js";
 import {
-  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf, stageRank,
+  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, policyHref, premiumText, stageChoices, stageOf, stageRank,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -228,7 +228,8 @@ async function updateLine({ line, placement, opener }) {
   return saved || stale;
 }
 
-function linesTable(p, redraw) {
+// `asset` is null once the client has deleted it: there is then nothing to file a policy under.
+function linesTable(p, asset, redraw) {
   const act = (l) => {
     const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `Update ${l.name}`, "data-line": l.id }, text: "Update" });
     btn.addEventListener("click", async () => { if (await updateLine({ line: l, placement: p, opener: btn })) redraw(`[data-line="${l.id}"]`); });
@@ -241,7 +242,8 @@ function linesTable(p, redraw) {
         if (res.ok) redraw("#d-add"); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
       });
     }
-    return el("div", { class: "row-actions" }, [btn, drop]);
+    const file = asset && isBound(l) ? el("a", { class: "btn", attrs: { href: policyHref(p, l) }, text: "File the policy" }) : null;
+    return el("div", { class: "row-actions" }, [btn, file, drop]);
   };
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
@@ -340,7 +342,7 @@ export async function renderPlacement(id, alive) {
       asset && !p.closedAt ? el("a", { class: "btn", attrs: { href: `#/desk/finder?asset=${asset.id}&placement=${p.id}` }, text: "Market finder" }) : null, removeBtn, closeBtn].filter(Boolean),
   }, [
     el("p", { class: "d-stageline" }, [stageCell(p), el("span", { class: "card-sub", text: tallyText(p.lines) })]),
-    p.lines.length ? linesTable(p, redraw) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
+    p.lines.length ? linesTable(p, asset, redraw) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
     p.closedAt ? null : addForm({ p, asset, directory, redraw }),
   ]);
 }
