@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TITLES, pageTitle } from "./titles.js";
 
-const main = readFileSync(new URL("./main.js", import.meta.url), "utf8");
+const main = readFileSync(new URL("./portal.js", import.meta.url), "utf8");
 const body = (name) => main.slice(main.indexOf(`async function ${name}(`)).split("\n}\n")[0];
 const routes = (src) => [...src.matchAll(/case "([\w-]+)":|sub === "([\w-]+)"/g)].map((m) => m[1] || m[2]);
 const home = "Harborline Insurance — Understand your coverage";

@@ -42,7 +42,7 @@ owner-scoping cannot fence them apart.
   (user id + `last_sign_in_at`), ignores `TOKEN_REFRESHED` and `INITIAL_SESSION`, treats a
   same-session `SIGNED_IN` (refocus) as no change, stays silent on the first gain of a session and
   announces a gain after a loss. A password change (`updateUser`) does not move the key.
-- On a login change: bump the epoch, re-dispatch the route (`main.js`), and clear view module state
+- On a login change: bump the epoch, re-dispatch the route (`portal.js`), and clear view module state
   (`help-view.js`).
 - A double bump (same tab plus the broadcast) is normal: only inequality is read.
 

@@ -501,7 +501,7 @@ test("content/help-guide.json: every topic is well formed and seeds its chip", (
 // still dead, because `:id` arrives as the literal string ":id" and resolves to
 // no record. CLAUDE.md claimed these had been "checked against js/main.js" —
 // true, and the wrong check. This one is the right check, and it runs.
-const MAIN_PATH = new URL("../../main.js", import.meta.url);
+const MAIN_PATH = new URL("../../portal.js", import.meta.url);
 
 test("content/help-guide.json: every route is a navigable static Keep address", () => {
   const guide = JSON.parse(readFileSync(GUIDE_PATH, "utf8"));

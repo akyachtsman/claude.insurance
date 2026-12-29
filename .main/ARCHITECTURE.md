@@ -5,7 +5,11 @@
   `SHEETS` list, the `<noscript>` copy of it, and `MODULES` (every module on the browser graph,
   cache-busted together) are checked by `check-asset-manifest.js`. The stamp is the page's own
   `Last-Modified`, which GitHub Pages sets per deploy: files are kept between visits, and a kept page asks once for a newer deploy.
-- `js/main.js` — hash router.
+- `js/main.js` — hash router. It draws the public pages itself, then downloads `js/portal.js`, with everything the
+  signed-in half needs, behind the page (at once for a `#/keep` or `#/desk` address). `js/portal.js` holds `dispatchKeep` and
+  `dispatchDesk`: a new signed-in route goes there, and its tab title in `js/titles.js`. No public module may import
+  `js/keep/`, `js/desk/` or `js/supabase.js` statically; `content.js` (`getRules`) and `summary.js` use `import()`.
+  The one exception is `js/keep/card-store.js`: `js/offline-cards.js` offers the saved ID cards when the portal can't be downloaded.
   - Public: `#/`, `#/residential`, `#/commercial`, `#/coverage/:id`, `#/qualify`, `#/summary`.
   - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),
     `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`, `#/keep/shop/:id` (Shop this asset), `#/keep/changed` (Something changed; `/:event` is one event's questions, `?asset=<id>` starts them on an asset),
@@ -74,12 +78,12 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
   - `messages-view.js` — messages the broker starts, the home notice about new ones, and the switches on the
     Account page for which kinds the client gets.
   - `access.js` — password reset by email and "Choose your password"; both render before the guard.
-    `supabase.js` takes an emailed link's tokens out of the hash before `main.js` runs and signs in with them.
+    `supabase.js` takes an emailed link's tokens out of the hash before `main.js` reads a route and signs in with them.
   - `second-step.js` — two-step sign-in: the code page the guard (and "Choose your password") shows first, and the card on the Security page.
   - `sharing.js` — read-only access a client gives: "People who can view" on the Account page, "Shared with you"
     (`#/keep/shared`), and the pages shown when records are locked or no longer shared. `openRecords(owner)` in
     `supabase.js` picks whose records are open; while they are someone else's, `viewing()` is set, `loadTree` reads the
-    `shared_*` views, `main.js` opens only the routes `logic/sharing.js` lists, and `page()` takes out links to the rest.
+    `shared_*` views, `portal.js` opens only the routes `logic/sharing.js` lists, and `page()` takes out links to the rest.
     **A button that writes must check `viewing()` itself**; S86 allow-lists the buttons a viewer sees.
   - `conversation.js` — a request as messages, files and steps, live through Realtime; the claim and proof-of-insurance dialogs.
   - `quotes-view.js` — the quotes for one cover side by side, and the client's choice.

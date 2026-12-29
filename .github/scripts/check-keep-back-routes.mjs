@@ -62,7 +62,7 @@
 // and why a hole here is not a security hole.
 //
 // ⚠️ THE SOUND FIX IS A DESIGN DECISION, DELIBERATELY NOT TAKEN HERE: make the
-// dispatch table-driven, so `main.js` and `BACK_ELIGIBLE` derive from ONE route
+// dispatch table-driven, so `portal.js` and `BACK_ELIGIBLE` derive from ONE route
 // table — nothing to keep in sync and nothing to scan. That rewrites the app's
 // core routing, far beyond the feature this guard arrived with, so it is
 // recorded in CLAUDE.md as an owner decision rather than smuggled in. This scan
@@ -72,7 +72,7 @@
 
 import { readFileSync } from "node:fs";
 
-const ROUTER = "js/main.js";
+const ROUTER = "js/portal.js";
 const SHELL = "js/keep/views/shell.js";
 const fail = [];
 

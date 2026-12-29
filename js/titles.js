@@ -1,7 +1,7 @@
 // titles.js — pure: what the browser tab says for a route.
 // A signed-in page is named for its kind ("Policy"), never for the record on it:
 // the tab's name goes into the browser's history, which other people may read.
-// js/titles.test.mjs holds this to the routes js/main.js dispatches.
+// js/titles.test.mjs holds this to the routes js/portal.js dispatches.
 
 const KEEP = {
   "": "Home", login: "Log in", reset: "Reset your password", "set-password": "Choose your password",
