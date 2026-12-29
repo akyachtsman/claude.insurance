@@ -16,8 +16,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  HELP_MODEL_CHOICES, DEFAULT_HELP_MODEL, isHelpModel, helpModelLabel,
-  normaliseHelpModel, priceLine, PRICES_AS_AT,
+  HELP_MODEL_CHOICES, DEFAULT_HELP_MODEL, helpModelLabel, priceLine, PRICES_AS_AT,
 } from "./help-model.js";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -172,32 +171,11 @@ test("PRICES_AS_AT is a real date, so the caveat cannot read as blank", () => {
   assert.ok(!Number.isNaN(Date.parse(PRICES_AS_AT)));
 });
 
-test("isHelpModel accepts only the three, forgiving case and space", () => {
-  for (const c of HELP_MODEL_CHOICES) {
-    assert.ok(isHelpModel(c.id));
-    assert.ok(isHelpModel(`  ${c.id.toUpperCase()}  `), `case/space for ${c.id}`);
-  }
-  // A DATE-SUFFIXED id is refused, for the reason handler.ts gives: it is the
-  // most likely wrong value a human types and it is wrong in a way that looks
-  // right.
-  for (const bad of ["", "   ", "claude-opus-5-6-20260101", "claude-opus-5-5", "claude-opus-5", "opus", null, undefined, 5, {}, ["claude-opus-5-6"]]) {
-    assert.equal(isHelpModel(bad), false, `accepted ${JSON.stringify(bad)}`);
-  }
-});
-
 test("helpModelLabel returns a label or an empty string, never the raw id", () => {
   assert.equal(helpModelLabel("claude-sonnet-5-5"), "Sonnet");
   assert.equal(helpModelLabel("CLAUDE-HAIKU-5-5"), "Haiku");
   for (const bad of ["claude-3-opus", "", null, undefined, 7]) {
     assert.equal(helpModelLabel(bad), "", `leaked ${JSON.stringify(bad)}`);
-  }
-});
-
-test("normaliseHelpModel falls back rather than refusing", () => {
-  assert.equal(normaliseHelpModel("claude-haiku-5-5"), "claude-haiku-5-5");
-  assert.equal(normaliseHelpModel(" Claude-Sonnet-5-5 "), "claude-sonnet-5-5");
-  for (const bad of ["claude-3-opus", "", null, undefined, {}]) {
-    assert.equal(normaliseHelpModel(bad), DEFAULT_HELP_MODEL, `did not fall back for ${JSON.stringify(bad)}`);
   }
 });
 

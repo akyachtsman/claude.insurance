@@ -26,7 +26,7 @@ function calendarButton(row) {
   return b;
 }
 
-export function renderKeepPolicy(params, id) {
+export function renderKeepPolicy(id) {
   const found = findPolicy(id);
   // Unknown policy id (a stale or shared link, or a policy the broker removed)
   // → the policies list. This line used to call renderKeepEntityList(), which is
@@ -84,7 +84,7 @@ export function renderKeepPolicy(params, id) {
   if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));
 
   main.push(grp("doc", "Documents & history", el("div", {}, [
-    el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, null, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
+    el("div", { class: "k-doclist" }, (policy.documents || []).map((d) => docItem(d, [policy.line, asset.name, policy.number ? `Policy ${policy.number}` : ""]))),
     el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
     el("div", { class: "k-headacts" }, [
       el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),

@@ -7,7 +7,7 @@ import { enhance } from "../motion.js";
 import { getCoverage, findTopic } from "../content.js";
 import { sectionHead, ctaBand, ctaLink, eyebrow, coverageCard } from "../components/ui.js";
 
-export async function renderCoverage(params, id) {
+export async function renderCoverage(id) {
   const data = await getCoverage();
   const found = findTopic(data, id);
   if (!found) return renderMissing();

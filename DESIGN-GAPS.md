@@ -9,7 +9,7 @@ Written 2026-10-29 at step 1 of the house-style move (`/design-intake` 1c).
 Every screen below is still on its own look: its root carries `legacy-screen`
 (set by `mount()` in `js/dom.js`, and in `index.html` for the chrome), and its
 own classes are the renamed `legacy-btn`, `legacy-btn-primary`,
-`legacy-btn-secondary`, `legacy-card`, `legacy-field`, `legacy-pill` and
+`legacy-btn-secondary`, `legacy-field`, `legacy-pill` and
 `legacy-tag`. Step 2 moves them, in the order the owner picks from this list.
 The palette and fonts are this project's own by owner ruling (CLAUDE.md →
 Design Theme), so a moved screen takes the house components and patterns, not

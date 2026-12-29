@@ -55,7 +55,7 @@ already read the specific type from `subtype`.
   the display string. The legacy `premium` text column has been dropped.
 - **`policies.documents` → typed records** (migration `policies_documents_typed`).
   Each document is now `{ name, kind }` instead of a bare string. Read through
-  `docName`/`docKind` (js/keep/logic/docfile.js), which accept either shape.
+  `docName` (js/keep/logic/docfile.js), which accepts either shape.
 - **Stale personal `label` cleared** (migration `clear_stale_personal_entity_label`).
 - **`entities.label` overload split** (migration `entities_split_label_overload`) —
   business industry → `industry`, person role & trust type → `subtype`, `label` retired.

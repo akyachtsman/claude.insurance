@@ -6,7 +6,7 @@ import { enhance } from "../motion.js";
 import { getCoverage, getSection, firstSentence } from "../content.js";
 import { trustStrip, ctaBand, eyebrow, coverageCard } from "../components/ui.js";
 
-export async function renderSection(params, id) {
+export async function renderSection(id) {
   const data = await getCoverage();
   const section = getSection(data, id);
   if (!section) return mount(el("div", { class: "placeholder" }, [
