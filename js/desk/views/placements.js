@@ -262,13 +262,13 @@ function addForm({ p, asset, directory, redraw }) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (add.disabled) return;
-    window.House.message(pick, pick.value ? "" : "Choose who to add.");
+    window.House.message(pick, pick.value ? "" : "Choose who to add.", { after: form });
     if (!pick.value) { pick.focus(); return; }
     const done = window.House.busy(add, "Adding…");
     const res = await addPlacementLine(p.id, pick.value);
     if (res.ok || res.taken) { redraw(); return; }
     done();
-    window.House.message(pick, notAdded(res));
+    window.House.message(pick, notAdded(res), { after: form });
   });
   return form;
 }

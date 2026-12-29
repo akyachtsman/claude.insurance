@@ -9211,7 +9211,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(add.locator('optgroup').first().locator('option')).toHaveText(['Una Reed, Alder Mutual (in network)', 'Bo Lark, Birch Specialty (not approved)']);
   await expect(add.locator('optgroup').last().locator('option')).toHaveText(['Cy Marsh, Cedar Marine (not approved)']);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.locator('.d-addline')).toContainText('Choose who to add');
+  await expect(page.locator('.d-addline + .inline-msg'), 'under the row, not inside it').toContainText('Choose who to add');
   await add.selectOption('u-una');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(line('Una Reed')).toContainText('To send');
@@ -9379,7 +9379,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await add.selectOption('u-cy', { timeout: 15_000 });
   const [gone] = tables.placements.splice(1, 1);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.locator('.d-addline')).toContainText('This placement was removed');
+  await expect(page.locator('.d-addline + .inline-msg')).toContainText('This placement was removed');
   tables.placements.push(gone);
 
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
