@@ -46,7 +46,7 @@ export function replaceRoute(hash) {
 let portal = null;
 let loading = null;
 function loadPortal() {
-  loading ||= import("./portal.js").then((m) => { portal = m; return m; }, (e) => { loading = null; throw e; });
+  loading ||= import("./portal.js").then((m) => { portal = m; return m; }, (e) => { loading = null; window.HARBORLINE_FAILED?.(); throw e; });
   return loading;
 }
 // The browser offers once to install the app, maybe before the portal is here to keep it

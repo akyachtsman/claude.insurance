@@ -19,7 +19,12 @@
     (function () {
       var made = Date.parse(document.lastModified) || Date.now();
       // Tens of seconds: two of GitHub's servers can date one deploy a second apart.
-      var V = window.HARBORLINE_V = Math.round(made / 1e4).toString(36);
+      var V = Math.round(made / 1e4).toString(36);
+      // After the app failed to load, a reload asks for its files under new names: Safari
+      // goes on using a failed preload, through the reload too. js/main.js calls this as well.
+      window.HARBORLINE_FAILED = function () { try { sessionStorage.setItem("hl-again", Date.now().toString(36)); } catch (e) {} };
+      try { if (sessionStorage.getItem("hl-again")) V += "." + sessionStorage.getItem("hl-again"); } catch (e) {}
+      window.HARBORLINE_V = V;
       // Order is load-bearing: the house styles/components.css comes after the
       // tokens and BEFORE this project's own sheets, so the project's rules win
       // where they overlap the house page base; styles/legacy.css holds back
@@ -250,6 +255,7 @@
         var s = document.createElement("script");
         s.type = "module";
         s.src = "js/main.js" + (supportsImportMap ? "?v=" + V : "");
+        s.onerror = window.HARBORLINE_FAILED;   // for the files it imports too
         document.head.appendChild(s);
         // Someone who keeps their ID cards on this device (sw.js) gets a way to them when
         // the signal is too weak for the app's files.

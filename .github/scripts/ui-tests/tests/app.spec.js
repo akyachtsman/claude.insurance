@@ -6251,6 +6251,20 @@ test('S97: a public page shows without the portal, which comes in behind it, and
   await lost.reload();
   await expect(lost.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
   await expect(lost).not.toHaveURL(/error_code/);
+  // Under new names, all with the same stamp.
+  const stamps = await lost.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\.(js|css)\?v=/.test(r.name)).map((r) => new URL(r.name).searchParams.get('v')));
+  expect(new Set(stamps).size).toBe(1);
+  expect(stamps[0]).toMatch(/^\w+\.\w+$/);
+  // The public pages' own files recover the same way.
+  await lost.evaluate(() => sessionStorage.clear());
+  let gone = true;
+  await lost.route(/js\/views\/landing\.js/, (route) => (gone ? route.fulfill({ status: 503, body: '' }) : route.fallback()));
+  await lost.goto('about:blank');
+  await lost.goto('./#/');
+  await expect.poll(() => lost.evaluate(() => sessionStorage.getItem('hl-again'))).toBeTruthy();
+  gone = false;
+  await lost.reload();
+  await expect(lostH1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
   await lost.close();
 
   // The questionnaire's result shows without the database client too.
