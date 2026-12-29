@@ -13295,3 +13295,34 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   expect(tables.assets.some((a) => a.id === 'a1')).toBe(false);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 183 — A client with little on file (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S183)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S183: facts that are not on file are left out or said, never shown as null or an empty heading', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  // What a broker's form writes when only the needed boxes are filled in.
+  const bare = { number: null, form: null, agent: null, agent_contact: null, named_insured: null, payment_plan: null, billing_status: null, claims: null, naic: null, status: 'active', auto_renew: false, premium_period: 'yr', premium_amount: 2400, coverages: [], endorsements: [], deductibles: [] };
+  const assets = ['home', 'auto'].map((type, i) => ({ id: `a${i + 1}`, entity_id: 'e1', type, name: `Test ${type}`, value: null, location: null, detail: null, created_at: '2026-01-01T00:00:00Z' }));
+  const policies = assets.map((a, i) => ({ ...bare, id: `p${i + 1}`, asset_id: a.id, line: i ? 'Personal auto' : 'Homeowners (HO-3)', carrier: i ? null : 'Example Mutual', renews: null, effective_date: dayOffset(-100), renewal_date: dayOffset(265) }));
+  await seedKeepSession(page, 'a', { policies, assets });
+
+  await page.goto('./#/keep/policy/p1');
+  await expect(page.locator('.k-pg').first()).toContainText('Not on file', { timeout: 15_000 });
+  await expect(page.locator('.k-maint')).toHaveText('Maintained by your broker · encrypted & private');
+  await expect(page.getByText('Named insured')).toHaveCount(0);
+
+  for (const path of ['', '/insurance', '/policy/p1', '/policy/p2', '/assets', '/asset/a1', '/asset/a2', '/entity/e1', '/entities', '/list', '/documents', '/summary', '/what-if', '/review', '/request/p1', '/account']) {
+    await page.goto(`./#/keep${path}`);
+    const main = page.locator('#app');
+    await expect(main.locator('h1').first(), path).toBeVisible({ timeout: 15_000 });
+    await expect(main, path).not.toContainText(/\b(null|undefined|NaN)\b/);
+    expect(await main.locator('dd').evaluateAll((all) => all.filter((d) => !d.textContent.trim()).length), `an empty fact on ${path}`).toBe(0);
+  }
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-stat', { hasText: 'Total asset value' })).toContainText('no values on file');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});

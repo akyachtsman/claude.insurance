@@ -277,7 +277,7 @@ export async function renderKeepLanding() {
       el("div", { class: "k-stats" }, [
         statTile("Entities", entities.length, null, "#/keep/list"),
         statTile("Assets", assets, null, "#/keep/assets"),
-        statTile("Total asset value", money(insured) || "$0", null, "#/keep/assets"),
+        statTile("Total asset value", assets && !insured ? "—" : money(insured), assets && !insured ? "no values on file" : null, "#/keep/assets"),
         statTile("Active policies", counts.active, null, "#/keep/insurance"),
         statTile("Lapsed", counts.lapsed, counts.lapsed ? "action needed" : "none", "#/keep/insurance"),
         statTile("Coverage gaps", gaps, gaps ? "review recommended" : "none open", "#/keep/review"),
