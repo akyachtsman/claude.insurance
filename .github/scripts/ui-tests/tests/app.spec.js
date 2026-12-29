@@ -12071,6 +12071,27 @@ test('S125: a client compares the quotes shown to them and chooses one', async (
   await expect(choose('Birch Specialty')).toBeVisible();
   await expect(cells('Your choice').nth(1)).toHaveText('Past its date');
 
+  // The one chosen is taken back: said at home, on the asset and here, beside the ones left.
+  Object.assign(tables.client_quotes[0], { stage: 'withdrawn', valid_until: null, premium: 5400 });
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-newmsg')).toContainText('The quote you chose for Harbour House is no longer available', { timeout: 15_000 });
+  await expect(page.locator('.k-newmsg')).toContainText('Homeowners, Alder Mutual. Choose another');
+  await page.locator('.k-newmsg').click();
+  await expect(page.locator('.k-notice')).toContainText("Alder Mutual's quote is no longer available", { timeout: 15_000 });
+  await expect(page.locator('.k-notice')).toContainText(/You chose it at \$5,400 \/ yr on .+ will be in touch\. You can also choose another below\./);
+  await expect(table.locator('thead th')).toHaveText([/Birch Specialty/, 'Cedar Home']);
+  await expect(choose('Birch Specialty')).toBeVisible();
+  // With no other quote, the page still says it, and has no empty table.
+  const rest = tables.client_quotes.splice(1);
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('.k-quotelinks')).toContainText(/Homeowners\s*The one you chose is no longer available\s*Open/, { timeout: 15_000 });
+  await page.locator('.k-quotelinks a').click();
+  await expect(page.locator('.k-notice')).toContainText('will be in touch.', { timeout: 15_000 });
+  await expect(page.locator('.k-notice')).not.toContainText('choose another');
+  await expect(table).toHaveCount(0);
+  await noSideways();
+  tables.client_quotes.push(...rest);
+
   // Bound: no more choosing.
   // Two of them share this cover, and a bound one does not end with its quote.
   Object.assign(tables.client_quotes[0], { stage: 'bound', chosen_changed: false });
@@ -12173,15 +12194,21 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   await page.goto('./#/desk/placement/pl1');
   await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
   await expect(page.locator('.d-stageline')).toContainText('With client');
-  // Taking back the one they chose: the form says that nobody tells them.
+  // Taking back the one they chose: the form says what their page will say.
   await page.getByRole('button', { name: 'Update Bo' }).click();
   await expect(dialog.getByText('The client chose this quote')).toBeHidden();
   await dialog.getByLabel('Stage').selectOption('declined');
-  await expect(dialog.getByText('The client chose this quote')).toBeVisible();
+  await expect(dialog.getByText('The client chose this quote. Their page will say that it is no longer available')).toBeVisible();
   await dialog.getByLabel('Stage').selectOption('bound');
   await expect(dialog.getByText('The client chose this quote')).toBeHidden();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
+  // So does closing the placement, which takes it back too.
+  await page.getByRole('button', { name: 'Close placement' }).click();
+  await expect(dialog).toContainText('The client chose Bo Co. Their page will say that it is no longer available');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(tables.placements[0].closed_at).toBeNull();
   // Setting the stage by hand shows it too, and the form says so while the client can see it.
   await page.getByRole('button', { name: 'Update Una' }).click();
   await expect(dialog.getByText('The client sees this quote')).toBeVisible();
@@ -12193,6 +12220,16 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   await dialog.getByLabel('Stage').selectOption('offered');
   await expect(dialog.getByText('The client sees this quote')).toBeVisible();
   await page.keyboard.press('Escape');
+  // Taken back already: moving it on says so again, since their page then does.
+  const pick = tables.placement_lines.find((l) => l.id === 'bo');
+  pick.stage = 'quoted';
+  await page.reload();
+  await page.getByRole('button', { name: 'Update Bo' }).click({ timeout: 15_000 });
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByLabel('Stage').selectOption('declined');
+  await expect(dialog.getByText('The client chose this quote')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  pick.stage = 'offered';
   // The chosen one has ended: it is the client's turn again.
   const ended = tables.placement_lines.find((l) => l.id === 'bo');
   ended.valid_until = dayOffset(-1);

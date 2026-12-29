@@ -21,12 +21,14 @@ function askHref(set) {
 // What the set is waiting for, above its table.
 function standing(set) {
   const who = set.pick && set.pick.company;
+  const agreed = set.state === "withdrawn" ? `${quotedPremium(set.pick)} on ${chosenDay(set.pick)}` : "";
   const say = {
     bound: ["ok", `${who} is bound`, `${brokerName(true)} has arranged this cover. The policy appears with ${set.assetName} once it is issued.`],
     issued: ["ok", `${who} issued the policy`, `Find it with ${set.assetName}.`],
     chosen: ["ok", `You chose ${who}`, `${brokerName(true)} arranges it next. You are not covered by it until ${brokerName()} confirms it is bound. You can still choose another.`],
     changed: ["gap", `${who} changed its quote after you chose it`, "The new terms are below. Choose again if you still want it."],
     lapsed: ["gap", `${who}'s quote is past its date`, `You chose it, and it was not bound in time. Choose another, or ask ${brokerName()} for a new one.`],
+    withdrawn: ["gap", `${who}'s quote is no longer available`, `You chose it at ${agreed}. ${brokerName(true)} will be in touch.${set.quotes.some((q) => canChoose(set, q)) ? " You can also choose another below." : ""}`],
     past: ["gap", "These quotes are past their date", `Ask ${brokerName()} for new ones.`],
   }[set.state];
   return say ? noticePanel(...say) : null;
@@ -84,7 +86,7 @@ function setSection(set, redraw, alone) {
   return el("section", { class: "k-quoteset", attrs: { "data-set": set.id } }, [
     alone ? null : el("h2", { class: "k-lbl" }, [ilink(hrefOf(set), `${set.cover}, ${set.assetName}`)]),
     standing(set),
-    comparison(set, redraw),
+    set.quotes.length ? comparison(set, redraw) : null,
     surplus ? el("p", { class: "k-note", text: "Surplus lines: the state's guaranty fund does not pay your claims if this insurer fails." }) : null,
     el("p", { class: "k-note" }, [el("span", { text: "Something unclear? " }), ilink(askHref(set), `Ask ${brokerName()}`), el("span", { text: "." })]),
   ]);
@@ -121,15 +123,15 @@ export function quotesToChoose(sets) {
   });
 }
 
-const STANDS = { open: "Waiting for your choice", changed: "Terms changed, choose again", lapsed: "The one you chose has ended", past: "Past their date" };
+const STANDS = { open: "Waiting for your choice", changed: "Terms changed, choose again", lapsed: "The one you chose has ended", withdrawn: "The one you chose is no longer available", past: "Past their date" };
 // On the asset's own page and on the request they answer.
 export function quoteLinks(sets) {
   return sets.length ? el("div", { class: "k-quotelinks" }, sets.map((set) => el("a", { class: "k-att", attrs: { href: hrefOf(set) } }, [
     el("span", { class: "k-att__ic" }, [icon("clipboard", { size: 20 })]),
     el("span", { class: "k-att__main" }, [
-      el("span", { class: "k-att__t", text: `${set.cover}: ${set.quotes.length === 1 ? "1 quote" : `${set.quotes.length} quotes`}` }),
+      el("span", { class: "k-att__t", text: `${set.cover}${set.quotes.length ? `: ${set.quotes.length === 1 ? "1 quote" : `${set.quotes.length} quotes`}` : ""}` }),
       el("span", { class: "k-att__s", text: STANDS[set.state] || `${set.pick.company}, ${{ chosen: "chosen", bound: "bound", issued: "policy issued" }[set.state]}` }),
     ]),
-    el("span", { class: "k-report__count", text: "Compare" }),
+    el("span", { class: "k-report__count", text: set.quotes.length ? "Compare" : "Open" }),
   ]))) : null;
 }

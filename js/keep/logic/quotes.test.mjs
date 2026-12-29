@@ -41,6 +41,18 @@ test("where a set stands, and which of its quotes can be chosen", () => {
   assert.deepEqual(toChoose(Object.values(states)).map((s) => s.state), ["open", "changed", "lapsed"]);
 });
 
+test("a chosen quote that was taken back is told, and is not among those to compare", () => {
+  const gone = row("A", { stage: "withdrawn", chosen_at: "2026-12-28T20:00:00Z", valid_until: "2026-12-01" });
+  const alone = one(gone), beside = one(gone, row("B"), row("C", { valid_until: "2026-12-01" })), over = one(gone, row("B", { valid_until: "2026-12-01" }));
+  for (const set of [alone, beside, over]) assert.deepEqual([set.state, set.pick.company, toChoose([set]).length], ["withdrawn", "A", 1]);
+  assert.deepEqual([alone, beside, over].map((s) => s.quotes.map((q) => q.company)), [[], ["B", "C"], ["B"]]);
+  assert.deepEqual(beside.quotes.filter((q) => canChoose(beside, q)).map((q) => q.company), ["B"], "another can still be chosen");
+  assert.equal(setNotice(beside).title, "The quote you chose for Lake house is no longer available");
+  assert.equal(setNotice(beside).text, "Homeowners, A. Choose another, or wait to hear from your broker.");
+  for (const set of [alone, over]) assert.equal(setNotice(set).text, "Homeowners, A. Your broker will be in touch.");
+  assert.equal(one(gone, row("B", { stage: "bound" })).state, "bound", "a bind is the news");
+});
+
 test("the lowest price is marked only when there is one", () => {
   assert.equal(lowestOf(one(row("A")).quotes), null);
   assert.equal(lowestOf(one(row("A"), row("B")).quotes), null);
