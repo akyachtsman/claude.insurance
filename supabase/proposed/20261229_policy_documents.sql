@@ -22,6 +22,10 @@
 --      client sees nothing, so an upload that failed is never a dead link.
 --   4. Removing sets `removed_at`: the client loses it at once, the row stays as the
 --      record of who removed it and when, and only then can the file be deleted.
+--
+-- Deleting a policy, an asset, an entity or a client's account takes the rows with it and
+-- leaves their files in the bucket: nobody can open them, but they are still stored, loan
+-- numbers and all. Remove the documents on the desk first, or the files in the dashboard.
 
 -- ── 1. The documents ────────────────────────────────────────────────────────
 create table public.policy_documents (
