@@ -5,7 +5,8 @@ import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { authEpoch, chooseQuote, loadQuotes } from "../../supabase.js";
 import { daysFromToday, isoDay } from "../logic/days.js";
-import { canChoose, compareRows, lowestOf, premiumOf, setNotice, toChoose, yearlyNote } from "../logic/quotes.js";
+import { quotedPremium } from "../logic/format.js";
+import { canChoose, compareRows, lowestOf, setNotice, toChoose, yearlyNote } from "../logic/quotes.js";
 import { BROKER_NAME, backLink, dateFromDays, failedBox, ilink, noticePanel, page, renderGuard, saved } from "./shell.js";
 
 const hrefOf = (set) => `#/keep/quotes/${encodeURIComponent(set.id)}`;
@@ -42,7 +43,7 @@ function comparison(set, redraw) {
       ...quotes.map((q) => el("th", { class: q === set.pick ? "is-pick" : "", attrs: { scope: "col" } }, [el("span", { text: q.company }), q.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null])),
     ])]),
     el("tbody", {}, [
-      row("Premium", quotes.map((q) => [el("b", { class: "k-quotes__price", text: premiumOf(q) }), note(yearlyNote(q)), q === lowest ? el("span", { class: "tag", text: "Lowest premium" }) : null])),
+      row("Premium", quotes.map((q) => [el("b", { class: "k-quotes__price", text: quotedPremium(q) }), note(yearlyNote(q)), q === lowest ? el("span", { class: "tag", text: "Lowest premium" }) : null])),
       ...compareRows(quotes).map((r) => row(r.label, r.values.map((v) => plain(v, "Not stated")))),
       row("Good until", quotes.map((q) => (q.past ? el("span", { class: "k-quotes__past", text: `Ended ${dayOf(q.validUntil)}` }) : plain(q.validUntil && dayOf(q.validUntil), "Not stated")))),
       row("Your choice", quotes.map((q) => choice(set, q, redraw))),
@@ -59,10 +60,10 @@ function choice(set, q, redraw) {
   }
   if (!canChoose(set, q)) return el("span", { class: "k-quotes__sub", text: q.past ? "Past its date" : "Not taken" });
   const epoch = authEpoch();
-  const btn = el("button", { class: "btn btn-primary", attrs: { type: "button", "aria-label": `Choose ${q.company}` } }, [el("span", { text: "Choose" })]);
+  const btn = el("button", { class: "btn btn-primary", attrs: { type: "button", "aria-label": `Choose ${q.company}, ${quotedPremium(q)}` } }, [el("span", { text: "Choose" })]);
   btn.addEventListener("click", async () => {
     const yes = await window.House.confirm({
-      title: `Choose ${q.company} at ${premiumOf(q)}?`, confirm: "Choose this quote", opener: btn,
+      title: `Choose ${q.company} at ${quotedPremium(q)}?`, confirm: "Choose this quote", opener: btn,
       body: `${BROKER_NAME} sees your choice and arranges the policy. You are not covered by it until ${BROKER_NAME} confirms it is bound.`,
     });
     if (!yes || authEpoch() !== epoch) return;

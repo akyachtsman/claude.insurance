@@ -2,12 +2,11 @@
 // public.client_quotes ↔ one set for each cover being placed, where each set stands,
 // and the rows of the comparison. Pure (quotes.test.mjs).
 import { daysFromToday } from "./days.js";
+import { exactUsd, quotedPremium } from "./format.js";
 
 const yearly = (q) => (q.period === "mo" ? q.premium * 12 : q.premium);
-const dollars = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-export const premiumOf = (q) => `${dollars(q.premium)} / ${q.period}`;
 // A monthly price beside a yearly one compares only once both are for a year.
-export const yearlyNote = (q) => (q.period === "mo" ? `${dollars(yearly(q))} for a year` : "");
+export const yearlyNote = (q) => (q.period === "mo" ? `${exactUsd(yearly(q))} for a year` : "");
 
 // Lowest premium first, and those past their date last. `state`: bound (a policy is on its way), issued, chosen, changed
 // (the broker altered the terms of the one chosen), lapsed (the one chosen is past its date and
@@ -83,6 +82,6 @@ export function setNotice(set) {
   if (set.state === "lapsed") return { title: `The quote you chose for ${set.assetName} has ended`, text: `${set.cover}. Choose another, or ask for a new one.` };
   return {
     title: n === 1 ? `A quote for ${set.assetName}` : `${n} quotes to compare for ${set.assetName}`,
-    text: `${set.cover}, ${n === 1 ? "" : "from "}${premiumOf(live[0])}.`,
+    text: `${set.cover}, ${n === 1 ? "" : "from "}${quotedPremium(live[0])}.`,
   };
 }

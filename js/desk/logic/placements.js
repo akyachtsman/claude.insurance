@@ -5,7 +5,7 @@
 import { money } from "./directory.js";
 import { networkInfo } from "./markets.js";
 import { isoDay } from "../../keep/logic/days.js";
-import { formatPremium } from "../../keep/logic/policies.js";
+import { quotedPremium } from "../../keep/logic/format.js";
 
 // In order: a placement stands where its furthest line does. The database holds the
 // same keys (placement_lines.stage).
@@ -97,7 +97,7 @@ export function tallyText(lines) {
 }
 
 const yearly = (line) => (line.period === "mo" ? line.premium * 12 : line.premium);
-export const premiumText = (line) => (line.premium == null ? "" : formatPremium({ premiumAmount: line.premium, premiumPeriod: line.period }));
+export const premiumText = (line) => (line.premium == null ? "" : quotedPremium(line));
 export const yearlyPremium = (line) => (line.premium == null ? null : yearly(line));
 export const isExpired = (line, today) => ["quoted", "offered"].includes(line.stage) && Boolean(line.validUntil) && line.validUntil < today;
 // The price to show for a placement: what was bound, else the lowest quote still good.

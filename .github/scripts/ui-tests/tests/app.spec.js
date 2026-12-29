@@ -10936,8 +10936,9 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   await expect(page.locator('.d-stageline')).toContainText('With client');
   // Setting the stage by hand shows it too, and the form says so while the client can see it.
   await page.getByRole('button', { name: 'Update Una' }).click();
-  await expect(dialog.getByText('The client sees this quote')).toBeHidden();
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
   await dialog.getByLabel('Stage').selectOption('quoted');
+  await expect(dialog.getByText('The client sees this quote')).toBeHidden();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(line('Una')).toContainText('Quoted', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Update Una' }).click();

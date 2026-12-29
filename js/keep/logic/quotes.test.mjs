@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canChoose, compareRows, lowestOf, parts, premiumOf, quoteSets, setNotice, toChoose, yearlyNote } from "./quotes.js";
+import { canChoose, compareRows, lowestOf, parts, quoteSets, setNotice, toChoose, yearlyNote } from "./quotes.js";
+import { quotedPremium } from "./format.js";
 
 const NOW = new Date(2026, 11, 29, 20);
 const row = (id, over) => ({ id, placement_id: "p1", asset_id: "a1", asset_name: "Lake house", cover: "Homeowners", request_id: null, company_name: id, market: "standard", stage: "offered",
@@ -10,10 +11,10 @@ const one = (...rows) => quoteSets(rows, NOW)[0];
 test("one set for each cover being placed, lowest yearly price first", () => {
   const sets = quoteSets([row("A"), row("B", { premium: "340", premium_period: "mo" }), row("C", { placement_id: "p2", cover: "Flood" })], NOW);
   assert.deepEqual(sets.map((s) => [s.cover, s.quotes.map((q) => q.company)]), [["Homeowners", ["B", "A"]], ["Flood", ["C"]]]);
-  assert.equal(premiumOf(sets[0].quotes[0]), "$340 / mo");
+  assert.equal(quotedPremium(sets[0].quotes[0]), "$340 / mo");
   assert.equal(yearlyNote(sets[0].quotes[0]), "$4,080 for a year");
   assert.equal(yearlyNote(sets[0].quotes[1]), "");
-  assert.equal(premiumOf({ premium: 99.5, period: "mo" }), "$99.50 / mo");
+  assert.equal(quotedPremium({ premium: 99.5, period: "mo" }), "$99.50 / mo");
 });
 
 test("quotes for something the client has removed are left out", () => {
