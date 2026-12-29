@@ -60,12 +60,12 @@ export async function renderPacket(id, params, alive) {
   const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, assetState(asset)) }));
   // `asked` stays null until the broker writes their own, so a gap closed since is not
   // still asked for.
-  // Only what the broker wrote here (`mine`) is kept: text carried over from another
-  // underwriter may have changed there since.
-  let st = viewState(`packet:${id}?${params}`, {});
-  if (!st.mine) Object.assign(st, { to: params.get("to") || "", asked: null, start: "", note: "", named: true, premiums: true });
+  // There is one draft for each cover, whoever it goes to: `to` says who.
+  const st = viewState(`packet:${id}?${params.get("cover") || ""}`, { to: "", asked: null, start: "", note: "", named: true, premiums: true });
+  const inAddress = params.has("to");
+  let to = inAddress ? params.get("to") : st.to;
   const user = getUser(), broker = { name: user.name, firm: BROKERAGE, email: user.email };
-  const who = () => people.find((r) => r.underwriter.id === st.to) || null;
+  const who = () => people.find((r) => r.underwriter.id === to) || null;
   // Not a number while empty, or when the year has a digit too many.
   const startAt = () => Date.parse(`${st.start}T00:00:00`);
   const askedNow = () => st.asked ?? suggested;
@@ -103,38 +103,27 @@ export async function renderPacket(id, params, alive) {
     control.classList.add("input");
     return labelled(label, control, hint ? el("p", { class: "card-sub", text: hint }) : null);
   };
-  // Each control writes to `st`, which is then somebody's draft (`mine`), and can show it again.
-  const shows = [];
-  const change = (key, value) => { st[key] = value; st.mine = true; draw(); };
+  const change = (key, value) => { st[key] = value; draw(); };
   const input = (tag, key, value, attrs) => {
     const node = el(tag, { attrs: { id: `d-packet-${key}`, autocomplete: "off", ...attrs } });
-    shows.push(() => { node.value = value(); });
+    node.value = value;
     node.addEventListener("input", () => change(key, node.value));
     return node;
   };
   const check = (key, label) => {
     const box = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
-    shows.push(() => { box.checked = st[key]; });
+    box.checked = st[key];
     box.addEventListener("change", () => change(key, box.checked));
     return el("label", { class: "d-check" }, [box, el("span", { text: label })]);
   };
   const pick = el("select", { attrs: { id: "d-packet-to" } }, underwriterOptions({ asset, directory, blank: "Nobody in particular" }));
   // A list that did not load says nothing about who is still on it.
-  if (directory.ok && !who()) st.to = "";
-  pick.value = who() ? st.to : "";
+  if (directory.ok && !who()) to = "";
+  pick.value = who() ? to : "";
   pick.addEventListener("change", () => {
-    // Opened for one underwriter: the address follows the choice, so the link that led here
-    // still opens on its own. What was typed goes along, unless they have a draft already:
-    // then that one opens, and this one stays with its underwriter.
-    if (params.has("to")) {
-      params = new URLSearchParams(params);
-      params.set("to", pick.value);
-      const theirs = viewState(`packet:${id}?${params}`, {});
-      st = theirs.mine ? theirs : Object.assign(theirs, st, { mine: false }); // carried along, not yet written for them
-      replaceRoute(`#/desk/packet/${id}?${params}`);
-    } else st.mine = true;
-    st.to = pick.value;
-    shows.forEach((show) => show());
+    to = pick.value;
+    if (inAddress) replaceRoute(`#/desk/packet/${id}?${new URLSearchParams({ ...Object.fromEntries(params), to })}`);
+    else st.to = to;
     drawAbout(); draw();
   });
 
@@ -157,9 +146,9 @@ export async function renderPacket(id, params, alive) {
         section("What goes in it", el("div", { class: "d-form" }, [
           people.length ? field("Underwriter", pick)
             : el("p", { class: "card-sub", text: directory.ok ? "Your underwriter list is empty, so this is addressed to nobody." : "Your underwriter list could not be loaded. Reload the page to address this to someone." }),
-          field("Asking for", input("textarea", "asked", askedNow, { rows: "4", maxlength: String(PACKET_LIMITS.asked) }), "One cover a line, with the limit you want."),
-          field("Cover to start", input("input", "start", () => st.start, { type: "date", max: "9999-12-31" })),
-          field("Note to the underwriter", input("textarea", "note", () => st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) })),
+          field("Asking for", input("textarea", "asked", askedNow(), { rows: "4", maxlength: String(PACKET_LIMITS.asked) }), "One cover a line, with the limit you want."),
+          field("Cover to start", input("input", "start", st.start, { type: "date", max: "9999-12-31" })),
+          field("Note to the underwriter", input("textarea", "note", st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) }), "All of this stays as you leave it for the next underwriter you choose."),
           el("div", {}, [check("named", "Name the client"), check("premiums", "Show current premiums"),
             el("p", { class: "card-sub", text: "The asset's name, address and details go as they are on file. Leaving the client's name off does not take it out of those." })]),
         ])),
@@ -174,5 +163,4 @@ export async function renderPacket(id, params, alive) {
       sheet,
     ]),
   ]);
-  shows.forEach((show) => show());
 }

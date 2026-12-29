@@ -11002,36 +11002,24 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
   await expect(page.getByLabel('Asking for')).toHaveValue('Wind & hail');
   await expect(sheet).toContainText('For Dana Example, Gulf Example');
-  // Sent to somebody else instead, the line's own link still opens on its underwriter.
-  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
-  await expect(sheet).not.toContainText('For Dana Example');
-  await page.getByLabel('Note to the underwriter').fill('For anyone.');
+  // Somebody else is chosen: the draft stays, Back returns to them, and the line's own link
+  // still opens on its underwriter, with the latest of the draft.
+  const choose = (label) => page.getByLabel('Underwriter', { exact: true }).selectOption({ label });
+  await page.getByLabel('Note to the underwriter').fill('First words.');
+  await page.getByLabel('Name the client').uncheck();
+  await choose('Lou Example, Gulf Example (not approved)');
+  await expect(sheet).toContainText('For Lou Example, Gulf Example');
+  await expect(sheet).toContainText('First words.');
+  await page.getByRole('link', { name: 'Raise it, money is tight' }).click();
+  await expect(page.locator('.d-packet')).toHaveCount(0);
+  await page.goBack();
+  await expect(sheet).toContainText('For Lou Example, Gulf Example');
+  await expect(sheet).not.toContainText('Avery Harlow');
+  await page.getByLabel('Note to the underwriter').fill('Better words.');
   await page.locator('.d-back').click();
   await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
   await expect(sheet).toContainText('For Dana Example, Gulf Example');
-  // And the draft written for the other choice is still there, not written over.
-  await expect(page.getByLabel('Note to the underwriter')).toHaveValue('');
-  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
-  await expect(page.getByLabel('Note to the underwriter')).toHaveValue('For anyone.');
-  // Somebody only looked at is shown the latest of it, not what it said the first time.
-  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Lou Example, Gulf Example (not approved)' });
-  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
-  await page.getByLabel('Note to the underwriter').fill('Said better.');
-  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Lou Example, Gulf Example (not approved)' });
-  await expect(sheet).toContainText('Said better.');
-  // Nor is their own link: what was only carried to them is not their draft.
-  await page.goto('./#/desk/asset/home1');
-  await expect(deskH1(page)).toHaveText('Lake house');
-  await page.goto('./#/desk/packet/home1?to=u2&cover=Wind+%26+hail');
-  await expect(sheet).toContainText('For Lou Example');
-  await expect(sheet).not.toContainText('Said better.');
-  // Leaving something off is a draft too.
-  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Dana Example, Gulf Example (not approved)' });
-  await page.getByLabel('Name the client').uncheck();
-  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
-  await expect(page.getByLabel('Name the client')).toBeChecked();
-  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Dana Example, Gulf Example (not approved)' });
-  await expect(page.getByLabel('Name the client')).not.toBeChecked();
+  await expect(sheet).toContainText('Better words.');
   await expect(sheet).not.toContainText('Avery Harlow');
   await page.goto('./#/desk/finder?asset=home1');
   await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
