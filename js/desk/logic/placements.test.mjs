@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  STAGES, WAITING, agoText, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText, sameAnswer,
+  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText,
   stageChoices, stageOf, suggestCover, tally, tallyText,
 } from "./placements.js";
 
@@ -82,9 +82,14 @@ test("a line that was sent cannot go back, and one never sent cannot be 'not tak
   assert.ok(WAITING.every((k) => asks(k).includes("sentOn")));
 });
 
-test("a quote keeps its day through to the policy; a question and a refusal have their own", () => {
-  assert.ok(sameAnswer("quoted", "issued") && sameAnswer("declined", "declined"));
-  for (const [a, b] of [["quoted", "declined"], ["details", "quoted"], ["declined", "quoted"], ["sent", "quoted"]]) assert.ok(!sameAnswer(a, b), `${a} ${b}`);
+test("an answer keeps its day while it stands, and a new one starts from today", () => {
+  const day = (stage, to, more = {}) => answerDay(line("a", stage, { answered_on: "2026-12-12", premium: 9, ...more }), to, TODAY);
+  for (const [a, b] of [["quoted", "issued"], ["offered", "quoted"], ["declined", "declined"], ["details", "details"], ["not_taken", "quoted"]]) assert.equal(day(a, b), "2026-12-12", `${a} ${b}`);
+  for (const [a, b] of [["quoted", "declined"], ["details", "quoted"], ["declined", "quoted"], ["not_taken", "declined"]]) assert.equal(day(a, b), TODAY, `${a} ${b}`);
+  assert.equal(day("not_taken", "details", { premium: null }), "2026-12-12");
+  assert.equal(day("not_taken", "quoted", { premium: null }), TODAY);
+  assert.equal(day("sent", "quoted", { answered_on: null }), TODAY);
+  assert.ok(!stageChoices(line("a", "declined")).includes("not_taken"));
 });
 
 test("each mistake is named beside its field", () => {

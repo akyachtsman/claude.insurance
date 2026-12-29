@@ -14,7 +14,7 @@ import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { writingIn } from "../logic/territory.js";
 import {
-  LIMITS, STAGES, WAITING, agoText, asks, candidates, coverError, hasAnswer, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, sameAnswer, stageChoices, stageOf,
+  LIMITS, STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -158,7 +158,7 @@ async function updateLine({ line, placement, opener }) {
   const f = {
     stage: el("select", {}, stageChoices(line).map((k) => el("option", { attrs: { value: k }, text: stageOf(k).label }))),
     sentOn: input({ type: "date", max: today() }, line.sentOn || today()),
-    answeredOn: input({ type: "date", max: today() }, line.answeredOn || today()),
+    answeredOn: input({ type: "date", max: today() }, answerDay(line, line.stage, today())),
     premium: input({ type: "text", inputmode: "decimal", placeholder: "4,200" }, line.premium == null ? "" : line.premium.toLocaleString("en-US")),
     period: el("select", {}, [["yr", "A year"], ["mo", "A month"]].map(([v, t]) => el("option", { attrs: { value: v }, text: t }))),
     limits: input({ rows: "2", maxlength: String(LIMITS.limits) }, line.limits),
@@ -183,11 +183,10 @@ async function updateLine({ line, placement, opener }) {
     // Asked once, on the way in: a bound line edited later must not end what was left open.
     othersRow.hidden = !(waiting && !isBound(line) && isBound({ stage: f.stage.value }));
   };
-  // A new answer's day starts from today.
   let dated = false;
   f.answeredOn.addEventListener("input", () => { dated = true; });
   f.stage.addEventListener("change", () => {
-    if (!dated) f.answeredOn.value = line.answeredOn && sameAnswer(line.stage, f.stage.value) ? line.answeredOn : today();
+    if (!dated) f.answeredOn.value = answerDay(line, f.stage.value, today());
     show();
   });
   show();

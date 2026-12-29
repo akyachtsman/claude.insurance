@@ -90,13 +90,20 @@ export function agoText(at, now = Date.now()) {
 }
 
 // The stages a line can go to. A mistake can be put right, but one that was sent
-// stays sent, and one never sent is removed rather than ended.
+// stays sent, one never sent is removed rather than ended, and one that was refused was
+// never the client's to turn down.
 export function stageChoices(line) {
-  return KEYS.filter((k) => (line.sentOn ? k !== "ready" : k !== "not_taken"));
+  if (!line.sentOn) return KEYS.filter((k) => k !== "not_taken");
+  return KEYS.filter((k) => k !== "ready" && !(k === "not_taken" && line.stage === "declined"));
 }
-// Whether two stages rest on the same answer from the underwriter: a quote carries on to
-// the policy, and a question or a refusal is an answer of its own, with its own day.
-export const sameAnswer = (a, b) => a === b || (PRICED.includes(a) && PRICED.includes(b));
+// The day to offer for the underwriter's answer: the one on file while the answer is the
+// same, else today. A quote carries on to the policy; a question and a refusal are
+// answers of their own; Not taken is ours, so the answer under it is what they last gave.
+const answerAt = (stage) => (PRICED.includes(stage) ? "quoted" : stage);
+export function answerDay(line, stage, today) {
+  const last = line.stage !== "not_taken" ? line.stage : line.premium != null ? "quoted" : "details";
+  return line.answeredOn && answerAt(last) === answerAt(stage) ? line.answeredOn : today;
+}
 // What the form asks at a stage.
 export function asks(stage) {
   if (stage === "ready") return [];
