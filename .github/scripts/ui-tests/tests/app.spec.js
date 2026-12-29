@@ -6012,9 +6012,9 @@ test('S95: files are kept until a deploy, a newer deploy is picked up once, and 
   late.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
   const newer = new Date(Date.now() + 86_400_000).toUTCString();
   await late.route((url) => url.pathname.endsWith('/'), (route) => {
-    if (route.request().method() !== 'HEAD') return route.fallback();
+    if (route.request().isNavigationRequest()) return route.fallback();
     asked += 1;
-    return route.fulfill({ status: 200, headers: { 'last-modified': newer } });
+    return route.fulfill({ status: 200, headers: { 'last-modified': newer }, body: '' });
   });
   await late.goto('./');
   await expect.poll(() => [loads, asked], { message: 'a newer deploy should reload the page exactly once' }).toEqual([2, 2]);

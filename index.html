@@ -32,9 +32,9 @@
       // deploy's stamp. Ask once, and start again if a newer one is out. Never with an
       // emailed link's tokens in the address, nor once someone may be typing.
       if (/^(#\/|$)/.test(location.hash)) {
-        fetch(location.pathname, { method: "HEAD", cache: "no-cache" }).then(function (r) {
+        fetch(location.pathname, { cache: "no-cache" }).then(function (r) {
           var live = Date.parse(r.headers.get("last-modified"));
-          r.text(); // read, or Chrome logs the answer as an aborted request
+          r.text().catch(function () {}); // an answer nobody reads is logged as an aborted request
           if (!r.ok || !(live - made > 1e4) || performance.now() > 3000) return;
           // Once per deploy: a server still handing out the old page would loop.
           if (sessionStorage.getItem("hl-deploy") === String(live)) return;
