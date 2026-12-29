@@ -735,6 +735,7 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   assert.deepEqual(named([row("a1", "1")]), ["Personal auto"], "a policy alone on its line keeps its plain name");
   assert.deepEqual(named([row("a1", "1"), row("a2", "2")]), ["Personal auto on Tesla", "Personal auto on Honda"]);
   assert.deepEqual(named([row("a1", "1"), row("a1", "2")]), ["Personal auto (1)", "Personal auto (2)"]);
+  assert.deepEqual(named([row("a1", "1"), row("a2", "2", { line: "Personal Auto", name: "Personal Auto" })]), ["Personal auto on Tesla", "Personal Auto on Honda"]);
   assert.deepEqual(named([row("a1", "1"), row("a1", "1", { name: "Personal auto, later term from 2027-02-11" }), row("a2", null)]),
     ["Personal auto on Tesla", "Personal auto on Tesla, later term from 2027-02-11", "Personal auto on Honda"]);
   assert.ok(named([row("a1", "1"), row("a3", "3", { name: "Personal auto, later term from 2027-02-11" })])[1].length <= 120, "a long asset name would cut the later term off");
@@ -812,6 +813,8 @@ test("a word in the question brings the app's own description of it, and nothing
   const rows = [{ key: "business.sir", name: "Umbrella: what you pay first", pays: "x" }, { key: "auto.settle", name: "How a repair is paid", pays: "y" }];
   assert.deepEqual(["What do I pay each year?", "How is my policy paid?"].flatMap((q) => wordsFor(q, rows)), [], "the words of a question name no cover");
   assert.deepEqual(wordsFor("what's my car deductible", names).map((w) => w.of), ["auto"]);
+  const comp = [{ key: "auto.comp", name: "Comprehensive", pays: "x" }, { key: "business.wc", name: "Workers' compensation", pays: "y" }];
+  assert.deepEqual(["what is comp on my car", "what is workers comp"].map((q) => wordsFor(q, comp).map((w) => w.name).join()), ["Comprehensive", "Workers' compensation"]);
   assert.deepEqual(["who was at fault?", "what is no-fault"].map((q) => wordsFor(q, [{ key: "auto.pip", name: "No fault", pays: "x" }]).length), [0, 1]);
   assert.ok(wordsFor("deductible ".repeat(5000), Array.from({ length: 40 }, (_, i) => ({ key: `k.${i}`, name: `Deductible ${i}`, pays: "x" }))).length <= 8);
 

@@ -120,19 +120,22 @@ async function loadGuide(): Promise<HelpTopic[] | null> {
 
 // The names a broker's recorded covers go by, from the same served content. Unlike the
 // guide it is not required: the handler names a cover by its key when this fails.
-let coverNamesCache: CoverName[] | null = null;
+// A failure is remembered for a minute, so that a list that hangs slows one answer, not each.
+let coverNamesCache: CoverName[] | null = null, coverNamesFailed = 0;
 async function loadCoverNames(): Promise<CoverName[] | null> {
   if (coverNamesCache?.length) return coverNamesCache;
+  if (Date.now() - coverNamesFailed < 60_000) return null;
   try {
     const res = await fetch(`${APP_URL}/content/coverage-parameters.json`, {
       headers: { "Cache-Control": "no-cache" },
       signal: AbortSignal.timeout(5_000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) throw new Error(`status ${res.status}`);
     const lists = Object.values(await res.json()).filter(Array.isArray) as CoverName[][];
     coverNamesCache = lists.flat().filter((n) => n && n.key && n.name);
     return coverNamesCache;
   } catch {
+    coverNamesFailed = Date.now();
     return null;
   }
 }

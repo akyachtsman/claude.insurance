@@ -567,13 +567,13 @@ const cut = (name: string, tag: string) => tag ? `${short(name, NAME_MAX - tag.l
 export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { id?: string; name: string; policy: string }>(policies: T[], assetName: Map<string, string>): T[] {
   const later = (p: T) => p.name.slice(p.line.length), same = (p: T) => JSON.stringify([p.policy, p.line]);
   const assetsOf = new Map<string, Set<string>>();
-  for (const p of policies) assetsOf.set(p.line, (assetsOf.get(p.line) ?? new Set<string>()).add(p.asset_id));
+  for (const p of policies) assetsOf.set(alike(p.line), (assetsOf.get(alike(p.line)) ?? new Set<string>()).add(p.asset_id));
   const room = NAME_MAX - Math.max(0, ...policies.map((p) => later(p).length));
   // One policy and its later term share a name up to "later term", whatever number the new
   // term was given: today's term names both.
   const each = [...new Map([...policies].sort((p, q) => later(q).length - later(p).length).map((p) => [same(p), p] as const)).values()];
   const bases = ownNames(each, (p, tag) => {
-    if (assetsOf.get(p.line)!.size < 2) return `${short(p.line, room - tag.length)}${tag}`;
+    if (assetsOf.get(alike(p.line))!.size < 2) return `${short(p.line, room - tag.length)}${tag}`;
     const line = short(p.line, Math.max(40, room - tag.length - 16));
     return `${line} on ${short(assetName.get(p.asset_id) ?? "an asset", room - tag.length - line.length - 4)}${tag}`;
   }, [(p) => ` (${(p.number ?? "no number").slice(0, 30)})`]);
@@ -589,7 +589,9 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
 const WORDS_MAX = 8;
 const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit",
   "what", "when", "where", "which", "who", "why", "how", "does", "did", "are", "was", "has", "have", "can", "will", "any", "is", "do", "am", "my", "me", "we", "it", "a", "an", "i", "of", "to", "on", "in"];
-const wordsIn = (v: string) => v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !COMMON.includes(w)).map((w) => w === "comp" ? "compensation" : w.length > 3 ? w.replace(/s$/, "") : w);
+const wordsIn = (v: string) => v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !COMMON.includes(w))
+  // "Workers comp", and "comp and collision".
+  .map((w) => w === "comp" ? (/\bworker/i.test(v) ? "compensation" : "comprehensive") : w.length > 3 ? w.replace(/s$/, "") : w);
 export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
   const seen = new Set<string>();
   const named = (text: string) => {
