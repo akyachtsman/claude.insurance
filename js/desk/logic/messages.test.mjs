@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EXAMPLE, MESSAGE_KINDS, blanksIn, everyoneMessages, fill, messagesByKind, personal, recipients, sharedBlanks } from "./messages.js";
+import { EXAMPLE, MESSAGE_KINDS, blanksIn, everyoneMessages, fill, messagesByKind, personal, recipients, repick, sharedBlanks } from "./messages.js";
 
 const library = JSON.parse(readFileSync(new URL("../../../content/outreach-messages.json", import.meta.url)));
 
@@ -79,4 +79,15 @@ test("the messages for everyone leave only what the broker must write", () => {
   assert.deepEqual(left.annual, []);
   assert.deepEqual(left.briefing, []);
   assert.ok(left.special.length);
+});
+
+test("typing a subject a client has had takes them off, and no choice the broker made is changed", () => {
+  const row = (id, sent) => ({ client: { id }, sent });
+  const st = { picked: new Set(["a", "b"]), had: new Set(), held: new Set() };
+  const picked = (...rows) => { repick(rows, st); return [...st.picked].sort(); };
+  assert.deepEqual(picked(row("a", 5), row("b", null), row("c", 5)), ["b"]);
+  st.picked.add("a"); st.held.delete("a"); // ticked again on purpose
+  assert.deepEqual(picked(row("a", 5), row("b", null), row("c", 5)), ["a", "b"]);
+  assert.deepEqual(picked(row("a", null), row("b", 5), row("c", null)), ["a"]);
+  assert.deepEqual(picked(row("a", null), row("b", null), row("c", null)), ["a", "b"], "c was never picked");
 });

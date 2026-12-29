@@ -36,7 +36,7 @@ export function renderKeepSecondStep(factorId, onDone) {
     error.textContent = res.error;
     code.select();
   });
-  authPage({ title: "Enter your code", sub: "Open your authenticator app and type the code for the Keep.", body: form });
+  authPage({ title: "Enter your code", sub: "Open your authenticator app and type the code for Harborline Keep.", body: form });
 }
 
 // The card on the Security page. It draws itself once it knows whether the second
@@ -112,7 +112,7 @@ async function turnOn(opener) {
 }
 
 async function turnOff(factorId, opener) {
-  const yes = await window.House.confirm({ title: "Turn off two-step sign-in?", body: "Your password alone will open the Keep.", confirm: "Turn off", opener });
+  const yes = await window.House.confirm({ title: "Turn off two-step sign-in?", body: "Your password alone will be enough to sign in.", confirm: "Turn off", opener });
   if (!yes) return false;
   const epoch = authEpoch();
   const res = await removeSecondStep(factorId);
