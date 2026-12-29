@@ -7,7 +7,8 @@ import { annualPremium, isPastTerm, policyKind, statusIsAffirmative, statusIsEnd
 
 // Which term counts today: the newest in force; with none, the newest that has begun; and
 // before any has, the first. A term that ran its course ended the ones before it, whatever
-// their own dates say, or leave out.
+// their own dates say, or leave out. After a renewal that was cancelled, one set to renew by
+// itself is not asked about again: the broker has said that the renewal did not hold.
 function currentOf(chain) {
   const begun = [...chain].reverse().filter((p) => !(p.effectiveInDays > 0));
   const standing = begun.find((p) => runs(p) || statusIsAffirmative(p.status) || (statusIsEnded(p.status) && !statusIsStopped(p.status)));
@@ -23,12 +24,14 @@ export function foldTerms(policies) {
   for (const p of policies) if (byId.has(p.renews)) after.set(p.renews, [...(after.get(p.renews) || []), p]);
   const started = (p) => p.effectiveInDays ?? -Infinity;
   return policies.filter((p) => !byId.has(p.renews)).map((first) => {
-    const all = [first], chain = [first];
+    const all = [first];
     for (const p of all) all.push(...(after.get(p.id) || []));
-    for (const p of chain) {
-      const followers = after.get(p.id) || [];
-      if (followers.length) chain.push(followers.find((f) => !statusIsEnded(f.status)) || followers.reduce((a, b) => (started(b) > started(a) ? b : a)));
-    }
+    // The chain ends at the term that stands and nothing follows, or else at the newest.
+    const rank = (p) => [!statusIsEnded(p.status), started(p), !statusIsStopped(p.status)];
+    const above = (a, b) => { const i = a.findIndex((x, n) => x !== b[n]); return i >= 0 && a[i] > b[i]; };
+    const last = all.filter((p) => !after.has(p.id)).reduce((a, b) => (above(rank(b), rank(a)) ? b : a));
+    const chain = [last];
+    while (chain[0] !== first) chain.unshift(byId.get(chain[0].renews));
     const current = currentOf(chain);
     for (const p of all) { p.previous = byId.get(p.renews) || null; p.current = current; }
     const ahead = chain.slice(chain.indexOf(current) + 1).filter((p) => !statusIsEnded(p.status));
@@ -62,6 +65,14 @@ export function outOfOrder(policy, effective) {
   const before = policy.previous && policy.previous.effectiveDate, after = followerOf(policy);
   if (before && effective <= before) return "This term must start after the one before it did.";
   return after && after.effectiveDate && effective >= after.effectiveDate ? "This term must start before the next one on file does." : "";
+}
+// The term a policy was in on a day, for a loss: the newest that had begun, unless it had
+// ended by then or may never have run. `policy` itself when no other fits.
+export function termOn(policy, day) {
+  const terms = termsOf(policy), ran = (p) => p === policy || !statusIsStopped(p.status) || terms.some((t) => t.renews === p.id);
+  const begun = terms.filter((p) => ran(p) && p.effectiveDate && p.effectiveDate <= day);
+  const on = begun.length ? begun.reduce((a, b) => (b.effectiveDate > a.effectiveDate ? b : a)) : policy;
+  return !on.renewalDate || day <= on.renewalDate ? on : policy;
 }
 // The newest term that stands, which is the one to hold against the term before it.
 export const latestTerm = (policy) => (policy.next && statusIsAffirmative(policy.next.status) ? policy.next : policy);
@@ -105,12 +116,23 @@ function direction(a, b) {
 }
 const ORDER = ["dropped", "less", "changed", "more", "added"];
 
+// Where the two terms state one cover by different lines (building in one, contents in the
+// other) and one of them has both, each line is compared with its own.
+function apart(before, after) {
+  const has = (list, key) => list.some((s) => s.key === key), own = (s) => `typed:${s.main.label}`;
+  const split = new Set(before.filter((a) => {
+    const b = after.find((s) => s.key === a.key);
+    return b && a.main && b.main && a.main.label !== b.main.label && (has(before, own(b)) || has(after, own(a)));
+  }).map((a) => a.key));
+  return [before, after].map((list) => list.map((s) => (split.has(s.key) ? { ...s, key: own(s), name: s.main.name } : s)));
+}
+
 // What differs in the cover: [{ name, was, now, kind }]. `less` is worse for the client: a
 // lower limit or a higher deductible. A cover the other term is silent about is "Not listed",
 // which is not "Not covered".
 export function coverChanges(was, now, type, defs = [], shown = null) {
-  const before = policySays(was, type, defs), rows = [];
-  const after = new Map(policySays(now, type, defs).map((s) => [s.key, s]));
+  const [before, then] = apart(policySays(was, type, defs), policySays(now, type, defs)), rows = [];
+  const after = new Map(then.map((s) => [s.key, s]));
   const hidden = (...says) => Boolean(shown) && says.every((s) => !s || (s.recordedOnly && !shown.has(s.key)));
   const pairs = [...before.map((a) => [a, after.get(a.key)]), ...[...after.values()].filter((b) => !before.some((a) => a.key === b.key)).map((b) => [undefined, b])];
   // Where the total of a list is only the sum of its items, they are compared one by one.

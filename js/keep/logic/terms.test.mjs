@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, openTerms, outOfOrder, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
+import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, openTerms, outOfOrder, termOn, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
 import { withRecorded } from "./coverage-details.js";
 import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
@@ -59,6 +59,23 @@ test("a renewal that ran its course ended the term before it, whatever that one'
     assert.equal(chain(open, term("b", -370, -5, { status: "cancelled" }))[0].id, "a");
     assert.equal(chain(open, term("b", -370, -5, { status: "quoted" }))[0].id, "a");
   }
+});
+
+test("a cancelled renewal does not hide the terms that followed its replacement", () => {
+  const terms = (status, from) => [term("t2", from, 300, { renews: "t1", status: "cancelled" }), term("t1", -735, -370), term("t2b", -370, -40, { renews: "t1", status }), term("t3", -40, 325, { renews: "t2b" })];
+  for (const status of ["cancelled", "expired", "active"]) for (const from of [-370, -300]) {
+    const [p, ...rest] = foldTerms(terms(status, from));
+    assert.deepEqual([p.id, rest.length, p.next, ids(p.past).sort()], ["t3", 0, null, ["t1", "t2", "t2b"]]);
+  }
+  // It ended a policy set to renew by itself: the broker has said that the renewal did not hold.
+  assert.equal(chain(term("a", -370, -5, { autoRenew: true }), term("b", -5, 360, { status: "cancelled" }))[0].id, "b");
+});
+
+test("a loss belongs to the term the policy was in that day", () => {
+  const on = (id, from, to, renews, status = "active") => term(id, 0, 0, { effectiveDate: from, renewalDate: to, renews, status });
+  const a = on("a", "2025-06-01", "2026-06-01", null), off = on("x", "2026-05-20", "2027-05-20", "a", "cancelled"), b = on("b", "2026-06-10", "2027-06-10", "a");
+  const p = { ...b, past: [off, a] };
+  assert.deepEqual(["2026-05-25", "2026-06-01", "2026-06-05", "2026-06-10", "2025-01-01"].map((day) => termOn(p, day).id), ["a", "a", "b", "b", "b"]);
 });
 
 test("policies without a term before them stand alone, and one whose earlier term is gone still shows", () => {
@@ -308,6 +325,18 @@ test("a recorded cover is held against the last term's once, under whatever titl
   // Items the broker recorded as gone are not still compared one by one.
   const rings = (terms) => withRecorded(term("x", -5, 360, { line: "Scheduled personal property", coverages: [{ label: "Diamond ring", limit: "$22,000" }], terms }), DEFS.valuables);
   assert.ok(coverChanges(rings({}), rings({ "valuables.scheduled": { has: false } }), "valuables", DEFS.valuables).some((c) => c.kind === "dropped"));
+});
+
+test("each line of a cover that states several is compared", () => {
+  const of = (line, type, ...rows) => withRecorded(term("x", -5, 360, { line, coverages: rows.map(([label, limit]) => ({ label, limit })) }), DEFS[type]);
+  const flood = (...rows) => of("Flood (NFIP)", "home", ...rows), building = ["Building", "$250,000"], contents = ["Contents", "$100,000"];
+  const kinds = (a, b, type = "home") => coverChanges(a, b, type, DEFS[type]).map((c) => [c.name, c.was, c.now, c.kind]);
+  assert.deepEqual(kinds(flood(building, contents), flood(building)), [["Contents", "$100,000", "Not listed", "dropped"]]);
+  assert.deepEqual(kinds(flood(building, contents), flood(contents)), [["Building", "$250,000", "Not listed", "dropped"]]);
+  assert.deepEqual(kinds(flood(building, contents), flood(building, ["Contents", "$10,000"])), [["Contents", "$100,000", "$10,000", "less"]]);
+  assert.deepEqual(kinds(flood(building, contents), flood(contents, building)), []);
+  const work = (total) => of("Professional liability", "business", ["Each claim", "$1,000,000"], ["Aggregate", total]);
+  assert.deepEqual(kinds(work("$3,000,000"), work("$1,000,000"), "business").map((c) => c[3]), ["less"]);
 });
 
 test("a client's page leaves out a row the brokerage hides, unless the policy names it", () => {

@@ -329,7 +329,7 @@ function readPolicy(def, { policy, lines, groups, items }) {
   }
   if (def.items && own && items.length && !denied.length) {
     const stated = carried.find((l) => /\d/.test(l.value));
-    return { policy, carries: true, value: stated ? stated.value : totalOf(items) || "Included", used: [...carried, ...items] };
+    return { policy, carries: true, value: stated ? stated.value : totalOf(items) || "Included", used: [...carried, ...items], main: stated };
   }
   // A separate policy is the cover itself, whatever its lines are called.
   const present = named && !def.detail && def.value !== "deductible";
@@ -339,10 +339,13 @@ function readPolicy(def, { policy, lines, groups, items }) {
   const used = [...carried, ...charged, ...denied];
 
   const best = Math.min(...carried.map((l) => order.indexOf(l.label)));
-  const values = carried.filter((l) => l.label === order[best] && l.value).map((l) => l.value);
+  const main = carried.filter((l) => l.label === order[best]);
+  const values = main.filter((l) => l.value).map((l) => l.value);
   let value = values.join(" / ") || "Included";
   if (def.value === "deductible") value = charged.length ? asDeductible(charged[0].value) : values.some(isAmount) ? value : "Included";
-  return { policy, carries: true, value, used };
+  // `kept`: the lines whose words are in the value. A policy can have others about the same
+  // cover, such as the contents limit of a flood policy, or an aggregate.
+  return { policy, carries: true, value, used, kept: [...main, ...(def.value === "deductible" ? charged.slice(0, 1) : []), ...denied], main: main[0] };
 }
 
 function readable(policy, type, defs) {
@@ -358,8 +361,8 @@ export function textSays(def, policy, type, defs) {
 // It starts from the text as typed: `withRecorded` has put the recorded answers in there
 // too, under our own titles, and each would be read twice.
 // `recordedOnly`: the broker recorded it, and the text says nothing of it. `summed`: it is
-// the total of items that have rows of their own.
-// → [{ key, name, carries, value, fact, deductible, recordedOnly, summed }]
+// the total of items that have rows of their own. `main` is the line its value is from.
+// → [{ key, name, carries, value, fact, deductible, recordedOnly, summed, main }]
 export function policySays(recorded, type, defs) {
   const policy = { ...recorded, ...recorded.typed }, lines = linesOf(policy), used = new Set(), out = [];
   const r = defs.length ? readable(policy, type, defs) : null;
@@ -367,15 +370,11 @@ export function policySays(recorded, type, defs) {
     for (const def of defs) {
       const says = saysOf(def, r);
       if (!says) continue;
-      // What was recorded speaks for every line about the cover. (A home's own wind cover is
-      // not the separate policy's, whatever was recorded of that.)
-      const known = [...labelsFor(def, r.groups), ...(def.sharedLabels || []).map(normal)];
-      const about = !says.recorded || (def.ownOnlyDenies && r.groups.includes("own")) ? says.used
-        : [...says.used, ...lines.filter((l) => l.from !== "deductible" && known.includes(l.label)), ...(def.items && !says.carries ? r.items : [])];
+      const about = [...(says.kept || says.used), ...(def.items && !says.carries ? r.items : [])];
       // The items of a list go on as rows of their own, unless it is recorded as gone.
       const items = def.items && says.carries ? r.items : [];
       about.filter((l) => !items.includes(l)).forEach((l) => used.add(l.text));
-      out.push({ key: def.key, name: def.name, carries: says.carries, value: says.value, fact: Boolean(def.fact), deductible: def.value === "deductible", recordedOnly: !about.length,
+      out.push({ key: def.key, name: def.name, carries: says.carries, value: says.value, fact: Boolean(def.fact), deductible: def.value === "deductible", recordedOnly: !about.length, main: says.main,
         summed: items.length > 0 && (!says.recorded || !limitAmounts(says.value).length || sameAmount(says.value, totalOf(items))) });
     }
   }
@@ -400,7 +399,7 @@ function saysOf(def, r) {
   const entry = (policy.terms || {})[def.key];
   if (!entry) return text;
   const value = !entry.has ? "" : !entry.value ? (text && text.carries && text.value) || "Included" : def.value === "deductible" ? asDeductible(entry.value) : entry.value;
-  return { policy, carries: entry.has, value, used: text ? text.used : [], recorded: true };
+  return { policy, carries: entry.has, value, used: text ? text.used : [], kept: text ? text.kept : undefined, main: text ? text.main : undefined, recorded: true };
 }
 
 // Best first. Only a policy in force can say that a cover is absent, and that says

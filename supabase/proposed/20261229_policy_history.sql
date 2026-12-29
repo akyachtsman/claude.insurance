@@ -157,7 +157,8 @@ as $$
          union
          select n.id, n.status, n.effective_date from public.policies n join later l on n.renews = l.id)
        select 1 from later l where l.effective_date <= p.renewal_date
-          and lower(trim(l.status)) in ('active', 'expired', 'lapsed', 'non-renewed', 'nonrenewed', 'non renewed'))
+          and (lower(trim(l.status)) = 'active' or (l.effective_date <= clock.today
+            and lower(trim(l.status)) in ('expired', 'lapsed', 'non-renewed', 'nonrenewed', 'non renewed'))))
 $$;
 
 commit;

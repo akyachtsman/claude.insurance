@@ -96,6 +96,11 @@ rollback to savepoint called_off;
 -- ── A renewal that ran and was stopped, and the one filed after it ──
 update public.policies set effective_date = pg_temp.today() - 60, status = 'cancelled' where id::text like '%2';
 select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'stopped, with nothing after it, a reminder is due [' || pg_temp.due() || ']';
+update public.policies set effective_date = pg_temp.today() + 12, status = 'non-renewed' where id::text like '%2';
+select case when pg_temp.due() = '12' then 'ok   ' else 'FAIL ' end || 'so is one when the renewal was declined before its start [' || pg_temp.due() || ']';
+update public.policies set effective_date = pg_temp.today() - 60 where id::text like '%2';
+select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'and none once it ran [' || pg_temp.due() || ']';
+update public.policies set status = 'cancelled' where id::text like '%2';
 select pg_temp.check_as('c', 'another follows the stopped one', pg_temp.renew(2, 6, pg_temp.new(jsonb_build_object('effective_date', pg_temp.today() - 10))), 'true');
 select case when pg_temp.due() = 'none' then 'ok   ' else 'FAIL ' end || 'no reminder about a term replaced two terms ago [' || pg_temp.due() || ']';
 rollback to savepoint called_off;
