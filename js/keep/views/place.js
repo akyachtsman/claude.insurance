@@ -4,7 +4,7 @@ import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import { ensureData, findAddress, saveAssetAttrs, viewing } from "../../supabase.js";
 import { describePlace } from "../../weather.js";
-import { floodText, keepKnown, placeOf, takesAddress, withPlace, withUnit } from "../logic/place.js";
+import { floodText, isTyped, keepKnown, placeOf, takesAddress, withPlace, withUnit } from "../logic/place.js";
 import { dialogField, formDialog } from "./dialogs.js";
 
 const WHY_NOT = {
@@ -27,7 +27,7 @@ export function pickPlace(current = null) {
   const show = (list) => {
     matches = list;
     choices.hidden = !list.length;
-    choices.replaceChildren(...(list.length ? [el("legend", { class: "label", text: "Which one is it?" }), ...list.map((m, i) =>
+    choices.replaceChildren(...(list.length ? [el("legend", { class: "label", text: list.length > 1 ? "Which one is it?" : "Is this it?" }), ...list.map((m, i) =>
       el("label", { class: "k-place__opt" }, [el("input", { class: "radio", attrs: { type: "radio", name: "place-match", value: String(i) } }), el("span", { text: m.address })]))] : []));
   };
   input.addEventListener("input", () => show([]));
@@ -47,6 +47,7 @@ export function pickPlace(current = null) {
       if (!res.matches.length) { input.focus(); return { ok: false, error: "No address matches that. Check the street number, and add the city, state or ZIP." }; }
       if (res.matches.length > 1) { show(res.matches); return { ok: false, error: "More than one address matches. Choose yours above." }; }
       [found] = res.matches;
+      if (!isTyped(found.address, text)) { show(res.matches); return { ok: false, error: "The nearest address found is above. Choose it if it's yours, or type yours again." }; }
     }
     return { ok: true, place: keepKnown(await describePlace({ ...found, address: withUnit(found.address, text) }), current) };
   }
