@@ -46,13 +46,11 @@ export function go(hash) {
   else location.hash = hash;
 }
 
-// Navigation stack for "origin-aware back" (see CLAUDE.md coding standards).
+// Navigation stack for "origin-aware back" (.main/CODING.md, Standards).
 // Logic lives in js/nav.js (pure + unit-tested in js/nav.test.mjs).
 const nav = createNavStack();
-// Stamps each history entry with an identity so the nav stack can tell a
-// Back/Forward from a link, and WHICH entry it landed on. Lives in nav.js so
-// the two halves of that scheme are unit-tested together — they disagreeing is
-// what the last two review rounds found.
+// Stamps each history entry with an identity so the nav stack can tell a Back/Forward from
+// a link, and WHICH entry it landed on. The two halves live and are tested in nav.js.
 const navSignal = createHistorySignal(window.history);
 export function previousRoute() { return nav.previous(); }
 // Record what the page now shows in the address of the entry we are on, without
@@ -62,35 +60,20 @@ export function replaceRoute(hash) {
   nav.replaceTop(hash);
 }
 
-// ⚠️ A LOGIN CHANGE RE-DISPATCHES THE CURRENT ROUTE, including one that happened
-// in ANOTHER TAB. Without this, a cross-tab sign-out left this tab sitting on a
-// rendered Keep page — the Help desk still showing the previous person's
-// question, answer and credited record values — because the epoch only guards
-// what is WRITTEN or RESTORED, never what is already on screen. Re-dispatching
-// runs the route guard, which sends an unauthenticated Keep route to the login
-// card and so clears it. Found by Codex, round 19.
-//
-// A dialog hangs from <body>, outside the page the re-render replaces, so one open
-// over a client's records is closed here too, unsaved.
+// A login change, in this tab or another, dispatches the current route again: the route
+// guard then clears a page that was already on screen, which the epoch cannot do.
+// A dialog hangs from <body>, outside the page the re-render replaces, so one open over a
+// client's records is closed here too, unsaved.
 onAuthChange(() => {
   for (const box of document.querySelectorAll("dialog[open]")) window.House.dialog.close(box);
   route();
 });
 
-// ⚠️ A DISPATCH IN FLIGHT MUST NOT MOUNT AFTER THE LOGIN BEHIND IT HAS CHANGED.
-// `dispatchKeep` awaits `getSession()` and then `ensureData()`, so a COLD Keep
-// navigation has two suspension points between the guard passing and the view
-// mounting. A sign-out landing in either of them re-dispatches (above), renders
-// the login card — and then the original dispatch resumed and mounted the
-// signed-out client's private page OVER it, with their entities, policies and
-// values on screen under no session at all. The epoch guards what Help WRITES
-// and RESTORES, and round 19 guarded what is ALREADY RENDERED; neither reaches a
-// render that has not happened yet. Found by Codex, round 20.
-//
-// One counter, bumped at the top of every `route()`: an auth change calls
-// `route()`, so it supersedes by the same mechanism as a hashchange, and there is
-// no second thing to keep in step. Checked after EVERY await on the way to a
-// mount, and in `route()` itself so a superseded dispatch cannot paint the error
+// A dispatch in flight must not mount after the login behind it has changed: `dispatchKeep`
+// awaits twice before the view mounts, and a sign-out landing in between would otherwise be
+// painted over with the signed-out client's page (S22). One counter: an auth change calls
+// `route()`, so it supersedes just as a hashchange does. Checked after EVERY await on the
+// way to a mount, and in `route()` so a superseded dispatch cannot paint the error
 // placeholder or steal focus.
 let dispatchGen = 0;
 
@@ -103,15 +86,10 @@ async function route() {
   const parts = pathPart.split("/").filter(Boolean); // ["coverage","home"]
   const params = new URLSearchParams(query || "");
 
-  // ⚠️ BUMPED HERE, NOT AT THE TOP OF THE FUNCTION. The first version claimed
-  // the counter and then ran `nav.track` and the hash parse above it, outside
-  // the `try` — so a throw in either one superseded whatever was in flight and
-  // then rendered nothing itself, leaving the page blank or stale with only an
-  // unhandled rejection to show for it. Claiming the counter is a promise to
-  // render; make it after the code that could break that promise. Found by an
-  // independent review of the round-20 commit, which called it the only route to
-  // a blank page it could find. Everything from here down is inside the `try`.
-  // The Keep portal swaps the public site chrome for its own (CSS via body class).
+  // Bumped here, after the code above that could throw: claiming the counter is a promise to
+  // render something.
+  //
+  // The Keep and the desk swap the public site's chrome for their own (CSS via body class).
   document.body.classList.toggle("in-keep", parts[0] === "keep");
   document.body.classList.toggle("in-desk", parts[0] === "desk");
 
@@ -167,8 +145,8 @@ async function dispatch(parts, params, gen) {
 // /request/:id (or /request?asset=<id>&cover=<finding id>, prefilled from the
 // Coverage review), /conversation/:id, /add-asset, /add-entity, /documents, /account, /security,
 // /help, /review (Coverage review), /updates (insurance updates), /shared (clients who
-// let this person view their records), and before
-// sign-in /reset (ask for a password email) and /set-password.
+// let this person view their records), /messages (from the broker), and before sign-in
+// /reset (ask for a password email) and /set-password.
 // Guards every route except those three behind a Supabase Auth session, and loads the
 // user's data once before rendering so the views can read it synchronously.
 async function dispatchKeep(rest, params, gen) {
@@ -188,9 +166,7 @@ async function dispatchKeep(rest, params, gen) {
   await ensureData(session.user);
   // A broker records cover and terms from their own desk, so an open tab reads again.
   await refreshData();
-  // The last gate before a signed-in view mounts. See the note on `dispatchGen`:
-  // without this the page below renders under whatever session arrives next,
-  // including none.
+  // The last gate before a signed-in view mounts (see `dispatchGen`).
   if (gen !== dispatchGen) return;
   // Staff have their own portal; nothing in the Keep is for them.
   if (isStaff()) return location.replace("#/desk");

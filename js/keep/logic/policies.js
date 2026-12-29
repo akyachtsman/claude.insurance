@@ -6,36 +6,13 @@
 // profiles.reminder_schedule column default in supabase/migrations — keep in sync.
 export const REMINDER_SCHEDULE = [60, 30, 14, 7, 1];
 
-// The ONLY value of `policies.status` that means "in force". Compared after
-// trimming and lower-casing, because case and padding cannot be ambiguous.
-// Deliberately a one-element set rather than a guess at the vocabulary: `active`
-// is the only value that exists in the project today (measured 2026-10-14: 7 of
-// 7 rows) and the only one `help-ask`'s prompt names. A value this list does not
-// know is reported verbatim rather than rounded to a state — the same choice the
-// Help-desk model tier makes for an unrecognised model id, and for the same
-// reason: a status nobody recognises is exactly what somebody needs to see.
+// The ONLY value of `policies.status` that means "in force", compared trimmed and in lower
+// case. Any other value is reported as written, never rounded to a state.
 const IN_FORCE_STATUS = new Set(["active"]);
 
-// Statuses we are confident mean COVER HAS ENDED. Used for the alarm treatment
-// (red badge, `lapsed` card class) and nothing else — never to decide whether a
-// policy is in force, which `IN_FORCE_STATUS` alone decides.
-//
-// ⚠️ ADDED 2026-10-14 ON A REVIEW FINDING, and the finding is the useful part.
-// The first version had ONE non-affirmative kind, `ended`, and gave it the red
-// treatment. Since the column is unconstrained, that classified `pending`,
-// `quoted`, `bound` and `pending-cancel` as ended cover — so the app invented a
-// terminal state in the very place `statusText` claims it "does not own this
-// vocabulary". The comment overclaimed relative to the code, which is this
-// repo's signature defect, and I had talked myself into it explicitly ("fail
-// loud in the direction of check this").
-//
-// **Why a list here is not the guessing `statusText` refuses.** Being wrong in
-// THIS list costs a NEUTRAL badge on a policy that has ended — and the badge
-// still reads the broker's own word, so the client is told "Rescinded" either
-// way. Being wrong the old way cost a RED, lapsed-styled badge on a policy that
-// is merely pending. One failure direction is cosmetic, the other is a false
-// alarm about someone's cover. The list only ever moves a status from neutral to
-// loud; it can never make a non-active policy read as active.
+// Statuses we are confident mean COVER HAS ENDED. Used for the alarm treatment (red badge,
+// `lapsed` card) and nothing else, so a word missing here costs a neutral badge that still
+// reads the broker's own word, and this list can never make a policy read as in force.
 const ENDED_STATUS = new Set([
   "cancelled", "canceled", "lapsed", "expired", "void", "voided",
   "terminated", "non-renewed", "nonrenewed", "non renewed", "rescinded",
@@ -52,11 +29,9 @@ export function statusIsEnded(status) {
   return ENDED_STATUS.has(normStatus(status));
 }
 
-// A non-affirmative status, shown to the client VERBATIM apart from an initial
-// capital. Deliberately not mapped to a friendlier word: this app does not own
-// the vocabulary of `policies.status` — the broker writes it, there is no CHECK
-// constraint on the column (measured 2026-10-14), and rounding "non-renewed" to
-// "Cancelled" would state something the record does not say.
+// A non-affirmative status, as written apart from an initial capital. The broker writes it
+// and the column has no CHECK constraint, so a friendlier word could say something the
+// record does not.
 export function statusText(status) {
   const t = String(status == null ? "" : status).trim();
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
@@ -78,48 +53,20 @@ export function policyStatusLabel(policy) {
 
 // Badge state for a policy.
 //
-// ⚠️ IT TAKES THE POLICY, NOT A NUMBER, SINCE 2026-10-14 — AND THAT IS THE FIX.
-// It used to be `policyKind(renewalInDays)`: a date and nothing else. So no Keep
-// screen could see a CANCELLED policy. `policies.status` was selected by the
-// adapter and carried on every policy object, and **read by nothing** — a grep
-// for `policy.status` across `js/keep/` returned zero consumers. A cancelled
-// policy whose renewal date had not yet passed therefore rendered
-// "Active · renews <date>", which is the worst thing this app can tell a client
-// about their cover.
+// Takes the policy, not its days: `status` comes first, then cover start, then the renewal
+// date, the same precedence as `help-ask`'s prompt, so that a cancelled policy with a
+// renewal date still to come never reads as active.
 //
-// THE RULE IS NOT INVENTED HERE. It is `help-ask`'s prompt rule, added
-// 2026-10-09 for exactly this defect on the other reader of this table:
-//
-//   "Say a policy is active ONLY IF it has a `status` line that says so AND its
-//    `cover starts` date is not in the future. If it has NO `status` line, say
-//    the records do not say whether it is active ... a renewal date in the
-//    future does NOT mean a policy is active — it may be cancelled, or not yet
-//    started."
-//
-// ⚠️ So the two readers were never contradicting each other, and reading them
-// that way is what delayed this. The desk reported `status`; the badge reported
-// the date; each presented its own half as the whole answer. "One canonical
-// label, one shared module" is usually about a LABEL — this is the same rule one
-// layer down, about a FACT, and the module is this function.
-//
-// Precedence is the prompt's: status, then cover start, then the renewal date.
-// Status must come first, or a cancelled policy with no renewal date on file
-// would report "Renewal date not on file" instead of "Cancelled".
 //
 // Kinds: "nostatus" · "ended" · "unknown" · "pending" · null (no renewal date) ·
 // "exp" · "warn" · "ok". Only "ok" and "warn" mean in force.
 //
-// ⚠️ `ended` AND `unknown` ARE BOTH "NOT ACTIVE" AND THEY ARE NOT THE SAME
-// THING. `ended` is a status this app recognises as terminal and styles loudly;
-// `unknown` is any other non-affirmative value, shown verbatim and NEUTRALLY,
-// because the app cannot tell a dead policy from one that has not been bound
-// yet. Collapsing them is what the first version did, and it invented a
-// terminal state for `pending`.
+// `ended` is a status known to be terminal, and loud; `unknown` is any other that is not
+// "in force", shown neutrally, because the policy may simply not be bound yet.
 export function policyKind(policy) {
   const p = policy || {};
-  // Absent status is NOT a fall-through to the dates. The prompt's comment says
-  // why: `status` is nullable, so "no status, cover started in the past" is a
-  // real row, and a cancelled policy with no status would read as active.
+  // No fall-through to the dates: `status` is nullable, and a cancelled policy with none
+  // would read as active.
   if (p.status == null || String(p.status).trim() === "") return "nostatus";
   if (statusIsEnded(p.status)) return "ended";
   if (!statusIsAffirmative(p.status)) return "unknown";
@@ -127,10 +74,8 @@ export function policyKind(policy) {
   // start is unrecorded, which is not evidence that cover is pending.
   if (p.effectiveInDays != null && p.effectiveInDays > 0) return "pending";
 
-  // Unknown renewal date. Load-bearing: policies.renewal_date is nullable, so
-  // renewalInDays arrives as null, and `null <= 0` is TRUE — without this the
-  // client was told a perfectly live policy had lapsed. `renewalBand` takes the
-  // same early return; these two must agree on what "unknown" means.
+  // Unknown renewal date: `null <= 0` is TRUE, so without this a live policy reads as
+  // lapsed. `renewalBand` returns early for the same reason.
   const d = p.renewalInDays;
   if (d == null) return null;  // unknown — not a state, absent data
   if (d <= 0) return "exp";    // due today / expired / lapsed
@@ -156,11 +101,7 @@ export function renewalBand(renewalInDays) {
 // canonical `line`. Each facet: key + label (the specific coverage type) + icon
 // (detailed frame-less glyph for the Policies table's leading column) + card
 // (small glyph on policy detail cards) + color (the `cic` tile-colour class).
-// The adapter (js/supabase.js) and the views all read from here, so the two
-// former line→presentation maps can no longer drift.
-// Each facet is written ONCE and shared by the exact-line table and the
-// fallbacks below: they used to carry two copies of ten of these objects, so a
-// label or icon changed in one place could silently disagree with the other.
+// The adapter (js/supabase.js) and the views all read from here.
 const FACET = {
   home: { key: "home", label: "Home insurance", icon: "as-home", card: "home", color: "home" },
   windstorm: { key: "windstorm", label: "Windstorm insurance", icon: "as-home", card: "umbrella", color: "home" },
@@ -273,28 +214,8 @@ export function formatPremium(policy) {
   return (policy && policy.premium) || "—";
 }
 
-// The three numbers the Policies summary tiles report, from a list of
-// renewalInDays values. Extracted from the view so the UNKNOWN case is
-// unit-testable: every counter here routes through policyKind, so they cannot
-// disagree about a policy with no renewal_date on file the way the inline
-// versions did (`policyKind(x) !== "exp"` counted it as in force while the
-// neighbouring `x <= 30` test correctly left it out).
-//
-// `undated` is NOT folded into either count. An undated policy is neither
-// provably in force nor provably urgent, so it is surfaced on its own and the
-// view labels it — absent data reported as absent, not guessed either way.
-// ⚠️ TAKES POLICIES, NOT A LIST OF DAYS, since policyKind does. Passing
-// `rows.map((r) => r.policy.renewalInDays)` here now yields `unclear` for every
-// row (a bare number has no `.status`), which is loud rather than silent — the
-// deliberate direction for a signature change nothing else can catch.
-//
-// ⚠️ `undated` MEANS WHAT ITS NAME SAYS AGAIN. The first version of this change
-// folded `nostatus`, `unknown`, `ended` and `pending` into it, on the reasoning
-// that all of them are "not provably in force". But the Policies view renders
-// the number LITERALLY — "N undated" — so a cancelled policy with a perfectly
-// good renewal date was reported to the client as having no date on file. That
-// replaced one false summary with another, which is the thing this whole change
-// set out to stop. Found by review, 2026-10-14.
+// What the Policies summary tiles report. Takes policies, and every counter goes through
+// policyKind, so the tiles cannot disagree about one.
 //
 // Five buckets, each meaning exactly one thing, and every kind lands in one:
 //   active    ok | warn       — in force ("warn" = expiring soon, still in force)
@@ -322,9 +243,7 @@ export function renewalCounts(policies) {
   return out;
 }
 
-// The subtitle for an "Active / in force" tile, naming only the buckets that are
-// non-zero. One place, because two views need the same sentence and this file
-// already learned what two copies of a count cost.
+// The subtitle for an "Active / in force" tile, naming only the buckets that are not zero.
 export function inForceNote(counts) {
   const c = counts || {};
   const bits = [];
@@ -335,10 +254,8 @@ export function inForceNote(counts) {
   return bits.length ? `in force · ${bits.join(" · ")}` : "in force";
 }
 
-// Every policy across a client's entities, each with the asset and entity it
-// hangs from, in entity → asset → policy order. One walk shared by the Policies
-// table, the Documents table, the landing page's renewals report and the
-// notifications menu, which each used to repeat the same three nested loops.
+// Every policy across a client's entities, each with the asset and entity it hangs from,
+// in entity → asset → policy order.
 export function policyRows(entities) {
   const out = [];
   for (const entity of entities || [])

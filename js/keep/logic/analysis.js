@@ -1,8 +1,7 @@
 // keep/logic/analysis.js — asset coverage analysis for the Keep.
 // Reuses the shared rules engine (computeNeeds) for the broker-configurable,
 // risk-based RECOMMENDED coverages; core "must have" coverages per asset type
-// come from the catalog below. Pure + deterministic so it's unit-testable and
-// will carry over unchanged when real assets come from Supabase.
+// come from the catalog below. Pure + deterministic, so it's unit-testable.
 
 import { computeNeeds } from "../../rules.js";
 import { policyKind, policyPresentation } from "./policies.js";
@@ -75,10 +74,11 @@ export const isUmbrella = (policy) => policyPresentation(policy).key === "umbrel
 
 // An automatic renewal usually happens before anyone records the new dates, so
 // for a month past its date such a policy still counts, and the review asks the
-// client to confirm it (standards.js).
+// client to confirm it (standards.js). Not once another policy has taken over from
+// it (`replaced`, from markReplaced): then it ended on its date.
 const RENEWAL_GRACE_DAYS = 30;
 export function awaitingRenewal(policy) {
-  return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
+  return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && !policy.replaced && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
 }
 
 export function inForce(policy) {
@@ -133,19 +133,28 @@ function coverBasis(id, asset, around) {
 // different products ("liability" is both general and cyber), so where the policy
 // proves such a cover, every cover it proves must be carried by another policy.
 // Lines no cover knows are compared by name when they share a catch-all key.
+// An umbrella for the household does not take over from one for the business.
+export const FOR_PERSONAL = /personal/i;
+export const FOR_BUSINESS = /commercial|business/i;
 const FOLLOWS_ENTITY = new Set(["umbrella", "workers"]);
 const CATCH_ALL = new Set(["liability", "business", "other"]);
 export function isReplaced(ended, own, around) {
   const key = (p) => policyPresentation(p).key;
   const name = (p) => String(p.line || "").trim().toLowerCase();
   const proves = (p, rule) => rule.keys.includes(key(p)) && shows(p, rule);
-  const standing = (pool) => pool.filter((p) => p !== ended && (inForce(p) || policyKind(p) === "pending"));
+  // A policy that may have renewed is replaced only by one surely in force today:
+  // not by one that has yet to start, nor by another whose renewal is unconfirmed.
+  const unsure = awaitingRenewal(ended);
+  const stands = (p) => (unsure ? inForce(p) && !awaitingRenewal(p) : inForce(p) || policyKind(p) === "pending");
+  const standing = (pool) => pool.filter((p) => p !== ended && stands(p));
   const rules = Object.values(PROOF).filter((r) => r.line && proves(ended, r));
   if (rules.length) {
     return rules.every((r) => standing(r.wide ? [...own, ...around] : own).some((p) => proves(p, r)));
   }
   const pool = standing(FOLLOWS_ENTITY.has(key(ended)) ? [...own, ...around] : own);
-  return pool.some((p) => key(p) === key(ended) && (!CATCH_ALL.has(key(ended)) || name(p) === name(ended)));
+  const says = (a, b) => FOR_PERSONAL.test(name(a)) && FOR_BUSINESS.test(name(b));
+  const apart = (p) => key(p) === "umbrella" && (says(p, ended) || says(ended, p));
+  return pool.some((p) => key(p) === key(ended) && !apart(p) && (!CATCH_ALL.has(key(ended)) || name(p) === name(ended)));
 }
 
 const covered = (b) => b.basis === "policy" || b.basis === "marked";
@@ -153,6 +162,15 @@ const covered = (b) => b.basis === "policy" || b.basis === "marked";
 // Every policy held by an entity, for the `wide` covers.
 export function entityPolicies(entity) {
   return ((entity && entity.assets) || []).flatMap((a) => a.policies || []);
+}
+
+// Said once, as the records load (supabase.js), so every page that asks whether a
+// policy is in force gets the same answer. All are found before any is marked.
+export function markReplaced(entities) {
+  const replaced = entities.flatMap((e) => (e.assets || []).flatMap((a) =>
+    (a.policies || []).filter((p) => awaitingRenewal(p) && isReplaced(p, a.policies, entityPolicies(e)))));
+  for (const p of replaced) p.replaced = true;
+  return entities;
 }
 
 // Staff and turnover, when recorded, raise the covers that depend on them.
