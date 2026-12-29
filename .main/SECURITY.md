@@ -140,7 +140,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   least) and make its default the safe value.
 - `help_queries`: `authenticated` holds nothing; no UPDATE at grant or policy level.
 - `help_settings`: a singleton; `authenticated` holds SELECT + UPDATE (model) only, broker-only
-  policies `hs_broker_select`/`hs_broker_update`; `service_role` SELECT; `anon` nothing; nobody
+  policies `hs_broker_select`/`hs_broker_update`, and a demo broker changes nothing (one row serves every brokerage); `service_role` SELECT; `anon` nothing; nobody
   holds INSERT or DELETE; `updated_at`/`updated_by` stamped by an INVOKER trigger.
 - `enhancement_notifications`: `anon`/`authenticated` hold nothing, RLS on with zero policies.
 - `renewal_reminders`: nobody holds anything, `service_role` included; only its definer function writes.
@@ -203,6 +203,12 @@ A session asks the owner for the reading and never claims the setting from this 
     and role, and nobody may update or delete. Files live in the private `request-files` bucket under the request's id
     (PDF and images, 10 MB), opened through links that expire. The app opens only a path of the shape it writes (`storedPath`)
     and cleans the name it saves under (`savedName`).
+    The database refuses any other path, and a file name with a control character, `/` or `\`.
+- **Room** (`supabase/migrations/20261229172229_room_limits.sql`): `private.check_room` caps what one signed-in person or
+  brokerage adds, lower in a demo brokerage (its logins are published): requests and messages a day, entities, assets,
+  ownership links, desk companies and underwriters; the numbers are in that file. Request files: none from a demo login,
+  otherwise 50 a request and 100 a day, plain uploads only. A new table that a browser may add rows to needs a cap there.
+  Public `leads` have none: one visitor could use it up and block real ones.
 - **Realtime** (`supabase_realtime`) carries `enhancement_requests` and `request_messages`; delivery applies the tables' SELECT policies.
 - Even with sign-up open, a self-made account sees an empty Keep and never reaches a paid Help desk
   ask, because `help-ask` requires a `profiles` row and no client can create one.

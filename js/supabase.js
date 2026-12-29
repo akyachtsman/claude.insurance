@@ -16,7 +16,7 @@ import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/pol
 import { foldTerms, termById } from "./keep/logic/terms.js";
 import { parseAuthLink, authProblem, isDemoAddress } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
-import { savedName, storedPath } from "./keep/logic/docfile.js";
+import { cleanName, savedName, storedPath } from "./keep/logic/docfile.js";
 import { clearCards } from "./keep/card-store.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { quoteSets } from "./keep/logic/quotes.js";
@@ -1241,7 +1241,7 @@ export async function sendMessage(requestId, { body, file, epoch }) {
   if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   const row = { request_id: requestId, body: (body || "").trim() };
   if (file) {
-    row.file_name = file.name.slice(-200);
+    row.file_name = cleanName(file.name).slice(-200);
     row.file_path = uploadedTo.get(file);
     if (!row.file_path?.startsWith(`${requestId}/`)) {
       row.file_path = `${requestId}/${crypto.randomUUID()}/${storageName(file.name)}`;
