@@ -9387,7 +9387,7 @@ const placedTables = () => {
   const tables = { ...deskTables(), placements: [], placement_lines: [] };
   tables.assets[0].attrs = { uw: { state: 'FL', traits: [] } };
   const people = [['una', 'Una Reed', 'Alder Mutual', ['home']], ['bo', 'Bo Lark', 'Birch Specialty', ['home']], ['cy', 'Cy Marsh', 'Cedar Marine', ['watercraft']]];
-  tables.desk_companies = people.map(([k, , name]) => ({ id: `c-${k}`, name, kind: 'insurer', market: 'standard', network: k === 'una' ? 'in' : 'none', since: '', partner: '', states: ['FL'], strength: '', updated_at: 'x' }));
+  tables.desk_companies = people.map(([k, , name]) => ({ id: `c-${k}`, name, kind: 'insurer', market: 'standard', network: k === 'bo' ? 'none' : 'in', by_state: k === 'cy' ? { FL: { network: 'none' } } : {}, since: '', partner: '', states: ['FL'], strength: '', updated_at: 'x' }));
   tables.desk_underwriters = people.map(([k, name, , writes]) => ({ id: `u-${k}`, company_id: `c-${k}`, name, title: '', email: '', phone: '', about: '', submit: '', needs: [], writes, welcomes: [], declines: [], min_value: null, max_value: null, days: null, updated_at: 'x' }));
   return tables;
 };
@@ -9419,7 +9419,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   // Those who write this asset in its state come first.
   const add = page.getByLabel('Add an underwriter');
   await expect(add.locator('optgroup').first().locator('option')).toHaveText(['Una Reed, Alder Mutual (in network)', 'Bo Lark, Birch Specialty (not approved)']);
-  await expect(add.locator('optgroup').last().locator('option')).toHaveText(['Cy Marsh, Cedar Marine (not approved)']);
+  await expect(add.locator('optgroup').last().locator('option'), 'approved elsewhere, not in this state').toHaveText(['Cy Marsh, Cedar Marine (not approved)']);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.locator('.d-addline + .inline-msg'), 'under the row, not inside it').toContainText('Choose who to add');
   await add.selectOption('u-una');
@@ -9573,6 +9573,12 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await page.getByLabel('Near the coast').check();
   await expect(match('Una Reed').getByRole('link', { name: 'On the Flood placement' })).toBeVisible();
   expect(tables.placements).toHaveLength(1);
+  // One that is over takes nobody new: the next cover can be started from here.
+  tables.placement_lines.forEach((l) => { l.stage = 'not_taken'; });
+  await page.reload();
+  await expect(match('Una Reed').getByRole('link', { name: 'On the Flood placement' })).toBeVisible({ timeout: 15_000 });
+  await expect(match('Una Reed').getByRole('button', { name: 'Add to a placement' })).toBeVisible();
+  tables.placement_lines.forEach((l) => { l.stage = 'ready'; });
   // With two open, one who is on the first can still go on the second, unless it was closed meanwhile.
   tables.placements.push({ ...tables.placements[0], id: 'pl2', cover: 'Umbrella' });
   await page.reload();

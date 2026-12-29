@@ -57,7 +57,8 @@ export function placementStage({ lines }) {
   return lines.every((l) => l.stage === "declined") ? { key: "declined", label: "Declined by all", pill: "pill-danger", since }
     : { key: "not_taken", ...STAGES.not_taken, since };
 }
-export const isDone = (placement) => placementStage(placement).key === "issued";
+// Nothing more is coming, whether or not someone has closed it yet.
+export const isDone = (placement) => ["issued", "not_taken"].includes(placementStage(placement).key);
 // The open placement that speaks for an asset. What is under way comes first, then what
 // the underwriters said, then what we ended or have not begun. One whose policy was issued
 // comes last: it must not hide other cover still being placed.
