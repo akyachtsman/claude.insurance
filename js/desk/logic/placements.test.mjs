@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, premiumText,
+  STAGES, WAITING, agoText, answerDay, asks, candidates, coverError, furthest, isExpired, leadingQuote, lineRow, placementStage, placementsFrom, policyHref, premiumText,
   stageChoices, stageOf, stageRank, suggestCover, tally, tallyText,
 } from "./placements.js";
+import { prefill } from "./policy-form.js";
 
 const TODAY = "2026-12-29";
 const row = (id, stage, more = {}) => ({
@@ -61,6 +62,25 @@ test("counts say who was approached and how they answered", () => {
   assert.equal(tallyText(lines), "4 approached, 2 quoted, 1 declined");
   assert.equal(tallyText(one(row("a", "ready")).lines), "1 to send");
   assert.equal(tallyText([]), "");
+});
+
+test("what the client chose is the broker's turn, until the terms change or it is bound", () => {
+  const quote = { premium: "4200", limits: "L", deductible: "D", leaves_out: "Flood" };
+  const choice = (id, line_id, more = {}) => ({ id, placement_id: "p1", line_id, chosen_at: "2026-12-28T00:00:00Z", premium_period: "yr", valid_until: null, cover: "Homeowners", ...quote, ...more });
+  const placed = (lines, choices) => placementsFrom([{ id: "p1", cover: "Homeowners", created_at: "2026-12-01T00:00:00Z" }], lines, choices)[0];
+  const offered = [row("a", "offered", quote), row("b", "offered", quote)];
+  const p = placed(offered, [choice(1, "a"), choice(2, "b")]);
+  assert.deepEqual([p.choice.lineId, p.choice.changed, placementStage(p).label], ["b", false, "Client chose"], "the newest choice counts");
+  const moved = placed(offered, [choice(1, "a", { premium: "3900" })]);
+  assert.deepEqual([premiumText(moved.choice), moved.choice.changed, placementStage(moved).label], ["$3,900 / yr", true, "With client"]);
+  assert.equal(placementStage(placed([row("a", "bound", quote)], [choice(1, "a")])).label, "Bound");
+  assert.equal(placementStage(placed([row("a", "declined", quote), row("b", "offered", quote)], [choice(1, "a")])).label, "With client", "the one they chose has gone");
+  assert.equal(placed(offered, [choice(1, "a", { valid_until: "2027-01-31" })]).choice.changed, true, "its last day is a term too");
+  assert.equal(placed(offered, [choice(1, "a", { cover: "Flood" })]).choice.changed, true, "and so is the cover");
+  const ended = placed([row("a", "offered", { ...quote, valid_until: "2026-12-28" })], [choice(1, "a", { valid_until: "2026-12-28" })]);
+  assert.deepEqual([placementStage(ended, "2026-12-28").label, placementStage(ended, "2026-12-29").label], ["Client chose", "With client"], "until its last day has gone");
+  assert.equal(placed(offered, []).choice, null);
+  assert.equal(placed(offered, [choice(1, "gone")]).choice, null);
 });
 
 test("the price shown is the bound one, else the lowest still good, compared by the year", () => {
@@ -133,6 +153,22 @@ test("who can be added leaves out who is on it, and says who has approved you", 
   const r = (id, network) => ({ underwriter: { id, name: id }, company: { name: "Alder", network } });
   const got = candidates([r("u-a", "in"), r("u-b", "in")], [r("u-a", "in"), r("u-b", "in"), r("u-c", "none")], one(row("a", "sent")).lines);
   assert.deepEqual(got, { fits: [["u-b", "u-b, Alder (in network)"]], others: [["u-c", "u-c, Alder (not approved)"]] });
+});
+
+test("a bound line fills in the policy form, whatever the names hold", () => {
+  const filled = (over) => { const p = one(row("a", "bound", { company_name: "Smith & Co = #1", ...over })), [path, query] = policyHref({ ...p, cover: over.cover || p.cover }, p.lines[0], "home", [{ name: "Smith & Co = #1", kind: "insurer" }]).split("?"); return [path, new URLSearchParams(query)]; };
+  const [path, params] = filled({ premium: "4200.50", premium_period: "mo" });
+  assert.deepEqual([path, params.get("asset")], ["#/desk/policy/new", "a"]);
+  assert.deepEqual(prefill(params), { line: "", carrier: "Smith & Co = #1", effective: "", renewal: "", premium: "4200.5", period: "mo" });
+  assert.equal(filled({ cover: " umbrella" })[1].get("line"), "Umbrella");
+  for (const cover of ["Flood", "Homeowners", "Personal liability", "other", "x".repeat(120)]) assert.equal(filled({ cover })[1].get("line"), null, "a name that is no kind of policy is left to the broker");
+});
+
+test("only a company listed as an insurer is filled in as the insurer", () => {
+  const p = one(row("a", "bound", { company_name: "Alder" }));
+  const carrier = (companies) => new URLSearchParams(policyHref(p, p.lines[0], "home", companies).split("?")[1]).get("carrier");
+  assert.equal(carrier([{ name: "alder ", kind: "insurer" }]), "Alder");
+  for (const companies of [[{ name: "Alder", kind: "wholesaler" }], [{ name: "Alder", kind: "mga" }], [{ name: "Birch", kind: "insurer" }], [], undefined]) assert.equal(carrier(companies), null);
 });
 
 test("days at a stage", () => {

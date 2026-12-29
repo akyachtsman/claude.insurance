@@ -6,7 +6,8 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
 import { rereadData, loadChecklists, saveAssetAttrs, viewing } from "../../supabase.js";
-import { entityPolicies } from "../logic/analysis.js";
+import { entityPolicies, hasEnded } from "../logic/analysis.js";
+import { isCarriedOver } from "../logic/policies.js";
 import { PANEL_STATES, assetState, attrsInState, bandTitle, coverageDetails, isListed, listOf, plainPanel, shownPanel } from "../logic/coverage-details.js";
 import { shortDay } from "../logic/format.js";
 import { US_STATES, stateName } from "../logic/underwriting.js";
@@ -58,6 +59,7 @@ const VALUE = {
 const WHY = {
   denied: "Your policy says this is not covered.",
   recorded: "Your broker recorded that your policy does not cover this.",
+  carried: "Your broker recorded for the last term that it does not cover this, and has not confirmed this one yet.",
   unclear: "Your records don't say whether this policy is in force. Ask your broker to confirm.",
 };
 
@@ -66,7 +68,7 @@ const ASK = { denied: "Ask my broker about this", ended: "Ask my broker about th
 function rowEl(r, asset) {
   const words = [el("span", { class: "k-cov__name" }, [el("span", { text: r.name }), el("span", { class: "k-cov__official", text: r.official })]), el("span", { class: "k-cov__pays", text: r.pays })];
   const more = [
-    WHY[r.status] ? el("p", { text: r.recorded && r.status === "denied" ? WHY.recorded : WHY[r.status] }) : null,
+    WHY[r.status] ? el("p", { text: r.recorded && r.status === "denied" ? (r.from.some((f) => f.recorded && !isCarriedOver(f.policy)) ? WHY.recorded : WHY.carried) : WHY[r.status] }) : null,
     r.note ? el("p", {}, [
       el("span", { text: `${r.note} ` }),
       r.source ? el("a", { attrs: { href: r.source.url, target: "_blank", rel: "noopener" }, text: `Source: ${r.source.name}` }) : null,
@@ -75,6 +77,7 @@ function rowEl(r, asset) {
       el("span", { text: "On file: " }), ilink(`#/keep/policy/${policy.id}`, policy.line || "Policy"),
       text.length ? el("span", { text: ` · ${text.join(" · ")}` }) : null,
       recorded && policy.termsCheckedAt ? el("span", { text: ` · Checked by your broker on ${shortDay(policy.termsCheckedAt)}` }) : null,
+      isCarriedOver(policy) && !hasEnded(policy) ? el("span", { text: " · Carried over from the last term, not confirmed yet" }) : null,
       expiryBadge(policy),
     ])),
     ASK[r.status] && !viewing() ? el("p", {}, [ilink(`#/keep/request?asset=${asset.id}&row=${r.key}`, ASK[r.status])]) : null,

@@ -6,15 +6,17 @@ import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import {
   addPlacementLine, authEpoch, closePlacement, endWaitingLines, findAsset, loadClients, loadDirectory, loadPlacements, refreshData,
-  removePlaced, savePlacementLine, startPlacement,
+  removePlaced, savePlacementLine, sendMessage, showQuotes, startPlacement,
 } from "../../supabase.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
+import { policyStatusLabel } from "../../keep/logic/policies.js";
+import { openTerms } from "../../keep/logic/terms.js";
 import { answersOf } from "../../keep/logic/underwriting.js";
 import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { RISK_TYPES, directoryRows, findMarkets } from "../logic/markets.js";
 import { approvalIn, writingIn } from "../logic/territory.js";
 import {
-  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, premiumText, stageChoices, stageOf, stageRank,
+  LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, policyHref, premiumText, stageChoices, stageOf, stageRank,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
 import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
@@ -175,6 +177,9 @@ async function choose({ asset, open, free, opener, missing, requestId }) {
 // ── One placement: its underwriters side by side ─────────────────────────────
 const input = (attrs, value) => { const i = el(attrs.rows ? "textarea" : "input", { attrs: { autocomplete: "off", ...attrs } }); i.value = value ?? ""; return i; };
 
+// Whether the client can still choose among its quotes.
+const canSee = (p) => Boolean(p.assetId) && !p.closedAt && !p.lines.some(isBound);
+
 // Moves a line to a stage and asks only what that stage needs.
 async function updateLine({ line, placement, opener }) {
   const login = authEpoch();
@@ -185,8 +190,8 @@ async function updateLine({ line, placement, opener }) {
     answeredOn: input({ type: "date", max: today() }, answerDay(line, line.stage, today())),
     premium: input({ type: "text", inputmode: "decimal", placeholder: "4,200" }, line.premium == null ? "" : line.premium.toLocaleString("en-US")),
     period: el("select", {}, [["yr", "A year"], ["mo", "A month"]].map(([v, t]) => el("option", { attrs: { value: v }, text: t }))),
-    limits: input({ rows: "2", maxlength: String(LIMITS.limits) }, line.limits),
-    deductible: input({ type: "text", maxlength: String(LIMITS.deductible) }, line.deductible),
+    limits: input({ rows: "2", placeholder: "Dwelling: $1,850,000\nLiability: $500,000", maxlength: String(LIMITS.limits) }, line.limits),
+    deductible: input({ type: "text", placeholder: "Hurricane: 2%; all other: $5,000", maxlength: String(LIMITS.deductible) }, line.deductible),
     leavesOut: input({ rows: "2", maxlength: String(LIMITS.leavesOut) }, line.leavesOut),
     validUntil: input({ type: "date" }, line.validUntil),
     reason: input({ rows: "2", maxlength: String(LIMITS.reason) }, line.reason),
@@ -201,7 +206,9 @@ async function updateLine({ line, placement, opener }) {
   others.checked = !isBound(line);
   const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting.length === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting.length} still waiting as not taken` })]);
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
+  const seen = el("p", { class: "card-sub", text: "The client sees this quote in their account, as you save it." });
   const show = () => {
+    seen.hidden = !(f.stage.value === "offered" && canSee(placement));
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
@@ -220,7 +227,7 @@ async function updateLine({ line, placement, opener }) {
   let after = "", stale = false, partly = false;
   const saved = await formDialog({
     title: line.name, intro: line.company, submit: "Save", opener,
-    body: [dialogField("Stage", f.stage), cleared, el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
+    body: [dialogField("Stage", f.stage), cleared, seen, el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
     save: async () => {
       // A date with a part missing reads as empty, and must not clear the one on file.
       const half = asks(f.stage.value).find((k) => f[k].validity.badInput);
@@ -242,12 +249,52 @@ async function updateLine({ line, placement, opener }) {
   return saved || stale;
 }
 
+// Shows the client every quote ticked, side by side in their account. With a request
+// behind the placement they are also told there, which emails them as any reply does.
+async function showToClient({ p, quoted, opener }) {
+  const login = authEpoch();
+  const boxes = quoted.map((l) => { const b = el("input", { class: "checkbox", attrs: { type: "checkbox" } }); b.checked = true; return b; });
+  const tell = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
+  tell.checked = Boolean(p.requestId);
+  const tick = (box, text) => el("label", { class: "d-check" }, [box, el("span", { text })]);
+  let after = "";
+  const saved = await formDialog({
+    title: "Show quotes to the client", submit: "Show", opener,
+    intro: "They see the company, premium, limits, deductible, what it leaves out and the date it is good until. They never see the underwriter, your notes or who declined.",
+    body: [...quoted.map((l, i) => tick(boxes[i], `${l.company}, ${premiumText(l)}`)), p.requestId ? tick(tell, "Tell them in their request, which also emails them") : null],
+    save: async () => {
+      const picked = quoted.filter((l, i) => boxes[i].checked);
+      if (!picked.length) return "Choose at least one quote.";
+      if (authEpoch() !== login) return OFFLINE;
+      const res = await showQuotes(p.id, picked);
+      if (!res.ok) return OFFLINE;
+      if (!res.shown) { after = STALE; return ""; }
+      after = `The client can now compare ${res.shown === 1 ? "this quote" : `these ${res.shown} quotes`}.`;
+      if (res.shown < picked.length) after += " The rest have changed since you opened this, so they were not shown.";
+      if (tell.checked && !(await sendMessage(p.requestId, { body: `Your ${p.cover} ${res.shown === 1 ? "quote" : "quotes"} for ${p.assetName} can be compared in your account, on this request's page.`, epoch: login })).ok) {
+        after += " The message about it was not sent.";
+      }
+      return "";
+    },
+  });
+  if (saved) window.House.toast(after);
+  return saved;
+}
+
+// Under the line the client asked for.
+function chosenNote(p, l) {
+  if (!p.choice || p.choice.lineId !== l.id) return null;
+  const since = p.choice.changed ? ` at ${premiumText(p.choice)}. The terms have changed since.` : isExpired(l, today()) ? ". It is past its date." : "";
+  return el("div", { class: "card-sub d-chose", text: `Client chose it ${dateOf(p.choice.at)}${since}` });
+}
+
 // The submission packet for one underwriter, asking for `cover`.
 export const packetHref = (asset, underwriterId, cover) => `#/desk/packet/${asset.id}?${new URLSearchParams({ to: underwriterId, ...(cover ? { cover } : {}) })}`;
 // While there is still something to send them.
 const TO_SEND = ["ready", "sent", "details"];
 
-function linesTable(p, redraw, asset) {
+// `asset` is null once the client has deleted it: there is then nothing to file a policy under.
+function linesTable({ p, asset, directory, redraw }) {
   const act = (l) => {
     const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `Update ${l.name}`, "data-line": l.id }, text: "Update" });
     btn.addEventListener("click", async () => { if (await updateLine({ line: l, placement: p, opener: btn })) redraw(`[data-line="${l.id}"]`); });
@@ -260,14 +307,15 @@ function linesTable(p, redraw, asset) {
         if (res.ok) redraw("#d-add"); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
       });
     }
+    const file = asset && isBound(l) ? el("a", { class: "btn d-file", attrs: { href: policyHref(p, l, asset.type, directory.companies), "aria-label": `File policy, ${l.name}` }, text: "File policy" }) : null;
     const packet = asset && !p.closedAt && l.underwriterId && TO_SEND.includes(l.stage)
       ? el("a", { class: "btn", attrs: { href: packetHref(asset, l.underwriterId, p.cover), "aria-label": `Submission packet for ${l.name}` }, text: "Packet" }) : null;
-    return el("div", { class: "row-actions" }, [btn, packet, drop]);
+    return el("div", { class: "row-actions" }, [btn, packet, file, drop]);
   };
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
     { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note, "d-typed")]) },
-    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt))]) },
+    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt)), chosenNote(p, l)]) },
     { label: "", cell: act },
     { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `${isExpired(l, today()) ? "Expired" : "Until"} ${dayOf(l.validUntil)}` : "")]) },
     { label: "Limits", cell: (l) => typed(l.limits) },
@@ -317,6 +365,14 @@ function addForm({ p, asset, directory, redraw }) {
   return form;
 }
 
+// Nothing on file says which quote a policy came from, so once a line is bound the asset's
+// policies are all named, a next term too, and the broker sees whether it is filed already.
+function onFile(p, asset) {
+  if (!asset || !p.lines.some(isBound)) return null;
+  const named = (asset.policies || []).flatMap(openTerms).map((x) => [x.line, x.carrier, x.effectiveDate && `from ${dayOf(x.effectiveDate)}`, policyStatusLabel(x).toLowerCase()].filter(Boolean).join(", "));
+  return el("p", { class: "card-sub", text: `Policies on file for this asset: ${named.join("; ") || "none"}.` });
+}
+
 let drawing = 0; // two quick changes: only the later read lands
 export async function renderPlacement(id, alive) {
   const turn = ++drawing;
@@ -361,13 +417,18 @@ export async function renderPlacement(id, alive) {
     });
   }
 
+  const quoted = res.canShow && canSee(p) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
+  const showBtn = quoted.length ? el("button", { class: "btn btn-primary", attrs: { type: "button", id: "d-show" }, text: "Show quotes to client" }) : null;
+  if (showBtn) showBtn.addEventListener("click", async () => { if (await showToClient({ p, quoted, opener: showBtn })) redraw("#d-show"); });
+
   deskPage({
     ...frame, title: p.cover, sub: [p.assetName, client && client.name, `opened ${dateOf(p.openedAt)}`].filter(Boolean).join(" · "),
     actions: [asset ? el("a", { class: "btn", attrs: { href: `#/desk/asset/${asset.id}` }, text: "Open the asset" }) : null,
       asset && !p.closedAt ? el("a", { class: "btn", attrs: { href: `#/desk/finder?asset=${asset.id}&placement=${p.id}` }, text: "Market finder" }) : null, removeBtn, closeBtn].filter(Boolean),
   }, [
-    el("p", { class: "d-stageline" }, [stageCell(p), el("span", { class: "card-sub", text: tallyText(p.lines) })]),
-    p.lines.length ? linesTable(p, redraw, asset) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
+    el("p", { class: "d-stageline" }, [stageCell(p), el("span", { class: "card-sub", text: tallyText(p.lines) }), showBtn]),
+    onFile(p, asset),
+    p.lines.length ? linesTable({ p, asset, directory, redraw }) : emptyState({ title: "Nobody approached yet.", text: "Add the underwriters you want a quote from." }),
     p.closedAt ? null : addForm({ p, asset, directory, redraw }),
   ]);
 }

@@ -12,7 +12,8 @@ import { answerRows } from "../../keep/logic/underwriting.js";
 import { floodText, placeOf } from "../../keep/logic/place.js";
 import { isPending } from "../../keep/logic/requests.js";
 import { relationLabel } from "../../keep/logic/sharing.js";
-import { formatPremium, policyKind, renews, statusText } from "../../keep/logic/policies.js";
+import { formatPremium, policyKind, policyStatusLabel, renews, statusText } from "../../keep/logic/policies.js";
+import { cutShortBy, isNextTerm, openTerms, wasCalledOff } from "../../keep/logic/terms.js";
 import { refusalText, sentText, signInStatus } from "../logic/client-form.js";
 import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
@@ -154,8 +155,11 @@ export async function renderAssetFile(id, alive) {
       { label: "Renews", sort: (p) => p.renewalInDays, cell: (p) => (renews(p) ? renewText : dayText)(p.renewalInDays) || "No date" },
       { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
       ...(role === "broker" && isListed(asset) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
-      ...(role === "broker" ? [{ label: "Edit", cell: (p) => el("a", { class: "row-open", attrs: { href: `#/desk/policy/${p.id}`, "aria-label": `Edit ${p.line || "policy"}` }, text: "Edit" }) }] : []),
-    ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
+      ...(role === "broker" ? [{ label: "Edit", cell: (p) => el("div", { class: "d-rowacts" }, [
+        change(p, "Edit", `#/desk/policy/${p.id}`), p.next || isNextTerm(p) ? null : change(p, "Renew", `#/desk/policy/${p.id}/renew`),
+      ]) }] : []),
+    ], asset.policies.flatMap(openTerms), "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
+    earlierTerms(asset, role),
     role === "broker" ? documentsSection(asset, () => (alive() ? renderAssetFile(id, alive) : null)) : null,
     !d.placed.ok ? section("Placements", el("p", { text: "These could not be loaded. Reload the page to try again." })) : d.placed.shared ? assetPlacements({ asset, placements: d.placed.placements, ...startsFrom(row) }) : null,
     el("section", {}, [
@@ -166,6 +170,19 @@ export async function renderAssetFile(id, alive) {
   ]);
 }
 
+const change = (p, text, href) => el("a", { class: "row-open", attrs: { href, "aria-label": `${text} ${p.line || "policy"}${isNextTerm(p) ? ", next term" : ""}` }, text });
+function earlierTerms({ policies }, role) {
+  const past = policies.flatMap((p) => p.past);
+  const ended = (p) => (cutShortBy(p) ? cutShortBy(p).effectiveInDays : p.renewalInDays);
+  return past.length ? section("Earlier terms", dataTable([
+    { label: "Policy", sort: (p) => p.line, cell: (p) => (role === "broker" ? rowLink(`#/desk/policy/${p.id}`, p.line || "Policy") : p.line) },
+    { label: "Insurer", sort: (p) => p.carrier, cell: (p) => p.carrier || "" },
+    { label: "Started", sort: (p) => p.effectiveInDays, cell: (p) => dayText(p.effectiveInDays) || "No date" },
+    { label: "Ended", sort: ended, cell: (p) => dayText(ended(p)) || "No date" },
+    { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
+    { label: "Status", sort: (p) => p.status, cell: (p) => (wasCalledOff(p) ? "Did not go ahead" : policyStatusLabel(p)) },
+  ], past, "Earlier terms")) : null;
+}
 const addPolicy = (about) => el("a", { class: "btn", attrs: { href: `#/desk/policy/new?${about}` } }, [el("span", { text: "Add a policy" })]);
 function placeRows(asset) {
   const place = placeOf(asset);
@@ -184,6 +201,7 @@ function listText(asset, entity, list) {
 const POLICY_PILL = { ok: ["In force", "pill-success"], warn: ["Renews soon", "pill-warning"], exp: ["Expired", "pill-expired"], pending: ["Not started", ""], nostatus: ["Status not on file", ""] };
 function policyPill(p) {
   const kind = policyKind(p);
+  if (kind === "pending" && isNextTerm(p)) return pill("Next term", "pill-info");
   if (kind === "ended") return pill(statusText(p.status), "pill-danger");
   if (kind === "unknown") return pill(statusText(p.status));
   return kind === null ? pill("No renewal date", "") : pill(...POLICY_PILL[kind]);
