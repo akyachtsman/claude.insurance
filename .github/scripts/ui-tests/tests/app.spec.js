@@ -11009,7 +11009,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   // the request without adding it again.
   down = 'enhancement_requests';
   await send.click();
-  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(page.locator('.k-shop')).toContainText('Your request may not have been sent');
   await expect(sent).toContainText('2026 Honda CR-V is on file already and is not added again.');
   down = '';
   await send.click();
@@ -11029,7 +11029,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await which.selectOption('No, add another');
   down = 'enhancement_requests';
   await send.click();
-  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(page.locator('.k-shop')).toContainText('Your request may not have been sent');
   await expect(which).toHaveValue('Yes');
   down = '';
   await send.click();
@@ -11113,7 +11113,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   down = 'enhancement_requests';
   await send.click();
   // Now somebody is on file, so the form asks who; what was typed stays.
-  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(page.locator('.k-shop')).toContainText('Your request may not have been sent');
   await expect(field('Who is driving')).toHaveValue('new');
   await expect(field('Their name')).toHaveValue('Ana');
   await expect(field('Anything else your broker should know')).toHaveValue('She starts in May.');
@@ -11141,7 +11141,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   const count = () => ['entities', 'entity_relationships', 'assets', 'enhancement_requests'].map((t) => tables[t].length);
   const before = count();
   await found('Lost Signal LLC');
-  for (const said of ['Not everything was saved', 'Not everything was saved', 'Not everything was saved', 'was not sent']) {
+  for (const said of ['Not everything was saved', 'Not everything was saved', 'Not everything was saved', 'may not have been sent']) {
     await send.click();
     await expect(page.locator('.k-shop')).toContainText(said);
     await expect(send).toBeEnabled();
@@ -11175,7 +11175,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.route(REST_RE, cutting);
   for (let i = 0; i < 2; i += 1) {
     await send.click();
-    await expect(page.locator('.k-shop')).toContainText('was not sent');
+    await expect(page.locator('.k-shop')).toContainText('may not have been sent');
     await expect(send).toBeEnabled();
     gone = false;
   }
@@ -11246,7 +11246,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   tables.assets.push(...others);
   tables.assets.splice(at, 0, home);
 
-  // Leaving while the records are read, which then fails: nothing was saved, and none is claimed.
+  // Leaving while the records are read, which then fails: the page claims neither.
   await page.goto('./#/keep/changed/car');
   await field('Year, make and model').fill('Saab 900');
   let failRead;
@@ -11257,7 +11257,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(field('Year, make and model')).toBeDisabled();
   await page.goto('./#/keep/security');
   failRead();
-  await expect(page.locator('.toast.err')).toContainText('Your update was not sent.');
+  await expect(page.locator('.toast.err')).toContainText('Your update may not be complete.');
   await page.unroute(/\/rest\/v1\/entities\?/, unread);
   await page.evaluate(() => document.querySelector('.toast').remove());
   expect(writes).toHaveLength(0);

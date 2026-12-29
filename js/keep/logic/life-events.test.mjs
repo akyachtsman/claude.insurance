@@ -42,7 +42,7 @@ test("a new car goes under its owner with its state, year and loan, and names th
   assert.deepEqual(p.writes, [{ do: "asset", entityId: "me", type: "auto", name: "2026 Honda CR-V", meta: "Car, truck or SUV", value: 38000, facts: ["Leased"], attrs: { uw: { state: "FL", year: 2026 } } }]);
   assert.deepEqual(p.changes, ["2026 Honda CR-V is added to Me."]);
   assert.match(p.request.message, /^I leased a car\.\n\n- Year, make and model: 2026 Honda CR-V\n/);
-  for (const words of ["December 20, 2026", "$38,000", "Florida", "Quote gap cover", "It replaces Tesla (Personal auto, Geico)", "Two keys."]) assert.ok(p.request.message.includes(words), words);
+  for (const words of ["December 20, 2026", "$38,000", "Florida", "Quote gap cover", "It replaces Tesla, which has on file: Personal auto, Geico", "Two keys."]) assert.ok(p.request.message.includes(words), words);
   assert.equal(p.request.entityId, "me");
   assert.equal(validateRequest(p.request).ok, true);
 });
@@ -87,7 +87,7 @@ test("two of one name are told apart in a list, and the request reads as before"
   const ctx = CTX();
   ctx.entities[0].assets.push(asset("c2", "auto", "tesla"));
   const q = questionsOf(lifeEvent("driver"), ctx).find((x) => x.key === "asset");
-  assert.deepEqual(optionsFor(q).map(([id, text]) => [id, text]), [["c1", "Tesla (1)"], ["c2", "tesla (2)"]]);
+  assert.deepEqual(optionsFor(q).map(([id, text]) => [id, text]), [["c1", "Tesla (1 of 2, oldest first)"], ["c2", "tesla (2 of 2, oldest first)"]]);
   const { request } = tell("driver", { who: "sam", license: "Driver's license", asset: "c2" }, ctx);
   assert.match(request.message, /The car they drive most: tesla$/m);
   assert.equal(request.assetId, "c2");
@@ -96,10 +96,13 @@ test("two of one name are told apart in a list, and the request reads as before"
   const cars = CTX(), typed = { name: "Tesla", owner: "me", date: "2026-12-20", same: "No, add another" };
   cars.entities[0].assets.push(asset("c2", "auto", "Tesla"));
   const [one, two] = ["c1", "c2"].map((replaces) => tell("car", { ...typed, replaces }, cars).request.message);
-  assert.match(one, /It replaces Tesla, number 1 of the 2 on file with that name \(Personal auto, Geico\)\./);
-  assert.match(two, /It replaces Tesla, number 2 of the 2 on file with that name\./);
+  assert.match(one, /It replaces Tesla \(1 of 2, oldest first\), which has on file: Personal auto, Geico\./);
+  assert.match(two, /It replaces Tesla \(2 of 2, oldest first\)\./);
   cars.entities[0].assets.push(asset("new", "auto", "Tesla"));
   assert.equal(tell("car", { ...typed, same: "Yes", replaces: "c2" }, cars).request.message, two);
+  // Another owner's is told apart by its owner.
+  cars.entities[1].assets.push(asset("c3", "commercial-auto", "Tesla"));
+  assert.match(tell("car", { ...typed, same: "Yes", replaces: "c3" }, cars).request.message, /It replaces Tesla \(Cafe LLC\)\./);
   // "Yes, the same" is the newest one, and the page says so.
   const again = tell("car", { ...typed, same: "Yes" }, cars);
   assert.equal(again.request.assetId, "new");
@@ -248,16 +251,19 @@ test("finished work changes the value, floor area and roof year; unfinished work
   assert.deepEqual(tell("renovation", { asset: "h1", status: "Finished", jobs: ["other"], value: "" }).writes, []);
 });
 
-test("the policy named for a building is the one that rebuilds it", () => {
-  const named = (type, ...lines) => {
+test("the broker reads every policy in force on the asset, and the request points at one only when it is the only one", () => {
+  const ask = (...policies) => {
     const ctx = CTX();
-    ctx.entities[0].assets.push(asset("x", type, "The place", { policies: lines.map((l) => live(l, l, "Chubb")) }));
-    return tell("renovation", { asset: "x", status: "Planned", jobs: ["roof"] }, ctx).request.policyId;
+    ctx.entities[0].assets.push(asset("x", "home", "The place", { policies }));
+    return tell("renovation", { asset: "x", status: "Planned", jobs: ["roof"] }, ctx).request;
   };
-  assert.equal(named("commercial-space", "Commercial earthquake", "Commercial crime", "General liability", "Business personal property", "Commercial property"), "Commercial property");
-  for (const line of ["Property", "Business owner's policy (BOP)", "Commercial package"]) assert.equal(named("commercial-space", "Commercial umbrella", line), line);
-  assert.equal(named("commercial-space", "General liability"), null);
-  assert.equal(named("home", "Homeowners earthquake", "Flood (NFIP)", "Homeowners (HO-3)"), "Homeowners (HO-3)");
+  const home = live("a", "Home and contents", "Chubb"), flood = live("b", "Flood (NFIP)", "Wright");
+  assert.match(ask(home).message, /^- Policy on file: Home and contents, Chubb$/m);
+  assert.deepEqual([ask(home).policyId, ask(home).context], ["a", "Home and contents · The place"]);
+  assert.match(ask(home, flood, { ...flood, line: "Old", status: "cancelled" }).message, /^- Policies on file: Home and contents, Chubb; Flood \(NFIP\), Wright$/m);
+  assert.deepEqual([ask(home, flood).policyId, ask(home, flood).context], [null, "The place"]);
+  assert.match(ask(...Array(8).fill(flood)).message, /; and 2 more$/m);
+  assert.doesNotMatch(ask().message, /on file/);
 });
 
 test("a new driver becomes a person on file, and one already there is not added again", () => {

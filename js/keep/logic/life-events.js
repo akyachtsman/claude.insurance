@@ -17,11 +17,10 @@
 // ctx: { entities, relationships, today: "2026-12-29", businessKinds } — the kinds of business Add asset offers.
 
 import { inForce } from "./analysis.js";
-import { businessKind, homeForm } from "./coverage-details.js";
+import { homeForm } from "./coverage-details.js";
 import { ENTITY_TYPE_GROUPS } from "./entity-types.js";
 import { longDay, usd } from "./format.js";
 import { parsePct, totalStake } from "./ownership.js";
-import { policyPresentation } from "./policies.js";
 import { NAME_MAX, parseMoney } from "./record-edit.js";
 import { CONTEXT_MAX, MESSAGE_MAX, SUBJECT_MAX } from "./requests.js";
 import { fieldsFor, readField, stateName } from "./underwriting.js";
@@ -35,23 +34,25 @@ const day = (iso) => {
 
 const allAssets = (ctx) => ctx.entities.flatMap((entity) => (entity.assets || []).map((asset) => ({ asset, entity })));
 const findRow = (ctx, id) => allAssets(ctx).find((r) => r.asset.id === id) || null;
-// [id, what the list shows, what the request says]. Of two with one name, the list numbers
-// them, oldest first; the request points at the one meant, or says which it is.
-const numbered = (rows) => rows.map(({ id, name }, i) => {
-  const like = rows.filter((r) => same(r.name, name));
-  return [id, like.length > 1 ? `${name} (${rows.slice(0, i + 1).filter((r) => same(r.name, name)).length})` : name, name];
-});
-const optionsOf = (rows) => numbered(rows.map((r) => r.asset));
 const account = (ctx) => ctx.entities.find((e) => e.kind === "personal") || null;
-const livePolicy = (asset, keys) => (asset.policies || []).find((p) => inForce(p) && keys.includes(policyPresentation(p).key)) || null;
-const HOME_POLICY = ["home", "dwelling", "condo"];
-// The policy that pays to rebuild a home or a commercial space, not one beside it.
-const buildingPolicy = (asset) => (asset.policies || []).find((p) => {
-  const line = p.line || "";
-  if (!inForce(p) || /earthquake|flood|difference in conditions|wrap-?\s?around|personal property|contents|warranty/i.test(line)) return false;
-  return asset.type === "home" ? HOME_POLICY.includes(policyPresentation(p).key)
-    : !businessKind(line) && /property|building|package|owner|\bbop\b/i.test(line);
-}) || null;
+// Options are [id, what the list shows, what the answer reads as in the request]. Of several
+// with one name the list says which is which, by owner and by age.
+const numbered = (entities) => entities.map(({ id, name }, i) => {
+  const like = (rows) => rows.filter((r) => same(r.name, name)).length;
+  return [id, like(entities) > 1 ? `${name} (${like(entities.slice(0, i + 1))})` : name, name];
+});
+const which = (rows, { asset, entity }) => {
+  const twins = rows.filter((r) => same(r.asset.name, asset.name)), own = twins.filter((r) => r.entity === entity);
+  const said = [own.length < twins.length ? entity.name : null, own.length > 1 ? `${own.findIndex((r) => r.asset === asset) + 1} of ${own.length}, oldest first` : null];
+  return said.some(Boolean) ? ` (${said.filter(Boolean).join(", ")})` : "";
+};
+const optionsOf = (rows) => rows.map((r) => [r.asset.id, r.asset.name + which(rows, r), r.asset.name]);
+// Every policy in force on an asset. A policy's line is free text, so none is picked as "the"
+// home or car policy: the broker reads them all.
+const inForceOn = (asset) => (asset.policies || []).filter(inForce);
+const POLICIES_SAID = 6;
+const policyNames = (list) => list.slice(0, POLICIES_SAID).map((p) => [p.line, p.carrier].filter(Boolean).join(", ")).join("; ")
+  + (list.length > POLICIES_SAID ? `; and ${list.length - POLICIES_SAID} more` : "");
 
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
@@ -93,10 +94,9 @@ const car = {
     const work = owner.kind === "business";
     const there = chosen(sameCars, ctx, v);
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
-    // Which one, where several share its name. The new car is not counted: it may be saved already.
-    const twins = old ? allAssets(ctx).map((r) => r.asset).filter((a) => isCar(a) && a !== there && same(a.name, old.asset.name)) : [];
-    const which = twins.length > 1 ? `, number ${twins.indexOf(old.asset) + 1} of the ${twins.length} on file with that name` : "";
-    const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
+    // Told apart from the other cars, but not from the new one, which may be saved already.
+    const otown = allAssets(ctx).filter((r) => isCar(r.asset) && r.asset !== there);
+    const covered = old ? inForceOn(old.asset) : [];
     // Only in front: the 2002 of "BMW 2002" is a model.
     const year = work ? "" : readField(asked("auto", "year"), (v.name.match(/^\d{4}\b/) || [])[0], Number(ctx.today.slice(0, 4))).value;
     const got = v.paid === "Leased" ? "leased" : "bought";
@@ -112,9 +112,9 @@ const car = {
         `Add this car to my ${work ? "company's vehicle" : "car"} policy, or start one, from the day I got it.`,
         "Check that the liability limits are still right, and what collision and comprehensive cost.",
         loan ? `The ${v.paid === "Leased" ? "leasing company" : "lender"} will need to be named on the policy. Quote gap cover too.` : null,
-        old ? `It replaces ${old.asset.name}${which}${oldPolicy ? ` (${policyName(oldPolicy)})` : ""}. Please check with me before any cover on that one stops.` : null,
+        old ? `It replaces ${old.asset.name}${which(otown, old)}${covered.length ? `, which has on file: ${policyNames(covered)}` : ""}. Please check with me before any cover on that one stops.` : null,
       ],
-      policy: null, assetId: there ? there.id : null, entityId: owner.id, context: v.name,
+      assetId: there ? there.id : null, entityId: owner.id, context: v.name,
     };
   },
 };
@@ -141,7 +141,6 @@ const renovation = {
   ],
   plan: (ctx, v) => {
     const { asset, entity } = findRow(ctx, v.asset);
-    const policy = buildingPolicy(asset);
     const has = (job) => v.jobs.includes(job);
     const uw = { ...(v.area ? { area: v.area } : {}), ...(v.roof ? { roof: v.roof } : {}) };
     const worth = v.value !== undefined && v.value !== "";
@@ -165,7 +164,7 @@ const renovation = {
         has("solar") ? "Check that the solar panels are covered." : null,
         has("roof") || has("systems") ? "Check whether the work lowers my premium." : null,
       ],
-      policy, assetId: asset.id, entityId: entity.id, context: asset.name,
+      policies: inForceOn(asset), assetId: asset.id, entityId: entity.id, context: asset.name,
     };
   },
 };
@@ -198,7 +197,6 @@ const driver = {
     const known = isNew(v) ? chosen(samePeople, ctx, v) : people(ctx).find((e) => e.id === v.who);
     const name = known ? known.name : v.name;
     const row = v.asset ? findRow(ctx, v.asset) : null;
-    const policy = row && livePolicy(row.asset, ["auto"]);
     return {
       says: `${name} ${v.license === "Driver's license" ? "started driving" : "is learning to drive"}.`,
       changes: [known ? (isNew(v) ? onFile(name, samePeople(ctx, v)) : null) : `${name} is added to your entities as a person.`],
@@ -209,7 +207,7 @@ const driver = {
         "Check that the liability limits are high enough, and whether an umbrella policy makes sense.",
         `Tell me which discounts they could get, such as for good grades or driver training${v.away === "Yes" ? ", or for being away at school" : ""}.`,
       ],
-      policy, assetId: row ? row.asset.id : null, entityId: known ? known.id : null, context: row ? row.asset.name : name,
+      policies: row ? inForceOn(row.asset) : [], assetId: row ? row.asset.id : null, entityId: known ? known.id : null, context: row ? row.asset.name : name,
     };
   },
 };
@@ -233,7 +231,6 @@ const rental = {
   ],
   plan: (ctx, v) => {
     const { asset, entity } = findRow(ctx, v.asset);
-    const policy = buildingPolicy(asset);
     const whole = v.part === "The whole home", later = Boolean(v.date) && v.date > ctx.today;
     const already = homeForm(asset) === "landlord", turns = whole && !already;
     const rest = String(asset.meta || "").split("·").map((s) => s.trim()).filter((s) => s && !LIVED_IN.some((k) => same(k, s)));
@@ -247,7 +244,7 @@ const rental = {
         "Include liability to the people staying there, and the rent I would lose after a fire.",
         v.stays === "A tenant on a lease" ? "Tell me whether to ask the tenant for renters insurance." : "Check that short stays are covered. Some landlord policies leave them out.",
       ],
-      policy, assetId: asset.id, entityId: entity.id, context: asset.name,
+      policies: inForceOn(asset), assetId: asset.id, entityId: entity.id, context: asset.name,
     };
   },
 };
@@ -310,7 +307,7 @@ const company = {
         v.space === "Space it leases" ? "Check what the lease says I must insure, and cover what is inside." : v.space === "Space it owns" ? "Cover the building and what is inside." : v.space === "From home" ? "Tell me what my home policy leaves out when I work from home." : null,
         v.vehicles === "Yes" ? "Tell me whether the vehicles need a commercial policy." : null,
       ],
-      policy: null, assetId: run && firm ? firm.id : null, entityId: there ? there.id : null, context: v.name,
+      assetId: run && firm ? firm.id : null, entityId: there ? there.id : null, context: v.name,
     };
   },
 };
@@ -321,7 +318,6 @@ export const questionsOf = (event, ctx) => [...event.questions(ctx).filter(Boole
 // What must be on file before this event can be told, or null.
 export const missingFor = (event, ctx) => (event.needs ? event.needs(ctx) : null);
 
-const policyName = (p) => [p.line, p.carrier].filter(Boolean).join(", ");
 const pairs = (options) => options.map((o) => (Array.isArray(o) ? o : [o, o]));
 export const optionsFor = (q) => (q.options ? pairs(q.options) : []);
 
@@ -392,7 +388,8 @@ export function planFor(event, ctx, values) {
   const answers = applies(questionsOf(event, ctx), values)
     .filter((q) => q.kind !== "note" && !(q.quiet && q.quiet(said[q.key])) && said[q.key] !== "" && said[q.key] !== undefined)
     .map((q) => `- ${q.label.replace(" (US dollars)", "")}: ${shown(q, said[q.key])}`);
-  if (p.policy) answers.push(`- Policy on file: ${policyName(p.policy)}`);
+  const policies = p.policies || [], policy = policies.length === 1 ? policies[0] : null;
+  if (policies.length) answers.push(`- ${policy ? "Policy" : "Policies"} on file: ${policyNames(policies)}`);
   const message = [
     p.says,
     answers.join("\n"),
@@ -404,8 +401,8 @@ export function planFor(event, ctx, values) {
     writes: p.writes.filter(Boolean),
     request: {
       subject: p.subject.slice(0, SUBJECT_MAX), message: message.slice(0, MESSAGE_MAX),
-      policyId: p.policy ? p.policy.id : null, assetId: p.assetId || null, entityId: p.entityId || null,
-      context: (p.policy ? `${p.policy.line} · ${p.context}` : p.context).slice(0, CONTEXT_MAX),
+      policyId: policy ? policy.id : null, assetId: p.assetId || null, entityId: p.entityId || null,
+      context: (policy ? `${policy.line} · ${p.context}` : p.context).slice(0, CONTEXT_MAX),
     },
   };
 }

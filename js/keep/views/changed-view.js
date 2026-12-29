@@ -37,7 +37,8 @@ async function readRecords(event) {
 }
 
 const CUT_OFF = "Not everything was saved. Check your connection and press the button again: what is saved already is not added twice.";
-const NOT_SENT = "Your request was not sent. Check your connection and press the button again.";
+const NOT_SENT = "Your request may not have been sent. Check your connection and press the button again: nothing is sent twice.";
+const UNREAD = "Your records could not be read. Check your connection and press the button again: nothing is added or sent twice.";
 
 // Carries out the plan and sends its request. Returns what went wrong, or "". Nothing is
 // kept for later: the next press, or the same answers on another day, is planned from what
@@ -181,7 +182,6 @@ function renderEvent(event, params, about, again = null) {
   // The records the last press planned its saves from, until they are read again: what came
   // on file since is what that press added.
   let tried = again ? again.tried : null;
-  // Whether a save was ever sent: one that got no answer may have landed all the same.
   let saves = Boolean(again && again.saves);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -202,7 +202,7 @@ function renderEvent(event, params, about, again = null) {
     const problem = await oneTab("keep.changed", async () => {
       const now = authEpoch() === epoch && await readRecords(event);
       if (authEpoch() !== epoch) return "";
-      if (!now) return saves ? CUT_OFF : "Nothing was saved. Check your connection and press the button again.";
+      if (!now) return UNREAD;
       refresh(now);
       const { ok, values } = missingFor(event, ctx) ? { ok: false } : readAnswers(event, ctx, raw);
       wrong = !ok;
@@ -225,9 +225,8 @@ function renderEvent(event, params, about, again = null) {
     const now = here() && await readRecords(event);
     if (authEpoch() !== epoch) return;
     if (!here()) {
-      window.House.toast(saves ? "Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice."
-        : "Your update was not sent. Fill in Something changed again to send it.", { error: true });
-      if (saves) redrawList(epoch);
+      window.House.toast("Your update may not be complete. Fill in Something changed again to finish it: nothing is added or sent twice.", { error: true });
+      redrawList(epoch);
       return;
     }
     if (now) refresh(now);
