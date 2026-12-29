@@ -703,7 +703,7 @@ export async function renewPolicy({ policy, id, row, terms = null }) {
     premium_amount: policy.premiumAmount, premium_period: policy.premiumPeriod,
   };
   const { data, error } = await supabase.rpc("renew_policy", { p_policy: policy.id, p_id: id, p_new: row, p_terms: terms, p_seen: seen });
-  if (error && error.code !== "23505") { console.warn("renewPolicy failed —", error.message); return notSaved(error); }
+  if (error && error.code !== "23505") { console.warn("renewPolicy failed —", error.message); expire(); return notSaved(error); }
   invalidate();
   return error ? { ok: true, again: true } : data ? { ok: true } : { ok: false, taken: true };
 }

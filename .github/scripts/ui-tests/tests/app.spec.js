@@ -9451,7 +9451,7 @@ test('S131: a broker files the next term beside the one in force, and lists the 
   // An answer that never came: trying again files it once.
   tables.lose = true;
   await file.click();
-  await expect(form).toContainText('That was not saved. Check your connection and try again.');
+  await expect(form).toContainText('That may not have been saved. Check your connection and try again.');
   tables.lose = false;
   await file.click();
   await expect(deskH1(page)).toHaveText('Edit policy', { timeout: 15_000 });
