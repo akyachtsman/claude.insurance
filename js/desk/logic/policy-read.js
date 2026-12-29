@@ -119,6 +119,10 @@ const COMMON = new Set("the insurance company co corp corporation inc ins group 
 const plain = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !COMMON.has(w)).join(" ");
 const tail = (s) => String(s || "").replace(/[^a-z0-9]/gi, "").slice(-4).toUpperCase();
 
+const NO_ROW = "No row could be answered from it.";
+// Two insurers' names are one when either holds the other; a missing one says nothing.
+const insurersDiffer = (x, y) => { const a = plain(x), b = plain(y); return Boolean(a && b && !a.includes(b) && !b.includes(a)); };
+
 // → sentences for the broker, the most serious first
 export function doubts(reading, policy) {
   const { kind, facts, rows } = reading, out = [];
@@ -127,10 +131,20 @@ export function doubts(reading, policy) {
   if (kind === "other") out.push("This does not look like a policy.");
   const theirs = tail(facts.last4), ours = tail(policy.number);
   if (theirs.length === 4 && ours.length === 4 && theirs !== ours) out.push(`Its policy number ends in ${theirs}, and this policy's ends in ${ours}. It may be a different policy, or a renewal with a new number.`);
-  const a = plain(facts.insurer), b = plain(policy.carrier);
-  if (a && b && !a.includes(b) && !b.includes(a)) out.push(`Its insurer is ${facts.insurer}, and this policy's is ${policy.carrier}.`);
+  if (insurersDiffer(facts.insurer, policy.carrier)) out.push(`Its insurer is ${facts.insurer}, and this policy's is ${policy.carrier}.`);
   if (facts.renewal && facts.renewal < isoDay(new Date())) out.push("Its term has already ended.");
-  if (!rows.length) out.push("No row could be answered from it.");
+  if (!rows.length) out.push(NO_ROW);
   return out;
+}
+// The doubts that it is the wrong document, rather than one with little in it.
+export const wrongDocument = (said) => said.filter((text) => text !== NO_ROW);
+
+// Do two files say they are of different policies, or terms? What one leaves out is no
+// difference: the second may be the endorsements of the first.
+export function differ(one, two) {
+  const a = one.facts, b = two.facts;
+  const both = (x, y) => Boolean(x && y && x !== y);
+  return (one.kind === "quote") !== (two.kind === "quote") || both(tail(a.last4), tail(b.last4))
+    || insurersDiffer(a.insurer, b.insurer) || both(a.effective, b.effective) || both(a.renewal, b.renewal);
 }
 export const madeOutTo = ({ insured, item }) => [insured, item].filter(Boolean).join(", ");

@@ -4,10 +4,12 @@
 import { el } from "../../dom.js";
 import { readPolicyPdf } from "../../supabase.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
-import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly, withoutPdf } from "../logic/policy-read.js";
+import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, madeOutTo, readFacts, refusalText, startsEarly, differ, withoutPdf, wrongDocument } from "../logic/policy-read.js";
 import { dateOf, section } from "./shell.js";
 
 const dayText = (day) => dateOf(Date.parse(`${day}T12:00`));
+
+const named = (names) => new Intl.ListFormat("en").format(names);
 
 const asDataUrl = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -16,10 +18,11 @@ const asDataUrl = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-// `onRead(reading)` fills the form and returns { filled, changed }, how many rows.
-// `onTakeOut()` puts the form back as it was before the last one.
+// `onRead(reading, more)` fills the form and returns { filled, changed }, how many rows;
+// `more` adds it to the last one, to be taken out with it. `onTakeOut()` does that.
 export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
-  let file = null, reading = false, doubted = "";
+  let file = null, reading = false;
+  let open = null; // the questioned files in the form: { names, readings, wrong }
   const picker = el("input", { class: "visually-hidden", attrs: { type: "file", id: "policy-pdf", accept: "application/pdf,.pdf", tabindex: "-1", "aria-hidden": "true" } });
   const choose = el("button", { class: "btn", attrs: { type: "button" }, text: "Choose file" });
   const prompt = el("p", { text: "Drag a file here, or" });
@@ -65,19 +68,22 @@ export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
     reading = drop.disabled = false;
     done();
     if (!res.ok) { say(refusalText(res.reason)); return; }
-    // A second file adds to the first, which may be another part of the same policy. One
-    // that looked like the wrong document leaves nothing behind.
-    const dropped = doubted;
+    // A second file adds to the first, which may be another part of the same policy. After
+    // one that looked like the wrong document, a file of another policy replaces it.
+    const last = open, more = Boolean(last && !last.readings.some((r) => differ(r, res)));
+    const dropped = last && !more ? named(last.names) : "";
     if (dropped) onTakeOut();
-    const { filled, changed } = onRead(res);
+    const { filled, changed } = onRead(res, more);
     show(null);
-    const to = madeOutTo(res.facts), wrong = doubts(res, policy);
-    doubted = wrong.length ? from : "";
+    const to = madeOutTo(res.facts), said = doubts(res, policy);
+    const wrong = [...new Set([...(more ? last.wrong : []), ...said])];
+    const names = more ? [...last.names, from] : [from];
+    open = wrongDocument(wrong).length ? { names, readings: more ? [...last.readings, res] : [res], wrong: wrongDocument(wrong) } : null;
     const out = el("button", { class: "btn", attrs: { type: "button" }, text: "Take these answers out" });
     out.addEventListener("click", () => {
       onTakeOut();
-      doubted = "";
-      result.replaceChildren(el("p", { text: `What ${from} filled in is taken out. Anything you changed yourself is still there, with the date or period beside it.` }));
+      open = null;
+      result.replaceChildren(el("p", { text: `What ${named(names)} filled in is taken out. Anything you changed yourself is still there, with the date or period beside it.` }));
       (choose.hidden ? read : choose).focus();
     });
     result.replaceChildren(
@@ -86,6 +92,7 @@ export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
         `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from ${from}${to ? `, made out to ${to}` : ""}.`,
         changed ? `${changed} ${changed === 1 ? "differs" : "differ"} from the answer that was here.` : "",
         dropped ? `What ${dropped} filled in was taken out first.` : "",
+        more ? `It was added to what ${named(last.names)} filled in.` : "",
         "Check each one against the page: saving records them as your answer. A row the PDF says nothing about was left alone.",
       ].filter(Boolean).join(" ") }),
       el("p", { class: "card-sub", text: `Read by AI: Anthropic (${helpModelLabel(res.model) || res.model}). It can misread a page.` }),
@@ -122,7 +129,7 @@ export function factsCard(policy) {
     ]), from,
   ]);
   const onForm = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
-  let put = null; // the fields before and after the last PDF: { before, after }
+  let put = null; // the fields before and after what `unfill` takes out: { before, after }
   return {
     node,
     // Takes out what the last PDF put in, unless the broker has changed it since.
@@ -136,8 +143,8 @@ export function factsCard(policy) {
       put = null;
       from.hidden = true;
     },
-    fill(facts) {
-      const before = onForm();
+    fill(facts, more) {
+      const before = more && put ? withoutPdf(onForm(), put) : onForm();
       const said = readFacts(facts), was = [];
       const onScreen = { effective: "the start date was", renewal: "the renewal date was", premium: "the premium was" };
       for (const key of ["effective", "renewal", "premium", "period"]) {

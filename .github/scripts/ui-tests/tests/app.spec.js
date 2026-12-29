@@ -8640,12 +8640,20 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   await expect(card).toContainText('This file is too long to read.');
   await expect(card, 'a refused file took away the undo for the answers still in the form').toContainText('A quote is not cover.');
   await expect(card.getByRole('button', { name: 'Take these answers out' })).toBeVisible();
+
+  // Another part of the same policy adds to it, and is still questioned.
+  reply = { ...wrong, facts: { ...wrong.facts, premium: '', premiumFor: '' }, rows: [{ key: 'home.liability', answer: 'covered', value: '$100,000', page: 1, quote: 'Coverage E $100,000' }] };
+  await pick('part2.pdf', '%PDF-1.7 the endorsements');
+  await read.click();
+  await expect(card).toContainText('It was added to what dec.pdf filled in.');
+  await expect(card).toContainText('A quote is not cover.');
+  await expect(row('home.dwelling').getByRole('textbox')).toHaveValue('$700,000');
   reply = { ok: true, model: 'claude-opus-5-6', kind: 'policy', facts: { insurer: 'Example Mutual', insured: 'Pat Example', item: '', last4: '6789', effective: '', renewal: '', premium: '', premiumFor: '', page: 1 },
     rows: [{ key: 'home.liability', answer: 'covered', value: '$300,000', page: 1, quote: 'Coverage E $300,000' }] };
   await pick('right.pdf', '%PDF-1.7 the right one');
   await read.click();
   await expect(card).toContainText('1 row is filled in from right.pdf');
-  await expect(card).toContainText('What dec.pdf filled in was taken out first.');
+  await expect(card).toContainText('What dec.pdf and part2.pdf filled in was taken out first.');
   await expect(row('home.dwelling').getByRole('textbox')).toHaveValue('$650,000');
   await expect(row('home.flood').getByRole('combobox')).toHaveValue('');
   await expect(row('home.water_backup').getByRole('combobox')).toHaveValue('');

@@ -51,17 +51,19 @@ function entryRow({ def, note, shown, answer, value, from }) {
     read.replaceChildren();
   }
   const settle = () => { put = null; };
-  // Puts in what a PDF says, keeping the answer it replaces one press away.
+  // Puts in what a PDF says, keeping the answer it replaces one press away. What an earlier
+  // PDF put here and `settle` has not let go of is taken out with it.
   // → whether it replaced a different one
   function fill(said) {
     const { answer: a, value: v, from: where, was } = readRow(said, { answer: pick.value, value: amount.value }, def);
     if (a === "no" && ![...pick.options].some((o) => o.value === "no")) return null;
-    const before = { answer: pick.value, value: amount.value };
+    const last = put && shows(put.after) ? put : null;
+    const before = last ? last.before : { answer: pick.value, value: amount.value };
     set(a, v);
     put = { before, after: { answer: pick.value, value: amount.value } };
     const words = was && (was.answer === "yes" ? was.value || "Included" : ANSWERS.no);
     const back = was ? el("button", { class: "btn", attrs: { type: "button" }, text: `Put back: ${words}` }) : null;
-    if (back) back.addEventListener("click", () => { set(was.answer, was.value); put = null; read.replaceChildren(); node.dispatchEvent(new Event("change", { bubbles: true })); pick.focus(); });
+    if (back) back.addEventListener("click", () => { set(was.answer, was.value); put = last; read.replaceChildren(); node.dispatchEvent(new Event("change", { bubbles: true })); pick.focus(); });
     read.replaceChildren(el("p", { class: "card-sub d-cover__from", text: where }), ...(back ? [back] : []));
     return Boolean(was);
   }
@@ -126,9 +128,9 @@ export async function renderCoverEntry(policyId, alive) {
   }
 
   // Each row the PDF answers, with its band opened: nothing is filled in out of sight.
-  function fillFrom(reading) {
-    facts.fill(reading.facts);
-    rows.forEach((r) => r.settle());
+  function fillFrom(reading, more) {
+    facts.fill(reading.facts, more);
+    if (!more) rows.forEach((r) => r.settle());
     const said = new Map(reading.rows.map((r) => [r.key, r]));
     let filled = 0, changed = 0;
     for (const band of bands) {
