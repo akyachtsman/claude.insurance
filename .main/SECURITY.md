@@ -59,6 +59,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `desk_client_logins` shows a broker the sign-in address of their own brokerage's clients, whether each was invited and
   has signed in; it is empty for a `demo` brokerage and for everyone else.
   `terms` refuses seven digits in a row, so no account or loan number goes in it.
+- **Addresses:** the typed address goes to the Census Bureau from our server; its point goes to FEMA and the National
+  Weather Service from the browser when it is saved (and to the Weather Service again once the zones are 180 days old).
+  No name goes with it. The security page and the help guide say so.
 - **Requests and ownership links** (`20261229015340_requests_by_clients_only.sql`): only a client files a request, and a
   request or a link names only that client's own asset, entity or policy.
 - **Outreach:** a broker may insert an `outreach_messages` row only for a client of their own brokerage who

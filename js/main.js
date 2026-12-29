@@ -32,6 +32,7 @@ import { renderLeads, renderLead } from "./desk/views/leads.js";
 import { renderUnderwriters, renderUnderwriter, renderFinder } from "./desk/views/underwriters.js";
 import { renderUnderwriterForm } from "./desk/views/underwriter-form.js";
 import { renderOutreach } from "./desk/views/outreach.js";
+import { renderStorms } from "./desk/views/storms.js";
 import { renderSettings } from "./desk/views/settings.js";
 import { renderCoverEntry } from "./desk/views/cover-entry.js";
 import { renderEditPolicy, renderNewPolicy } from "./desk/views/policy-form.js";
@@ -247,7 +248,8 @@ function viewerPage([sub]) {
 // The Broker desk (js/desk/): #/desk (coverage board), /asset/:id, /pipeline,
 // /request/:id (one request and its messages), /leads, /lead/:id, /underwriters, /underwriter/:id,
 // /underwriter/new, /underwriter/:id/edit, /finder, /clients, /client/:id,
-// /outreach (with /draft, /write, /messages, /standard, /updates), /settings, /cover/:policyId
+// /outreach (with /draft, /write, /messages, /standard, /updates), /storms (who is inside
+// a weather warning), /settings, /cover/:policyId
 // (record what a policy covers), /client-list (the rows clients see). Same guard
 // as the Keep, then the role: a client goes to the Keep,
 // and a route this role does not have goes to where the role starts. This picks
@@ -288,6 +290,7 @@ async function dispatchDesk(rest, params, gen) {
     case "clients": return renderClients(alive);
     case "client": return renderClient(id, alive);
     case "outreach": return renderOutreach(id, params, alive);
+    case "storms": return renderStorms(alive);
     case "settings": return renderSettings();
     case "cover": return renderCoverEntry(id, alive);
     case "policy": return id === "new" ? renderNewPolicy(params, alive) : renderEditPolicy(id, alive);

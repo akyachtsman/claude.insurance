@@ -9,6 +9,7 @@ import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
 import { coverageDetails, isListed } from "../../keep/logic/coverage-details.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { answerRows } from "../../keep/logic/underwriting.js";
+import { floodText, placeOf } from "../../keep/logic/place.js";
 import { isPending } from "../../keep/logic/requests.js";
 import { relationLabel } from "../../keep/logic/sharing.js";
 import { formatPremium, policyKind, renews, statusText } from "../../keep/logic/policies.js";
@@ -16,6 +17,7 @@ import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
 import { requestCard } from "./pipeline.js";
+import { stormLine } from "./storms.js";
 import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 // One read of everything the three pages share.
@@ -81,6 +83,7 @@ export async function renderCoverage(params, alive) {
   const set = (k) => (v) => { st[k] = v; draw(); };
   draw();
   deskPage({ active: "", title: "Coverage", sub }, [
+    stormLine(d.rows, alive),
     el("div", { class: "d-stats", attrs: { role: "group", "aria-label": "Show only" } }, tiles.map((t) => t.btn)),
     el("div", { class: "toolbar d-toolbar" }, [
       searchField("Search assets, clients, insurers", st.query, set("query")),
@@ -137,7 +140,7 @@ export async function renderAssetFile(id, alive) {
         el("div", {}, [el("b", { text: c.title }), el("span", { class: "card-sub", text: c.why })]), pill(...STATE[c.status]),
       ]))) : el("p", { text: "There is no cover checklist for this kind of asset." })),
       section("Details", [
-        facts([["Insured value", dollars(asset.value)], ["Kind", asset.meta], ...answerRows(asset)]),
+        facts([["Insured value", dollars(asset.value)], ["Kind", asset.meta], ...placeRows(asset), ...answerRows(asset)]),
         (asset.facts || []).length ? el("ul", { class: "d-bullets" }, asset.facts.map((f) => el("li", { text: String(f) }))) : null,
       ]),
     ]),
@@ -160,6 +163,11 @@ export async function renderAssetFile(id, alive) {
 }
 
 const addPolicy = (about) => el("a", { class: "btn", attrs: { href: `#/desk/policy/new?${about}` } }, [el("span", { text: "Add a policy" })]);
+function placeRows(asset) {
+  const place = placeOf(asset);
+  return place ? [["Address", place.address], ["Flood zone", floodText(place.flood).replace(/^Flood zone /, "")]] : [];
+}
+
 const recordedText = ({ terms, termsCheckedAt }) => (termsCheckedAt
   ? `${Object.keys(terms).length} recorded, checked ${dateOf(Date.parse(termsCheckedAt))}` : "Record cover");
 // What the client's own page says for a kind of asset that has a list.

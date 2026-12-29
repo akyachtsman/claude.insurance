@@ -198,3 +198,12 @@ body.in-desk .site-footer { display: none; }
 .d-ticks label { flex: 1; min-width: 0; min-height: var(--size-target-min); cursor: pointer; }
 .d-ticks code { margin-left: var(--space-2); color: var(--color-text-secondary); font-size: var(--font-sm); overflow-wrap: anywhere; }
 .d-ticks .card-sub { display: block; }
+
+/* Storm watch: one card for each warning, its message button beside the name. */
+.d-storm__h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.d-storm__h h2 { margin: 0; font-size: var(--font-lg); }
+.d-storm__h .btn { margin-left: auto; }
+.d-storm__missing { color: var(--color-danger); }
+.d-storm__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); background: var(--color-warning-bg); color: var(--color-warning); }
+.d-page > div:empty { display: none; }
+.d-frame .d-storm .table td:last-child { min-width: 260px; }
