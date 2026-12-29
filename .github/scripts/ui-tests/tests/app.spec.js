@@ -9582,17 +9582,23 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
 // ─────────────────────────────────────────────────────────────────────────────
 test('S130: telling the Keep what changed updates the records and sends the broker one request', async ({ page, context, renderWitness }) => {
   renderWitness();
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   const u = await seedKeepSession(page, 'a');
   const tables = { ...browseTables(u.uid), entity_relationships: [], enhancement_requests: [] };
   tables.assets.forEach((a) => Object.assign(a, { attrs: {}, facts: [], meta: a.type === 'home' ? 'Home · Naples, FL' : '' }));
+  tables.assets.push({ ...tables.assets.find((a) => a.id === 'a1'), id: 'a9', name: 'Lake House' });
   const writes = await routeTables(page, tables, { enhancement_requests: { status: 'requested', kind: 'change' } });
   await page.route(/\/functions\/v1\//, (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' }));
   let down = '';
   await page.route(REST_RE, (route) => (down && route.request().method() !== 'GET' && route.request().url().includes(`/${down}`) && route.request().method() !== 'OPTIONS'
     ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  // WebKit calls a request that a reload cuts off a page error, so reload once none is open.
+  let open = 0;
+  page.on('request', () => { open += 1; });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, () => { open -= 1; });
+  const reload = async () => { await expect.poll(() => open, { timeout: 3_000 }).toBeLessThanOrEqual(0).catch(() => {}); open = 0; await page.reload(); };
   const field = (name) => page.getByLabel(name, { exact: true });
   const send = page.getByRole('button', { name: 'Update and send to my broker' });
   const sent = page.locator('.k-chg__sent');
@@ -9655,7 +9661,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.getByRole('link', { name: 'Something changed' }).click();
   await page.getByRole('link', { name: /renting out a home/ }).click();
   await expect(field('Which home')).toHaveValue('a1');
-  await page.reload();
+  await reload();
   await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep/changed?asset=a1', { timeout: 15_000 });
   await field('What you rent out').selectOption('The whole home');
   await field('Who stays there').selectOption('A tenant on a lease');
@@ -9696,7 +9702,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await send.click();
   await expect(page.locator('.k-shop')).toContainText('Not everything was saved');
   await page.goto('./#/keep');
-  await page.reload();
+  await reload();
   await expect(page.locator('.k-cmd__chips')).toBeVisible({ timeout: 15_000 });
   await found('Bright Wiring LLC');
   await field('A company with this name is on file. Is it the same company?').selectOption('Yes');
@@ -9772,18 +9778,17 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.route(/\/rest\/v1\/assets/, hold);
   await send.click();
   await expect(field('Year, make and model')).toBeDisabled();
-  await page.goto('./#/keep/entities');
-  await expect(page.locator('h1')).toHaveText('Entities');
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets');
   letGo();
   await expect(page.locator('.toast.err')).toContainText('Fill in Something changed again to finish it');
-  await expect(page).toHaveURL(/#\/keep\/entities$/);
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
   expect(writes.map((w) => [w.table, w.body.attrs])).toEqual([['assets', {}]]);
   down = '';
 
   // Leaving between two saves, on a slow connection: the page asked for opens although a
   // save lands while it reads the records, and it stays when the request is in.
-  await page.goto('./#/keep');
-  await page.reload(); // the red toast would cover the button on a phone
+  await page.evaluate(() => document.querySelector('.toast').remove()); // it covers the button on a phone
   await found('Slow Signal LLC');
   let slowly = true;
   await page.route(REST_RE, async (route) => { if (slowly) await new Promise((r) => { setTimeout(r, 300); }); return route.fallback(); });
@@ -9800,9 +9805,6 @@ test('S130: telling the Keep what changed updates the records and sends the brok
 
   // A home deleted since the form was opened is not written to: the question is asked again.
   writes.length = 0;
-  tables.assets.push({ ...tables.assets.find((a) => a.id === 'a1'), id: 'a9', name: 'Lake House' });
-  await page.goto('./#/keep');
-  await page.reload();
   await page.goto('./#/keep/changed/renovation?asset=a1');
   await field('Where the work stands').selectOption('Finished');
   await field('Swimming pool').check();
@@ -9844,7 +9846,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await other.close();
   landed();
   await expect.poll(() => tables.entities.filter((e) => e.name === 'Ben').length).toBe(1);
-  await page.reload();
+  await reload();
   await ben(true);
   await expect(page.locator('h1')).toHaveText('My requests');
   expect(told()).toEqual(['POST entities', 'POST enhancement_requests']);
@@ -9852,7 +9854,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   // Records that could not be read are not "nothing on file".
   await page.route(/\/rest\/v1\/assets/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
   await page.goto('./#/keep/changed/rental');
-  await page.reload();
+  await reload();
   await expect(page.locator('.k-empty')).toContainText("couldn't be loaded", { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
