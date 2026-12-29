@@ -9160,7 +9160,7 @@ function inventoryTables(uid) {
 }
 // Private storage: what goes up, what is taken off, and a picture behind every link.
 async function routeInventoryStorage(page) {
-  const store = { up: [], gone: [], failUpload: false, failLinks: false, failGone: false, hold: null };
+  const store = { up: [], gone: [], failUpload: false, failLinks: false, failGone: false, hold: null, absent: '' };
   const cors = { ...CORS, 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS' };
   const json = (route, body, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   await page.route(/\/storage\/v1\//, async (route) => {
@@ -9170,7 +9170,7 @@ async function routeInventoryStorage(page) {
     if (req.method() === 'DELETE' && store.failGone) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     if (req.method() === 'DELETE') { store.gone.push(...req.postDataJSON().prefixes); return json(route, []); }
     if (store.failLinks) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
-    if (path.includes('/object/sign/')) return json(route, req.postDataJSON().paths.map((p) => ({ path: p, error: null, signedURL: `/object/sign/inventory-files/${p}?token=t` })));
+    if (path.includes('/object/sign/')) return json(route, req.postDataJSON().paths.map((p) => (store.absent && p.endsWith(store.absent) ? { path: p, error: 'Either the object does not exist or you do not have access to it', signedURL: null } : { path: p, error: null, signedURL: `/object/sign/inventory-files/${p}?token=t` })));
     if (store.hold) await store.hold;
     if (store.failUpload && (store.failUpload === true || store.up.length >= store.failUpload)) return json(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     store.up.push({ path: path.split('/inventory-files/')[1], type: req.headers()['content-type'], size: (req.postDataBuffer() || '').length });
@@ -9276,6 +9276,26 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   expect(store.gone).toEqual([held[0].file_path]);
   expect(tables.inventory_files.filter((f) => f.item_id === 'i2')).toHaveLength(0);
 
+  // Several in a row: the box stays ticked, and the room is the last one used.
+  await page.getByRole('button', { name: 'Add something' }).click();
+  await dialog.getByLabel('Add another after this').check();
+  for (const name of ['Rug', 'Lamp']) {
+    await dialog.getByLabel('What it is').fill(name);
+    if (name === 'Lamp') await dialog.getByLabel('Add another after this').uncheck({ force: true });
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    if (name === 'Rug') { await expect(dialog.getByLabel('What it is')).toHaveValue(''); await expect(dialog.getByLabel('Add another after this')).toBeChecked(); }
+  }
+  await expect(dialog).toHaveCount(0);
+  await expect(rows).toHaveCount(7);
+  // A photo refused after Save was pressed is said, not closed away.
+  await page.evaluate(() => { const real = HTMLImageElement.prototype.decode; HTMLImageElement.prototype.decode = async function slow() { await new Promise((ok) => { setTimeout(ok, 500); }); return real.call(this); }; });
+  await page.getByRole('button', { name: 'Edit Lamp' }).click();
+  await dialog.locator('[data-files="photo"]').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: png }, { name: 'late.heic', mimeType: 'image/heic', buffer: Buffer.from('x') }]);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toContainText("late.heic couldn't be read as a photo.");
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+
   // Cut off so that nothing can be tidied up: the next try fills the row that stayed. While
   // it is being sent, the form can't be changed.
   store.failUpload = true; store.failGone = true;
@@ -9317,8 +9337,10 @@ test('S130b: the list prints by room for a claim, and goes with its home', async
   await expect(sheet).toContainText('Demo Client · Harbour House · prepared');
   await expect(sheet).toContainText('10 things');
   await expect(sheet).toContainText('Photo kept');
+  await expect(sheet).toContainText('Receipt kept');
   // Photos that can't be fetched are said, never left off without a word.
   store.failLinks = true;
+  await page.reload();
   await page.getByLabel('Show photos').click();
   await expect(page.locator('.toast')).toContainText("photos couldn't be loaded");
   await expect(page.getByLabel('Show photos')).not.toBeChecked();
@@ -9327,6 +9349,12 @@ test('S130b: the list prints by room for a claim, and goes with its home', async
   await page.getByLabel('Show photos').check();
   await expect(sheet.locator('img')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  // A receipt whose upload was cut off is not on the claim as kept.
+  store.absent = 'f2.pdf';
+  await page.reload();
+  await expect(sheet).toContainText('Photo kept');
+  await expect(sheet).not.toContainText('Receipt kept');
+  store.absent = '';
   await page.getByLabel('Bedroom').uncheck();
   await expect(sheet).not.toContainText('Gold necklace');
   if (browserName !== 'webkit') {

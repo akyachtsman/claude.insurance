@@ -1109,11 +1109,14 @@ async function removeRow(table, id, paths) {
   return !error;
 }
 export const removeInventoryFile = (file) => removeRow("inventory_files", file.id, [file.path]);
-// Its files as they are now: another tab may have added one since this list was read.
+// → { ok, emptied }: `emptied` when the files went and the thing did not. Its files are read
+// as they are now: another tab may have added one since this list was.
 export async function deleteInventoryItem(item) {
   const { data, error } = await supabase.from("inventory_files").select("file_path").eq("item_id", item.id);
-  if (error) { console.warn("deleteInventoryItem failed —", error.message); return false; }
-  return removeRow("inventory_items", item.id, data.map((f) => f.file_path));
+  if (error) { console.warn("deleteInventoryItem failed —", error.message); return { ok: false }; }
+  if (!await dropInventoryFiles(data.map((f) => f.file_path))) return { ok: false };
+  const ok = await removeRow("inventory_items", item.id, []);
+  return { ok, emptied: !ok && data.length > 0 };
 }
 // Where the files of a home, or of an entity's homes, are; null when that can't be read. The
 // rows go with the home, so the paths are read before it and the files dropped only once it
@@ -1132,9 +1135,12 @@ async function dropAfter(paths, deleted) {
 // null when the links could not be made.
 export async function inventoryLinks(files) {
   if (!files.length) return new Map();
-  const { data, error } = await supabase.storage.from(INVENTORY_BUCKET).createSignedUrls(files.map((f) => f.path), 3600);
-  if (error) { console.warn("inventoryLinks failed —", error.message); return null; }
-  return new Map(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+  const batches = [];
+  for (let i = 0; i < files.length; i += 100) batches.push(files.slice(i, i + 100).map((f) => f.path));
+  const got = await Promise.all(batches.map((paths) => supabase.storage.from(INVENTORY_BUCKET).createSignedUrls(paths, 3600)));
+  const failed = got.find((g) => g.error);
+  if (failed) { console.warn("inventoryLinks failed —", failed.error.message); return null; }
+  return new Map(got.flatMap((g) => g.data).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
 }
 
 // Calls back when a request or a message the caller can see is added or changed.

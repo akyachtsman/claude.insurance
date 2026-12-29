@@ -40,7 +40,7 @@ export function itemRow({ name, room, kind, quantity, value, year, notes, apart 
   const n = String(name || "").trim(), r = String(room || "").trim();
   if (!n) return wrong("name", "Say what it is.");
   if (!r) return wrong("room", "Name the room it is in.");
-  const q = Number(String(quantity || "1").trim());
+  const q = Number(String(quantity || "1").replaceAll(",", "").trim());
   if (!Number.isInteger(q) || q < 1 || q > LIMITS.quantity) return wrong("quantity", `Enter how many as a whole number, 1 to ${LIMITS.quantity.toLocaleString("en-US")}.`);
   const v = parseMoney(value);
   if (!v.ok || v.value > LIMITS.value) return wrong("value", "Enter the cost as a number, or leave it blank.");
@@ -115,9 +115,14 @@ export function inventoryNotices(items, cover) {
   return out;
 }
 
+// Marks each file that `links` shows was never stored: a page closed while one was going up
+// leaves its row, and that must not read as a photo kept. No links means nothing is known.
+export const withStored = (items, links) => (!links ? items : items.map((i) => ({ ...i, files: i.files.map((f) => ({ ...f, missing: !links.has(f.path) })) })));
+export const filesKept = (item, kind) => item.files.filter((f) => !f.missing && (!kind || f.kind === kind));
+
 export function inventoryCsv(groups) {
   const head = ["Room", "Item", "Kind", "How many", "Cost to replace one ($)", "Total ($)", "Year bought", "Make, model, serial number", "Insured on its own", "Photos", "Receipts"];
-  const files = (item, kind) => item.files.filter((f) => f.kind === kind).length;
+  const files = (item, kind) => filesKept(item, kind).length;
   return csvFile([head, ...groups.flatMap((g) => g.items.map((i) => [
     g.room, i.name, kindLabel(i.kind), i.quantity, i.valueEach, itemTotal(i), i.year, i.notes, i.apart ? "Yes" : "No", files(i, "photo"), files(i, "receipt"),
   ]))]);

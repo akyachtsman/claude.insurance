@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { KINDS, LIMITS, byRoom, contentsCover, findItems, fitWithin, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal } from "./inventory.js";
+import { KINDS, LIMITS, byRoom, contentsCover, filesKept, findItems, fitWithin, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, withStored } from "./inventory.js";
 
 const item = (over = {}) => ({ id: "i", name: "Sofa", room: "Living room", kind: "furniture", quantity: 1, valueEach: 1000, year: null, notes: "", apart: false, files: [], ...over });
 const DEFS = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url))).home;
@@ -15,6 +15,14 @@ test("the form's words become the row the table takes", () => {
   const bare = itemRow({ name: "Sofa", room: "Den", kind: "other", quantity: "", value: "", year: "" });
   assert.deepEqual([bare.row.quantity, bare.row.value_each, bare.row.bought_year], [1, null, null]);
   assert.equal(itemRow({ name: "Gift", room: "Den", kind: "other", value: "0" }).row.value_each, 0, "worth nothing is an answer, not a blank");
+});
+
+test("a file that never arrived is not counted as kept", () => {
+  const files = [{ kind: "photo", path: "a" }, { kind: "receipt", path: "b" }];
+  const [marked] = withStored([item({ files })], new Map([["a", "https://x"]]));
+  assert.deepEqual([filesKept(marked).length, filesKept(marked, "photo").length, filesKept(marked, "receipt").length], [1, 1, 0]);
+  assert.match(inventoryCsv([{ room: "Den", items: [marked] }]), /,1,0\s*$/);
+  assert.equal(filesKept(withStored([item({ files })], null)[0]).length, 2, "not knowing is not the same as missing");
 });
 
 test("a mistake names its field", () => {

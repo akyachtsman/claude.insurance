@@ -13,7 +13,7 @@ import {
 import { entityPolicies } from "../logic/analysis.js";
 import { isDemoAddress } from "../logic/auth-link.js";
 import {
-  CAPPED_SOURCE, KINDS, LIMITS, ROOMS, byRoom, contentsCover, findItems, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, kindLabel, things,
+  CAPPED_SOURCE, KINDS, LIMITS, ROOMS, byRoom, contentsCover, filesKept, findItems, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, kindLabel, things, withStored,
 } from "../logic/inventory.js";
 import { dollars } from "../logic/standards.js";
 import { dialogField, formDialog } from "./dialogs.js";
@@ -77,24 +77,27 @@ function listPage(asset, items, cover, current) {
     await sign();
   }
   async function sign() {
-    const photos = items.flatMap((i) => i.files.filter((f) => f.kind === "photo").slice(0, 1));
     draw();
-    links = await inventoryLinks(photos) || links;
-    if (current()) draw();
+    const got = await inventoryLinks(items.flatMap((i) => i.files));
+    if (!current()) return;
+    links = got || links;
+    items = withStored(items, got);
+    draw();
   }
 
   async function edit(item, opener) {
-    for (let again = true, opening = item; again; opening = null) {
-      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), room: lastRoom, opener });
+    for (let opening = item, batch = false; ; opening = null, batch = true) {
+      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), room: lastRoom, batch, opener });
       if (!current()) return;
       if (done.wrote) { lastRoom = done.room; await reload(); if (!current()) return; }
-      again = done.again;
+      if (!done.again) return;
     }
   }
   async function remove(item, opener) {
     const yes = await window.House.confirm({ title: `Delete ${item.name}?`, body: `${item.files.length ? "Its photos and receipts go with it. " : ""}This cannot be undone.`, confirm: "Delete permanently", kind: "delete", opener });
     if (!yes) return;
-    if (!await deleteInventoryItem(item)) await window.House.notice({ title: `${item.name} was not deleted`, body: "Check your connection and try again.", opener });
+    const res = await deleteInventoryItem(item);
+    if (!res.ok) await window.House.notice({ title: `${item.name} is still on your list`, body: `${res.emptied ? "Its photos and receipts are gone, but the rest was not deleted. " : "It was not deleted. "}Check your connection and try again.`, opener });
     if (current()) await reload();
   }
 
@@ -111,7 +114,7 @@ function listPage(asset, items, cover, current) {
     return b;
   };
   function rowEl(item) {
-    const photo = item.files.find((f) => f.kind === "photo"), url = photo && links.get(photo.path);
+    const [photo] = filesKept(item, "photo"), url = photo && links.get(photo.path);
     const thumb = el(item.files.length ? "button" : "span", { class: "k-inv__thumb", attrs: item.files.length ? { type: "button", "aria-label": `Photos and receipts of ${item.name}`, title: "Photos and receipts" } : { "aria-hidden": "true" } },
       [url ? el("img", { attrs: { src: url, alt: "", loading: "lazy", width: "44", height: "44" } }) : window.House.icon(item.files.length ? "paperclip" : "camera")]);
     if (item.files.length) thumb.addEventListener("click", () => showFiles(item, thumb, current));
@@ -184,7 +187,7 @@ function notices(asset, items, cover) {
 
 // ── Adding and changing one thing ───────────────────────────────────────────
 // → { wrote, again, room }: whether anything was saved, whether to open for another, and the room.
-async function itemDialog({ asset, item, rooms, room, opener }) {
+async function itemDialog({ asset, item, rooms, room, batch, opener }) {
   const epoch = authEpoch(), was = item || { name: "", room: room || rooms[0] || ROOMS[0], kind: "furniture", quantity: 1, valueEach: null, year: null, notes: "", apart: false, files: [] };
   const text = (value, attrs) => el("input", { attrs: { type: "text", autocomplete: "off", value: value == null ? "" : String(value), ...attrs } });
   const name = text(was.name, { maxlength: String(LIMITS.name) });
@@ -196,13 +199,13 @@ async function itemDialog({ asset, item, rooms, room, opener }) {
   const ownRoomField = dialogField("Name the room", ownRoom, { required: true });
   const kind = el("select", {}, KINDS.map((k) => el("option", { attrs: { value: k.key }, text: k.label })));
   kind.value = was.kind;
-  const quantity = text(was.quantity, { inputmode: "numeric", maxlength: "4" });
+  const quantity = text(was.quantity, { inputmode: "numeric", maxlength: "5" });
   const value = text(was.valueEach, { inputmode: "decimal" });
   const year = text(was.year, { inputmode: "numeric", maxlength: "4" });
   const notes = el("textarea", { attrs: { rows: "2", maxlength: String(LIMITS.notes) } });
   notes.value = was.notes;
   const check = (label, on) => { const box = el("input", { attrs: { type: "checkbox" } }); box.checked = on; return { box, node: el("label", { class: "k-check" }, [box, el("span", { text: label })]) }; };
-  const apart = check("Listed by name on a policy, with its own amount", was.apart), more = check("Add another after this", false);
+  const apart = check("Listed by name on a policy, with its own amount", was.apart), more = check("Add another after this", batch);
   const sync = () => { ownRoomField.hidden = where.value !== OTHER; };
   where.addEventListener("change", () => { sync(); if (where.value === OTHER) ownRoom.focus(); });
   sync();
@@ -210,14 +213,14 @@ async function itemDialog({ asset, item, rooms, room, opener }) {
 
   let id = item ? item.id : null, wrote = false, savedRoom = was.room;
   const fields = { name, room: ownRoom, quantity, value, year };
-  async function send(row) {
+  async function send(row, unseen) {
     const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch });
     if (!res.ok) return res.error;
     // Kept, so pressing Save again after a photo fails changes this one, not adds a second.
     ({ id } = res);
     wrote = true;
     savedRoom = row.room;
-    return files.save(id, epoch);
+    return files.save(id, epoch, unseen);
   }
   const saved = await formDialog({
     title: item ? "Edit" : "Add something", submit: "Save", opener,
@@ -236,7 +239,7 @@ async function itemDialog({ asset, item, rooms, room, opener }) {
       // Nothing in the form changes while it is being sent, so what is saved is what is shown.
       const form = files.node.closest(".dialog-body");
       form.inert = true;
-      try { return await send(v.row); } finally { form.inert = false; }
+      try { return await send(v.row, files.preparing()); } finally { form.inert = false; }
     },
   });
   return { wrote, again: saved && !item && more.box.checked, room: savedRoom };
@@ -245,14 +248,14 @@ async function itemDialog({ asset, item, rooms, room, opener }) {
 // The photos and receipts of one thing: what is there, and what will be added or taken
 // off when the form is saved.
 function filePicker(files) {
-  let kept = [...files], added = [], waiting = Promise.resolve();
+  let kept = [...files], added = [], waiting = Promise.resolve(), preparing = 0;
   const gone = [];
   const list = el("ul", { class: "k-inv__files" }), said = el("p", { class: "k-hint", attrs: { role: "status" } });
   const chips = new Map(); // one picture address for each new photo, let go when it leaves
   function draw() {
     const nth = { photo: 0, receipt: 0 };
     list.replaceChildren(...[...kept, ...added].map((f) => {
-      const label = `${f.kind === "photo" ? "Photo" : "Receipt"} ${nth[f.kind] += 1}`;
+      const name = `${f.kind === "photo" ? "Photo" : "Receipt"} ${nth[f.kind] += 1}`, label = f.missing ? `${name}, never arrived` : name;
       const off = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": `Remove ${label.toLowerCase()}`, title: `Remove ${label.toLowerCase()}` } }, [window.House.icon("x")]);
       off.addEventListener("click", () => {
         if (f.path) { gone.push(f); kept = kept.filter((k) => k !== f); } else { added = added.filter((a) => a !== f); if (f.left) gone.push({ id: f.left.id, path: f.left.file_path }); }
@@ -271,7 +274,8 @@ function filePicker(files) {
     input.addEventListener("change", () => {
       const picked = [...input.files];
       input.value = "";
-      waiting = waiting.then(() => take(kind, picked));
+      preparing += 1;
+      waiting = waiting.then(() => take(kind, picked)).finally(() => { preparing -= 1; });
     });
     return [input, open];
   }
@@ -294,9 +298,13 @@ function filePicker(files) {
   draw();
   return {
     node: el("div", { class: "k-inv__pick", attrs: { role: "group", "aria-label": "Photos and receipts" } }, [el("div", { class: "k-inv__btns" }, [photoIn, photo, receiptIn, receipt]), said, list]),
+    preparing: () => preparing > 0,
     // "" when all is stored, or what was not. What went through is not sent again.
-    async save(itemId, epoch) {
+    // `unseen`: Save was pressed with files still being got ready, so one that turned out not
+    // to be a photo is said before the form closes on it.
+    async save(itemId, epoch, unseen) {
       await waiting;
+      const refused = unseen && said.textContent;
       for (const f of [...gone]) {
         if (!await removeInventoryFile(f)) return "Saved, but a photo or receipt couldn't be removed. Press Save to try again.";
         gone.splice(gone.indexOf(f), 1);
@@ -311,6 +319,7 @@ function filePicker(files) {
         if (chips.has(f)) { chips.set(res.file, chips.get(f)); chips.delete(f); }
         draw();
       }
+      if (refused) return `Saved, except for this: ${refused}`;
       for (const url of chips.values()) URL.revokeObjectURL(url);
       return "";
     },
@@ -339,10 +348,11 @@ async function showFiles(item, opener, current) {
 // ── For a claim ─────────────────────────────────────────────────────────────
 const COLUMNS = ["Item", "Details", "How many", "Cost of one", "Total"];
 function printPage(asset, items) {
-  const rooms = byRoom(items), off = new Set();
+  const off = new Set();
+  let rooms = byRoom(items);
   const pictures = el("input", { attrs: { type: "checkbox" } });
   const sheet = el("div", { class: "k-sched__sheet k-inv__sheet" });
-  const photos = items.flatMap((i) => i.files.filter((f) => f.kind === "photo"));
+  const files = items.flatMap((i) => i.files), photos = files.filter((f) => f.kind === "photo");
   const current = renderGuard();
   let links = null, loading = null;
   const chosen = () => rooms.filter((r) => !off.has(r.room));
@@ -351,17 +361,29 @@ function printPage(asset, items) {
   // A picture still on its way would print as a gap.
   print.addEventListener("click", async () => {
     const done = window.House.busy(print, "Getting it ready…");
-    await loading;
+    await load();
     await Promise.all([...sheet.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
     done();
     if (current()) window.print();
   });
   const csv = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Download spreadsheet" })]);
-  csv.addEventListener("click", () => saveFile("home-inventory.csv", "text/csv", inventoryCsv(chosen())));
+  csv.addEventListener("click", async () => {
+    const done = window.House.busy(csv, "Getting it ready…");
+    await load();
+    done();
+    if (current()) saveFile("home-inventory.csv", "text/csv", inventoryCsv(chosen()));
+  });
+  // Which files are really there, and their addresses. Asked again after a failure.
+  const load = () => (links ? null : loading = loading || inventoryLinks(files).then((got) => {
+    links = got;
+    loading = null;
+    rooms = byRoom(withStored(items, got));
+    if (current()) draw();
+  }));
 
   const row = (i) => {
-    const has = (kind) => i.files.filter((f) => f.kind === kind).length;
-    const shots = pictures.checked && links ? i.files.map((f) => links.get(f.path)).filter(Boolean) : [];
+    const has = (kind) => filesKept(i, kind).length;
+    const shots = pictures.checked && links ? filesKept(i, "photo").map((f) => links.get(f.path)).filter(Boolean) : [];
     const details = [kindLabel(i.kind), i.year ? `Bought ${i.year}` : "", i.notes, i.apart ? "Insured on its own" : "", has("receipt") ? "Receipt kept" : "", has("photo") > shots.length ? "Photo kept" : ""].filter(Boolean);
     const total = itemTotal(i);
     const cells = [[i.name], details, [i.quantity.toLocaleString("en-US")], [i.valueEach == null ? "—" : dollars(i.valueEach)], [total == null ? "—" : dollars(total)]];
@@ -388,10 +410,8 @@ function printPage(asset, items) {
     ].filter(Boolean));
   }
   pictures.addEventListener("change", async () => {
-    if (pictures.checked && !links) {
-      loading = loading || inventoryLinks(photos);
-      links = await loading;
-      loading = null;
+    if (pictures.checked) {
+      await load();
       if (!current()) return;
       if (!links) {
         pictures.checked = false;
@@ -401,6 +421,7 @@ function printPage(asset, items) {
     draw();
   });
   draw();
+  load();
   const roomBox = ({ room }) => {
     const box = el("input", { attrs: { type: "checkbox" } });
     box.checked = true;
