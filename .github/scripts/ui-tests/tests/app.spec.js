@@ -10960,7 +10960,14 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   await expect(page.getByLabel('Note to the underwriter')).toHaveValue('');
   await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
   await expect(page.getByLabel('Note to the underwriter')).toHaveValue('For anyone.');
-  await expect(page.getByLabel('Underwriter', { exact: true })).toBeFocused();
+  // Leaving something off is a draft too.
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Dana Example, Gulf Example (not approved)' });
+  await page.getByLabel('Name the client').uncheck();
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
+  await expect(page.getByLabel('Name the client')).toBeChecked();
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Dana Example, Gulf Example (not approved)' });
+  await expect(page.getByLabel('Name the client')).not.toBeChecked();
+  await expect(sheet).not.toContainText('Avery Harlow');
   await page.goto('./#/desk/finder?asset=home1');
   await page.getByRole('link', { name: 'Submission packet for Dana Example' }).click();
   await expect(page.getByLabel('Asking for')).toHaveValue('Wind & hail');

@@ -100,16 +100,19 @@ export async function renderPacket(id, params, alive) {
     control.classList.add("input");
     return labelled(label, control, hint ? el("p", { class: "card-sub", text: hint }) : null);
   };
+  // Each control writes to `st`, which is then somebody's draft (`mine`), and can show it again.
+  const shows = [];
+  const change = (key, value) => { st[key] = value; st.mine = true; draw(); };
   const input = (tag, key, value, attrs) => {
     const node = el(tag, { attrs: { id: `d-packet-${key}`, autocomplete: "off", ...attrs } });
-    node.value = value;
-    node.addEventListener("input", () => { st[key] = node.value; draw(); });
+    shows.push(() => { node.value = value(); });
+    node.addEventListener("input", () => change(key, node.value));
     return node;
   };
   const check = (key, label) => {
     const box = el("input", { class: "checkbox", attrs: { type: "checkbox" } });
-    box.checked = st[key];
-    box.addEventListener("change", () => { st[key] = box.checked; draw(); });
+    shows.push(() => { box.checked = st[key]; });
+    box.addEventListener("change", () => change(key, box.checked));
     return el("label", { class: "d-check" }, [box, el("span", { text: label })]);
   };
   const pick = el("select", { attrs: { id: "d-packet-to" } }, underwriterOptions({ asset, directory, blank: "Nobody in particular" }));
@@ -121,18 +124,15 @@ export async function renderPacket(id, params, alive) {
     // still opens on its own. What was typed goes along, unless they have a draft already:
     // then that one opens, and this one stays with its underwriter.
     if (params.has("to")) {
-      const next = new URLSearchParams(params);
-      next.set("to", pick.value);
-      const theirs = viewState(`packet:${id}?${next}`, {});
-      replaceRoute(`#/desk/packet/${id}?${next}`);
-      if (theirs.asked != null || theirs.note || theirs.start) {
-        renderPacket(id, next, alive).then(() => { if (alive()) document.getElementById("d-packet-to")?.focus(); });
-        return;
-      }
-      params = next;
-      st = Object.assign(theirs, st);
+      params = new URLSearchParams(params);
+      params.set("to", pick.value);
+      const theirs = viewState(`packet:${id}?${params}`, {});
+      st = theirs.mine ? theirs : Object.assign(theirs, st);
+      replaceRoute(`#/desk/packet/${id}?${params}`);
     }
-    st.to = pick.value; drawAbout(); draw();
+    st.to = pick.value;
+    shows.forEach((show) => show());
+    drawAbout(); draw();
   });
 
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Print or save as PDF" });
@@ -154,9 +154,9 @@ export async function renderPacket(id, params, alive) {
         section("What goes in it", el("div", { class: "d-form" }, [
           people.length ? field("Underwriter", pick)
             : el("p", { class: "card-sub", text: directory.ok ? "Your underwriter list is empty, so this is addressed to nobody." : "Your underwriter list could not be loaded. Reload the page to address this to someone." }),
-          field("Asking for", input("textarea", "asked", askedNow(), { rows: "4", maxlength: String(PACKET_LIMITS.asked) }), "One cover a line, with the limit you want."),
-          field("Cover to start", input("input", "start", st.start, { type: "date", max: "9999-12-31" })),
-          field("Note to the underwriter", input("textarea", "note", st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) })),
+          field("Asking for", input("textarea", "asked", askedNow, { rows: "4", maxlength: String(PACKET_LIMITS.asked) }), "One cover a line, with the limit you want."),
+          field("Cover to start", input("input", "start", () => st.start, { type: "date", max: "9999-12-31" })),
+          field("Note to the underwriter", input("textarea", "note", () => st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) })),
           el("div", {}, [check("named", "Name the client"), check("premiums", "Show current premiums"),
             el("p", { class: "card-sub", text: "The asset's name, address and details go as they are on file. Leaving the client's name off does not take it out of those." })]),
         ])),
@@ -171,4 +171,5 @@ export async function renderPacket(id, params, alive) {
       sheet,
     ]),
   ]);
+  shows.forEach((show) => show());
 }
