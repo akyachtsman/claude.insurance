@@ -53,9 +53,6 @@ For `cmd refresh repo` (claude.directives `.main/COMMANDS.md`), CI callers,
   Settings change only through a reviewable diff.
 
 ## Merging
-- Codex reviews only after `ready_for_review` (never a draft) and then edits its summary comment:
-  poll the embedded `codex-review-state:v1` until `status == "completed"` (about 5 minutes), read
-  `has_any_findings`, then merge. A Codex comment's existence is not its verdict.
 - After a merge, fetch `/reviews` and `/comments` by hand: the subscription ends at merge and a
   late review is not pushed.
 - `main protection` requires every review thread resolved.

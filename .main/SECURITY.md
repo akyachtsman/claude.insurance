@@ -235,13 +235,6 @@ A broker adds and invites their own clients on the desk: New client, through the
 ## Working on the database from a session
 - `supabase/migrations/` means live and matching `list_migrations`; `supabase/proposed/` holds
   the rest. Destructive commands, data resets, migrations and deploys need the owner's explicit approval.
-- Through the Supabase MCP, `DROP POLICY`, `DROP TABLE`, `DELETE` and a top-level `UPDATE` with no
-  `WHERE` hang 60s and apply nothing (not Postgres). Write `ALTER POLICY` instead of DROP+CREATE;
-  give a probe UPDATE a `WHERE` or wrap it in a CTE. Never route a DROP through a `DO $$ … $$`
-  block to get past the classifier.
-- When `apply_migration` cannot run a file, apply it with `execute_sql` and write the
-  `supabase_migrations.schema_migrations` row by hand (version, name, statements) so versions match
-  the filenames.
 - After applying SQL typed into a tool call, read the catalog back; do not trust the call.
 - `set local role authenticated` + `set local "request.jwt.claims"` enforces RLS and column
   privileges. Check the probe uid's role first (`select id, role from profiles`):
