@@ -61,15 +61,23 @@ export function floodText(flood) {
 // or at moderate risk, it stays unanswered, and flood cover is still suggested.
 const floodAnswer = (flood) => ({ high: true, low: false }[flood && flood.risk]);
 
+// The same address looked up again: what a service could not say this time stays as it was.
+export function keepKnown(found, before) {
+  if (!before || before.address !== found.address) return found;
+  return { ...found, flood: found.flood || before.flood, ...(found.zones.length ? {} : { zones: before.zones, at: before.at }) };
+}
+
 // The asset's new `attrs` with this place, or without one (null). The state and the
 // flood answer follow the address; an answer the map did not give is the client's own.
 export function withPlace(attrs, place) {
   const next = { ...(attrs || {}) }, uw = { ...(next.uw || {}) };
   next.uw = uw;
-  const before = floodAnswer(uw.place && uw.place.flood);
+  const old = uw.place, before = floodAnswer(old && old.flood);
   if (place) Object.assign(uw, { place, ...(place.state ? { state: place.state } : {}) });
   else delete uw.place;
   const now = floodAnswer(place && place.flood);
+  // The map says what it said before, so an answer the client has changed since stands.
+  if (place && old && old.address === place.address && now === before) return next;
   if (now !== undefined) next.floodZone = now;
   else if (before !== undefined && next.floodZone === before) delete next.floodZone;
   return next;

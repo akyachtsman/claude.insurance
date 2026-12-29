@@ -6,7 +6,7 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { getEntities, loadClients, refreshData } from "../../supabase.js";
 import { stormWatch } from "../../weather.js";
-import { KIND_ICON, byEvent, costLines, stormMessage, untilText } from "../../keep/logic/alerts.js";
+import { KIND_ICON, byEvent, costLines, endOrder, stormMessage, untilText } from "../../keep/logic/alerts.js";
 import { floodText, placeOf, takesAddress } from "../../keep/logic/place.js";
 import { dataTable, deskPage, emptyState, loadFailed, rowLink, section, viewState } from "./shell.js";
 
@@ -59,7 +59,7 @@ function eventSection(group) {
     dataTable([
       { label: "Property", sort: (r) => r.asset.name, cell: (r) => el("div", {}, [rowLink(`#/desk/asset/${r.asset.id}`, r.asset.name), el("div", { class: "card-sub", text: r.place.address })]) },
       { label: "Client", sort: (r) => r.client.name, cell: (r) => r.client.name },
-      { label: "Until", sort: (r) => r.hit.ends, cell: (r) => untilText(r.hit.ends) || "No end yet" },
+      { label: "Until", sort: (r) => endOrder(r.hit.ends), cell: (r) => untilText(r.hit.ends) || "No end yet" },
       { label: "Flood zone", sort: (r) => floodText(r.place.flood), cell: (r) => floodText(r.place.flood).replace(/^Flood zone /, "") },
       { label: "Their policies", cell: (r) => el("div", {}, costLines(group.kind, r.asset, r.entity).map((l) =>
         el("div", { class: l.ok ? "" : "d-storm__missing" }, [el("b", { text: `${l.label}: ` }), el("span", { text: l.text })]))) },
@@ -72,17 +72,19 @@ function eventSection(group) {
   return box;
 }
 
-// One line on the coverage board while a warning covers a client, filled in later so
-// the board never waits for the weather.
+// One line on the coverage board while a warning covers a client, or could and wasn't
+// checked. Filled in later, so the board never waits for the weather.
 export function stormLine(rows, alive) {
   const box = el("div", {});
   const placed = rows.filter((r) => r.client && placeOf(r.asset));
-  if (placed.length) stormWatch(placed.map((r) => r.asset)).then(({ hits }) => {
+  if (placed.length) stormWatch(placed.map((r) => r.asset)).then(({ ok, hits, unchecked }) => {
     const groups = byEvent(placed, hits);
-    if (!alive() || !groups.length) return;
+    if (!alive() || (!groups.length && ok && !unchecked)) return;
     const inside = clientsIn(groups.flatMap((g) => g.rows)).length;
+    const said = [groups.length ? `${groups.map((g) => g.event).join(", ")}: ${people(inside)} inside.` : "",
+      !ok ? "Storm warnings couldn't be checked just now." : unchecked ? `${unchecked} propert${unchecked === 1 ? "y" : "ies"} couldn't be fully checked for storm warnings.` : ""].filter(Boolean).join(" ");
     box.replaceChildren(el("p", { class: "banner d-banner d-storm__line" }, [
-      icon("alert", { size: 18 }), el("span", { text: `${groups.map((g) => g.event).join(", ")}: ${people(inside)} inside. ` }),
+      icon("alert", { size: 18 }), el("span", { text: `${said} ` }),
       el("a", { attrs: { href: "#/desk/storms" }, text: "Open storm watch" }),
     ]));
   });

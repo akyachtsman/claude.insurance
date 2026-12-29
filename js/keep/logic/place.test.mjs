@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { floodFrom, floodText, placeOf, takesAddress, withPlace, zoneOf } from "./place.js";
+import { floodFrom, floodText, keepKnown, placeOf, takesAddress, withPlace, zoneOf } from "./place.js";
 import { analyzeAsset } from "./analysis.js";
 import { answersOf, attrsWith } from "./underwriting.js";
 import { SETTINGS } from "../../test-settings.mjs";
@@ -53,6 +53,20 @@ test("saving a place keeps the other answers and answers the state and flood que
   // The client's own answer stays where the map has none.
   assert.equal(withPlace({ floodZone: true }, { ...PLACE, flood: null }).floodZone, true);
   assert.deepEqual(withPlace(undefined, null), { uw: {} });
+});
+
+test("the same address looked up again loses nothing a service could not say this time", () => {
+  const now = { ...PLACE, zones: ["forecast/FLZ070"], flood: { zone: "X", risk: "low" }, at: "2027-01-05" };
+  assert.deepEqual(keepKnown(now, PLACE), now);
+  assert.deepEqual(keepKnown({ ...now, flood: null }, PLACE), { ...now, flood: PLACE.flood });
+  assert.deepEqual(keepKnown({ ...now, zones: [] }, PLACE), { ...now, zones: PLACE.zones, at: PLACE.at }, "old zones keep their date");
+  const other = { ...now, address: "2 Test Way", flood: null, zones: [] };
+  assert.deepEqual(keepKnown(other, PLACE), other, "another address takes nothing from the last one");
+  assert.deepEqual(keepKnown(other, null), other);
+  // The client has said otherwise since, and the map has not changed its answer.
+  const said = { ...withPlace({}, PLACE), floodZone: false };
+  assert.equal(withPlace(said, { ...PLACE, at: "2027-01-05" }).floodZone, false);
+  assert.equal(withPlace(said, { ...PLACE, address: "2 Test Way" }).floodZone, true);
 });
 
 test("a home in a high-risk zone with no flood policy is a gap", () => {

@@ -1,7 +1,8 @@
 // keep/logic/alerts.js — National Weather Service warnings: which of them matter for
 // property cover, which assets they cover, and what each means for the client. Pure
 // (alerts.test.mjs); js/weather.js does the asking.
-import { awaitingRenewal } from "./analysis.js";
+import { awaitingRenewal, hasEnded } from "./analysis.js";
+import { policyKind } from "./policies.js";
 import { eventsFor, stormDeductible, whatIf } from "./what-if.js";
 
 // The events watched, by what they threaten. Advisories and statements are left out:
@@ -26,6 +27,9 @@ export function untilText(ends) {
   }).replace(/\u202f/g, " ");
 }
 
+// End times carry the local offset, so they are ordered as moments; no end yet comes last.
+export const endOrder = (ends) => (ends ? new Date(ends).toISOString() : "9999");
+
 // The service's answer → the alerts in force: { id, event, kind, level, zones, shape, ends }.
 // One with no end of its own stays until the notice expires; `ends` is then "".
 export function readAlerts(json, now = Date.now()) {
@@ -38,7 +42,7 @@ export function readAlerts(json, now = Date.now()) {
       id: String(p.id || ""), event: p.event, kind: KIND_OF.get(p.event), level: /Watch$/.test(p.event) ? "watch" : "warning",
       zones: (p.affectedZones || []).map((z) => String(z).split("/").slice(-2).join("/")),
       shape: geometry && /^(Multi)?Polygon$/.test(geometry.type) ? (geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates) : null,
-      ends: p.ends || "",
+      ends: Date.parse(p.ends) ? p.ends : "",
     }];
   });
 }
@@ -60,7 +64,7 @@ export function alertsAt(alerts, place) {
   const found = new Map();
   for (const a of alerts.filter((x) => covers(x, place))) {
     const had = found.get(a.event);
-    if (!had || (had.ends && (!a.ends || a.ends > had.ends))) found.set(a.event, a);
+    if (!had || endOrder(a.ends) > endOrder(had.ends)) found.set(a.event, a);
   }
   // A watch adds nothing beside the warning for the same thing.
   return [...found.values()].filter((a) => a.level === "warning" || !found.has(a.event.replace(/Watch$/, "Warning")))
@@ -93,19 +97,25 @@ const line = (label, text, ok = true) => ({ label, text, ok });
 // A policy past its date that renews by itself counts as cover, and says it is not confirmed.
 const unconfirmed = (policy) => (awaitingRenewal(policy) ? ", renewal not confirmed" : "");
 
-function hurricaneLine(asset, entity) {
-  const { policy, ended, refused, deductible } = stormDeductible(asset, entity);
-  const label = "Hurricane deductible";
-  if (policy) return line(label, (deductible ? deductibleText(deductible) : "Not on file") + unconfirmed(policy), Boolean(deductible));
-  if (refused || ended) return line("Wind cover", ended ? `The ${ended.line} policy is no longer in force.` : `The ${refused.line} policy leaves wind out.`, false);
-  return line("Wind cover", "No policy on file covers wind.", false);
+// Why nothing pays: a policy in force that leaves it out says more than an old one.
+function notCovered(label, { ended, refused }, what, none) {
+  if (refused) return line(label, `The ${refused.line} policy leaves ${what} out.`, false);
+  if (!ended) return line(label, none, false);
+  const why = hasEnded(ended) ? "is no longer in force" : policyKind(ended) === "pending" ? "has not started yet" : "isn't confirmed as in force";
+  return line(label, `The ${ended.line} policy ${why}.`, false);
 }
 
-function coverLine(id, label, asset, entity, none) {
+function hurricaneLine(asset, entity) {
+  const { policy, deductible, ...other } = stormDeductible(asset, entity);
+  if (policy) return line("Hurricane deductible", (deductible ? deductibleText(deductible) : "Not on file") + unconfirmed(policy), Boolean(deductible));
+  return notCovered("Wind cover", other, "wind", "No policy on file covers wind.");
+}
+
+function coverLine(id, label, what, asset, entity, none) {
   const event = eventsFor(asset).find((e) => e.id === id);
   // No loss yet, so a deductible that is a share of the loss keeps its own words.
-  const { policy, ended, limitText, deductible } = whatIf({ asset, entity, event, loss: null });
-  if (!policy) return line(label, ended ? `The ${ended.line} policy is no longer in force.` : none, false);
+  const { policy, limitText, deductible, ...other } = whatIf({ asset, entity, event, loss: null });
+  if (!policy) return notCovered(label, other, what, none);
   const d = deductible ? `, ${deductibleText(deductible)} deductible` : "";
   return line(label, `${limitText || "Amount not on file"}${d}${unconfirmed(policy)}`);
 }
@@ -118,8 +128,8 @@ export function costLines(kinds, asset, entity) {
   const any = (...ks) => ks.some((k) => [].concat(kinds).includes(k));
   return [
     any("hurricane") && hurricaneLine(asset, entity),
-    any("hurricane", "flood") && coverLine("flood", "Flood cover", asset, entity, NO_FLOOD),
-    any("fire") && coverLine("fire", "Fire cover", asset, entity, "No home policy on file."),
+    any("hurricane", "flood") && coverLine("flood", "Flood cover", "flooding", asset, entity, NO_FLOOD),
+    any("fire") && coverLine("fire", "Fire cover", "fire", asset, entity, "No home policy on file."),
   ].filter(Boolean);
 }
 

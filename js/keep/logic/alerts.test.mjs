@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EVENTS_WATCHED, alertsAt, byEvent, costLines, covers, readAlerts, stepsFor, stormMessage, untilText } from "./alerts.js";
+import { EVENTS_WATCHED, alertsAt, byEvent, costLines, covers, endOrder, readAlerts, stepsFor, stormMessage, untilText } from "./alerts.js";
 import { findAsset } from "../fixtures/sample.mjs";
 import { blanksIn } from "../../desk/logic/messages.js";
 
@@ -39,6 +39,10 @@ test("one line an event, warnings first, and no watch beside its own warning", (
   const found = alertsAt(read(feature("Hurricane Watch"), feature("Storm Surge Watch"), feature("Flood Warning"), later, feature("Hurricane Warning")), NAPLES);
   assert.deepEqual(found.map((a) => a.event), ["Hurricane Warning", "Flood Warning", "Storm Surge Watch"]);
   assert.equal(found[1].id, "later");
+  // 10 PM Central is after 10:30 PM Eastern.
+  const central = feature("Flood Warning", { id: "central", ends: "2026-12-31T22:00:00-06:00" }), eastern = feature("Flood Warning", { id: "eastern", ends: "2026-12-31T22:30:00-05:00" });
+  assert.equal(alertsAt(read(central, eastern), NAPLES)[0].id, "central");
+  assert.ok(endOrder("") > endOrder("2026-12-31T22:00:00-06:00"), "no end yet is the last to end");
 });
 
 test("the end is told by the clock where the property is", () => {
@@ -61,6 +65,12 @@ test("a home in a hurricane warning sees its deductible, and what is missing", (
   assert.deepEqual(lines({ policies: asset.policies.slice(0, 2) })[0], { label: "Wind cover", text: "The Homeowners (HO-3) policy leaves wind out.", ok: false });
   assert.equal(lines({ policies: set("wind-marina", { renewalInDays: -5, autoRenew: true }) })[0].text, "2% ($18,400), renewal not confirmed");
   assert.equal(lines({ policies: set("flood-marina", { renewalInDays: -5, autoRenew: true }) })[1].text, "$250,000, $2,000 deductible, renewal not confirmed");
+  // Not in force is not always ended.
+  assert.equal(lines({ policies: set("flood-marina", { effectiveInDays: 10 }) })[1].text, "The Flood (NFIP) policy has not started yet.");
+  assert.equal(lines({ policies: set("flood-marina", { status: "" }) })[1].text, "The Flood (NFIP) policy isn't confirmed as in force.");
+  // A policy in force that leaves it out is not "no policy", and says more than an old one.
+  const bare = { ...asset.policies[0], coverages: [{ label: "Dwelling", limit: "$900,000" }, { label: "Fire", limit: "Excluded" }] };
+  assert.equal(lines({ policies: [{ ...bare, id: "old", renewalInDays: -90 }, bare] }, "fire")[0].text, "The Homeowners (HO-3) policy leaves fire out.");
   // Only a general deductible on file: it is not called the hurricane one.
   const home = [{ ...asset.policies[0], endorsements: [] }];
   assert.deepEqual(lines({ policies: home })[0], { label: "Hurricane deductible", text: "Not on file", ok: false });

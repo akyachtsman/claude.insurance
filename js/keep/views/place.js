@@ -4,7 +4,7 @@ import { el } from "../../dom.js";
 import { go } from "../../main.js";
 import { ensureData, findAddress, saveAssetAttrs, viewing } from "../../supabase.js";
 import { describePlace } from "../../weather.js";
-import { floodText, placeOf, takesAddress, withPlace } from "../logic/place.js";
+import { floodText, keepKnown, placeOf, takesAddress, withPlace } from "../logic/place.js";
 import { dialogField, formDialog } from "./dialogs.js";
 
 const WHY_NOT = {
@@ -48,7 +48,7 @@ export function pickPlace(current = null) {
       if (res.matches.length > 1) { show(res.matches); return { ok: false, error: "More than one address matches. Choose yours above." }; }
       [found] = res.matches;
     }
-    return { ok: true, place: await describePlace(found) };
+    return { ok: true, place: keepKnown(await describePlace(found), current) };
   }
   return { node, place };
 }

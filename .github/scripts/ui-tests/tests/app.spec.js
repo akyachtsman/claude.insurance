@@ -9159,6 +9159,7 @@ test('S100: an address on a home finds its flood zone, shows the missing flood c
   expect(await fitProblems(box)).toEqual([]);
 
   // It is there after a reload, and the shopping form takes the map's answer.
+  await page.waitForLoadState('networkidle');
   await page.reload();
   await expect(box).toContainText(two.address);
   await page.goto('./#/keep/shop/a1');
@@ -9227,6 +9228,17 @@ test('S101: a client inside a warning sees it at home, what to do, and their hur
   await page.evaluate(() => history.replaceState(null, '', '#/keep'));
   await page.reload();
   await expect(page.locator('.k-storm__off')).toContainText("couldn't be checked", { timeout: 15_000 });
+
+  // The warnings fill in beside a form without ending it. Puerto Rico has no list of its own.
+  Object.assign(state, { down: false, alerts: [] });
+  tables.assets[0].attrs = { uw: { place: placeRow('1 CALLE PRUEBA, SAN JUAN, PR, 00901', { state: 'PR' }) } };
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => history.replaceState(null, '', '#/keep/asset/a1'));
+  await page.reload();
+  await page.getByRole('button', { name: /^Coverage possibilities/ }).click({ timeout: 15_000 });
+  await page.getByLabel('Which state is it in?').selectOption('FL');
+  await page.getByRole('button', { name: 'Show its list' }).click();
+  await expect(page.locator('.k-cov__state')).toHaveText('Florida list', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -9266,6 +9278,7 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
   expect(sent[0].body.body).not.toMatch(/[{}]/);
 
   // Reloaded, the letter is gone, and who is inside is read again.
+  await page.waitForLoadState('networkidle');
   await page.reload();
   await expect(deskH1(page)).toHaveText('Storm watch', { timeout: 15_000 });
   await card.getByRole('link', { name: 'Lake house' }).click();
@@ -9273,8 +9286,11 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
 
   // No answer is not an all clear, and Try again asks again.
   state.down = true;
-  await page.goto('./#/desk/storms');
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => history.replaceState(null, '', '#/desk'));
   await page.reload();
+  await expect(page.locator('.d-storm__line')).toContainText("Storm warnings couldn't be checked just now.", { timeout: 15_000 });
+  await page.getByRole('link', { name: 'Open storm watch' }).click();
   await expect(page.locator('.empty-state')).toContainText('could not be reached', { timeout: 15_000 });
   Object.assign(state, { down: false, alerts: [] });
   await page.getByRole('button', { name: 'Try again' }).click();
