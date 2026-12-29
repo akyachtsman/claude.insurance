@@ -60,11 +60,13 @@ export async function renderPacket(id, params, alive) {
   const st = viewState(`packet:${id}?${params}`, { to: params.get("to") || "", asked: null, start: "", note: "", named: true, premiums: true });
   const user = getUser(), broker = { name: user.name, firm: BROKERAGE, email: user.email };
   const who = () => people.find((r) => r.underwriter.id === st.to) || null;
+  // Not a number while empty, or when the year has a digit too many.
+  const startAt = () => Date.parse(`${st.start}T00:00:00`);
   const askedNow = () => st.asked ?? suggested;
 
   const packet = () => buildPacket({
     asset, entity, client, broker, to: who(), asked: askedNow(), note: st.note, named: st.named, premiums: st.premiums,
-    start: st.start ? dateOf(Date.parse(`${st.start}T00:00:00`)) : "", prepared: dayText(0),
+    start: Number.isNaN(startAt()) ? "" : dateOf(startAt()), prepared: dayText(0),
   }, dayText);
   const sheet = el("div", {}), about = el("div", {});
   const status = el("p", { class: "card-sub", attrs: { role: "status" } });
@@ -133,7 +135,7 @@ export async function renderPacket(id, params, alive) {
           people.length ? field("Underwriter", pick)
             : el("p", { class: "card-sub", text: directory.ok ? "Your underwriter list is empty, so this is addressed to nobody." : "Your underwriter list could not be loaded. Reload the page to address this to someone." }),
           field("Asking for", input("textarea", "asked", askedNow(), { rows: "4", maxlength: String(PACKET_LIMITS.asked) }), "One cover a line, with the limit you want."),
-          field("Cover to start", input("input", "start", st.start, { type: "date" })),
+          field("Cover to start", input("input", "start", st.start, { type: "date", max: "9999-12-31" })),
           field("Note to the underwriter", input("textarea", "note", st.note, { rows: "4", maxlength: String(PACKET_LIMITS.note) })),
           el("div", {}, [check("named", "Name the client"), check("premiums", "Show current premiums"),
             el("p", { class: "card-sub", text: "The asset's name and details go as they are on file. Leaving the client's name off does not take it out of those." })]),

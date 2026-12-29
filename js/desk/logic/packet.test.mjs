@@ -108,6 +108,11 @@ test("asking for starts from gaps and near renewals, or else the cover it has", 
   assert.equal(from([policy({ autoRenew: true, renewalInDays: -3 }), policy({ effectiveInDays: 2 })]), "", "its successor is bound");
   const undated = asset({ policies: [policy({ renewalInDays: null })] });
   assert.ok(!toFind({ asset: undated, settings: {} }).some((m) => /dwelling/i.test(m.title)), "on file, only the date is missing");
+  for (const thin of [{ renewalInDays: null }, { status: null }]) {
+    const held = policy({ coverages: ["Dwelling", "Personal liability", "Personal property"].map((label) => ({ label, limit: "$1" })) });
+    const renewed = asset({ attrs: {}, value: 1, policies: [{ ...held, renewalInDays: -9 }, { ...held, ...thin }] });
+    assert.ok(!/dwelling|personal|ended/i.test(askedFor({ asset: renewed, missing: toFind({ asset: renewed, settings: {} }) }, dayText)), JSON.stringify(thin));
+  }
   assert.equal(from([policy({ renewalInDays: -90 })]), "", "ended long ago");
   const umbrella = (over) => policy({ line: "Umbrella", ...over });
   const elsewhere = { assets: [{ policies: [umbrella({ effectiveInDays: 25, renewalInDays: 390 })] }] };

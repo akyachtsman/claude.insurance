@@ -25,10 +25,13 @@ const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
 // Bound, and starting soon enough that nobody need quote the time until then.
 const startsSoon = (p) => policyKind(p) === "pending" && p.effectiveInDays <= RENEWAL_WINDOW;
 
-// Has another policy taken over from this one, or is one bound to? One whose renewal date
-// is not on file counts: the record lacks the date, not the cover.
+// A policy whose status or renewal date is not on file is read as running: the record lacks
+// the word or the date, not the cover.
+const asRunning = (p) => ([null, "nostatus"].includes(policyKind(p)) ? { ...p, status: "active", renewalInDays: p.renewalInDays ?? RENEWAL_WINDOW } : p);
+
+// Has another policy taken over from this one, or is one bound to?
 const followed = (p, own, around) => {
-  const others = (pool) => pool.filter((o) => o !== p).map((o) => (policyKind(o) === null ? { ...o, renewalInDays: RENEWAL_WINDOW } : o));
+  const others = (pool) => pool.filter((o) => o !== p).map(asRunning);
   return isReplaced({ ...p, autoRenew: false }, others(own), others(around));
 };
 
@@ -42,7 +45,7 @@ export function askedFor({ asset, entity, missing = [] }, dayText) {
   // The next term of `p` starts about when `p` renews. One that starts long before or after,
   // or nobody knows when, may be a second policy beside it: both are asked for.
   const next = (p) => (o) => p.renewalInDays != null && o.effectiveInDays != null && Math.abs(o.effectiveInDays - p.renewalInDays) < RENEWAL_WINDOW;
-  const covers = (o) => carries(o) || startsSoon(o);
+  const covers = (o) => policyKind(o) !== "pending" || startsSoon(o);
   const ranOut = (p) => hasEnded(p) && (policyKind(p) === "exp" || /laps|expir|renewed/i.test(p.status))
     && (p.renewalInDays == null || p.renewalInDays > -RENEWAL_WINDOW);
   const current = own.filter((p) => (carries(p) && !followed(p, own.filter(next(p)), around.filter(next(p))))
@@ -58,13 +61,13 @@ export function askedFor({ asset, entity, missing = [] }, dayText) {
   return [...new Set(lines.length ? lines : current.map((p) => p.line))].join("\n").slice(0, PACKET_LIMITS.asked);
 }
 
-// The cover an asset lacks, less any already bound and starting soon, or on a policy
-// whose status or renewal date is all the record lacks: its title, and the policy that
-// carried it if one ended.
+// The cover an asset lacks, less any already bound and starting soon: its title, and the
+// policy that carried it if one ended.
 export function toFind({ asset, entity, settings }) {
-  const { mustHave, recommended } = analyzeAsset(asset, settings, entityPolicies(entity));
-  const onFile = (c) => (c.basis === "pending" && startsSoon(c.policy)) || (c.basis === "unclear" && ["nostatus", null].includes(policyKind(c.policy)));
-  return [...mustHave, ...recommended].filter((c) => c.status === "gap" && !onFile(c)).map(({ title, policy }) => ({ title, policy }));
+  const read = { ...asset, policies: (asset.policies || []).map(asRunning) };
+  const { mustHave, recommended } = analyzeAsset(read, settings, entityPolicies(entity).map(asRunning));
+  return [...mustHave, ...recommended].filter((c) => c.status === "gap" && !(c.basis === "pending" && startsSoon(c.policy)))
+    .map(({ title, policy }) => ({ title, policy }));
 }
 export const openAsks = (requests) => requests.filter((r) => isPending(r.status) && isChange(r));
 
