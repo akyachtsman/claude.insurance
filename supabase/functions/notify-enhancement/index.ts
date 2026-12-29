@@ -99,7 +99,8 @@
 //
 //   1. list what this file touches:
 //        grep -oE '\.(from|rpc)\("[^"]*"' index.ts | sort -u
-//      client tables, through the caller under RLS: enhancement_requests, profiles
+//      client tables, through the caller under RLS: enhancement_requests, profiles,
+//      and the view desk_clients
 //      the service-role surface, and the whole of it: claim_notification, which
 //      is the only writer of enhancement_notifications
 //   2. run the Supabase MCP `list_migrations` and confirm, for each of them,

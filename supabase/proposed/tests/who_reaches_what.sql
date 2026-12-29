@@ -196,38 +196,71 @@ from (select rel, label, pg_temp.try_as(who, aal, format('select count(*) from (
         from rels cross join people) s
 group by rel) g full join may_read w using (rel) order by rel;
 
--- ── Changing: the columns each person can update, and who can delete a row ───────────────
+-- ── Changing: how many rows each person can update or delete, and the granted columns ─────
+-- Counted by a trigger that then skips the row, so one refused row cannot hide the others. What a value or
+-- a stage may become is checked later than this: `tries` below and the tables' own files cover it.
+create function pg_temp.count_row() returns trigger language plpgsql as $$
+begin perform set_config('reach.n', (current_setting('reach.n')::int + 1)::text, true); return null; end $$;
+do $$ declare t text; begin
+  for t in select full_name from rels join pg_class c on c.oid = rels.id where c.relkind in ('r', 'p') loop
+    execute format('create trigger "!reach" before update or delete on %s for each row execute function pg_temp.count_row()', t);
+  end loop;
+end $$;
+create function pg_temp.reach(who text, aal text, q text) returns text language plpgsql as $$
+declare got text;
+begin
+  begin
+    perform set_config('reach.n', '0', true), set_config('request.jwt.claims', case when who = '0' then '' else
+      json_build_object('sub', '00000000-0000-0000-0000-00000000000' || who, 'aal', aal)::text end, true);
+    execute 'set local role ' || case when who = '0' then 'anon' else 'authenticated' end;
+    begin execute q; got := current_setting('reach.n'); exception when others then got := 'E' || sqlstate; end;
+    reset role;
+    raise exception using errcode = 'P0999', message = got;
+  exception when sqlstate 'P0999' then got := sqlerrm;
+  end;
+  perform set_config('request.jwt.claims', '', true);
+  return got;
+end $$;
 create temp table may_change (rel text, want text);
 insert into may_change values
-  ('assets', 'attrs created_at entity_id facts held id meta name type value: client A, client B, client G, client M'),
-  ('desk_companies', 'by_state kind market name network partner since states strength: broker, broker 2, broker G'),
-  ('desk_underwriters', 'DELETE about company_id days declines email max_value min_value name needs phone submit title welcomes writes: broker, broker 2, broker G'),
-  ('entities', 'created_at id industry kind label meta name owner subtype: client A, client B, client G, client M'),
-  ('entity_relationships', 'DELETE created_at from_entity id owner role stake to_entity: client A'),
-  ('help_settings', 'model: broker, broker 2, broker G'),
-  ('outreach_messages', 'read_at: client A, client G'),
-  ('profiles', 'outreach_offers outreach_reviews outreach_updates reminder_email reminder_schedule: broker, broker 2, broker G, client A, client B, client G, client M, underwriter, underwriter G');
+  ('access_grants', 'ended_at: client A 1, client G 1'),
+  ('assets', 'DELETE: client A 1, client B 1, client G 1, client M 1 / attrs created_at entity_id facts held id meta name type value: client A 1, client B 1, client G 1, client M 1'),
+  ('desk_companies', 'DELETE: broker 1, broker 2 1, broker G 1 / by_state kind market name network partner since states strength: broker 1, broker 2 1, broker G 1'),
+  ('desk_underwriters', 'DELETE: broker 1, broker 2 1, broker G 1 / about company_id days declines email max_value min_value name needs phone submit title welcomes writes: broker 1, broker 2 1, broker G 1'),
+  ('enhancement_requests', 'approved_at status: broker 3, broker 2 3, underwriter 1, underwriter G 1'),
+  ('entities', 'DELETE: client A 2, client B 1, client G 1, client M 1 / created_at id industry kind label meta name owner subtype: client A 2, client B 1, client G 1, client M 1'),
+  ('entity_relationships', 'DELETE: client A 1 / created_at from_entity id owner role stake to_entity: client A 1'),
+  ('help_settings', 'model: broker 1, broker 2 1, broker G 1'),
+  ('outreach_messages', 'read_at: client A 1, client G 1'),
+  ('profiles', 'outreach_offers outreach_reviews outreach_updates reminder_email reminder_schedule: broker 1, broker 2 1, broker G 1, client A 1, client B 1, client G 1, client M 1, underwriter 1, underwriter G 1');
 \if :has_placements
 insert into may_change values
-  ('placements', 'DELETE closed_at cover note: broker, broker 2, broker G'),
-  ('placement_lines', 'DELETE answered_on deductible leaves_out limits note premium premium_period reason sent_on stage valid_until: broker, broker 2, broker G');
+  ('placements', 'DELETE: broker 1, broker 2 1, broker G 1 / closed_at cover note: broker 1, broker 2 1, broker G 1'),
+  ('placement_lines', 'DELETE: broker 1, broker 2 1, broker G 1 / answered_on deductible leaves_out limits note premium premium_period reason sent_on stage valid_until: broker 1, broker 2 1, broker G 1');
 \endif
 \if :has_documents
-insert into may_change values ('policy_documents', 'filed_at removed_at: broker, broker 2, broker G');
+insert into may_change values ('policy_documents', 'filed_at removed_at: broker 1, broker 2 1, broker G 1');
 \endif
+create temp table rights as
+  select rel, label, who, aal, full_name,
+         (select string_agg(a.attname, ' ' order by a.attname) from pg_attribute a where a.attrelid = id and a.attnum > 0
+             and not a.attisdropped and a.attgenerated = '' and has_column_privilege(r.name, id, a.attnum, 'UPDATE')) as cols,
+         has_table_privilege(r.name, id, 'DELETE') as deletes
+    from rels cross join people cross join lateral (select case when who = '0' then 'anon' else 'authenticated' end as name) r;
 select pg_temp.verdict('who changes ' || rel, coalesce(g.changed, 'nobody'), coalesce(w.want, 'nobody')) from rels left join (
-select rel, string_agg(cols || ': ' || names, ' / ' order by cols) as changed from (
-  select rel, cols, string_agg(label, ', ' order by label) as names from (
-    select rel, label, string_agg(col, ' ' order by col) as cols from (
-      select rel, label, a.attname::text as col, pg_temp.try_as(who, aal,
-             format('with x as (update %s set %I = %I returning 1) select count(*) from x', full_name, a.attname, a.attname)) as r
-        from rels join pg_attribute a on a.attrelid = rels.id and a.attnum > 0 and not a.attisdropped cross join people
-      union all
-      select rel, label, 'DELETE', pg_temp.try_as(who, aal, format('with x as (delete from %s returning 1) select count(*) from x', full_name))
-        from rels cross join people) tried
-     where r !~ '^E' and r <> '0' group by rel, label) by_person
-   group by rel, cols) by_change
+select rel, string_agg(what || ': ' || names, ' / ' order by what) as changed from (
+  select rel, what, string_agg(label || ' ' || n, ', ' order by label) as names from (
+    select rel, label, cols as what, pg_temp.reach(who, aal, format('update %s set %I = null', full_name, split_part(cols, ' ', 1))) as n
+      from rights where cols is not null
+    union all
+    select rel, label, 'DELETE', pg_temp.reach(who, aal, 'delete from ' || full_name) from rights where deletes) tried
+   where n <> '0' group by rel, what) by_change
 group by rel) g using (rel) left join may_change w using (rel) order by rel;
+do $$ declare t text; begin
+  for t in select full_name from rels join pg_class c on c.oid = rels.id where c.relkind in ('r', 'p') loop
+    execute format('drop trigger "!reach" on %s', t);
+  end loop;
+end $$;
 
 -- ── Crossing over: one person reaching into another's records ────────────────────────────
 create function pg_temp.ins(t text, cols text, vals text) returns text language sql as $$

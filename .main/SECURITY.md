@@ -122,6 +122,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - After any new table, view or access rule, run `supabase/proposed/tests/who_reaches_what.sql` on a local copy: it tries
   every kind of person against every table, view and stored file, and fails on a table it does not name.
 - Never take a name or a role from `user_metadata`: any signed-in person can edit their own. `profiles` is the source.
+  `notify-renewal` still greets a client by it, in an email only that client gets.
 - After any new table, re-run both `.main/SUPABASE_AUDIT.md` (claude.directives) *Supabase Defaults* check queries (in the footer of
   `20261029231313_revoke_unused_table_privileges.sql`).
 
