@@ -61,6 +61,22 @@ test("only another car with the same name is in the way of a new one", () => {
   assert.equal(tell("car", { name: "Vintage Vespa", owner: "me", date: "2026-12-20" }, ctx).writes.length, 1);
 });
 
+test("another car with the same name is added, when it replaces the first or is said to be another", () => {
+  const base = { name: "Tesla", owner: "me", date: "2026-12-20" };
+  const asks = (raw) => applies(questionsOf(lifeEvent("car"), CTX()), raw).some((q) => q.key === "same");
+  assert.deepEqual([asks(base), asks({ ...base, replaces: "c1" }), asks({ ...base, owner: "biz" })], [true, false, false]);
+  assert.deepEqual([tell("car", base).writes, tell("car", base).request.assetId], [[], "c1"]);
+  const swap = tell("car", { ...base, replaces: "c1" });
+  assert.deepEqual([swap.writes.length, swap.request.assetId], [1, null]);
+  assert.equal(tell("car", { ...base, same: "No, it is another car" }).writes.length, 1);
+  assert.doesNotMatch(tell("car", base).request.message, /is on file/);
+  // The new one landed and the request did not: it is found, not the one it replaces.
+  const ctx = CTX();
+  ctx.entities[0].assets.push(asset("c2", "auto", "Tesla"));
+  const again = tell("car", { ...base, replaces: "c1" }, ctx);
+  assert.deepEqual([again.writes, again.request.assetId, again.request.message], [[], "c2", swap.request.message]);
+});
+
 test("a car a company owns is a commercial vehicle, and a paid one needs no lender", () => {
   const p = tell("car", { name: "Ford Transit", owner: "biz", date: "2026-12-20", paid: "Paid in full" });
   assert.equal(p.writes[0].type, "commercial-auto");
@@ -114,6 +130,14 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   assert.deepEqual([rental.writes, rental.changes, rental.request.assetId], [[], [], "h1"]);
   const driver = again("driver", { who: "new", name: "Ana", relation: "Child", license: "Driver's license" }, (ctx) => ctx.entities.push({ id: "ana", kind: "person", name: "Ana", assets: [] }));
   assert.deepEqual([driver.writes, driver.request.entityId], [[], "ana"]);
+
+  // The form had no "Who is driving" while nobody was on file: it reads the same after.
+  const alone = CTX(), raw1 = { name: "Ana", relation: "Child", license: "Driver's license" };
+  alone.entities = alone.entities.filter((e) => e.kind !== "person");
+  const before = tell("driver", raw1, alone);
+  alone.entities.push({ id: "ana", kind: "person", name: "Ana", assets: [] });
+  const after = tell("driver", raw1, alone);
+  assert.deepEqual([after.writes, after.request.entityId, after.request.message], [[], "ana", before.request.message]);
 
   // A company is saved in three steps, and each may be the last that landed.
   const raw = { name: "New LLC", type: "LLC", does: "Trades", share: "60" };

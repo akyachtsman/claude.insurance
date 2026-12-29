@@ -85,7 +85,9 @@ export function renderKeepChanged(id, params) {
   ]));
 }
 
-function renderEvent(event, params, about) {
+// `again`: the form as it was when a press did not get to the end, { typed, problem, wrong,
+// saves }. It is drawn anew because what is on file, which the questions follow, has changed.
+function renderEvent(event, params, about, again = null) {
   const ctx = { entities: getEntities(), relationships: getRelationships(), today: isoDay(new Date()), businessKinds: BUSINESS_KINDS };
   const head = [
     backLink(`#/keep/changed${about}`, "something changed"),
@@ -104,12 +106,13 @@ function renderEvent(event, params, about) {
   const epoch = authEpoch();
   const questions = questionsOf(event, ctx);
   // Opened from an asset: the questions that can be about it start on it.
-  const start = (q) => (q.key === "asset" && optionsFor(q).some(([k]) => k === params.get("asset")) ? params.get("asset") : q.start || "");
+  const start = (q) => (again && q.key in again.typed ? again.typed[q.key] : q.key === "asset" && optionsFor(q).some(([k]) => k === params.get("asset")) ? params.get("asset") : q.start || "");
 
   const fields = questions.map((q) => {
     if (q.kind === "many") {
       const boxes = optionsFor(q).map(([k, text]) => {
         const box = el("input", { class: "checkbox", attrs: { type: "checkbox", value: k } });
+        box.checked = start(q).includes(k);
         return { box, node: el("label", { class: "k-shop__check" }, [box, el("span", { text })]) };
       });
       const node = el("fieldset", { class: "k-shop__set k-chg__wide k-chg__jobs" }, [el("legend", { class: "label", text: q.label }), ...boxes.map((b) => b.node)]);
@@ -117,6 +120,7 @@ function renderEvent(event, params, about) {
     }
     if (q.kind === "note") {
       const input = el("textarea", { class: "input", attrs: { id: "chg-note", rows: "3", maxlength: "1500" } });
+      input.value = start(q);
       const node = labelled(q.label, input);
       node.classList.add("k-chg__wide");
       return { q, node, input, read: () => input.value };
@@ -158,11 +162,11 @@ function renderEvent(event, params, about) {
     if (ok) return values;
     const wrong = fields.filter((f) => errors[f.q.key]);
     for (const f of wrong) window.House.message(f.input, errors[f.q.key], { after: f.after || f.input });
-    wrong[0].input.focus();
+    if (wrong.length) wrong[0].input.focus();
     return null;
   }
 
-  let saves = false;
+  let saves = Boolean(again && again.saves);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (send.disabled) return;
@@ -172,14 +176,14 @@ function renderEvent(event, params, about) {
     set.disabled = true;
     // One tab at a time, and from the records as they are then: another tab, or an earlier
     // press whose answer got lost, may have saved some of this.
-    let refused = false;
+    let wrong = false;
     const problem = await oneTab("keep.changed", async () => {
       const now = authEpoch() === epoch && await readRecords();
       if (authEpoch() !== epoch) return "";
       if (!now) return "Nothing was saved. Check your connection and press the button again.";
       Object.assign(ctx, now);
       const { ok, values } = readAnswers(event, ctx, typed());
-      refused = !ok;
+      wrong = !ok;
       if (!ok) return "Your records have changed. Look at the answers again.";
       const plan = planFor(event, ctx, values);
       saves = saves || plan.writes.length > 0;
@@ -197,11 +201,9 @@ function renderEvent(event, params, about) {
       return;
     }
     if (!here) { window.House.toast("Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice.", { error: true }); return; }
-    Object.assign(ctx, now);
+    if (now) { renderEvent(event, params, about, { typed: typed(), problem, wrong, saves }); return; }
     done();
     set.disabled = false;
-    draw();
-    if (refused) answers();
     window.House.message(send, problem, { after: buttons });
   });
 
@@ -211,4 +213,8 @@ function renderEvent(event, params, about) {
   ], { read: true });
   mount(view);
   window.House.init(view);
+  if (!again) return;
+  if (again.wrong) answers();
+  else send.focus();
+  window.House.message(send, again.problem, { after: buttons });
 }

@@ -9257,8 +9257,19 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   // A driver who is not on file yet, and then is.
   writes.length = 0;
   await page.goto('./#/keep/changed/driver');
+  await expect(field('Who is driving')).toHaveCount(0);
   await field('Their name').fill('Ana');
   await field('What they have').selectOption("Learner's permit");
+  await field('Anything else your broker should know').fill('She starts in May.');
+  down = 'enhancement_requests';
+  await send.click();
+  // Now somebody is on file, so the form asks who; what was typed stays.
+  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(field('Who is driving')).toHaveValue('new');
+  await expect(field('Their name')).toHaveValue('Ana');
+  await expect(field('Anything else your broker should know')).toHaveValue('She starts in May.');
+  await expect(sent).toContainText('Ana is on file already and is not added again.');
+  down = '';
   await send.click();
   await expect(page.locator('h1')).toHaveText('My requests');
   expect(told()).toEqual(['POST entities', 'POST enhancement_requests']);
@@ -9313,14 +9324,19 @@ test('S130: telling the Keep what changed updates the records and sends the brok
 
   // A home deleted since the form was opened is not written to: the question is asked again.
   writes.length = 0;
+  tables.assets.push({ ...tables.assets.find((a) => a.id === 'a1'), id: 'a9', name: 'Lake House' });
+  await page.goto('./#/keep');
+  await page.reload();
   await page.goto('./#/keep/changed/renovation?asset=a1');
   await field('Where the work stands').selectOption('Finished');
   await field('Swimming pool').check();
+  await field('Solar panels').check();
   const at = tables.assets.findIndex((a) => a.id === 'a1');
   const home = tables.assets.splice(at, 1)[0];
   await send.click();
   await expect(page.locator('.k-shop')).toContainText('Your records have changed');
-  await expect(page.locator('.field').filter({ has: field('Which property') })).toContainText('Choose one from the list.');
+  await expect(page.locator('.field').filter({ has: field('Which property') })).toContainText('Choose the property.');
+  await expect(field('Solar panels')).toBeChecked();
   expect(writes).toHaveLength(0);
   tables.assets.splice(at, 0, home);
 

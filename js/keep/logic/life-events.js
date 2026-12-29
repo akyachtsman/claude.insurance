@@ -5,7 +5,8 @@
 // A question: { key, label, kind, options, start, blank, required, when }. `kind` is one of
 // underwriting.js's (state, choice, number, year) or text, note, money, share, date, many.
 // `required` is what to say when it is blank; `when(values)` hides one that does not apply,
-// and a hidden answer is never read. `past` refuses a day still to come. `start` is the answer it opens with.
+// and a hidden answer is never read. `past` refuses a day still to come. `start` is the answer it opens with, and
+// `quiet(value)` leaves one that only says what is on file out of the request.
 //
 // What is on file already is never added again: an update that was cut off is finished by
 // telling it once more, and `planFor` leaves out what the first time saved.
@@ -39,6 +40,10 @@ const HOME_POLICY = ["home", "dwelling", "condo"];
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
 const onFile = (name) => `${name} is on file already and is not added again.`;
+// The owner's car that already has this name, other than the one being replaced.
+const sameCar = (ctx, v) => ((ctx.entities.find((e) => e.id === v.owner) || {}).assets || [])
+  .find((a) => isCar(a) && a.id !== v.replaces && same(a.name, v.name)) || null;
+const ANOTHER = "No, it is another car";
 const isCar = (asset) => asset.type === "auto" || asset.type === "commercial-auto";
 
 // ── Bought a car ────────────────────────────────────────────────────────────
@@ -58,12 +63,13 @@ const car = {
       { key: "value", label: "What it is worth (US dollars)", kind: "money" },
       { ...asked("auto", "state"), label: "State it is kept in" },
       cars.length ? { key: "replaces", label: "Does it replace a car on file?", kind: "choice", blank: "No, it is an extra car", options: optionsOf(cars) } : null,
+      { key: "same", label: "A car with this name is on file. Is it this one?", kind: "choice", options: ["Yes", ANOTHER], start: "Yes", required: "Say whether it is this one.", when: (v) => Boolean(sameCar(ctx, v)), quiet: () => true },
     ];
   },
   plan: (ctx, v) => {
     const owner = ctx.entities.find((e) => e.id === v.owner);
     const work = owner.kind === "business";
-    const there = (owner.assets || []).find((a) => isCar(a) && same(a.name, v.name));
+    const there = v.same === ANOTHER ? null : sameCar(ctx, v);
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
     const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
     // Only in front: the 2002 of "BMW 2002" is a model.
@@ -150,7 +156,7 @@ const driver = {
   questions: (ctx) => {
     const known = people(ctx), cars = allAssets(ctx).filter((r) => r.asset.type === "auto");
     return [
-      known.length ? { key: "who", label: "Who is driving", kind: "choice", options: [...known.map((e) => [e.id, e.name]), [NEW, "Someone not on file yet"]], required: "Choose who is driving." } : null,
+      known.length ? { key: "who", label: "Who is driving", kind: "choice", options: [...known.map((e) => [e.id, e.name]), [NEW, "Someone not on file yet"]], start: NEW, required: "Choose who is driving.", quiet: (who) => who === NEW } : null,
       { key: "name", label: "Their name", kind: "text", required: "Enter their name.", when: isNew },
       { key: "relation", label: "They are your", kind: "choice", options: [["Child", "Son or daughter"], ["Sibling", "Brother or sister"], ["Other Family Member", "Another relative"]], start: "Child", required: "Choose how they are related to you.", when: isNew },
       { key: "age", label: "Their age", kind: "number", max: 120, placeholder: "16" },
@@ -302,10 +308,12 @@ function readOne(q, raw) {
   return read.error && q.placeholder ? { error: `Enter a number, such as ${q.placeholder}.` } : read;
 }
 
-// The form as typed → { ok, values, errors }. Only what applies is read.
-export function readAnswers(event, ctx, raw) {
-  const values = {}, errors = {};
-  for (const q of applies(questionsOf(event, ctx), raw)) {
+// The form as typed → { ok, values, errors }. Only what applies is read, and a question the
+// form did not have, because of what is on file since, has the answer it opens with.
+export function readAnswers(event, ctx, typed) {
+  const values = {}, errors = {}, questions = questionsOf(event, ctx);
+  const raw = { ...Object.fromEntries(questions.map((q) => [q.key, q.start])), ...typed };
+  for (const q of applies(questions, raw)) {
     const { value, error } = readOne(q, raw[q.key]);
     if (error) errors[q.key] = error;
     else if (q.past && value > ctx.today) errors[q.key] = "Choose today or an earlier day.";
@@ -332,7 +340,7 @@ function shown(q, value) {
 export function planFor(event, ctx, values) {
   const p = event.plan(ctx, values);
   const answers = applies(questionsOf(event, ctx), values)
-    .filter((q) => q.kind !== "note" && values[q.key] !== "" && values[q.key] !== undefined)
+    .filter((q) => q.kind !== "note" && !(q.quiet && q.quiet(values[q.key])) && values[q.key] !== "" && values[q.key] !== undefined)
     .map((q) => `- ${q.label.replace(" (US dollars)", "")}: ${shown(q, values[q.key])}`);
   if (p.policy) answers.push(`- Policy on file: ${policyName(p.policy)}`);
   const message = [
@@ -353,6 +361,7 @@ export function planFor(event, ctx, values) {
 }
 
 // The request that already says this about the same records, from today or yesterday, or
-// undefined. Whatever the broker has decided since, it arrived.
+// undefined. Whatever the broker has decided since, it arrived. Any other answer, a date
+// included, makes it a new request: the broker must never miss a correction.
 export const alreadySent = (requests, request) => requests.find((r) => Math.abs(r.createdInDays) <= 1
   && ["subject", "message", "policyId", "assetId", "entityId"].every((k) => r[k] === request[k]));
