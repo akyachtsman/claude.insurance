@@ -5,8 +5,8 @@
   `SHEETS` list, the `<noscript>` copy of it, and `MODULES` (every module on the browser graph,
   cache-busted together) are checked by `check-asset-manifest.js`. The stamp is the page's own
   `Last-Modified`, which GitHub Pages sets per deploy: files are kept between visits, and a kept page asks once for a newer deploy.
-- `js/main.js` — hash router. It draws the public pages itself and downloads `js/portal.js`, with everything the signed-in
-  half needs, at the first `#/keep` or `#/desk` address (or a login link pointed at). `js/portal.js` holds `dispatchKeep` and
+- `js/main.js` — hash router. It draws the public pages itself, then downloads `js/portal.js`, with everything the
+  signed-in half needs, behind the page (at once for a `#/keep` or `#/desk` address). `js/portal.js` holds `dispatchKeep` and
   `dispatchDesk`: a new signed-in route goes there, and its tab title in `js/titles.js`. No public module may import
   `js/keep/`, `js/desk/` or `js/supabase.js` statically; `content.js` (`getRules`) and `summary.js` use `import()`.
   The one exception is `js/keep/card-store.js`: `js/offline-cards.js` offers the saved ID cards when the portal can't be downloaded.

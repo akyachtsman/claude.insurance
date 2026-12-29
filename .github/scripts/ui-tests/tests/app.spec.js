@@ -6191,62 +6191,70 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 97 — The public site does not download the signed-in app (offline)
+// SCENARIO 97 — The public site shows without the signed-in app (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S97)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S97: a public visitor never downloads the portal, and a login link brings it, after a failure too', async ({ page, renderWitness }) => {
+test('S97: a public page shows without the portal, which comes in behind it, and a failed download is said', async ({ page, context, renderWitness }) => {
   renderWitness();
-  const pageErrors = [], scripts = [];
+  const pageErrors = [], asked = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  page.on('request', (r) => { const { pathname } = new URL(r.url()); if (/\.js$/.test(pathname)) scripts.push(pathname.replace(/^.*?\/(?=(js|styles)\/)/, '')); });
-  const portal = () => scripts.filter((f) => /^js\/(keep(?!\/card-store)|desk|vendor)\/|^js\/(portal|supabase)\.js|^styles\//.test(f));
+  // The signed-in app's files never arrive: the public pages are whole without them.
+  const own = /\/(js\/(keep(?!\/card-store)|desk|vendor)\/|js\/(portal|supabase)\.js|styles\/.*\.js)/;
+  let release;
+  const held = new Promise((ok) => { release = ok; });
+  await page.route((url) => own.test(url.pathname), async (route) => { asked.push(route.request().url()); await held; await route.fallback(); });
   const h1 = page.locator('#app h1').first();
   for (const [route, heading] of [['#/', /Understand your coverage/], ['#/residential', 'Residential coverage'], ['#/coverage/home', 'Homeowners insurance']]) {
     await page.goto(`./${route}`);
     await expect(h1).toHaveText(heading, { timeout: 15_000 });
   }
-  expect(scripts.length).toBeGreaterThan(10);
-  expect(portal(), 'a public page downloads the signed-in app').toEqual([]);
+  // The browser's one offer to install the app is kept for the Account page.
+  expect(await page.evaluate(() => {
+    const offer = new Event('beforeinstallprompt', { cancelable: true });
+    window.dispatchEvent(offer);
+    return offer.defaultPrevented && window.HARBORLINE_INSTALL === offer;
+  })).toBe(true);
+  // They are asked for without a login link being touched, and don't disturb the page.
+  await expect.poll(() => asked.some((url) => /js\/portal\.js/.test(url)), { message: 'the portal should load behind the page' }).toBe(true);
+  release();
+  await expect.poll(() => asked.some((url) => /js\/keep\/views\/keep\.js/.test(url))).toBe(true);
+  await expect(h1).toHaveText('Homeowners insurance');
+  await page.locator('.site-footer a[href="#/keep/login"]').click();
+  await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.site-header')).toBeHidden();
 
-  // The download fails once: the page says so, and the same link works the next time.
+  // A failed download: the page says so, and offers an ID card saved on this device.
+  const lost = await context.newPage();
+  const lostH1 = lost.locator('#app h1').first();
   let down = true;
-  await page.route(/js\/portal\.js/, (route) => (down ? route.abort() : route.fallback()));
-  // An ID card saved on this device can still be opened from that page.
+  await lost.route(/js\/portal\.js/, (route) => (down ? route.abort() : route.fallback()));
+  await lost.goto('./#/');
+  await expect(lostH1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
   // Without its file, which WebKit won't store in a test's private window.
-  const store = (fill) => page.evaluate(async (on) => {
+  const store = (fill) => lost.evaluate(async (on) => {
     const { setOwner, putCards, clearCards } = await import(new URL('js/keep/card-store.js', location.href).href);
     if (!on) return clearCards();
     await setOwner('someone');
     return putCards('someone', [{ id: 'd1', label: 'ID card' }]);
   }, fill);
   await store(true);
-  await page.evaluate(() => { location.hash = '#/keep/login'; });
-  await expect(h1).toHaveText('Something went wrong', { timeout: 15_000 });
-  await expect(page.locator('#app a[href="id-cards.html"]')).toBeVisible();
+  await lost.evaluate(() => { location.hash = '#/keep/login'; });
+  await expect(lostH1).toHaveText('Something went wrong', { timeout: 15_000 });
+  await expect(lost.locator('#app a[href="id-cards.html"]')).toBeVisible();
   await store(false);
   // An emailed link says so too, and keeps its one-time answer for the reload.
-  await page.goto('about:blank');
-  await page.goto('./#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid');
-  await expect(h1).toHaveText('Something went wrong', { timeout: 15_000 });
-  await expect(page).toHaveURL(/#error=access_denied&error_code=otp_expired/);
+  await lost.goto('about:blank');
+  await lost.goto('./#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid');
+  await expect(lostH1).toHaveText('Something went wrong', { timeout: 15_000 });
+  await expect(lost).toHaveURL(/#error=access_denied&error_code=otp_expired/);
   down = false;
-  await page.reload();
-  await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
-  await expect(page).not.toHaveURL(/error_code/);
-  scripts.length = 0;
-  await page.goto('./#/');
-  await page.reload();
-  await expect(h1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
-  expect(portal().filter((f) => f !== 'js/portal.js')).toEqual([]);
-  // Reaching the link starts the download, before it is followed.
-  await page.locator('.site-footer a[href="#/keep/login"]').focus();
-  await expect.poll(() => portal().includes('js/keep/views/keep.js'), { message: 'reaching a login link should start the download' }).toBe(true);
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.site-header')).toBeHidden();
+  await lost.reload();
+  await expect(lost.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
+  await expect(lost).not.toHaveURL(/error_code/);
+  await lost.close();
 
   // The questionnaire's result shows without the database client too.
-  const cut = await page.context().newPage();
+  const cut = await context.newPage();
   await cut.route(/js\/supabase\.js/, (route) => route.abort());
   await cut.goto('./#/');
   await expect(cut.locator('#app h1').first()).toHaveText(/Understand your coverage/, { timeout: 15_000 });
@@ -6256,21 +6264,6 @@ test('S97: a public visitor never downloads the portal, and a login link brings 
   });
   await expect(cut.locator('#app h1')).toHaveText("Here's what to protect", { timeout: 15_000 });
   await cut.close();
-
-  // A page left open across a deploy can't use the new files: it starts again, once.
-  const old = await page.context().newPage();
-  await old.goto('./#/');
-  await expect(old.locator('#app h1').first()).toHaveText(/Understand your coverage/, { timeout: 15_000 });
-  let loads = 0;
-  old.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
-  const newer = new Date(Date.now() + 86_400_000).toUTCString();
-  await old.route((url) => url.pathname.endsWith('/'), (route) => (route.request().isNavigationRequest() ? route.fallback()
-    : route.fulfill({ status: 200, headers: { 'last-modified': newer }, body: '' })));
-  await old.evaluate(() => { location.hash = '#/keep/login'; });
-  await expect.poll(() => loads, { message: 'an old page should start again' }).toBe(1);
-  await expect(old.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
-  expect(loads, 'the page went on starting again').toBe(1);
-  await old.close();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

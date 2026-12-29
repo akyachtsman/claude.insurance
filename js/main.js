@@ -40,22 +40,18 @@ export function replaceRoute(hash) {
   nav.replaceTop(hash);
 }
 
-// The client portal and the Broker desk, with the database client they need, arrive with
-// the first address that asks for them: a visitor to the public site never downloads them.
-// A failed download is asked for again next time.
+// The client portal and the Broker desk, with the database client they need, are most of the
+// app. A public page shows without them, and `start` brings them in behind it: not only when
+// a login asks, since a page left open across a deploy would then mix old files with new.
 let portal = null;
 let loading = null;
-// True once the portal's files are known to be of this page's own deploy. A page that began
-// on a portal address asked for them all together (index.html).
-let joined = document.body.className !== "";
 function loadPortal() {
   loading ||= import("./portal.js").then((m) => { portal = m; return m; }, (e) => { loading = null; throw e; });
   return loading;
 }
-// Pointing at a login link, or tabbing to it, starts the download.
-for (const type of ["pointerover", "focusin"]) {
-  document.addEventListener(type, (e) => { if (e.target.closest?.('a[href^="#/keep"]')) loadPortal().catch(() => {}); }, { passive: true });
-}
+// The browser offers once to install the app, maybe before the portal is here to keep it
+// (js/keep/views/install.js).
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); window.HARBORLINE_INSTALL = e; });
 
 // A dispatch in flight must not mount after the login behind it has changed: `dispatchKeep`
 // awaits twice before the view mounts, and a sign-out landing in between would otherwise be
@@ -131,15 +127,8 @@ async function dispatch(parts, params, gen) {
         // On a signal too weak for the portal, the ID cards on this device still open.
         setTimeout(() => { if (boot.isConnected && !boot.querySelector("a")) boot.append(savedCardsLink()); }, 8000);
       }
-      const renew = () => window.HARBORLINE_RENEW?.(alive);
-      const renewing = joined ? null : renew();
-      const { dispatchKeep, dispatchDesk } = await loadPortal().catch(async (err) => {
-        if (await (renewing || renew())) await new Promise(() => {});   // the page starts again
-        throw err;
-      });
-      if (await renewing) await new Promise(() => {});
+      const { dispatchKeep, dispatchDesk } = await loadPortal();
       if (!alive()) return;
-      joined = true;
       return (top === "keep" ? dispatchKeep : dispatchDesk)(parts.slice(1), params, alive);
     }
     case "hub": // back-compat with the old default route
@@ -204,7 +193,7 @@ document.addEventListener("click", (e) => {
 // address, for the reload the page asks for; read as a route, they are the public home.
 const start = () => (window.HARBORLINE_EMAILED
   ? loadPortal().then(route, (err) => { console.error("portal download:", err); if (!dispatchGen) mountFailure(); })
-  : route());
+  : route().then(() => { setTimeout(() => loadPortal().catch((err) => console.warn("portal download:", err)), 500); }));
 window.addEventListener("hashchange", route);
 window.addEventListener("DOMContentLoaded", start);
 if (document.readyState !== "loading") start();

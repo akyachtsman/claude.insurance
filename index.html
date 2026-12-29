@@ -32,22 +32,17 @@
       // deploy's stamp. Ask once, and start again if a newer one is out. Never with an
       // emailed link's tokens in the address, nor once someone may be typing.
       window.HARBORLINE_EMAILED = /[#&?/](access_token|error|error_code)=/.test(location.hash);
-      // Resolves to true when the page is about to start again. js/main.js asks too, before
-      // a public page takes in the portal's files: one open since before the last deploy
-      // can't use the new ones. `wanted` is asked last, for whether it still may.
-      var renew = window.HARBORLINE_RENEW = function (wanted) {
-        return fetch(location.pathname, { cache: "no-cache" }).then(function (r) {
+      if (!window.HARBORLINE_EMAILED) {
+        fetch(location.pathname, { cache: "no-cache" }).then(function (r) {
           var live = Date.parse(r.headers.get("last-modified"));
           r.text().catch(function () {}); // an answer nobody reads is logged as an aborted request
-          if (!r.ok || !(live - made > 1e4) || !wanted()) return false;
+          if (!r.ok || !(live - made > 1e4) || performance.now() > 3000) return;
           // Once per deploy: a server still handing out the old page would loop.
-          if (sessionStorage.getItem("hl-deploy") === String(live)) return false;
+          if (sessionStorage.getItem("hl-deploy") === String(live)) return;
           sessionStorage.setItem("hl-deploy", String(live));
           location.reload();
-          return true;
-        }).catch(function () { return false; });
-      };
-      if (!window.HARBORLINE_EMAILED) renew(function () { return performance.now() <= 3000; });
+        }).catch(function () {});
+      }
     })();
   </script>
   <noscript>
@@ -242,7 +237,7 @@
           im.textContent = JSON.stringify({ imports: imports });
           document.head.appendChild(im);
           // Ask for every file this address needs at once, instead of finding each through
-          // the one that imports it. The portal's own files only for a portal address.
+          // the one that imports it. On a public address the portal's own files come after the page.
           var portal = document.body.className !== "", own = /^(js\/(keep(?!\/card-store)|desk|vendor)\/|js\/(portal|supabase|weather)\.js|styles\/)/;
           MODULES.forEach(function (m) {
             if (!portal && own.test(m)) return;
