@@ -1,11 +1,5 @@
 # supabase/proposed/ — written, NOT applied
 
-## 20261229_policy_documents.sql — waiting for the owner's approval
-
-Real policy documents: one new table, one new private bucket, nothing existing changed. The checks are in
-`tests/policy_documents.sql` (95 lines, all "ok" on a local copy). The app works without it: the Documents
-page then lists no files.
-
 ## ~~20261013_enhancement_notifications.sql~~ — APPLIED 2026-10-14
 
 **Now `migrations/20261014195128_enhancement_notifications.sql`.** Applied on the

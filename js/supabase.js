@@ -1089,9 +1089,10 @@ export async function sendMessage(requestId, { body, file, epoch }) {
 
 // A link to one file that works for a minute, and downloads it under its own name.
 export async function fileLink(path, name, bucket = FILE_BUCKET) {
-  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60, { download: name });
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60);
   if (error) { console.warn("fileLink failed —", error.message); return null; }
-  return data.signedUrl;
+  // Not the client library's `download` option: it encodes the name twice, so a comma saves as "%2C".
+  return `${data.signedUrl}&download=${encodeURIComponent(name)}`;
 }
 
 // ── Policy documents (policy_documents, the policy-files bucket) ─────────────

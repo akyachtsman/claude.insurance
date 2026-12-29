@@ -9028,14 +9028,14 @@ test('S111: a client downloads the real file of each document, and nothing where
   // A name with no file behind it, from before there were files, is not offered.
   tables.policies[1].documents = [{ kind: 'policy', name: 'Old name' }];
   await routeTables(page, tables);
-  const { log, refuse } = await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'ID card', { kind: 'id_cards', file_type: 'image/png', file_path: 'p1/d2.png' })]);
+  const { log, refuse } = await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'ID card, José’s car', { kind: 'id_cards', file_type: 'image/png', file_path: 'p1/d2.png' })]);
 
   await page.goto('./#/keep/documents');
   await expect(page.locator('.k-doctable tbody tr')).toHaveCount(2);
   await expect(page.locator('.k-doctable')).toContainText('Dec 20, 2026');
   await expect(page.locator('#app')).not.toContainText('Old name');
-  await page.getByRole('button', { name: 'Download ID card' }).click();
-  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d2.png', as: 'ID card.png' }]);
+  await page.getByRole('button', { name: 'Download ID card, José’s car' }).click();
+  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d2.png', as: 'ID card, José’s car.png' }]);
   await page.getByRole('searchbox', { name: 'Search documents' }).fill('declarations');
   await expect(page.locator('.k-doctable tbody tr:visible')).toHaveCount(1);
 
