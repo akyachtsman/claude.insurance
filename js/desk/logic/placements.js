@@ -58,11 +58,13 @@ export function placementStage({ lines }) {
     : { key: "not_taken", ...STAGES.not_taken, since };
 }
 export const isDone = (placement) => placementStage(placement).key === "issued";
-// The furthest open placement on an asset. One whose policy was issued comes last: it
-// must not hide other cover still being placed.
+// The open placement that speaks for an asset. What is under way comes first, then what
+// the underwriters said, then what we ended or have not begun. One whose policy was issued
+// comes last: it must not hide other cover still being placed.
+const STANDING = ["issued", "none", "not_taken", "declined", ...KEYS.filter((k) => k !== "issued" && !ENDED.includes(k))];
 export function furthest(placements) {
-  const live = (p) => { const { key } = placementStage(p); return isDone(p) ? -2 : ENDED.includes(key) ? -1 : KEYS.indexOf(key); };
-  return placements.filter((p) => !p.closedAt).sort((a, b) => live(b) - live(a))[0] || null;
+  const at = (p) => STANDING.indexOf(placementStage(p).key);
+  return placements.filter((p) => !p.closedAt).sort((a, b) => at(b) - at(a))[0] || null;
 }
 
 export function tally(lines) {

@@ -22,7 +22,7 @@ import { dataTable, dateOf, deskPage, emptyState, loadFailed, pill, rowLink, sea
 const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
 const OFFLINE = "That was not saved. Check your connection and try again.";
-const notAdded = (res) => (res.closed ? "This placement was closed. Reopen it to add someone." : res.gone ? "This placement was removed. Reload the page to start another." : OFFLINE);
+const notAdded = (res) => (res.closed ? "This placement was closed. Reopen it to add someone." : res.gone ? "This placement was removed. Reload the page to start another." : res.missing ? "They are no longer on your list. Reload the page to see who is." : OFFLINE);
 const STALE = "Someone else has changed this since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const dayOf = (iso) => (iso ? dateOf(Date.parse(`${iso}T00:00:00`)) : "");
@@ -93,7 +93,7 @@ async function start({ asset, open, missing, requestId, opener }) {
       if (authEpoch() !== login) return OFFLINE;
       const res = await startPlacement({ assetId: asset.id, requestId, cover: cover.value.trim() });
       made = res.row || null;
-      return res.ok ? "" : res.taken ? "This cover is already being placed for this asset." : OFFLINE;
+      return res.ok ? "" : res.taken ? "This cover is already being placed for this asset." : res.missing ? "The asset or its request was removed. Reload the page." : OFFLINE;
     },
   });
   return made;
@@ -195,6 +195,9 @@ async function updateLine({ line, placement, opener }) {
     title: line.name, intro: line.company, submit: "Save", opener,
     body: [dialogField("Stage", f.stage), cleared, el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
     save: async () => {
+      // A date with a part missing reads as empty, and must not clear the one on file.
+      const half = asks(f.stage.value).find((k) => f[k].validity.badInput);
+      if (half) { f[half].focus(); return "Finish the date, or clear all of it."; }
       const v = lineRow(Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value])), line, today());
       if (!v.ok) { f[v.field].focus(); return v.error; }
       if (authEpoch() !== login) return OFFLINE;

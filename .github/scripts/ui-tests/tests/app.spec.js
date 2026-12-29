@@ -9312,6 +9312,15 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await save.click();
   await expect(line('Bo Lark')).toContainText('Changed elsewhere', { timeout: 15_000 });
 
+  // A half-typed date is named, and nothing is written.
+  await line('Una Reed').getByRole('button', { name: 'Update' }).click();
+  await field('Quote good until').evaluate((n) => Object.defineProperty(n, 'validity', { value: { badInput: true } }));
+  const before = sent.length;
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('Finish the date');
+  expect(sent).toHaveLength(before);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
   // A refused save keeps the typing.
   tables.refuse = true;
   await line('Una Reed').getByRole('button', { name: 'Update' }).click();

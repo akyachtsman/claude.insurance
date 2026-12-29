@@ -46,6 +46,8 @@ test("the furthest open placement speaks for the asset; a declined one never out
   const issued = one(row("d", "issued", { premium: 1 }));
   assert.equal(furthest([issued, sent]), sent, "cover still being placed is not hidden by a policy already issued");
   assert.equal(furthest([issued]), issued);
+  const none = one(), ended = one(row("e", "not_taken"));
+  for (const order of [[none, ended, lost, issued], [issued, lost, ended, none]]) assert.equal(furthest(order), lost, "a refusal is not hidden by one nobody was added to");
 });
 
 test("counts say who was approached and how they answered", () => {

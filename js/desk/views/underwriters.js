@@ -152,9 +152,9 @@ function known(asset) {
 }
 
 export async function renderFinder(params, alive) {
-  const [directory, placed, { requests }, settings] = await Promise.all([readDirectory(), loadPlacements(), loadRequests(), fetchRules(), refreshData()]);
+  const [directory, placed, { ok: requestsOk, requests }, settings] = await Promise.all([readDirectory(), loadPlacements(), loadRequests(), fetchRules(), refreshData()]);
   if (!alive()) return;
-  if (!directory || (!placed.ok && params && params.get("asset"))) return deskPage({ active: "finder", title: "Market finder" }, [loadFailed(() => renderFinder(params, alive))]);
+  if (!directory || (!(placed.ok && requestsOk) && params && params.get("asset"))) return deskPage({ active: "finder", title: "Market finder" }, [loadFailed(() => renderFinder(params, alive))]);
   // Arriving from an asset starts from what its record knows, its state included;
   // the menu's blank form takes its state from the panel it is in. Each asset, and
   // the menu's blank form, keeps its own answers, so Back restores them and one
