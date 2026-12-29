@@ -5,7 +5,6 @@
 
 import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { go } from "../../main.js";
 import {
   addEnhancementRequest, authEpoch, getEntities, getUser, recordsFailed,
   loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, watchRequests, viewing,
@@ -15,7 +14,7 @@ import {
 } from "../logic/requests.js";
 import { policyRows } from "../logic/policies.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { backLink, failedBox, formError, openFile, page, renderGuard, requestStepper, setButtonBusy, tellIfLeft } from "./shell.js";
+import { backLink, failedBox, formError, openFile, page, renderGuard, requestStepper, saved, setButtonBusy, tellIfLeft } from "./shell.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -186,7 +185,7 @@ function policySelect(policyId) {
 async function startRequest(built, policyId, epoch) {
   if (!built.ok) return built.error;
   const row = policies().find((r) => r.policy.id === policyId);
-  const from = location.hash, here = () => location.hash === from;
+  const from = location.hash, here = () => location.hash === from && authEpoch() === epoch;
   const res = await addEnhancementRequest({ ...built.request, policyId, assetId: row?.asset.id, entityId: row?.entity.id,
     context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, CONTEXT_MAX) : null, epoch });
   if (!res.ok) {
@@ -194,8 +193,7 @@ async function startRequest(built, policyId, epoch) {
     return "Your request couldn't be sent. Please try again.";
   }
   await notifyEnhancement(res.id, "requested");
-  tellIfLeft(here, epoch, "Sent to your broker.");
-  if (authEpoch() === epoch && here()) go(`#/keep/conversation/${res.id}`);
+  saved(here, epoch, `#/keep/conversation/${res.id}`, "Sent to your broker.");
   return "";
 }
 const lineOf = (policyId) => policies().find((r) => r.policy.id === policyId)?.policy.line;

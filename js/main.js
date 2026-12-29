@@ -53,8 +53,8 @@ export function go(hash) {
 // Send the visitor on from an address that shows no page. Neither the browser's Back nor
 // the page's own returns to it.
 export function redirect(hash) {
-  nav.dropTop();
-  location.replace(hash);
+  if (nav.dropTop() === hash) history.back(); // they came from there
+  else location.replace(hash);
 }
 
 // Navigation stack for "origin-aware back" (.main/CODING.md, Standards).

@@ -24,7 +24,7 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
-import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, tellIfLeft } from "./shell.js";
+import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -366,8 +366,7 @@ export function renderKeepAddEntity() {
     }
     if (unsaved && authEpoch() === login) await window.House.notice({ title: `${name} is added, but not ${unsaved === rows.length ? "its owners" : "every owner"}`, body: "The owners couldn't all be saved. Check them with Edit owners on its page.", opener: submit });
     await rereadData();
-    if (!unsaved) tellIfLeft(current, login, `${name} was added.`);
-    if (current()) go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
+    saved(current, login, res.id ? `#/keep/entity/${res.id}` : "#/keep/list", `${name} was added.`);
   }
 
   const form = el("form", {}, [
