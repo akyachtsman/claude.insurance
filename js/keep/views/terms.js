@@ -1,0 +1,82 @@
+// keep/views/terms.js — a policy's terms on its own page: this one held against the last,
+// the renewal that is on file, and the earlier terms. logic/terms.js decides what differs.
+import { el } from "../../dom.js";
+import { getCoverageParameters } from "../../content.js";
+import { listOf } from "../logic/coverage-details.js";
+import { annualPremium, isPastTerm } from "../logic/policies.js";
+import { comingTerm, compareTerms, isNextTerm, percentText } from "../logic/terms.js";
+import { detailGroup, endDate, ilink, noticePanel, startDate } from "./shell.js";
+
+const KIND = {
+  dropped: ["Dropped", "exp"], less: ["Less cover", "warn"], changed: ["Changed", ""], more: ["More cover", "ok"], added: ["Added", "ok"],
+};
+const yearly = (n) => `$${n.toLocaleString("en-US")} a year`;
+const datesOf = (policy) => `${startDate(policy)} to ${endDate(policy)}`;
+const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+// → (was, now) => what differs, or null when the names of the covers can't be read.
+export async function loadComparer(asset) {
+  try {
+    const defs = await getCoverageParameters();
+    return (was, now) => compareTerms(was, now, asset.type, defs[listOf(asset.type)] || []);
+  } catch (err) {
+    console.warn("term comparison failed to load —", err.message);
+    return null;
+  }
+}
+
+const midSentence = (value) => value.replace(/^Not /, "not ").replace(/^(Included|No deductible)$/, (v) => v.toLowerCase());
+const row = (name, badge, text) => el("li", {}, [
+  el("div", { class: "k-terms__h" }, [el("b", { text: name }), badge]), el("span", { text }),
+]);
+function changeRow({ name, was, now, kind }) {
+  const [word, tone] = KIND[kind];
+  return row(name, el("span", { class: `k-exp${tone ? ` k-exp--${tone}` : ""}`, text: word }), `Was ${midSentence(was)}. Now ${midSentence(now)}.`);
+}
+function premiumRow({ premium }) {
+  if (!premium) return row("Premium", null, "One of the two premiums is not on file.");
+  const { was, now, diff } = premium;
+  const badge = el("span", { class: `k-exp${diff > 0 ? " k-exp--warn" : diff < 0 ? " k-exp--ok" : ""}`, text: percentText(premium) || "Changed" });
+  return row("Premium", badge, diff ? `Was ${yearly(was)}. Now ${yearly(now)}.` : `${yearly(now)}, as before.`);
+}
+
+// "Compared with the term before", for a policy that has one.
+export function comparisonGroup(policy, compare) {
+  const was = policy.previous;
+  if (!was) return null;
+  const c = compare && compare(was, policy);
+  const same = c && !c.covers.length;
+  return detailGroup("clipboard", "Compared with the term before", [
+    el("p", { class: "k-note" }, [ilink(`#/keep/policy/${was.id}`, datesOf(was))]),
+    c ? el("ul", { class: "k-terms" }, [premiumRow(c), ...c.facts.map(changeRow), ...c.covers.map(changeRow)])
+      : el("p", { text: "The comparison couldn't be loaded. Reload the page to try again." }),
+    same ? el("p", { class: "k-note", text: policy.termsCheckedAt ? "The limits, covers and deductibles on file are the same."
+      : "No difference in limits, covers or deductibles is on file. Your broker has not confirmed this term's cover yet." }) : null,
+  ].filter(Boolean));
+}
+
+// Which term this page shows, when it is not the one that counts today, and the renewal
+// that is waiting when it is.
+export function termNotices(policy, compare) {
+  const here = (p, text) => el("div", { class: "k-notice__act" }, [el("a", { class: "btn", attrs: { href: `#/keep/policy/${p.id}` }, text })]);
+  if (isPastTerm(policy)) return [noticePanel("ok", "This is an earlier term", `It ran from ${datesOf(policy)}.`, [here(policy.current, "Open the current term")])];
+  if (isNextTerm(policy)) return [noticePanel("ok", "This is the next term", `It starts on ${startDate(policy)}.`, [here(policy.current, "Open the current term")])];
+  const next = comingTerm(policy);
+  if (!next) return [];
+  const c = compare && compare(policy, next), premium = annualPremium(next);
+  const n = (kind) => (c ? c.covers.filter((x) => x.kind === kind).length : 0);
+  const lost = [n("dropped") ? `${count(n("dropped"), "cover")} dropped` : "", n("less") ? `${count(n("less"), "cover")} reduced` : ""].filter(Boolean).join(", ");
+  return [noticePanel("ok", "Your renewal is on file", [
+    `The next term starts on ${startDate(next)}${next.carrier ? ` with ${next.carrier}` : ""}.`,
+    premium == null ? "" : `The premium is ${yearly(premium)}${c && c.premium && c.premium.pct != null ? ` (${percentText(c.premium).toLowerCase()})` : ""}.`,
+    lost ? `${lost}.` : "",
+  ].filter(Boolean).join(" "), [here(next, "Compare it with this term")])];
+}
+
+export function earlierTerms({ past = [] }) {
+  if (!past.length) return null;
+  return detailGroup("book", "Earlier terms", el("ul", { class: "k-terms" }, past.map((p) => el("li", {}, [
+    el("div", { class: "k-terms__h" }, [ilink(`#/keep/policy/${p.id}`, datesOf(p))]),
+    el("span", { text: [p.carrier, annualPremium(p) == null ? "" : yearly(annualPremium(p))].filter(Boolean).join(" · ") }),
+  ]))));
+}

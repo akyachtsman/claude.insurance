@@ -1,13 +1,16 @@
 // desk/views/policy-form.js — file a policy under a client's asset (#/desk/policy/new,
 // from an asset, a client, or a link that fills some of it in), adding the asset and its
-// owner when they are new; and correct one on file (#/desk/policy/:id). What the policy
-// covers comes after, on Record cover (cover-entry.js).
+// owner when they are new; correct one on file (#/desk/policy/:id); and file its next term
+// (#/desk/policy/:id/renew). What the policy covers comes after, on Record cover
+// (cover-entry.js).
 import { el } from "../../dom.js";
 import { go, replaceRoute } from "../../main.js";
-import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData } from "../../supabase.js";
+import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, renewPolicy } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "../logic/policy-form.js";
+import { formatPremium } from "../../keep/logic/policies.js";
+import { isNextTerm } from "../../keep/logic/terms.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
 import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
@@ -192,13 +195,65 @@ export async function renderNewPolicy(params, alive) {
     leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : filed && isListed(now.asset) ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
   }
 
+  const renewable = fixed && d.access.may ? fixed.asset.policies.filter((p) => !p.next) : [];
   page([
     shut(d.access, save),
+    renewable.length ? el("p", { class: "banner d-banner" }, [
+      el("span", { text: "Is it a renewal of a policy already here? File it as the next term instead: " }),
+      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, el("a", { attrs: { href: `#/desk/policy/${p.id}/renew` }, text: p.line || "Policy" })]),
+    ]) : null,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
       fixed ? null : section("What it insures", [grid(who.client, who.asset), details]),
       policy.node, acts,
     ]),
   ], fixed ? [known && known.name, fixed.asset.name].filter(Boolean).join(" · ") : "");
+}
+
+const keepNumber = (policy) => (policy.number ? `On file: ${policy.number}. Leave this blank to keep it.` : "Not on file, or too short to show here.");
+const NOT_THERE = { title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." };
+
+export async function renderRenewPolicy(policyId, params, alive) {
+  const d = await loadForm();
+  if (!alive()) return;
+  const found = findPolicy(policyId);
+  const home = found ? `#/desk/asset/${found.asset.id}` : "#/desk";
+  const client = found && d.clients.find((c) => c.id === found.entity.owner);
+  const page = (children) => deskPage({ active: "", title: found ? `Renew: ${found.policy.line || "Policy"}` : "Policy not found",
+    sub: found ? [client && client.name, found.asset.name].filter(Boolean).join(" · ") : "", back: { href: home, label: found ? found.asset.name : "Coverage" } }, children);
+  if (!found) return page([emptyState(NOT_THERE)]);
+  if (!d.ok) return page([loadFailed(() => renderRenewPolicy(policyId, params, alive))]);
+  const { policy, asset } = found;
+  if (isNextTerm(policy)) return page([emptyState({ title: "This term has not started yet.", text: "It can be renewed once it is the term in force." })]);
+  const later = policy.next || (policy.current !== policy && policy.current);
+  if (later) return page([el("p", { class: "banner d-banner" }, [
+    el("span", { text: "A later term is already on file. " }), el("a", { attrs: { href: `#/desk/policy/${later.id}` }, text: "Open it" }),
+  ])]);
+
+  const id = crypto.randomUUID();
+  const { save, acts, say } = savingParts("File the next term", home);
+  const form = policyFields(prefillRenewal(params, policy), {
+    type: asset.type, insurers: d.insurers, number: policy.number ? `${keepNumber(policy)} With a new insurer it is left empty.` : "",
+  });
+  async function submit(e) {
+    e.preventDefault();
+    say("");
+    const res = nextTerm(form.typed(), policy);
+    if (!clean([[form.f, res]])) return;
+    const done = window.House.busy(save, "Saving…");
+    const saved = await renewPolicy({ policyId, id, row: res.row });
+    if (!alive()) return;
+    if (!saved.ok) { done(); say(saved.taken ? "Someone has filed the next term since you opened this page. Nothing was saved. Reload to see it." : problem(saved)); return; }
+    await ensureData();
+    if (!alive()) return;
+    window.House.toast(saved.again ? "An earlier try was saved, perhaps without your last changes. Check it here."
+      : isListed(asset) ? "The next term is on file. Now check what it covers." : "The next term is on file.");
+    leaveTo(saved.again ? `#/desk/policy/${id}` : isListed(asset) ? `#/desk/cover/${id}` : home);
+  }
+  page([
+    shut(d.access, save),
+    el("p", { class: "d-lead", text: `The term on file${policy.premiumAmount == null ? "" : `, at ${formatPremium(policy)},`} stays as it is until this one starts. Its cover is carried over for you to check next.` }),
+    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [form.node, acts]),
+  ]);
 }
 
 export async function renderEditPolicy(policyId, alive) {
@@ -207,7 +262,7 @@ export async function renderEditPolicy(policyId, alive) {
   const found = findPolicy(policyId);
   const home = found ? `#/desk/asset/${found.asset.id}` : "#/desk";
   const page = (title, children, sub = "") => deskPage({ active: "", title, sub, back: { href: home, label: found ? found.asset.name : "Coverage" } }, children);
-  if (!found) return page("Policy not found", [emptyState({ title: "This policy is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
+  if (!found) return page("Policy not found", [emptyState(NOT_THERE)]);
   if (!d.ok || !last.ok) return page("Edit policy", [loadFailed(() => renderEditPolicy(policyId, alive))]);
   const { policy, asset, entity } = found;
   const { save, acts, say } = savingParts("Save changes", home);
@@ -216,7 +271,7 @@ export async function renderEditPolicy(policyId, alive) {
     premium: policy.premiumAmount == null ? "" : String(policy.premiumAmount), period: policy.premiumPeriod || "yr", insured: policy.namedInsured, form: policy.form,
   }, {
     type: asset.type, insurers: d.insurers, status: { options: statusOptions(policy.status), value: policy.status || "" },
-    number: policy.number ? `On file: ${policy.number}. Leave this blank to keep it.` : "Not on file, or too short to show here.",
+    number: keepNumber(policy),
   });
 
   async function submit(e) {

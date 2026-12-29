@@ -103,7 +103,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   Keep's `messageThread`), `leads.js` (the website's questionnaires, and one of them), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
-  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `policy-form.js` (add a policy, or correct one), `client-list.js` (the
+  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `policy-form.js` (add a policy, correct one, or file its next term), `renewals.js` (each policy's newest term against the one before), `client-list.js` (the
   brokerage's checklist of the rows clients see, a panel for each state).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
   `pipeline` (stage columns, who may move what), `leads` (a stranger's row in the questionnaire's own words), `markets` (network status, matching with reasons),
@@ -112,6 +112,9 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   message, lists the blanks left, and picks who a message to many goes to), `cover-entry` (the form's rows, what a typed amount becomes, what is
   saved), `policy-form` (what that form offers, checks and sends), `policy-read` (what a read PDF does to the cover form), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
   how a gap was settled, for both sides.
+- Each renewal is a `policies` row of its own, and `renews` names the term before it. `foldTerms` (`js/keep/logic/terms.js`)
+  runs as the tree loads, so `asset.policies` holds one row for each policy: the newest term in force. The others hang behind it
+  (`past`, `next`, and `previous` on every term), `findPolicy` finds any of them, and nothing in the database rolls over on a date.
 - What a broker records sits in `policies.terms`, one `{ has, value }` for each parameter key; a key that is not there
   was never recorded. It outranks the policy's typed text everywhere: `withRecorded` (`logic/coverage-details.js`)
   puts the core covers into `policy.coverages` as the tree loads, and `policy.typed` keeps what was typed. Both

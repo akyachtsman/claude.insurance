@@ -73,6 +73,18 @@ function policyRow(typed) {
   });
 }
 export const newPolicy = policyRow;
+// The next term of a policy: the same fields, starting after the term on file.
+export function nextTerm(typed, policy) {
+  const { errors, row } = policyRow(typed);
+  if (!errors.effective && policy.effectiveDate && typed.effective <= policy.effectiveDate) errors.effective = "The new term must start after the one on file did.";
+  return result(errors, row);
+}
+// The same, where only the dates and premium were given: the rest stays as it is.
+export const termOnFile = (policy, { effective, renewal, premium, period }) => ({
+  line: policy.line, form: policy.form || null, carrier: policy.carrier, number: null, named_insured: policy.namedInsured || null,
+  effective_date: effective ?? policy.effectiveDate, renewal_date: renewal ?? policy.renewalDate, auto_renew: Boolean(policy.autoRenew),
+  premium_amount: premium ?? policy.premiumAmount, premium_period: (premium ?? policy.premiumAmount) == null ? null : period || policy.premiumPeriod || "yr",
+});
 
 const ON_FILE = {
   line: "line", form: "form", carrier: "carrier", number: "number", status: "status", named_insured: "namedInsured", effective_date: "effectiveDate",
@@ -108,6 +120,15 @@ export function yearAfter(day) {
   if (!isDay(day) || day < "1900") return ""; // a year half typed reads as 0202
   const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
   return isDay(next) && new Date(`${next}T12:00Z`).toISOString().startsWith(next) ? next : `${next.slice(0, 8)}28`;
+}
+// The next term, before anything is typed: it starts the day this one ends. The premium is
+// left blank, since last year's would pass for the new one.
+export function prefillRenewal(params, policy) {
+  const said = prefill(params), effective = said.effective || policy.renewalDate || "";
+  return {
+    line: policy.line, carrier: said.carrier || policy.carrier, effective, renewal: said.renewal || yearAfter(effective), autoRenew: policy.autoRenew,
+    premium: said.premium, period: said.premium ? said.period : policy.premiumPeriod || "yr", insured: policy.namedInsured, form: policy.form,
+  };
 }
 // What a link to the form may fill in: a quote that was accepted, for one.
 export function prefill(params) {

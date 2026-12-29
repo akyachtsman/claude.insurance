@@ -665,7 +665,7 @@ const SENTINEL_TABLES = {
                label: "SENT-ent-label", subtype: "SENT-subtype", meta: "SENT-ent-meta", industry: "SENT-industry" }],
   assets: [{ id: "a1", entity_id: "e1", name: "SENT-asset-name", type: "SENT-type", value: 4242,
              meta: "SENT-asset-meta", facts: ["SENT-facts"], attrs: { k: "SENT-attrs" }, held: ["SENT-held"] }],
-  policies: [{ asset_id: "a1", line: "SENT-line", carrier: "SENT-carrier", number: "SENT-number",
+  policies: [{ id: "SENT-policy-id", renews: "SENT-renews", asset_id: "a1", line: "SENT-line", carrier: "SENT-carrier", number: "SENT-number",
                renewal_date: "2027-03-12", premium_amount: 2400, premium_period: "yr",
                coverages: [{ label: "SENT-cov-label", limit: "SENT-cov-limit" }],
                terms: { "home.flood": { has: true, value: "SENT-term-value" } }, terms_checked_at: "SENT-checked-at",
@@ -978,6 +978,20 @@ test("coverages are capped per policy — the column is unbounded and re-sent ev
   const seenLabels = many.filter((c) => sent.includes(`${c.label} limit`)).length;
   assert.ok(seenLabels > 0, "no coverage lines reached the prompt at all — the test is vacuous");
   assert.ok(seenLabels <= 20, `${seenLabels} coverage lines crossed the boundary; CLAUDE.md documents a cap of 20`);
+});
+
+test("an earlier term is not read back as cover on file, and one still in force is", async () => {
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const term = (id, renews, from, over = {}) => ({ id, renews, asset_id: "a1", line: `Home ${id}`, status: "active", effective_date: day(from), renewal_date: day(from + 365), coverages: [], ...over });
+  const lines = async (policies) => {
+    let sent = "";
+    const { d } = deps({ tables: seed({ policies }), anthropic: { messages: { create: async (a) => { sent = JSON.stringify(a); return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } } });
+    assert.equal((await ask(d)).status, 200);
+    return ["t1", "t2", "t3"].filter((id) => sent.includes(`Home ${id}`));
+  };
+  assert.deepEqual(await lines([term("t1", null, -700), term("t2", "t1", -335), term("t3", "t2", 30)]), ["t2", "t3"]);
+  assert.deepEqual(await lines([term("t1", null, -335), term("t2", "t1", -5, { status: "cancelled" })]), ["t1", "t2"]);
+  assert.deepEqual(await lines([term("t1", null, -700), term("t2", "t1", -335, { status: "cancelled" }), term("t3", "t2", -5)]), ["t3"]);
 });
 
 test("a typed label is read the same way here and in the browser", async () => {

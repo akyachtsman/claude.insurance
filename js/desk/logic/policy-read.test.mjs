@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { isoDay } from "../../keep/logic/days.js";
-import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, readFacts, readRow, refusalText, startsEarly } from "./policy-read.js";
+import { PDF_MAX, dollarsOf, doubts, factsToSave, fileProblem, isLaterTerm, readFacts, readRow, refusalText, startsEarly } from "./policy-read.js";
 import * as fn from "../../../supabase/functions/policy-read/handler.ts";
 
 const policy = { number: "…6789", carrier: "Example Mutual Insurance Co.", effectiveDate: "2026-01-05", renewalDate: "2027-01-05", premiumAmount: 2100, premiumPeriod: "yr" };
@@ -71,6 +71,14 @@ test("a term that has not begun does not quietly replace the one in force", () =
   assert.equal(early("2027-02-05", { effectiveInDays: 9, renewalInDays: 374 }), "", "the term on file has not begun either");
   assert.equal(early("2027-01-05", { renewalInDays: null }), "", "no term is on file");
   assert.equal(early("2027-01-05", { status: "cancelled" }), "", "the old term was cancelled");
+});
+
+test("a later term is told from a correction of the one on file", () => {
+  const later = (effective, on = {}) => isLaterTerm({ effective }, { ...policy, ...on }); // on file: 2026-01-05 to 2027-01-05
+  for (const day of ["2027-01-05", "2026-12-20", "2027-03-01"]) assert.equal(later(day), true, day);
+  for (const day of ["2026-01-05", "2026-02-05", "2025-01-05", "2026-11-30", ""]) assert.equal(later(day), false, day);
+  assert.deepEqual([later("2027-01-05", { renewalDate: null }), later("2026-03-05", { renewalDate: null })], [true, false]);
+  assert.equal(later("2027-01-05", { effectiveDate: null, renewalDate: null }), false, "nothing is on file to follow");
 });
 
 test("the wrong document is questioned, the right one is not", () => {

@@ -23,5 +23,5 @@ export function renewalMark(entity, today) {
   const next = policies.filter(renews).sort((a, b) => a.renewalInDays - b.renewalInDays)[0];
   if (!next) return { text: "No renewal date", tone: "none" };
   const d = renewalDate(next, today), date = `${SHORT[d.getMonth()]} ${d.getDate()}`;
-  return next.renewalInDays <= 30 ? { text: `Renews ${date}`, tone: "warn" } : { text: `Next renewal ${date}`, tone: "ok" };
+  return policyKind(next) === "warn" ? { text: `Renews ${date}`, tone: "warn" } : { text: `Next renewal ${date}`, tone: "ok" };
 }

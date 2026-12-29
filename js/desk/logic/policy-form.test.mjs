@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ASSET_META } from "../../keep/logic/asset-meta.js";
 import { policyPresentation } from "../../keep/logic/policies.js";
-import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "./policy-form.js";
+import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termOnFile, yearAfter } from "./policy-form.js";
 
 const typed = { line: "Homeowners (HO-3)", other: "", form: "", carrier: " Example Mutual ", number: "HO-778812", insured: "", effective: "2026-03-01", renewal: "2027-03-01", autoRenew: true, premium: "$2,400", period: "yr", status: "active" };
 const onFile = { line: "Homeowners (HO-3)", form: null, carrier: "Example Mutual", number: "…8812", status: "active", namedInsured: null, effectiveDate: "2026-03-01", renewalDate: "2027-03-01", autoRenew: true, premiumAmount: 2400, premiumPeriod: "yr" };
@@ -68,6 +68,33 @@ test("a new asset carries its state, and a new owner its kind", () => {
   assert.deepEqual(Object.keys(newAsset({ kind: "", name: "", value: "lots", state: "" }).errors), ["kind", "name", "value", "state"]);
   assert.deepEqual(newOwner({ type: "LLC", name: "Example LLC" }).row, { kind: "business", name: "Example LLC", subtype: "LLC" });
   assert.deepEqual(Object.keys(newOwner({ type: "", name: "" }).errors), ["type", "name"]);
+});
+
+test("a renewal starts the day this term ends, and never shows last year's premium as the new one", () => {
+  const of = (q, on = {}) => prefillRenewal(new URLSearchParams(q), { ...onFile, ...on });
+  const v = of("");
+  assert.deepEqual([v.line, v.carrier, v.effective, v.renewal, v.premium, v.period, v.autoRenew], ["Homeowners (HO-3)", "Example Mutual", "2027-03-01", "2028-03-01", "", "yr", true]);
+  const quoted = of("carrier=Other&premium=210&period=mo&effective=2027-03-05");
+  assert.deepEqual([quoted.carrier, quoted.effective, quoted.renewal, quoted.premium, quoted.period], ["Other", "2027-03-05", "2028-03-05", "210", "mo"]);
+  assert.deepEqual([of("", { renewalDate: null }).effective, of("", { premiumPeriod: "mo" }).period], ["", "mo"]);
+});
+
+test("the next term starts after this one, and is checked like any policy", () => {
+  const next = (over) => nextTerm({ ...again, effective: "2027-03-01", renewal: "2028-03-01", ...over }, onFile);
+  assert.deepEqual([next({}).ok, next({}).row.number, next({}).row.effective_date], [true, null, "2027-03-01"]);
+  assert.match(next({ effective: "2026-03-01" }).errors.effective, /after the one on file/);
+  assert.match(next({ effective: "" }).errors.effective, /Choose/);
+  assert.ok(next({ carrier: " " }).errors.carrier);
+  assert.equal(nextTerm({ ...again }, { ...onFile, effectiveDate: null }).ok, true);
+});
+
+test("a later term read from a PDF keeps what the page did not say", () => {
+  const facts = { effective: "2027-03-01", renewal: "2028-03-01", premium: null, period: null };
+  assert.deepEqual(termOnFile(onFile, facts), { line: "Homeowners (HO-3)", form: null, carrier: "Example Mutual", number: null, named_insured: null,
+    effective_date: "2027-03-01", renewal_date: "2028-03-01", auto_renew: true, premium_amount: 2400, premium_period: "yr" });
+  const none = termOnFile({ ...onFile, premiumAmount: null, premiumPeriod: null }, facts);
+  assert.deepEqual([none.premium_amount, none.premium_period], [null, null]);
+  assert.equal(termOnFile(onFile, { ...facts, premium: 210, period: "mo" }).premium_period, "mo");
 });
 
 test("a link fills in what it can and nothing it should not", () => {

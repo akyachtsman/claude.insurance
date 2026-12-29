@@ -7,7 +7,7 @@
 //   fix       cover exists, but it has ended, ends soon, or is below the standard
 //   consider  worth asking about; not a shortfall
 import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
-import { policyPresentation } from "./policies.js";
+import { isRenewed, policyPresentation } from "./policies.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
 // `rule_settings.settings.standards.<key>`.
@@ -163,7 +163,7 @@ export function reviewAsset(asset, settings, around = []) {
     if (awaitingRenewal(p)) {
       out.push(finding("fix", `renew-${p.id}`, `Confirm that ${p.line} renewed`,
         "It is set to renew automatically and its renewal date has passed, but the new dates are not on file.", p));
-    } else if (!p.autoRenew && p.renewalInDays <= s.renewalNoticeDays) {
+    } else if (!p.autoRenew && p.renewalInDays <= s.renewalNoticeDays && !isRenewed(p)) {
       out.push(finding("fix", `renew-${p.id}`, `${p.line} ends soon`,
         `It ends in ${p.renewalInDays} day${p.renewalInDays === 1 ? "" : "s"} and is not set to renew automatically, so the cover stops unless it is renewed.`, p));
     }

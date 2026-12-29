@@ -97,10 +97,20 @@ export function factsToSave(typed, policy) {
   };
 }
 
-// A policy holds one term, so saving next year's early takes this year's away: every page
-// then says the cover has not started. → the new start date when that would happen, or ""
+// Saving next year's term over this year's early takes this year's away: every page then
+// says the cover has not started. → the new start date when that would happen, or ""
 export function startsEarly(typed, policy, today = isoDay(new Date())) {
   return ["ok", "warn"].includes(policyKind(policy)) && isDay(typed.effective) && typed.effective > today ? typed.effective : "";
+}
+
+// Are these the dates of a later term than the one on file, and not a correction of it? A
+// renewal starts about when the old term ends; with no end on file, most of a year on.
+const DAY = 86_400_000;
+export function isLaterTerm({ effective }, policy) {
+  const { effectiveDate: from, renewalDate: to } = policy;
+  if (!isDay(effective) || (from && effective <= from)) return false;
+  const after = (day) => (Date.parse(effective) - Date.parse(day)) / DAY;
+  return isDay(to || "") ? after(to) >= -31 : isDay(from || "") && after(from) >= 300;
 }
 
 // ── Is it the right document? ───────────────────────────────────────────────

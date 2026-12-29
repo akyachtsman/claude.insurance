@@ -4,10 +4,11 @@
 // (policy-read.js); either way the broker's Save is what records it.
 import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { ensureData, findPolicy, savePolicyRecord } from "../../supabase.js";
+import { ensureData, findPolicy, renewPolicy, savePolicyRecord } from "../../supabase.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { bandTitle, officialName, stateName } from "../../keep/logic/coverage-details.js";
 import { ANSWERS, VALUE_MAX, entryBands, mayMarkRest, termsFrom, typedValue } from "../logic/cover-entry.js";
+import { termOnFile } from "../logic/policy-form.js";
 import { readRow } from "../logic/policy-read.js";
 import { factsCard, pdfCard } from "./policy-read.js";
 import { dateOf, deskPage, emptyState, finishAt, loadFailed, pill, section } from "./shell.js";
@@ -83,6 +84,7 @@ export async function renderCoverEntry(policyId, alive) {
   const acts = el("div", { class: "d-formacts d-savebar" }, [save, el("a", { class: "btn", attrs: { href: home }, text: "Cancel" })]);
   const say = (text) => window.House.message(save, text, { after: acts });
 
+  const nextId = crypto.randomUUID(); // the next term's, if that is what this turns out to be
   async function submit(e) {
     e.preventDefault();
     say("");
@@ -94,19 +96,22 @@ export async function renderCoverEntry(policyId, alive) {
     const first = rows.find((r) => res.errors[r.def.key]);
     if (first) { first.node.closest("details")?.setAttribute("open", ""); first.amount.focus(); return; }
     if (!Object.keys(res.terms).length && !policy.termsCheckedAt && Object.values(dates.facts).every((v) => v === null)) { say("Nothing is recorded yet. Answer at least one row."); return; }
-    if (!(await facts.mayReplace(save)) || !alive()) return;
+    const choice = await facts.choice(dates.facts, save);
+    if (!choice || !alive()) return;
+    if (choice === "taken") { say("These are the dates of a later term than this page is for. The next term is already on file: record its cover from the asset's page."); return; }
     const done = window.House.busy(save, "Saving…");
-    const saved = await savePolicyRecord(policy, res.terms, dates.facts);
+    const saved = choice === "save" ? await savePolicyRecord(policy, res.terms, dates.facts)
+      : await renewPolicy({ policyId: policy.id, id: nextId, row: termOnFile(policy, dates.facts), terms: res.terms });
     if (!alive()) return;
     if (!saved.ok) {
       done();
-      say(saved.stale ? "This policy has been changed since you opened the page. Nothing was saved. Reload to see the latest."
+      say(saved.stale || saved.taken ? "This policy has been changed since you opened the page. Nothing was saved. Reload to see the latest."
         : "That was not saved. Check your connection and try again.");
       return;
     }
     await ensureData();
     if (!alive()) return;
-    window.House.toast("Saved. The client's page shows it now.");
+    window.House.toast(choice === "save" ? "Saved. The client's page shows it now." : "The next term is on file. The client's page shows both.");
     finishAt(home);
   }
 

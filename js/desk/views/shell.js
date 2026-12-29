@@ -20,6 +20,7 @@ const STAFF = ["broker", "underwriter"];
 export const DESK_NAV = [
   { key: "", label: "Coverage", icon: "shield", roles: BROKER },
   { key: "pipeline", label: "Pipeline", icon: "clipboard", roles: STAFF },
+  { key: "renewals", label: "Renewals", icon: "swap", roles: BROKER },
   { key: "leads", label: "Leads", icon: "bell", roles: BROKER },
   { key: "underwriters", label: "Underwriters", icon: "user", roles: BROKER },
   { key: "finder", label: "Market finder", icon: "search", roles: BROKER },

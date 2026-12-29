@@ -193,7 +193,8 @@ const DOCUMENTED = {
   // to decide "still active" and the digest carried only `renewal_date`, so a
   // cancelled or not-yet-started policy read as active. CLAUDE.md's disclosure
   // paragraph was widened in the same change, which is what this list gates.
-  policies: ["line", "carrier", "number", "status", "effective_date", "renewal_date",
+  // `id` and `renews` only tell the terms of one policy apart; neither is sent.
+  policies: ["id", "renews", "line", "carrier", "number", "status", "effective_date", "renewal_date",
              "premium_amount", "premium_period", "coverages", "terms", "asset_id"],
 };
 

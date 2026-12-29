@@ -3,7 +3,7 @@
 // review's own findings (standards.js), so nothing can be wrong there and fine
 // here. Added to them are the renewals that need no action yet.
 import { assetStatus, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced } from "./analysis.js";
-import { policyKind, renewalBand } from "./policies.js";
+import { isRenewed, policyKind, renewalBand } from "./policies.js";
 import { reviewEntities } from "./standards.js";
 
 // Most urgent first. `confirm` renews by itself but has no new dates on file;
@@ -42,7 +42,7 @@ export function attentionItems(entities, settings) {
     }
   }
   for (const policy of owner.keys()) {
-    if (inForce(policy) && renewalBand(policy.renewalInDays)) addPolicy("renewing", policy);
+    if (inForce(policy) && renewalBand(policy.renewalInDays) && !isRenewed(policy)) addPolicy("renewing", policy);
   }
 
   // Within a kind, the nearest renewal first; the rest keep the review's order.

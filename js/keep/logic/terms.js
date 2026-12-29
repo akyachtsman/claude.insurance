@@ -5,13 +5,6 @@ import { limitAmounts } from "./standards.js";
 import { policySays } from "./coverage-details.js";
 import { annualPremium, policyKind, statusIsAffirmative, statusIsEnded } from "./policies.js";
 
-// The terms of one policy, oldest first, from the one that follows no other.
-function chainFrom(first, after) {
-  const chain = [];
-  for (let p = first; p && !chain.includes(p); p = after.get(p.id)) chain.push(p);
-  return chain;
-}
-
 // Which term counts today: the newest in force; with none, the newest that has begun; and
 // before any has, the first. A term called off before it began never takes over.
 function currentOf(chain) {
@@ -26,7 +19,9 @@ export function foldTerms(policies) {
   const ids = new Set(policies.map((p) => p.id));
   const after = new Map(policies.filter((p) => p.renews).map((p) => [p.renews, p]));
   return policies.filter((p) => !ids.has(p.renews)).map((first) => {
-    const chain = chainFrom(first, after), current = currentOf(chain), at = chain.indexOf(current);
+    const chain = [];
+    for (let p = first; p; p = after.get(p.id)) chain.push(p);
+    const current = currentOf(chain), at = chain.indexOf(current);
     chain.forEach((p, i) => { p.previous = chain[i - 1] || null; p.current = current; });
     current.past = chain.slice(0, at).reverse();
     current.next = chain[at + 1] || null;
@@ -34,10 +29,11 @@ export function foldTerms(policies) {
   });
 }
 
-// Every term of a policy that is still of use: the one that counts today and the next.
+// The one that counts today and the next: the terms a broker still works on.
 export const openTerms = (policy) => (policy.next ? [policy, policy.next] : [policy]);
-export const isPastTerm = (policy) => Boolean(policy.current && policy.current !== policy && (policy.current.past || []).includes(policy));
-export const isNextTerm = (policy) => Boolean(policy.current && policy.current !== policy && !isPastTerm(policy));
+// The term asked for, among those behind the policies shown. Past ones are the way to last year's page.
+export const termById = (policies, id) => policies.flatMap((p) => [p, ...(p.next ? [p.next] : []), ...(p.past || [])]).find((p) => p.id === id) || null;
+export const isNextTerm = (policy) => Boolean(policy.current && policy.current.next === policy);
 // The next term, unless it was called off.
 export const comingTerm = (policy) => (policy.next && !statusIsEnded(policy.next.status) ? policy.next : null);
 // The newest term that stands, which is the one to hold against the term before it.

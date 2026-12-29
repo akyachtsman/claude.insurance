@@ -40,6 +40,7 @@ export function statusText(status) {
 // The policy's state as a short label, for a detail page or a printed summary.
 // (`expiryBadge` in shell.js says the same with its date.)
 export function policyStatusLabel(policy) {
+  if (isPastTerm(policy)) return "Past term";
   switch (policyKind(policy)) {
     case "nostatus": return "Status not on file";
     case "ended": case "unknown": return statusText(policy.status);
@@ -51,8 +52,14 @@ export function policyStatusLabel(policy) {
   }
 }
 
+// `current`, `past` and `next` come from terms.js, and are not on a policy read alone.
+// A term another one has followed. One that was called off keeps that word instead.
+export function isPastTerm(policy) {
+  const { current, status } = policy || {};
+  return Boolean(current && (current.past || []).includes(policy)) && statusIsAffirmative(status);
+}
+
 // Is the next term on file, active, and starting no later than this one ends?
-// (`next` comes from terms.js.)
 export function isRenewed(policy) {
   const { next, renewalInDays } = policy || {};
   return Boolean(next) && statusIsAffirmative(next.status) && next.effectiveInDays != null && renewalInDays != null && next.effectiveInDays <= renewalInDays;

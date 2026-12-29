@@ -425,6 +425,8 @@ interface EntityRow { id: string; name: string; kind: string }
 interface AssetRow { id: string; name: string; type: string; value: number | null; entity_id: string }
 export interface CoverName { key: string; name: string; value?: string; labels?: string[]; sharedLabels?: string[]; policy?: string; policyLabels?: string[]; ownOnlyDenies?: boolean; detail?: boolean; items?: boolean }
 interface PolicyRow {
+  id: string;
+  renews: string | null;
   line: string;
   carrier: string | null;
   number: string | null;
@@ -477,6 +479,18 @@ const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [
 // that label still speaks for: a combined limit goes on for the half with no answer. On
 // a separate flood policy "Building" is its flood limit, and "Contents" is another.
 const CONTENTS = ["contents", "personal property", "business personal property"];
+// Each renewal is a row of its own that names the term before it. An earlier term goes once
+// a later one in force has begun: its dates and limits would pass for today's.
+// (The app's own rule: js/keep/logic/terms.js.)
+export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "status" | "effective_date">>(rows: T[], today: string): T[] {
+  const after = new Map(rows.filter((r) => r.renews).map((r) => [r.renews, r] as const));
+  const hasBegun = (r: T) => (r.status ?? "").trim().toLowerCase() === "active" && r.effective_date != null && r.effective_date <= today;
+  return rows.filter((r) => {
+    for (let n = after.get(r.id); n; n = after.get(n.id)) if (hasBegun(n)) return false;
+    return true;
+  });
+}
+
 export function recordedOn({ line, carrier, terms, coverages }: PolicyRow, names: CoverName[]) {
   const saved = Object.keys(terms ?? {}).filter((k) => terms![k] && typeof terms![k].has === "boolean");
   const known = names.filter((n) => saved.includes(n.key));
@@ -594,9 +608,9 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
   const assetIds = assets.map((a) => a.id);
   if (!assetIds.length) return facts;
 
-  const policies = await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
-    .select("line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, asset_id")
-    .in("asset_id", chunk), "policies");
+  const policies = withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
+    .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, asset_id")
+    .in("asset_id", chunk), "policies"), new Date().toISOString().slice(0, 10));
   const assetName = new Map(assets.map((a) => [a.id, a.name] as const));
   // Without the names the facts are still right, named by their keys.
   let names: CoverName[] = [];
