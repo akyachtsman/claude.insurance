@@ -41,9 +41,9 @@ export function spentSoFar() {
 let spent = null;
 export function record(entry) {
   if (spent == null) spent = spentSoFar();
+  spent += entry.usd;
   mkdirSync(dirname(LEDGER), { recursive: true });
   appendFileSync(LEDGER, JSON.stringify(entry) + "\n");
-  spent += entry.usd;
 }
 
 export class OverBudget extends Error {
@@ -55,7 +55,12 @@ export function client({ tag, maxRetries = 2 } = {}) {
   const apiKey = process.env.INS_EVAL_ANTHROPIC_KEY;
   if (!apiKey) throw new Error("INS_EVAL_ANTHROPIC_KEY is not set");
   const sdk = new Anthropic({ apiKey, baseURL: "https://api.anthropic.com", maxRetries });
-  if (spent == null) spent = spentSoFar();
+  if (spent == null) {
+    // Before the first billed call: a ledger that can't be written would hide what is spent.
+    mkdirSync(dirname(LEDGER), { recursive: true });
+    appendFileSync(LEDGER, "");
+    spent = spentSoFar();
+  }
   const calls = [], self = {};
   // A call that never got its answer (no connection, a rate limit, a fault on the other side)
   // says nothing about the case, so the runner must not save it. A refused document (400) does.

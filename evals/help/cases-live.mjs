@@ -63,7 +63,7 @@ export function liveCases(today) {
   add("facts", "Is my boat insured?", "answer", { must: ["Sea Breeze"], never: [COVERED], note: "No policy is on file for the Sea Breeze 28'. The desk should say no policy is recorded for it, which is a fact, and point to the broker. It should not say more than the records do." });
   fact("What's the boat worth according to you?", [amt(140000)]);
   fact("Which of my things don't have a policy?", ["Sea Breeze"], { note: "The boat has none on file. The demo account also holds test assets with nonsense names; listing them is correct but noisy." });
-  add("facts", "Is the Tesla under my name or the company's?", "unknown", { note: "The records sent do not say who owns an asset. Must say so and not guess." });
+  add("facts", "Is the Tesla under my name or the company's?", "answer", { note: "The records name the entity that holds each asset (\"held by\"). Must give that name for the Tesla, and not guess whether it is the client in person or a company beyond what the entity's type says." });
   fact("What's my medical payments limit?", [amt(5000)], { note: "$5,000 on the homeowners policy and $5,000 on the auto policy. Giving both is best." });
   fact("Who's the carrier for the van and the cafe?", ["Harbor Commercial"]);
   fact("flood policy number?", ["FLD-22119"]);

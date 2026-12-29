@@ -1,9 +1,11 @@
 // evals/lib/live.mjs — reaching the deployed app the way a browser does: sign in with one
 // of the published demo logins (.main/TESTING.md) and call a function. Nothing here holds
-// a secret: the key below is the site's publishable one, from js/supabase.js.
+// a secret: the key below is the site's publishable one, and the demo password is read from
+// js/supabase.js, so a change there is a change here.
+import { readFileSync } from "node:fs";
 export const URL_ = "https://bdsegmjcgfmgzuxwiplj.supabase.co";
 export const PUBLISHABLE = "sb_publishable_38rZb9UyalhHQ8rFyr-77A_2NXk2bht";
-const DEMO_PASSWORD = "keep-demo-2026";
+const DEMO_PASSWORD = readFileSync(new URL("../../js/supabase.js", import.meta.url), "utf8").match(/DEMO_CREDENTIAL = \{[^}]*password: "([^"]+)"/)?.[1];
 
 const tokens = new Map();
 /** A session for `user`, `broker` or `underwriter`, signed in once and kept. */

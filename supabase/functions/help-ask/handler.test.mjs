@@ -749,6 +749,10 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   assert.deepEqual(homes([home("h1", null), home("h2", null)]), ["Homeowners on Home, 1 of 2 with this name", "Homeowners on Home, 2 of 2 with this name"]);
   assert.deepEqual(homes([home("h1", null), home("h1", null)], held), ["Homeowners, 1 of 2 with this name", "Homeowners, 2 of 2 with this name"]);
 
+  const near = new Map([["n1", `${"y".repeat(44)}one`], ["n2", `${"y".repeat(44)}two`]]), later = { name: "Homeowners, later term from 2027-02-11" };
+  const all = toldApart(["n1", "n2"].flatMap((id) => ["9".repeat(29) + "1", "9".repeat(29) + "2"].map((no) => home(id, no, later))), near).map((p) => p.name);
+  assert.ok(new Set(all).size === 4 && all.every((n) => n.length <= 120), "names that are the same once cut are counted");
+
   // Through the desk: every limit line names its own car.
   let sent = "";
   const policy = (id, asset_id, status, limit) => ({ id, asset_id, line: "Personal auto", status, coverages: [{ label: "Collision deductible", limit }, { label: "Wind", limit: "5% deductible" }, { label: "Towing", limit: "$500 ($50 deductible)" }] });

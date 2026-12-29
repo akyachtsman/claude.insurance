@@ -540,6 +540,7 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
     const spot = JSON.stringify([p.line, on(p)]);
     alike.set(spot, [...(alike.get(spot) ?? []), p]);
   }
+  const shown = (name: string) => name.slice(0, FACT_LIMITS.field);
   const number = (p: T) => ` (${(p.number ?? "no number").slice(0, 30)})`;
   const holder = (p: T) => heldBy.has(p.asset_id) ? ` held by ${heldBy.get(p.asset_id)!.slice(0, 20)}` : "";
   for (const group of alike.values()) {
@@ -550,11 +551,15 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
       return `${p.line}${assetsOf.get(p.line)!.size > 1 ? ` on ${on(p).slice(0, room)}` : ""}${rest}`;
     });
     const tags = oneNumber ? [() => "", holder] : [number, (p: T) => holder(p) + number(p)];
-    const best = tags.map(names).find((all) => new Set(all.map((n) => n.slice(0, FACT_LIMITS.field))).size === group.length)
-      ?? names((p) => `, ${group.indexOf(p) + 1} of ${group.length} with this name`);
+    const tried = tags.map(names), best = tried.find((all) => new Set(all.map(shown)).size === group.length) ?? tried[0];
     group.forEach((p, i) => named.set(p, best[i]));
   }
-  return policies.map((p) => ({ ...p, name: named.get(p)! }));
+  return policies.map((p) => {
+    const name = named.get(p)!, twins = policies.filter((q) => shown(named.get(q)!) === shown(name));
+    if (twins.length < 2) return { ...p, name };
+    const count = `, ${twins.indexOf(p) + 1} of ${twins.length} with this name`, room = FACT_LIMITS.field - count.length;
+    return { ...p, name: `${(name.length <= room ? name : `${p.line}${p.name.slice(p.line.length)}`).slice(0, room)}${count}` };
+  });
 }
 
 // The app's own description of each cover the question names, best match first, then those

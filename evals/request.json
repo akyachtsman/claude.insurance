@@ -1,8 +1,8 @@
 {
-  "id": "05-cover-words-after-review",
-  "ceiling": 1.6,
+  "id": "06-separate-policies-as-the-page-asks",
+  "ceiling": 0.6,
   "steps": [
-    ["help/run.mjs", "--out", "out/help", "--only", "meaning,follow-up,facts-051,facts-071,facts-083,facts-101"],
-    ["help/grade.mjs", "--out", "out/help"]
+    ["pdf/run.mjs", "--dir", "out-pdfs", "--out", "out/pdf", "--only", "h09,h14,h15", "--reps", "2"],
+    ["pdf/grade.mjs", "--dir", "out-pdfs", "--out", "out/pdf"]
   ]
 }

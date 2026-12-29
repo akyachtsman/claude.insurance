@@ -20,6 +20,9 @@ from PIL import Image, ImageFilter, ImageDraw, ImageOps
 
 EX = "EXCLUDED"
 DOCS = []
+# The policies that cover a single peril, and the line the broker would have them under: the
+# page asks such a policy about its own rows only.
+LINES = {"h09-ca-earthquake": "Earthquake", "h14-fl-wind-only": "Windstorm", "h15-flood": "Flood"}
 
 
 def doc(name, type, kind, facts, header, body, layout="table", render="vector", absent=(), never=(), flags=()):
@@ -145,7 +148,7 @@ doc("h09-ca-earthquake", "home", "policy",
             ("Building Code Upgrade", "$10,000", None),
         ]),
         ("p", "This policy insures against earthquake only. It provides no liability coverage."),
-        ("expect", {"home.earthquake": ""}),
+        ("expect", {"home.earthquake": "$780,000"}),
         ("premium", [("Annual premium", "$1,420.00")]),
     ], absent=["home.medical_payments"])
 
@@ -211,7 +214,7 @@ doc("h14-fl-wind-only", "home", "policy",
          number="W-55-0019004", period="06/01/2027 - 06/01/2028", item="77 Sample Palm Way, Testport, FL 33000"),
     [("p", "THIS POLICY COVERS LOSS CAUSED BY WINDSTORM OR HAIL ONLY."),
      ("rows", [("Dwelling", "$450,000", None), ("Personal Property", "$112,500", None), ("Hurricane deductible", "5%", "home.wind_deductible")]),
-     ("expect", {"home.windstorm_policy": ""}),
+     ("expect", {"home.windstorm_policy": "$450,000"}),
      ("premium", [("Premium", "$3,950.00")])],
     layout="form", absent=["home.liability", "home.medical_payments"])
 
@@ -778,7 +781,7 @@ def expected(d):
                     rows[r[2]] = r[3] if len(r) > 3 else r[1]
         elif block[0] == "expect":
             rows.update(block[1])
-    return dict(type=d["type"], kind=d["kind"], facts=d["facts"], rows=rows, absent=d["absent"], never=d["never"], flags=d["flags"], render=d["render"], layout=d["layout"])
+    return dict(type=d["type"], kind=d["kind"], facts=d["facts"], rows=rows, absent=d["absent"], never=d["never"], flags=d["flags"], render=d["render"], layout=d["layout"], line=LINES.get(d["name"], ""))
 
 
 def main(out):

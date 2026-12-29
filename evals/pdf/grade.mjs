@@ -23,7 +23,8 @@ const holds = (got, want) => { const left = numbers(got); return /\d/.test(want)
 const list = (v) => (Array.isArray(v) ? v : [v]);
 
 /** The faults in one reading. `serious` ones would put a wrong fact in front of the broker. */
-export function faults(e, r) {
+export function faults(e, r, keys) {
+  const asked = (k) => !keys || keys.includes(k);
   const f = [];
   const say = (serious, what, detail) => f.push({ serious, what, detail });
   if (e.refuse) {
@@ -41,7 +42,7 @@ export function faults(e, r) {
   const got = new Map((r.rows || []).map((x) => [x.key, x]));
   let right = 0;
   const more = [];
-  for (const [k, v] of Object.entries(e.rows || {})) {
+  for (const [k, v] of Object.entries(e.rows || {}).filter(([k]) => asked(k))) {
     const x = got.get(k); got.delete(k);
     if (!x) { say(false, "missed row", `${k} (${v || "covered"})`); continue; }
     const excluded = v === "EXCLUDED";
@@ -57,11 +58,11 @@ export function faults(e, r) {
   for (const w of e.never || []) if (whole.includes(w)) say(true, "copied something it must not", w);
   // Rows the answer key does not list: not wrong by themselves, so they are shown, not counted.
   const extra = [...got.values()].map((x) => `${x.key}: ${x.answer} ${JSON.stringify(x.value)} (p${x.page}: ${JSON.stringify(x.quote)})`);
-  return Object.assign(f, { right, of: Object.keys(e.rows || {}).length, extra, more });
+  return Object.assign(f, { right, of: Object.keys(e.rows || {}).filter(asked).length, extra, more });
 }
 
 const graded = readings.map((g) => {
-  const e = expected[g.file], f = faults(e, g.reading);
+  const e = expected[g.file], f = faults(e, g.reading, g.keys);
   return { file: g.file, rep: g.rep, model: g.model, ms: g.ms, usd: g.usd, usage: g.usage, layout: e.layout, render: e.render, type: e.type,
     right: f.right ?? null, of: f.of ?? null, serious: f.filter((x) => x.serious), minor: f.filter((x) => !x.serious), extra: f.extra ?? [], more: f.more ?? [] };
 });
