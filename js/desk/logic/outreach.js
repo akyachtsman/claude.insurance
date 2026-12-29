@@ -166,6 +166,7 @@ export function draftFor(job, message, options = {}) {
     policy: policy ? policy.line.replace(/\s+policy$/i, "") : "", date: Number.isFinite(day) && options.dateOf ? options.dateOf(day) : "",
     cover: job.finding.title, covers: job.finding.covers || "",
     // Written for the client to read about their broker; here the broker speaks.
+    ending: job.finding.why,
     why: job.finding.why.replace(/Your broker recommends/g, "I recommend"),
   };
   // A subject too long to send gives up the end of the asset's name first: the rest

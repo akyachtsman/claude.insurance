@@ -8,9 +8,9 @@ import { go, previousRoute, replaceRoute } from "../../main.js";
 import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, renewPolicy } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
-import { formatPremium, policyStatusLabel } from "../../keep/logic/policies.js";
+import { formatPremium, policyStatusLabel, statusIsStopped } from "../../keep/logic/policies.js";
 import { isNextTerm } from "../../keep/logic/terms.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, ranAnswer, statusOptions, mayNotHaveRun, termBefore, yearAfter } from "../logic/policy-form.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
 import { choiceField, dayText, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
@@ -241,17 +241,26 @@ export async function renderRenewPolicy(policyId, params, alive) {
     el("span", { text: "A later term is already on file. " }), el("a", { attrs: { href: `#/desk/policy/${later.id}` }, text: "Open it" }),
   ])]);
 
-  const id = crypto.randomUUID();
+  // Everything on the form follows the term it renews, so it is drawn once that is known.
+  const id = crypto.randomUUID(), body = el("div");
+  const show = (before) => body.replaceChildren(...(before ? renewForm({ before, id, d, params, asset, home, alive }) : []));
+  const ran = mayNotHaveRun(policy) ? choiceField("Did the cancelled term ever start?", [["", "Choose one"], ["no", "No, it was cancelled before its first day"], ["yes", "Yes, and it was stopped later"]], "", (v) => show(termBefore(policy, v))) : null;
+  show(termBefore(policy, ""));
+  page([
+    ran ? section(`The term from ${policy.effectiveDate ? dayText(policy.effectiveInDays) : "an unknown date"} is ${policyStatusLabel(policy).toLowerCase()}`, ran.node, { sub: "The new term is compared with the last one that ran." }) : null,
+    body,
+  ].filter(Boolean));
+}
+function renewForm({ before, id, d, params, asset, home, alive }) {
   const { save, acts, say } = savingParts("File the next term", home);
-  const form = policyFields(prefillRenewal(params, policy), {
-    type: asset.type, insurers: d.insurers, number: policy.number ? `${keepNumber(policy)} With a new insurer it is left empty.` : "",
+  const form = policyFields(prefillRenewal(params, before), {
+    type: asset.type, insurers: d.insurers, number: before.number ? `${keepNumber(before)} With a new insurer it is left empty.` : "",
   });
-  const ran = choiceField("Did the cancelled term ever start?", [["", "Choose one"], ["no", "No, it was cancelled before its first day"], ["yes", "Yes, and it was stopped later"]], "");
   async function submit(e) {
     e.preventDefault();
     say("");
-    const before = termBefore(policy, ran.input.value), res = nextTerm(form.typed(), before);
-    if (!clean([[{ ran }, ranAnswer(policy, ran.input.value)], [form.f, res]])) return;
+    const res = nextTerm(form.typed(), before);
+    if (!clean([[form.f, res]])) return;
     const done = window.House.busy(save, "Saving…");
     const saved = await renewPolicy({ policy: before, id, row: res.row });
     if (!alive()) return;
@@ -262,11 +271,11 @@ export async function renderRenewPolicy(policyId, params, alive) {
       : isListed(asset) ? "The next term is on file. Now check what it covers." : "The next term is on file.");
     leaveTo(saved.again ? `#/desk/policy/${id}` : isListed(asset) ? `#/desk/cover/${id}` : home);
   }
-  page([
+  return [
     shut(d.access, save),
-    el("p", { class: "d-lead", text: `The term on file${policy.premiumAmount == null ? "" : `, at ${formatPremium(policy)},`} stays as it is until this one starts. Its cover is carried over for you to check next.` }),
-    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [mayNotHaveRun(policy) ? section(`The term from ${policy.effectiveDate ? dayText(policy.effectiveInDays) : "an unknown date"} is ${policyStatusLabel(policy).toLowerCase()}`, ran.node) : null, form.node, acts]),
-  ]);
+    el("p", { class: "d-lead", text: `The term on file${before.premiumAmount == null ? "" : `, at ${formatPremium(before)},`} stays as it is${statusIsStopped(before.status) ? "" : " until this one starts"}. Its cover is carried over for you to check next.` }),
+    el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [form.node, acts]),
+  ].filter(Boolean);
 }
 
 export async function renderEditPolicy(policyId, alive) {

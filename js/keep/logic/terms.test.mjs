@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { compareTerms, coverChanges, cutShortBy, foldTerms, isNextTerm, latestTerm, newlyDenied, outOfOrder, percentText, premiumChange, renewalRows, risePercent, rosePast, termById, wasCalledOff } from "./terms.js";
+import { withRecorded } from "./coverage-details.js";
 import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies.js";
 import { attentionItems, renewalNotices } from "./attention.js";
 import { askedAbout, requestFor, reviewAsset, reviewEntities } from "./standards.js";
@@ -232,6 +233,13 @@ test("a gap between two terms is still an alarm, and says when cover starts agai
   const said = (...terms) => reviewEntities(homes(...terms)).items[0].findings.map((f) => f.why).filter((w) => w.includes("Its next term starts in 1 day."));
   assert.ok(said(term("a", -370, -5), term("b", 1, 366)).length);
   assert.equal(said(term("a", -370, -5)).length, 0);
+  // Before the end too, whether or not the policy renews by itself.
+  for (const autoRenew of [false, true]) {
+    const early = (starts) => homes(term("a", -345, 20, { autoRenew }), term("b", starts, 386));
+    const findings = (starts) => reviewEntities(early(starts)).items[0].findings.filter((f) => f.id === "renew-a").map((f) => f.why);
+    assert.deepEqual([findings(20), findings(21)], [[], ["It ends in 20 days. Its next term starts in 21 days. There is no cover between the two."]]);
+    assert.deepEqual(renewalNotices(early(21)).map((n) => n.sub), ["Home · next term starts in 21 days"]);
+  }
 });
 
 test("on the map, a renewed policy does not hide one that is about to end", () => {
@@ -257,12 +265,39 @@ test("a new insurer or form is part of the comparison", () => {
   assert.deepEqual([c.facts.map((f) => [f.name, f.was, f.now]), c.premium.pct], [[["Insurer", "Acme", "Other Co"]], 10]);
 });
 
+test("a recorded cover is held against the last term's once, under whatever title it was typed", () => {
+  const typed = { coverages: [{ label: "Mold", limit: "$10,000" }, { label: "Dwelling", limit: "$500,000" }] };
+  const recorded = (value) => withRecorded(term("x", -5, 360, { ...typed, terms: value ? { "home.mold": value } : {} }), DEFS.home);
+  const kinds = (a, b) => compareTerms(recorded(a), recorded(b), "home", DEFS.home).covers.map((c) => [c.name, c.kind]);
+  const at = (value) => ({ has: true, value });
+  assert.deepEqual([kinds(at("$5,000"), at("$10,000")), kinds(at("$20,000"), at("$30,000")), kinds(null, at("$30,000"))], Array(3).fill([["Mold and rot", "more"]]));
+  assert.deepEqual([kinds(at("$20,000"), { has: false }), kinds(at("$20,000"), null)], [[["Mold and rot", "dropped"]], [["Mold and rot", "less"]]]);
+  assert.deepEqual([kinds(at("$20,000"), at("$20,000")), kinds(null, at(""))], [[], []]);
+  // The home's own wind cover is still there when a separate wind policy is recorded.
+  const wind = (terms) => withRecorded(term("x", -5, 360, { coverages: [{ label: "Windstorm", limit: "$10,000" }], terms }), DEFS.home);
+  assert.deepEqual(coverChanges(wind({}), wind({ "home.windstorm_policy": at("") }), "home", DEFS.home).map((c) => c.kind), ["added"]);
+  // Items the broker recorded as gone are not still compared one by one.
+  const rings = (terms) => withRecorded(term("x", -5, 360, { line: "Scheduled personal property", coverages: [{ label: "Diamond ring", limit: "$22,000" }], terms }), DEFS.valuables);
+  assert.ok(coverChanges(rings({}), rings({ "valuables.scheduled": { has: false } }), "valuables", DEFS.valuables).some((c) => c.kind === "dropped"));
+});
+
+test("a client's page leaves out a row the brokerage hides, unless the policy names it", () => {
+  const shown = new Set(["home.dwelling"]), D = DEFS.home, name = D.find((d) => d.key === "home.vacant_or_building").labels[0];
+  const was = (over) => withRecorded(term("a", -370, -5, { terms: { "home.vacant_or_building": { has: true, value: "" } }, ...over }), D);
+  const now = withRecorded(term("b", -5, 360, { terms: { "home.vacant_or_building": { has: false }, "home.food_spoilage": { has: false } } }), D);
+  const both = (a, ...rest) => { const c = compareTerms(a, now, "home", D, ...rest); return [c.covers.length, c.denied.length]; };
+  assert.deepEqual([both(was()), both(was(), shown), both(was(), new Set(["home.vacant_or_building", "home.food_spoilage"]))], [[1, 1], [0, 0], [1, 1]]);
+  assert.deepEqual(both(was({ coverages: [{ label: name, limit: "$5,000" }] }), shown), [1, 0]);
+});
+
 test("the desk lists renewals by how much they rose, and marks those past the percentage", () => {
   const row = (name, ...premiums) => ({ asset: { name }, entity: {}, policy: chain(...premiums.map((n, i) => term(`${name}${i}`, -300 + i * 365, 65 + i * 365, { premiumAmount: n })))[0] });
   const rows = renewalRows([row("Alone", 500), row("Small", 1000, 1050), row("Big", 1000, 1300), row("Exact", 1000, 1100), row("Unknown", null, 900)]);
   assert.deepEqual(rows.map((r) => r.asset.name), ["Big", "Exact", "Small", "Unknown"]);
   assert.deepEqual(rows.map((r) => rosePast(r, 10)), [true, false, false, false]);
   assert.deepEqual([rows[0].was.id, rows[0].now.id], ["Big0", "Big1"]);
+  const [off] = chain(term("a", -375, -10, { premiumAmount: 1000 }), term("b", -10, 355, { premiumAmount: 2000, status: "cancelled" }));
+  assert.equal(renewalRows([{ policy: off, asset: { name: "Off" }, entity: {} }]).length, 0, "a cancelled renewal is no rise");
 });
 
 test("the percentage is a plain number", () => {

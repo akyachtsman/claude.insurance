@@ -141,10 +141,9 @@ export function yearAfter(day) {
   return isDay(next) && new Date(`${next}T12:00Z`).toISOString().startsWith(next) ? next : `${next.slice(0, 8)}28`;
 }
 // A cancelled renewal may have run for a while or never begun, which the records don't say,
-// so the form asks. The new term then follows it, or takes its place after the one before.
+// so the form asks first. The new term then follows it, or takes its place after the one before.
 export const mayNotHaveRun = (policy) => Boolean(statusIsStopped(policy.status) && policy.previous);
-export const termBefore = (policy, ran) => (mayNotHaveRun(policy) && ran === "no" ? policy.previous : policy);
-export const ranAnswer = (policy, ran) => result(mayNotHaveRun(policy) && !ran ? { ran: "Choose one. The new term is compared with the last one that ran." } : {}, null);
+export const termBefore = (policy, ran) => (!mayNotHaveRun(policy) || ran === "yes" ? policy : ran === "no" ? policy.previous : null);
 // The next term, before anything is typed: it starts the day this one ends, or, when this
 // one was cancelled, on a day only the broker knows. The premium is left blank, since last
 // year's would pass for the new one.

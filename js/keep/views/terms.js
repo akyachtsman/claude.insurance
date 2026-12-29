@@ -1,11 +1,11 @@
 // keep/views/terms.js — a policy's terms on its own page: this one held against the last,
 // the renewal that is on file, and the earlier terms. logic/terms.js decides what differs.
 import { el } from "../../dom.js";
-import { getCoverageParameters } from "../../content.js";
-import { listOf } from "../logic/coverage-details.js";
+import { BANDS, rowsIn } from "../logic/coverage-details.js";
 import { annualPremium, isPastTerm, policyStatusLabel, statusIsEnded } from "../logic/policies.js";
 import { usd } from "../logic/format.js";
 import { compareTerms, isNextTerm, percentText, wasCalledOff } from "../logic/terms.js";
+import { loadCoverageList } from "./coverage-details.js";
 import { detailGroup, ilink, noticePanel, ranTo, startDate } from "./shell.js";
 
 const KIND = {
@@ -15,15 +15,14 @@ const yearly = (n) => `${usd(n)} a year`;
 const datesOf = (policy) => `${startDate(policy)} to ${ranTo(policy)}`;
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-// → (was, now) => what differs, or null when the names of the covers can't be read.
+// → (was, now) => what differs, in the rows this client is shown, or null when the list
+// of covers can't be read.
 export async function loadComparer(asset) {
-  try {
-    const defs = await getCoverageParameters();
-    return (was, now) => compareTerms(was, now, asset.type, defs[listOf(asset.type)] || []);
-  } catch (err) {
-    console.warn("term comparison failed to load —", err.message);
-    return null;
-  }
+  const list = await loadCoverageList(asset);
+  if (!list) return (was, now) => compareTerms(was, now, asset.type, []);
+  if (list.failed) return null;
+  const shown = new Set(BANDS.flatMap((band) => rowsIn(list.panel, band)).map((r) => r.key));
+  return (was, now) => compareTerms(was, now, asset.type, list.defs, shown);
 }
 
 const midSentence = (value) => value.replace(/^Not /, "not ").replace(/^(Included|No deductible)$/, (v) => v.toLowerCase());

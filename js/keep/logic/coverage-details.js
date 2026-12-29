@@ -355,17 +355,25 @@ export function textSays(def, policy, type, defs) {
 }
 // Everything one policy says, once each: the list's own parameters, then whatever else is
 // typed on it. `defs` is empty for a kind of asset with no list.
-// → [{ key, name, carries, value, fact, deductible }]
-export function policySays(policy, type, defs) {
-  const lines = linesOf(policy), used = new Set(), out = [];
+// It starts from the text as typed: `withRecorded` has put the recorded answers in there
+// too, under our own titles, and each would be read twice.
+// `recordedOnly`: the broker recorded it, and the text says nothing of it.
+// → [{ key, name, carries, value, fact, deductible, recordedOnly }]
+export function policySays(recorded, type, defs) {
+  const policy = { ...recorded, ...recorded.typed }, lines = linesOf(policy), used = new Set(), out = [];
   const r = defs.length ? readable(policy, type, defs) : null;
   if (r) {
     for (const def of defs) {
       const says = saysOf(def, r);
-      // A list of items is compared item by item.
-      if (!says || (def.items && r.items.length)) continue;
-      says.used.forEach((l) => used.add(l.text));
-      out.push({ key: def.key, name: def.name, carries: says.carries, value: says.value, fact: Boolean(def.fact), deductible: def.value === "deductible" });
+      // A list of items is compared item by item, unless the policy no longer has any.
+      if (!says || (def.items && r.items.length && says.carries)) continue;
+      // What was recorded speaks for every line about the cover. (A home's own wind cover is
+      // not the separate policy's, whatever was recorded of that.)
+      const known = [...labelsFor(def, r.groups), ...(def.sharedLabels || []).map(normal)];
+      const about = !says.recorded || (def.ownOnlyDenies && r.groups.includes("own")) ? says.used
+        : [...says.used, ...lines.filter((l) => l.from !== "deductible" && known.includes(l.label)), ...(def.items ? r.items : [])];
+      about.forEach((l) => used.add(l.text));
+      out.push({ key: def.key, name: def.name, carries: says.carries, value: says.value, fact: Boolean(def.fact), deductible: def.value === "deductible", recordedOnly: !about.length });
     }
   }
   const rest = new Map();

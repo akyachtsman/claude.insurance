@@ -59,11 +59,11 @@ export function renewalNotices(entities) {
     const around = entityPolicies(entity);
     return (entity.assets || []).flatMap((asset) => (asset.policies || []).flatMap((policy) => {
       const say = (kind, what, next) => [{ kind, policy, asset, text: `${policy.line} ${what}`, sub: `${asset.name} · ${next}` }];
-      const state = policyKind(policy), days = policy.renewalInDays;
-      if (state === "warn") return say("warn", `expires in ${days} day${days === 1 ? "" : "s"}`, "renew soon");
+      const state = policyKind(policy), days = policy.renewalInDays, then = isRenewed(policy) ? "" : nextTermText(policy).replace(/^Its|\.$/g, "").trim();
+      if (state === "warn") return say("warn", `expires in ${days} day${days === 1 ? "" : "s"}`, then || "renew soon");
       if (state !== "exp" || isReplaced(policy, asset.policies, around)) return [];
       if (awaitingRenewal(policy)) return say("warn", days === 0 ? "renews today" : "was due to renew", "confirm that it renewed");
-      return say("exp", days === 0 ? "is due today" : "has lapsed", (nextTermText(policy).replace(/^Its|\.$/g, "").trim()) || "action needed");
+      return say("exp", days === 0 ? "is due today" : "has lapsed", then || "action needed");
     }));
   });
 }

@@ -3,7 +3,7 @@
 // policy's dates and premium. The file is never stored, and nothing here saves.
 import { el, labelled } from "../../dom.js";
 import { mayAddClients, readPolicyPdf } from "../../supabase.js";
-import { formatPremium } from "../../keep/logic/policies.js";
+import { formatPremium, statusIsStopped } from "../../keep/logic/policies.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
 import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, isLaterTerm, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
 import { dateOf, section } from "./shell.js";
@@ -114,13 +114,15 @@ export async function mayReplaceTerm(effective, policy, opener) {
 }
 // What a save on Record cover should do with these dates.
 // → "save" over the term on file, "renew" beside it, "taken" when the next one is already
-// on file, "unsure" when who may file one couldn't be checked, or null when the broker said no
+// on file, "stopped" when this one was cancelled, so that only Renew can file what follows
+// it, "unsure" when who may file one couldn't be checked, or null when the broker said no
 export async function termChoice({ effective, premium }, policy, opener) {
   if (!isLaterTerm({ effective }, policy)) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
   if (policy.current !== policy || policy.next) return "taken";
   const access = await mayAddClients();
   if (!access.ok) return "unsure";
   if (!access.may) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
+  if (statusIsStopped(policy.status)) return "stopped";
   const same = premium === null && policy.premiumAmount != null ? ` The premium is unchanged at ${formatPremium(policy)}.` : "";
   return (await window.House.confirm({
     title: "File this as the next term?", confirm: "File the next term", opener,

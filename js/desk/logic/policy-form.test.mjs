@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ASSET_META } from "../../keep/logic/asset-meta.js";
 import { policyPresentation } from "../../keep/logic/policies.js";
-import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, ranAnswer, statusOptions, termBefore, termOnFile, yearAfter } from "./policy-form.js";
+import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termBefore, termOnFile, yearAfter } from "./policy-form.js";
 import { factsToSave, needsRenewForm } from "./policy-read.js";
 
 const typed = { line: "Homeowners (HO-3)", other: "", form: "", carrier: " Example Mutual ", number: "HO-778812", insured: "", effective: "2026-03-01", renewal: "2027-03-01", autoRenew: true, premium: "$2,400", period: "yr", status: "active" };
@@ -88,7 +88,7 @@ test("a renewal starts the day this term ends, and never shows last year's premi
 test("a term filed in place of a cancelled renewal follows the term before it", () => {
   const first = { ...onFile, id: "a" }, off = { ...onFile, id: "b", status: "Cancelled", previous: first, effectiveDate: "2027-03-01", renewalDate: "2028-03-01" };
   assert.deepEqual(["no", "yes"].map((ran) => termBefore(off, ran).id), ["a", "b"]);
-  assert.deepEqual([ranAnswer(off, "").ok, ranAnswer(off, "no").ok, ranAnswer(first, "").ok], [false, true, true]);
+  assert.deepEqual([termBefore(off, ""), termBefore(first, "").id], [null, "a"], "not known until it is answered");
   assert.equal(termBefore({ ...off, status: "active" }, "no").id, "b");
   assert.equal(termBefore({ ...off, status: "Expired" }, "no").id, "b", "it ran its course");
   assert.equal(prefillRenewal(new URLSearchParams(""), { ...off, status: "Expired" }).effective, "2028-03-01");

@@ -3,7 +3,7 @@
 // today, with the earlier terms and the next one behind it.
 import { limitAmounts } from "./standards.js";
 import { policySays } from "./coverage-details.js";
-import { annualPremium, isPastTerm, policyKind, statusIsAffirmative, statusIsEnded, termsOf } from "./policies.js";
+import { annualPremium, isPastTerm, policyKind, statusIsAffirmative, statusIsEnded, statusIsStopped, termsOf } from "./policies.js";
 
 // Which term counts today: the newest in force; with none, the newest that has begun; and
 // before any has, the first.
@@ -99,11 +99,13 @@ const ORDER = ["dropped", "less", "changed", "more", "added"];
 // What differs in the cover: [{ name, was, now, kind }]. `less` is worse for the client: a
 // lower limit or a higher deductible. A cover the other term is silent about is "Not listed",
 // which is not "Not covered".
-export function coverChanges(was, now, type, defs = []) {
+export function coverChanges(was, now, type, defs = [], shown = null) {
   const before = policySays(was, type, defs), rows = [];
   const after = new Map(policySays(now, type, defs).map((s) => [s.key, s]));
+  const hidden = (...says) => Boolean(shown) && says.every((s) => !s || (s.recordedOnly && !shown.has(s.key)));
   const pairs = [...before.map((a) => [a, after.get(a.key)]), ...[...after.values()].filter((b) => !before.some((a) => a.key === b.key)).map((b) => [undefined, b])];
   for (const [a, b] of pairs) {
+    if (hidden(a, b)) continue;
     const { name, fact, deductible } = b || a;
     const had = Boolean(a && a.carries), has = Boolean(b && b.carries);
     if (had && has) {
@@ -123,27 +125,30 @@ export function coverChanges(was, now, type, defs = []) {
 
 // Covers the new term says it leaves out, on which the last one was silent: not a loss that
 // is known, and not "the same" either. → names
-export function newlyDenied(was, now, type, defs = []) {
+export function newlyDenied(was, now, type, defs = [], shown = null) {
   const before = new Set(policySays(was, type, defs).map((s) => s.key));
-  return policySays(now, type, defs).filter((s) => !s.carries && !s.fact && !before.has(s.key)).map((s) => s.name);
+  return policySays(now, type, defs).filter((s) => !s.carries && !s.fact && !before.has(s.key) && !(shown && s.recordedOnly && !shown.has(s.key))).map((s) => s.name);
 }
 
-export function compareTerms(was, now, type, defs) {
+// `shown` holds the keys of the rows the brokerage shows its clients, for a page of theirs:
+// a hidden one is left out unless the policy's own text names it. Without it, every row.
+export function compareTerms(was, now, type, defs, shown = null) {
   const said = (label, key) => (plain(was[key]) !== plain(now[key]) ? [{ name: label, was: was[key] || "Not on file", now: now[key] || "Not on file", kind: "changed" }] : []);
   return {
     premium: premiumChange(was, now),
     facts: [...said("Insurer", "carrier"), ...said("Policy form", "form"), ...said("Named insured", "namedInsured")],
-    covers: coverChanges(was, now, type, defs),
-    denied: newlyDenied(was, now, type, defs),
+    covers: coverChanges(was, now, type, defs, shown),
+    denied: newlyDenied(was, now, type, defs, shown),
   };
 }
 
 // ── The desk's list ─────────────────────────────────────────────────────────
-// Every policy with a term to hold its newest one against, the sharpest rise first.
+// Every policy with a term to hold its newest one against, the sharpest rise first. A
+// newest term that was cancelled is no renewal, and its premium is not being charged.
 // `rows` are policyRows. → [{ policy, asset, entity, was, now, premium }]
 export function renewalRows(rows) {
   const out = rows.map((r) => { const now = latestTerm(r.policy); return { ...r, now, was: now.previous }; })
-    .filter((r) => r.was).map((r) => ({ ...r, premium: premiumChange(r.was, r.now) }));
+    .filter((r) => r.was && !statusIsStopped(r.now.status)).map((r) => ({ ...r, premium: premiumChange(r.was, r.now) }));
   const rise = (r) => (r.premium && r.premium.pct != null ? r.premium.pct : -Infinity);
   return out.sort((a, b) => rise(b) - rise(a) || a.asset.name.localeCompare(b.asset.name));
 }

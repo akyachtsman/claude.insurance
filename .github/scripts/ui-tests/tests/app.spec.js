@@ -9553,16 +9553,26 @@ test('S131b: the dates of a later term typed on Record cover are filed as the ne
   tables.policies = [Object.assign(tables.policies.find((p) => p.id === 'p1'), { renewal_date: then }), Object.assign(off, { effective_date: then })];
   await page.reload();
   await page.getByRole('link', { name: /^Renew / }).click();
-  await expect(page.getByLabel('Start date', { exact: true })).toHaveValue('', { timeout: 15_000 });
-  await page.getByLabel('Start date', { exact: true }).fill(then);
-  await page.getByRole('button', { name: 'File the next term' }).click();
-  await expect(form).toContainText('Choose one.');
-  expect(sent).toHaveLength(3);
-  await page.getByLabel('Did the cancelled term ever start?').selectOption('no');
+  // The form follows the term it renews, so it waits for the answer.
+  const ran = page.getByLabel('Did the cancelled term ever start?'), starts = page.getByLabel('Start date', { exact: true });
+  await expect(ran).toBeVisible({ timeout: 15_000 });
+  await expect(form).toHaveCount(0);
+  await ran.selectOption('yes');
+  await expect(starts).toHaveValue('');
+  await ran.selectOption('no');
+  await expect(starts).toHaveValue(then);
   await page.getByRole('button', { name: 'File the next term' }).click();
   await expect.poll(() => sent.length).toBe(4);
   expect(sent[3].body).toMatchObject({ p_policy: 'p1', p_new: { effective_date: then }, p_seen: { renewal_date: then } });
   await expect(page).toHaveURL(new RegExp(`#/desk/cover/${sent[3].body.p_id}$`), { timeout: 15_000 });
+
+  // What follows a cancelled term is filed with Renew, which asks whether it ran.
+  Object.assign(tables.policies.find((p) => p.id === 'p1'), { status: 'cancelled' });
+  tables.policies = tables.policies.filter((p) => p.id === 'p1');
+  await open(after);
+  await expect(form).toContainText('File the new one with Renew');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toHaveLength(4);
 });
 
 // ════════════════════════════════════════════════════════════════════════════

@@ -107,6 +107,7 @@ export async function renderCoverEntry(policyId, alive) {
     const choice = await facts.choice(dates.facts, save);
     if (!choice || !alive()) return;
     if (choice === "taken") { say("These are the dates of a later term than this page is for. The next term is already on file: record its cover from the asset's page."); return; }
+    if (choice === "stopped") { say("These are the dates of a later term, and this one was cancelled. File the new one with Renew on the asset's page."); return; }
     if (choice === "unsure") { say("Whether you may file a next term couldn't be checked. Nothing was saved. Check your connection and try again."); return; }
     const row = choice === "renew" ? termOnFile(policy, dates.facts) : null, gap = row && (read && needsRenewForm(read, policy) ? "The PDF names another insurer or policy number, which this page can't record. File the next term with Renew on the asset's page, then record its cover." : termGap(row, policy));
     if (gap) { say(gap); return; }
