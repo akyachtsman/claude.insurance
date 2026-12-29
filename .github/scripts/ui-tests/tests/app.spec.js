@@ -6245,6 +6245,18 @@ test('S97: a public visitor never downloads the portal, and a login link brings 
   await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.site-header')).toBeHidden();
 
+  // The questionnaire's result shows without the database client too.
+  const cut = await page.context().newPage();
+  await cut.route(/js\/supabase\.js/, (route) => route.abort());
+  await cut.goto('./#/');
+  await expect(cut.locator('#app h1').first()).toHaveText(/Understand your coverage/, { timeout: 15_000 });
+  await cut.evaluate(async () => {
+    (await import(new URL('js/store.js', location.href).href)).setProfile('home', {});
+    location.hash = '#/summary';
+  });
+  await expect(cut.locator('#app h1')).toHaveText("Here's what to protect", { timeout: 15_000 });
+  await cut.close();
+
   // A page left open across a deploy can't use the new files: it starts again, once.
   const old = await page.context().newPage();
   await old.goto('./#/');
@@ -6254,10 +6266,10 @@ test('S97: a public visitor never downloads the portal, and a login link brings 
   const newer = new Date(Date.now() + 86_400_000).toUTCString();
   await old.route((url) => url.pathname.endsWith('/'), (route) => (route.request().isNavigationRequest() ? route.fallback()
     : route.fulfill({ status: 200, headers: { 'last-modified': newer }, body: '' })));
-  await old.route(/js\/portal\.js/, (route) => (loads ? route.fallback() : route.abort()));
   await old.evaluate(() => { location.hash = '#/keep/login'; });
+  await expect.poll(() => loads, { message: 'an old page should start again' }).toBe(1);
   await expect(old.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
-  expect(loads, 'an old page should start again once').toBe(1);
+  expect(loads, 'the page went on starting again').toBe(1);
   await old.close();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

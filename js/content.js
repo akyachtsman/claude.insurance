@@ -23,6 +23,10 @@ export function getQuestionnaire() {
   return load("questionnaire");
 }
 
+// The broker's settings for the public pages. The database client is most of their
+// download, so it comes on its own; without it, the settings the app ships with.
+export const getRules = () => import("./supabase.js").then((m) => m.fetchRules(), () => load("rule-defaults"));
+
 // The broker's outreach message library (js/desk/).
 export function getOutreachMessages() {
   return load("outreach-messages");

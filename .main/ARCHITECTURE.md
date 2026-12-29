@@ -8,7 +8,7 @@
 - `js/main.js` — hash router. It draws the public pages itself and downloads `js/portal.js`, with everything the signed-in
   half needs, at the first `#/keep` or `#/desk` address (or a login link pointed at). `js/portal.js` holds `dispatchKeep` and
   `dispatchDesk`: a new signed-in route goes there, and its tab title in `js/titles.js`. No public module may import
-  `js/keep/`, `js/desk/` or `js/supabase.js` statically; `qualify.js` and `summary.js` use `import()`.
+  `js/keep/`, `js/desk/` or `js/supabase.js` statically; `content.js` (`getRules`) and `summary.js` use `import()`.
   The one exception is `js/keep/card-store.js`: `js/offline-cards.js` offers the saved ID cards when the portal can't be downloaded.
   - Public: `#/`, `#/residential`, `#/commercial`, `#/coverage/:id`, `#/qualify`, `#/summary`.
   - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),

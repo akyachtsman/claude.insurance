@@ -45,6 +45,9 @@ export function replaceRoute(hash) {
 // A failed download is asked for again next time.
 let portal = null;
 let loading = null;
+// True once the portal's files are known to be of this page's own deploy. A page that began
+// on a portal address asked for them all together (index.html).
+let joined = document.body.className !== "";
 function loadPortal() {
   loading ||= import("./portal.js").then((m) => { portal = m; return m; }, (e) => { loading = null; throw e; });
   return loading;
@@ -128,11 +131,15 @@ async function dispatch(parts, params, gen) {
         // On a signal too weak for the portal, the ID cards on this device still open.
         setTimeout(() => { if (boot.isConnected && !boot.querySelector("a")) boot.append(savedCardsLink()); }, 8000);
       }
+      const renew = () => window.HARBORLINE_RENEW?.(alive);
+      const renewing = joined ? null : renew();
       const { dispatchKeep, dispatchDesk } = await loadPortal().catch(async (err) => {
-        if (await window.HARBORLINE_RENEW?.(Infinity)) await new Promise(() => {});   // the page starts again
+        if (await (renewing || renew())) await new Promise(() => {});   // the page starts again
         throw err;
       });
+      if (await renewing) await new Promise(() => {});
       if (!alive()) return;
+      joined = true;
       return (top === "keep" ? dispatchKeep : dispatchDesk)(parts.slice(1), params, alive);
     }
     case "hub": // back-compat with the old default route

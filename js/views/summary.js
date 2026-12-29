@@ -10,14 +10,14 @@ import { enhance, prefersReduced } from "../motion.js";
 import { computeNeeds } from "../rules.js";
 import { leadRow, contactProblem, CONTACT_LIMITS } from "../lead.js";
 import { getProfile, isSubmitted, markSubmitted, hasProfile } from "../store.js";
-import { getCoverage, getQuestionnaire, findTopic } from "../content.js";
+import { getCoverage, getQuestionnaire, getRules, findTopic } from "../content.js";
 import { sectionHead, ctaLink, eyebrow } from "../components/ui.js";
 
 export async function renderSummary(alive) {
   if (!hasProfile()) return renderEmpty();
 
   const profile = getProfile();
-  const [settings, coverage, questionnaire] = await Promise.all([import("../supabase.js").then((m) => m.fetchRules()), getCoverage(), getQuestionnaire()]);
+  const [settings, coverage, questionnaire] = await Promise.all([getRules(), getCoverage(), getQuestionnaire()]);
   if (!alive()) return;
   const needs = computeNeeds(profile, settings);
 

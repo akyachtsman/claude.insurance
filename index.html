@@ -32,13 +32,14 @@
       // deploy's stamp. Ask once, and start again if a newer one is out. Never with an
       // emailed link's tokens in the address, nor once someone may be typing.
       window.HARBORLINE_EMAILED = /[#&?/](access_token|error|error_code)=/.test(location.hash);
-      // Resolves to true when the page is about to start again. js/main.js asks too, when
-      // the portal's files don't load: a page open since the last deploy can't use the new ones.
-      var renew = window.HARBORLINE_RENEW = function (until) {
+      // Resolves to true when the page is about to start again. js/main.js asks too, before
+      // a public page takes in the portal's files: one open since before the last deploy
+      // can't use the new ones. `wanted` is asked last, for whether it still may.
+      var renew = window.HARBORLINE_RENEW = function (wanted) {
         return fetch(location.pathname, { cache: "no-cache" }).then(function (r) {
           var live = Date.parse(r.headers.get("last-modified"));
           r.text().catch(function () {}); // an answer nobody reads is logged as an aborted request
-          if (!r.ok || !(live - made > 1e4) || performance.now() > until) return false;
+          if (!r.ok || !(live - made > 1e4) || !wanted()) return false;
           // Once per deploy: a server still handing out the old page would loop.
           if (sessionStorage.getItem("hl-deploy") === String(live)) return false;
           sessionStorage.setItem("hl-deploy", String(live));
@@ -46,7 +47,7 @@
           return true;
         }).catch(function () { return false; });
       };
-      if (!window.HARBORLINE_EMAILED) renew(3000);
+      if (!window.HARBORLINE_EMAILED) renew(function () { return performance.now() <= 3000; });
     })();
   </script>
   <noscript>

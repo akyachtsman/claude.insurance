@@ -8,7 +8,7 @@ import { el, mount } from "../dom.js";
 import { go, previousRoute } from "../main.js";
 import { icon, iconBadge, coverageIcon } from "../icons.js";
 import { enhance, prefersReduced } from "../motion.js";
-import { getQuestionnaire } from "../content.js";
+import { getQuestionnaire, getRules } from "../content.js";
 import { setProfile, getProfile } from "../store.js";
 import { computeNeeds, domainsOf } from "../rules.js";
 import { progress } from "../components/progress.js";
@@ -20,8 +20,7 @@ export async function renderQualify(params, alive) {
   if (!alive()) return;
   const glossary = data.glossary || {};
 
-  // The database client is most of the download, and only the last step needs it.
-  const settingsReady = import("../supabase.js").then((m) => m.fetchRules());
+  const settingsReady = getRules();   // the first question doesn't wait for them
   settingsReady.catch(() => {});   // handled where it is read
   // "Change my answers" on the summary comes back with the answers still chosen.
   const kept = params && params.get("edit") ? getProfile() : null;
