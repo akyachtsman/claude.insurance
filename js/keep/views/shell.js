@@ -16,7 +16,7 @@ import { downloadName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityAvatarIcon } from "../logic/entity-display.js";
 import { viewerMayOpen } from "../logic/sharing.js";
-import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
+import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, recordsFailed, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -385,6 +385,7 @@ function searchBox() {
       rows.push(el("div", { class: "k-search__lbl list-head", text: "Actions" }));
       actions.forEach((a) => rows.push(resultRow(a, "Action", { option: true })));
     }
+    if (recordsFailed()) rows.unshift(el("div", { class: "k-search__lbl", text: "Your records couldn't be loaded" }));
     panel.replaceChildren(...rows);
   }
 
@@ -499,7 +500,7 @@ function notifMenu() {
           el("span", { class: `k-notif__dot k-notif__dot--${n.kind}` }, [icon(n.icon || "alert", { size: 16 })]),
           el("div", {}, [el("div", { class: "k-notif__txt", text: n.text }), el("div", { class: "k-notif__sub", text: n.sub })]),
         ]))
-      : [el("div", { class: "k-notif__empty", text: "You're all caught up." })]),
+      : [el("div", { class: "k-notif__empty", text: recordsFailed() ? "Your records couldn't be loaded, so renewals can't be checked." : "You're all caught up." })]),
   ]);
   return popover(trigger, panel);
 }
@@ -624,6 +625,12 @@ let renders = 0;
 function renderGuard() {
   const mine = ++renders, hash = location.hash, epoch = authEpoch();
   return () => mine === renders && location.hash === hash && authEpoch() === epoch;
+}
+
+// How a save ended, for a client who has left the form's page by then. `here` is the
+// form's renderGuard and `epoch` its login: the next person is told nothing.
+export function tellIfLeft(here, epoch, text) {
+  if (!here() && authEpoch() === epoch) window.House.toast(text);
 }
 
 // In place of a list that could not be read, which is never shown as an empty one.

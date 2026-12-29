@@ -12,7 +12,7 @@ import { inForceNote, renewalCounts } from "../logic/policies.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
-import { fetchRules, findAsset, addAsset, rereadData, getAllAssets, getEntities, loadRequests, viewing } from "../../supabase.js";
+import { authEpoch, fetchRules, findAsset, addAsset, rereadData, getAllAssets, getEntities, loadRequests, viewing } from "../../supabase.js";
 import { assetFilters } from "../logic/filters.js";
 import { assetActions } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
@@ -21,7 +21,7 @@ import { ASKED_UNKNOWN } from "./outreach-view.js";
 import { canAskWhatIf } from "./what-if-view.js";
 import { placeLine } from "./place.js";
 import { assetStorms } from "./storm-view.js";
-import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
+import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, tellIfLeft } from "./shell.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
 function assetBrowser(columns, rows, params) {
@@ -362,7 +362,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
       const name = nameInput.value.trim();
       if (!name) { error.textContent = "Give this asset a name."; return; }
       if (!entSelect.value) { error.textContent = "Choose which entity this belongs to."; return; }
-      const here = renderGuard();
+      const here = renderGuard(), epoch = authEpoch();
       const done = setButtonBusy(submit, "Adding…");
       const res = await addAsset({
         entityId: entSelect.value, type: state.type, name,
@@ -370,11 +370,13 @@ export async function renderKeepAddAsset(preselectEntityId) {
       });
       if (!res.ok) {
         error.textContent = res.error || "Could not add the asset. Please try again.";
+        tellIfLeft(here, epoch, `${name} was not added. Please try again.`);
         done();
         return;
       }
       await rereadData();
-      if (here()) go(`#/keep/asset/${res.id}`); // or the client has gone to another page
+      tellIfLeft(here, epoch, `${name} was added.`);
+      if (here()) go(`#/keep/asset/${res.id}`);
     }
 
     const form = el("form", {}, [

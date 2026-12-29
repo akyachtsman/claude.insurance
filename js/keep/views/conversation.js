@@ -15,7 +15,7 @@ import {
 } from "../logic/requests.js";
 import { policyRows } from "../logic/policies.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { backLink, failedBox, formError, openFile, page, renderGuard, requestStepper, setButtonBusy } from "./shell.js";
+import { backLink, failedBox, formError, openFile, page, renderGuard, requestStepper, setButtonBusy, tellIfLeft } from "./shell.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -186,12 +186,16 @@ function policySelect(policyId) {
 async function startRequest(built, policyId, epoch) {
   if (!built.ok) return built.error;
   const row = policies().find((r) => r.policy.id === policyId);
-  const from = location.hash;
+  const from = location.hash, here = () => location.hash === from;
   const res = await addEnhancementRequest({ ...built.request, policyId, assetId: row?.asset.id, entityId: row?.entity.id,
     context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, CONTEXT_MAX) : null, epoch });
-  if (!res.ok) return "Your request couldn't be sent. Please try again.";
+  if (!res.ok) {
+    tellIfLeft(here, epoch, "Your request was not sent. Please try again.");
+    return "Your request couldn't be sent. Please try again.";
+  }
   await notifyEnhancement(res.id, "requested");
-  if (authEpoch() === epoch && location.hash === from) go(`#/keep/conversation/${res.id}`);
+  tellIfLeft(here, epoch, "Sent to your broker.");
+  if (authEpoch() === epoch && here()) go(`#/keep/conversation/${res.id}`);
   return "";
 }
 const lineOf = (policyId) => policies().find((r) => r.policy.id === policyId)?.policy.line;

@@ -24,7 +24,7 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
-import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox } from "./shell.js";
+import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -354,6 +354,7 @@ export function renderKeepAddEntity() {
     const res = await addEntity({ kind: kindForType(typeLabel), name, typeLabel });
     if (!res.ok) {
       error.textContent = res.error || "Could not add the entity. Please try again.";
+      tellIfLeft(current, login, `${name} was not added. Please try again.`);
       done();
       return;
     }
@@ -365,8 +366,8 @@ export function renderKeepAddEntity() {
     }
     if (unsaved && authEpoch() === login) await window.House.notice({ title: `${name} is added, but not ${unsaved === rows.length ? "its owners" : "every owner"}`, body: "The owners couldn't all be saved. Check them with Edit owners on its page.", opener: submit });
     await rereadData();
-    if (!current()) return; // the client has gone to another page
-    go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
+    if (!unsaved) tellIfLeft(current, login, `${name} was added.`);
+    if (current()) go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
   }
 
   const form = el("form", {}, [

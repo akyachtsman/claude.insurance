@@ -80,6 +80,7 @@ export async function editOwners({ entityId = "", opener }) {
   which.addEventListener("change", draw);
   draw();
   const fixed = entityId && getEntity(entityId);
+  const from = location.hash;
   const saved = await formDialog({
     title: fixed ? `Owners of ${fixed.name}` : "Edit owners",
     intro: "Give each owner a stake, up to 100% in total. Leave the stake empty for a role with no share, such as a trustee.",
@@ -102,5 +103,5 @@ export async function editOwners({ entityId = "", opener }) {
       return res.ok ? "" : redraw();
     },
   });
-  if (saved || partly) await refresh(); // cancelled after part of it was stored, too
+  if (saved || partly) await refresh(from, from); // cancelled after part of it was stored, too
 }
