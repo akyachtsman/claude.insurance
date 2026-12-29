@@ -415,7 +415,7 @@ function searchBox() {
 // Landing "command" box: free-text intent → suggested actions (and records),
 // with default suggestion chips when empty. Drives the "what would you like to
 // accomplish today?" prompt.
-const LANDING_SUGGESTIONS = ["request-enhancement", "audit", "documents", "add-entity"];
+const LANDING_SUGGESTIONS = ["something-changed", "request-enhancement", "audit", "documents", "add-entity"];
 function landingCommand() {
   const input = el("input", { class: "k-cmd__in", attrs: { type: "text", placeholder: "Try “add an entity”, “audit my policies”, “download a document”…", "aria-label": "What would you like to do?", autocomplete: "off" } });
   const goBtn = el("button", { class: "k-cmd__go", attrs: { type: "button", "aria-label": "Go" } }, [icon("arrow-right", { size: 20 })]);
@@ -677,6 +677,7 @@ const BACK_ELIGIBLE = {
   request: false,        // ⚠️ single-use form; returning duplicates a request
   requests: true,        // the LIST is an ordinary page — not the form
   shop: false,           // ⚠️ single-use form
+  changed: false,        // ⚠️ single-use form
   "add-asset": false,    // ⚠️ single-use form
   "add-entity": false,   // ⚠️ single-use form
   documents: true,

@@ -5817,7 +5817,7 @@ async function routeTables(page, tables, stamps = {}) {
     if (!tables[table]) return route.fallback();
     const filters = [...url.searchParams].filter(([, v]) => /^(eq|in)\./.test(v));
     // "assets.entity_id" filters by the row's parent, as an embedded table does.
-    const value = (row, k) => { const [parent, col] = k.split('.'); return String(col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]); };
+    const value = (row, k) => { const [parent, col] = k.split('.'); const v = col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]; return v && typeof v === 'object' ? JSON.stringify(v) : String(v); };
     const matches = (row) => filters.every(([k, v]) => (v.startsWith('eq.') ? value(row, k) === v.slice(3)
       : v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).includes(value(row, k))));
     const body = req.postData() ? JSON.parse(req.postData()) : null;
@@ -8833,7 +8833,7 @@ test('S86: someone a client named reads every record and can change nothing', as
   const pages = { 'insurance': '.k-ptable', 'summary': '.k-sched__sheet', 'what-if': '.k-wi', 'list': '.k-enttable', 'grid': '.k-etile', 'entities': '.k-relsvg',
     'entity/e2': 'h1:text-is("Coastal Cafe")', 'assets': '.k-atable', 'asset/a1': 'h1:text-is("Harbour House")', 'asset/a3': 'h1:text-is("Van")',
     'policy/p1': 'h1:text-is("Homeowners (HO-3)")', 'policy/p2': 'h1:text-is("Flood (NFIP)")', 'documents': '.k-doctable', 'review': '.k-rev' };
-  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'add-asset', 'add-entity', 'help'];
+  const CLOSED = ['request', 'requests', 'conversation', 'messages', 'shop', 'changed', 'add-asset', 'add-entity', 'help'];
   // An allow-list: a new button on these pages is a decision about viewers, not an oversight.
   const HARMLESS = /^(coverage possibilities.*|clear filters|add( renewal)? to calendar|download .+|\d+ documents?|print or save as pdf|vertical|horizontal|ownership|by type|fit to screen|zoom (in|out)|how we check|sign out)$/i;
   for (const [route, shown] of Object.entries(pages)) {
@@ -9086,4 +9086,123 @@ test('S92b: the demo says its leads are invented, and a brokerage that takes non
   tables.brokerages[0].takes_leads = true;
   await page.reload();
   await expect(page.locator('.d-page')).toContainText('No leads yet');
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 130 — Something changed (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S130)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S130: telling the Keep what changed updates the records and sends the broker one request', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(90_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), entity_relationships: [], enhancement_requests: [] };
+  tables.assets.forEach((a) => Object.assign(a, { attrs: {}, facts: [], meta: a.type === 'home' ? 'Home · Naples, FL' : '' }));
+  const writes = await routeTables(page, tables, { enhancement_requests: { status: 'requested', kind: 'change' } });
+  await page.route(/\/functions\/v1\//, (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '{}' }));
+  let down = '';
+  await page.route(REST_RE, (route) => (down && route.request().method() !== 'GET' && route.request().url().includes(`/${down}`) && route.request().method() !== 'OPTIONS'
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  const field = (name) => page.getByLabel(name, { exact: true });
+  const send = page.getByRole('button', { name: 'Update and send to my broker' });
+  const sent = page.locator('.k-chg__sent');
+  const told = () => writes.map((w) => `${w.method} ${w.table}`);
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // From the home page to a car. A wrong answer is said beside its field and sends nothing.
+  await page.goto('./#/keep');
+  await page.locator('.k-cmd__chips').getByRole('link', { name: 'Something changed' }).click();
+  await expect(page.locator('.k-choice--link')).toHaveCount(5, { timeout: 15_000 });
+  await fits();
+  await page.getByRole('link', { name: /I bought a car/ }).click();
+  await expect(sent).toContainText('Answer the questions above');
+  await send.click();
+  await expect(page.locator('.field').filter({ has: field('Year, make and model') })).toContainText('Say which car it is.');
+  await expect(field('Year, make and model')).toBeFocused();
+  expect(writes).toHaveLength(0);
+  await fits();
+  await field('Year, make and model').fill('2026 Honda CR-V');
+  await field('How it is paid for').selectOption('Financed');
+  await field('State it is kept in').selectOption('CA');
+  await expect(sent).toContainText('2026 Honda CR-V is added to Me.');
+  await expect(sent).toContainText('Quote gap cover too.');
+
+  // The car is saved but the request fails: the answers are fixed, and the next press
+  // sends the request without adding the car again.
+  down = 'enhancement_requests';
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Your records are updated, but the request was not sent');
+  await expect(field('Year, make and model')).toBeDisabled();
+  down = '';
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  await expect(page.locator('.k-reqcard')).toContainText('Bought a car: 2026 Honda CR-V');
+  expect(told()).toEqual(['POST assets', 'POST enhancement_requests']);
+  expect(writes[0].body).toMatchObject({ entity_id: 'e1', type: 'auto', name: '2026 Honda CR-V', facts: ['Financed'], attrs: { uw: { state: 'CA', year: 2026 } } });
+  expect(writes[1].body).toMatchObject({ owner: u.uid, asset_id: tables.assets.at(-1).id, entity_id: 'e1', policy_id: null });
+
+  // A home, from its own page: it is chosen already, and becomes a rental.
+  writes.length = 0;
+  await page.goto('./#/keep/asset/a1');
+  await page.getByRole('link', { name: 'Something changed' }).click();
+  await page.getByRole('link', { name: /renting out a home/ }).click();
+  await expect(field('Which home')).toHaveValue('a1');
+  await field('What you rent out').selectOption('The whole home');
+  await field('Who stays there').selectOption('A tenant on a lease');
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['PATCH assets', 'POST enhancement_requests']);
+  expect(writes[0].body).toEqual({ meta: 'Rental property · Naples, FL' });
+  expect(writes[1].body).toMatchObject({ policy_id: 'p1', asset_id: 'a1' });
+
+  // Work: the questions follow the answers.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/renovation?asset=a1');
+  await expect(field('Year the new roof went on')).toBeHidden();
+  await field('Where the work stands').selectOption('Finished');
+  await field('New roof').check();
+  await expect(field('Year the new roof went on')).toBeVisible();
+  await field('What the property is worth now (US dollars)').fill('950,000');
+  await fits();
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['PATCH assets', 'PATCH assets', 'POST enhancement_requests']);
+  expect(tables.assets[0]).toMatchObject({ value: 950000, attrs: { uw: { roof: Number(dayOffset(0).slice(0, 4)) } } });
+
+  // A company: the second save fails, and the next press carries on from there.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/company');
+  await field('Company name').fill('Bright Wiring LLC');
+  await field('Type').selectOption('LLC');
+  await expect(field('Employees')).toBeHidden();
+  await field('What it does').selectOption('Trades');
+  await field('Employees').fill('3');
+  down = 'entity_relationships';
+  await send.click();
+  await expect(page.locator('.k-shop')).toContainText('Not everything was saved');
+  down = '';
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['POST entities', 'POST entity_relationships', 'POST assets', 'POST enhancement_requests']);
+  const firm = tables.entities.at(-1).id;
+  expect(writes[1].body).toMatchObject({ from_entity: 'e1', to_entity: firm, stake: '100%' });
+  expect(writes[2].body).toMatchObject({ entity_id: firm, type: 'business', attrs: { employees: 3 } });
+  expect(writes[3].body).toMatchObject({ entity_id: firm, asset_id: tables.assets.at(-1).id });
+
+  // A driver who is not on file yet, and then is.
+  writes.length = 0;
+  await page.goto('./#/keep/changed/driver');
+  await field('Their name').fill('Ana');
+  await field('What they have').selectOption("Learner's permit");
+  await send.click();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  expect(told()).toEqual(['POST entities', 'POST enhancement_requests']);
+  await page.goto('./#/keep/changed/driver');
+  await field('Who is driving').selectOption({ label: 'Ana' });
+  await expect(field('Their name')).toBeHidden();
+  await field('What they have').selectOption("Driver's license");
+  await expect(sent).toContainText('Nothing changes. Your broker is told.');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

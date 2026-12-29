@@ -12,14 +12,17 @@ import { backLink, cic, page, renderGuard } from "./shell.js";
 // both find no open request and both send one.
 const oneTab = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
 
-const PLACEHOLDER = { year: "1998", number: "1,200" };
+const PLACEHOLDER = { year: "1998", number: "1,200", money: "25,000", share: "100" };
 
-function control(f, value) {
-  const id = `shop-${f.key}`;
-  const options = f.kind === "state" ? US_STATES : f.kind === "choice" ? f.options.map((o) => [o, o]) : null;
+// One labelled question. `page` keeps the ids of two forms apart; an option is a value,
+// or [value, words]. Shared with "Something changed" (changed-view.js).
+export function control(f, value, page = "shop") {
+  const id = `${page}-${f.key}`;
+  const options = f.kind === "state" ? US_STATES : f.kind === "choice" ? f.options.map((o) => (Array.isArray(o) ? o : [o, o])) : null;
+  const typed = f.kind === "date" ? { type: "date" } : f.kind === "text" ? { type: "text", maxlength: "120" } : { type: "text", inputmode: "numeric" };
   const input = options
-    ? el("select", { class: "input", attrs: { id } }, [["", "Not sure"], ...options].map(([v, t]) => el("option", { attrs: { value: v }, text: t })))
-    : el("input", { class: "input", attrs: { id, type: "text", inputmode: "numeric", placeholder: PLACEHOLDER[f.kind], autocomplete: "off" } });
+    ? el("select", { class: "input", attrs: { id } }, [["", f.blank || (f.required ? "Choose one" : "Not sure")], ...options].map(([v, t]) => el("option", { attrs: { value: v }, text: t })))
+    : el("input", { class: "input", attrs: { id, ...typed, placeholder: f.placeholder || PLACEHOLDER[f.kind] || "", autocomplete: "off" } });
   input.value = value;
   return { key: f.key, input, node: el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: id }, text: f.label }), input]) };
 }

@@ -190,9 +190,10 @@ export async function renderKeepAsset(id) {
   sections.push(el("div", { class: "k-two" }, [
     el("div", {}, [
       policiesSection(asset),
-      canAskWhatIf(asset) ? el("p", { class: "k-wilink" }, [
-        el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }),
-      ]) : null,
+      el("p", { class: "k-headacts k-wilink" }, [
+        canAskWhatIf(asset) ? el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/what-if?asset=${asset.id}` }, text: "What if something happened to it?" }) : null,
+        el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/changed?asset=${asset.id}` }, text: "Something changed" }),
+      ]),
     ]),
     el("div", {}, [
       rest.length ? detailSection("Coverage check", "What is in place, and what is worth asking about", [
@@ -244,7 +245,7 @@ function coverPreview(type, settings) {
 // Asset choices grouped by section. `type` is the underlying category that
 // drives icon + coverage analysis (home/auto/watercraft/valuables/commercial-*/
 // other); `label` is the specific kind stored on the asset and shown in lists.
-const ASSET_GROUPS = [
+export const ASSET_GROUPS = [
   { title: "Property", items: [
     { type: "home", label: "Home", sub: "Single-family you own & live in", icon: "home" },
     { type: "home", label: "Condo", sub: "Condominium unit", icon: "home" },

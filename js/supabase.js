@@ -794,14 +794,14 @@ export async function setHelpModel(model) {
 }
 
 // ── Writes (clients have CRUD on their own entities/assets) ──────────────────
-export async function addEntity({ kind, name, typeLabel }) {
+export async function addEntity({ kind, name, typeLabel, industry }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Not signed in" };
   // Don't store a free-text identity ("You · personal", "Company") — all labels
   // derive from `kind` + `subtype` via entity-display. `subtype` is the one
   // specific-type column; `label` is left null (display-only, always derived).
   const { data, error } = await supabase.from("entities")
-    .insert({ owner: user.id, kind, name, label: null, subtype: typeLabel || null })
+    .insert({ owner: user.id, kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) })
     .select().single();
   if (error) return { ok: false, error: error.message };
   invalidate();
@@ -852,12 +852,12 @@ export async function saveOwners(entityId, { add, update, remove }) {
   return { ok };
 }
 
-export async function addAsset({ entityId, type, name, meta, value }) {
+export async function addAsset({ entityId, type, name, meta, value, facts = [], attrs = {} }) {
   const { error, data } = await supabase.from("assets")
     .insert({
       entity_id: entityId, type, name,
       meta: meta || "", value: value != null ? value : null,
-      facts: [], attrs: {}, held: [],
+      facts, attrs, held: [],
     })
     .select().single();
   if (error) return { ok: false, error: error.message };

@@ -8,7 +8,7 @@
 - `js/main.js` — hash router.
   - Public: `#/`, `#/residential`, `#/commercial`, `#/coverage/:id`, `#/qualify`, `#/summary`.
   - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),
-    `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`, `#/keep/shop/:id` (Shop this asset),
+    `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`, `#/keep/shop/:id` (Shop this asset), `#/keep/changed` (Something changed; `/:event` is one event's questions, `?asset=<id>` starts them on an asset),
     `#/keep/policy/:id`, `#/keep/add-asset`, `#/keep/add-entity`, `#/keep/documents`,
     `#/keep/insurance` (all policies), `#/keep/summary` (the same to print), `#/keep/what-if`, `#/keep/requests` (My requests), `#/keep/request/:id` (and
     bare `#/keep/request`, the general enhancement form; `?asset=<id>&cover=<finding id>` prefills it
@@ -49,6 +49,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   - `assets.js` — assets table, asset detail, add-asset.
   - `policies-view.js` — policy detail, request form, My requests.
   - `shop-view.js` — Shop this asset: underwriting answers saved to `assets.attrs.uw`, then a request.
+  - `changed-view.js` — Something changed: one button carries out the steps `logic/life-events` planned, then sends the request. After the first save the answers are fixed, and pressing again carries on from the step that failed.
   - `shell.js` — shared chrome: app frame, header menus, search, back-nav, doc download,
     formatters, `KEEP_NAV`, `originRoute()`, `BACK_ELIGIBLE`.
   - `relmap-view.js` — Relationships-map SVG engine. `help-view.js` — the Help desk page.
@@ -83,6 +84,7 @@ demo account. Styles: `css/keep.css` (`k-` prefixed); pages built on the house c
   depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
   `analysis`'s `markReplaced` runs as records load, so "in force" is one answer; `days` (calendar days on the reader's own calendar: a timestamp is UTC, never slice its date out), `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
   `docfile`, `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
+  `life-events` (what each event asks, what it changes in the records, the request it sends),
   `help` (question validation, suggestion chips, answer shaping), `help-model` (model
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
   `filters`, `renewals` (months and the calendar file), `schedule` (the summary's rows and CSV), `entity-mark` (the map's gap and renewal marks),

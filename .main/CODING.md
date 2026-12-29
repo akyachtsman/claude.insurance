@@ -18,8 +18,8 @@
 ## Back controls
 - One predicate, `originRoute()` in `shell.js`, decides every origin; `originHref()` (the `backLink`
   call sites and `kProgress`'s cancel) and `originBackRow()` both go through it.
-- It reads an allow-list, `BACK_ELIGIBLE`, keyed on the Keep sub-route: 18 routes, 14 eligible.
-  Not eligible: `login` and the single-use forms `add-asset`, `add-entity`, `request` (matched
+- It reads an allow-list, `BACK_ELIGIBLE`, keyed on the Keep sub-route.
+  Not eligible: `login` and the single-use forms `add-asset`, `changed`, `add-entity`, `request` (matched
   bare, so the general form is covered). `requests` (the list) stays eligible. Forgetting a route
   costs a missing back control, never one pointing at a login card or a submitted form.
 - `keepSubRoute()` mirrors `main.js`'s parse (strip query, split, drop empties), so `…/login/` and

@@ -97,6 +97,14 @@
       "ask": "What would my policies pay after a loss?"
     },
     {
+      "id": "changed",
+      "title": "Something changed",
+      "route": "#/keep/changed",
+      "nav": "The Keep \u2192 Something changed",
+      "body": "Tell your broker what changed in your life: you bought a car, renovated, a teenager started driving, you are renting out a home, or you formed a company. Answer a few questions and one button updates your records and sends your broker a request about the cover it affects. You see both before you send. Your cover does not change until your broker confirms it.",
+      "ask": "I bought a car. What should I do?"
+    },
+    {
       "id": "review",
       "title": "Coverage review",
       "route": "#/keep/review",
