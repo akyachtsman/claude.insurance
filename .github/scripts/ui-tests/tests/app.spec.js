@@ -5844,8 +5844,14 @@ test('S180: an emailed link never signs anyone in to a demo login, or over anoth
   await expect(page.locator('.k-authcard h1')).toHaveText('Choose your password');
   expect(await signedInAs()).toBe('client@harborline.test');
 
-  // The form stays open for half an hour, not for as long as the tab does.
+  // The form stays open for half an hour, not for as long as the tab does: neither the one on screen nor a reload.
   await page.evaluate(() => { const [uid] = sessionStorage.getItem('keep.password-setup').split('|'); sessionStorage.setItem('keep.password-setup', `${uid}|${Date.now() - 31 * 60_000}`); });
+  let saves = 0;
+  page.on('request', (r) => { if (r.method() === 'PUT' && /\/auth\/v1\/user/.test(r.url())) saves += 1; });
+  await page.getByLabel('New password').fill('a-long-enough-password');
+  await page.getByRole('button', { name: 'Save password and continue' }).click();
+  await expect(page.locator('.k-authcard h1')).toHaveText('This link has expired');
+  expect(saves, 'nothing is sent after the half hour').toBe(0);
   await page.reload();
   await expect(page.locator('.k-authcard h1')).toHaveText('Open the link in your email');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);

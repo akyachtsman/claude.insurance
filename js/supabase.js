@@ -253,7 +253,9 @@ export async function passwordSetup() {
   return { state: "ready", email: session.user.email || "" };
 }
 
+// Asked again on saving: the form may have stood open past the half hour, or the sign-in changed.
 export async function setPassword(password) {
+  if ((await passwordSetup()).state !== "ready") return { ok: false, expired: true };
   const { error } = await supabase.auth.updateUser({ password });
   if (error) return { ok: false, error };
   setupFlag.clear();
