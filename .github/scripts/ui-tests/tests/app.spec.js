@@ -2784,6 +2784,7 @@ const KEEP_USERS = {
   k: { uid: '33333333-3333-3333-3333-333333333333', email: 'broker@example.com', name: 'Demo Broker', role: 'broker' },
   // Not a demo address, which is refused a password reset and two-step sign-in.
   c: { uid: '55555555-5555-5555-5555-555555555555', email: 'client@harborline.test', name: 'Real Client', role: 'client' },
+  r: { uid: '66666666-6666-6666-6666-666666666666', email: 'broker@harborline.test', name: 'Real Broker', role: 'broker' },
   w: { uid: '44444444-4444-4444-4444-444444444444', email: 'underwriter@example.com', name: 'Demo Underwriter', role: 'underwriter' },
 };
 
@@ -7558,7 +7559,8 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         list.push(row);
         return answer([row]);
       }
-      const hit = q.get('placement_id') ? list.filter((r) => r.placement_id === by('placement_id') && r.id !== by('id') && q.get('stage').includes(r.stage))
+      const some = (k) => q.get(k).slice(4, -1).split(',');
+      const hit = q.get('id').startsWith('in.') ? list.filter((r) => some('id').includes(r.id) && some('updated_at').includes(r.updated_at))
         : list.filter((r) => r.id === by('id') && (method === 'DELETE' ? !r.sent_on : r.updated_at === by('updated_at')));
       if (method === 'DELETE') { tables[table] = list.filter((r) => !hit.includes(r)); return answer(hit); }
       for (const r of hit) Object.assign(r, body, { updated_at: stamp }, body.stage && body.stage !== r.stage ? { stage_at: stamp } : {});
@@ -9533,7 +9535,7 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   tables.policies.reverse();
   // The one in force renews by itself and is days past its date: still ahead of a cancelled one.
   Object.assign(tables.policies.find((p) => p.id === 'p3'), { renewal_date: day(-5), auto_renew: true });
-  await seedDesk(page, 'k', { tables });
+  await seedDesk(page, 'r', { tables });
   const rows = [
     documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'Full policy 2026', { kind: 'policy', added_by: 'other', filed_at: null }),
     documentRow('gone', 'p1', 'Wrong file', { removed_at: '2026-12-21T00:00:00Z' }),
@@ -9577,8 +9579,15 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(dialog.locator('.k-error')).toHaveText('Give the document a name.');
   expect(log).toEqual([]);
 
-  // An upload that fails takes back what it started, and the form keeps what was typed.
+  // With no connection the login has not changed, and the form keeps what was typed.
   await name.fill('ID card, Pat');
+  await page.route(/\/auth\/v1\/user/, (route) => route.abort());
+  await add.click();
+  await expect(dialog.locator('.k-error')).toHaveText('That was not saved. Check your connection and try again.');
+  await page.unroute(/\/auth\/v1\/user/);
+  expect(log).toEqual([]);
+
+  // An upload that fails takes back what it started, and the form keeps what was typed.
   // Two policies of one line are told apart, and one in force is chosen, not the oldest.
   const policy = dialog.getByLabel('Policy');
   await expect(policy).toHaveValue('p3');
@@ -9695,6 +9704,18 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(card).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S110b: the shared demo login sees the documents and can only download them', async ({ page, renderWitness }) => {
+  renderWitness();
+  await seedDesk(page, 'k');
+  const { log } = await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('gone', 'p1', 'Wrong file', { removed_at: '2026-12-21T00:00:00Z' })], new Set(['p1/d1.pdf', 'p1/gone.pdf']));
+  await page.goto('./#/desk/asset/home1');
+  const card = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Documents', exact: true }) });
+  await expect(card).toContainText('it cannot add or remove documents', { timeout: 15_000 });
+  await expect(card.getByRole('button')).toHaveCount(1);
+  await card.getByRole('button', { name: 'Download Declarations page' }).click();
+  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d1.pdf', as: 'Declarations page.pdf' }]);
 });
 
 test('S111: a client downloads the real file of each document, and nothing where there is none', async ({ page, renderWitness }) => {
@@ -10169,6 +10190,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await add.selectOption('u-una');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(line('Una Reed')).toContainText('To send');
+  await expect(add, 'ready for the next one').toBeFocused();
   await expect(add.locator('option', { hasText: 'Una Reed' })).toHaveCount(0);
 
   // The finder opened from here adds to the same placement.
@@ -10194,6 +10216,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await save.click();
   await expect(line('Una Reed')).toContainText(/Quoted.*\$4,200 \/ yr.*\$1,850,000 dwelling.*2% hurricane/, { timeout: 15_000 });
   expect(sent.at(-1).body.reason, 'a quote carries no old refusal').toBe('');
+  await expect(line('Una Reed').getByRole('button', { name: 'Update' }), 'the page stays where it was').toBeFocused();
   expect(await line('Una Reed').locator('.d-typed', { hasText: 'Earthquake' }).evaluate((n) => n.innerText)).toBe('Flood\nEarthquake');
   await expect(line('Una Reed').getByRole('button', { name: 'Remove' }), 'one that was sent stays').toHaveCount(0);
 
@@ -10249,6 +10272,15 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(line('Bo Lark')).toContainText('Declined');
   await expect(page.locator('.d-stageline')).toContainText('Bound');
 
+  // Our reason for ending it is never offered as theirs.
+  tables.placement_lines.find((l) => l.underwriter_id === 'u-cy').reason = 'Client chose another';
+  await page.reload();
+  await line('Cy Marsh').getByRole('button', { name: 'Update' }).click({ timeout: 15_000 });
+  await expect(field('Reason')).toHaveValue('Client chose another');
+  await field('Stage').selectOption('declined');
+  await expect(field('Reason')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
   // One left open stays open when the bound line is edited later.
   await line('Cy Marsh').getByRole('button', { name: 'Update' }).click();
   await field('Stage').selectOption('sent');
@@ -10260,6 +10292,14 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await save.click();
   await expect(line('Una Reed')).toContainText('Policy issued', { timeout: 15_000 });
   await expect(line('Cy Marsh')).toContainText('Sent');
+
+  // Ending the others touches only what this page showed.
+  await line('Una Reed').getByRole('button', { name: 'Update' }).click();
+  await field(/still waiting as not taken/).check();
+  Object.assign(tables.placement_lines.find((l) => l.underwriter_id === 'u-cy'), { stage: 'details', updated_at: 'later' });
+  await save.click();
+  await expect(page.locator('.toast.err')).toContainText('Not every other line', { timeout: 15_000 });
+  await expect(line('Cy Marsh')).toContainText('Wants details');
 
   // Changed by someone else meanwhile: nothing of theirs is overwritten.
   await line('Bo Lark').getByRole('button', { name: 'Update' }).click();
@@ -10366,6 +10406,14 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(deskH1(page)).toHaveText('Flood', { timeout: 15_000 });
   await page.unroute(/\/placements\?/);
 
+  // Nor is a failed add silent once the broker has moved on.
+  await add.selectOption('u-cy', { timeout: 15_000 });
+  tables.placements[0].closed_at = tables.placements[0].created_at;
+  await page.route(/placements\?select=closed_at/, async (route) => { await page.evaluate(() => { location.hash = '#/desk/settings'; }); await expect(deskH1(page)).toHaveText('Settings'); await route.fallback(); }, { times: 1 });
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('.toast.err')).toContainText('was not added. This placement was closed', { timeout: 15_000 });
+  tables.placements[0].closed_at = null;
+
   // The client deleted the asset: the record stays, and nobody is called likely to take it.
   Object.assign(tables.placements[0], { asset_id: null });
   await page.goto(`./#/desk/placement/${tables.placements[0].id}`);
@@ -10381,7 +10429,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(page.getByRole('heading', { name: 'What they write' })).toBeVisible();
   await page.goto('./#/desk/finder?asset=home1');
   await expect(match('Una Reed')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.d-results')).toContainText('placements could not be loaded');
+  await expect(page.locator('.d-results')).toContainText('placements or requests could not be loaded');
   for (const path of ['', '/clients', `/client/${KEEP_USERS.a.uid}`]) {
     await page.goto(`./#/desk${path}`);
     await expect(page.locator('.d-page .inline-msg.err'), path).toContainText('Placements could not be loaded', { timeout: 15_000 });

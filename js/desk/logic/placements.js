@@ -46,7 +46,10 @@ export function placementsFrom(rows, lineRows) {
     lines: lines.get(r.id).sort((a, b) => rank(b) - rank(a) || a.stageAt - b.stageAt),
   }));
 }
-const rank = (line) => (isLive(line) ? KEYS.indexOf(line.stage) : -1);
+// How far along a stage is, for sorting: what ended comes before what is still going.
+const PROGRESS = ["none", ...ENDED, ...KEYS.filter((k) => !ENDED.includes(k))];
+export const stageRank = (key) => PROGRESS.indexOf(key);
+const rank = (line) => stageRank(line.stage);
 
 // Where a placement stands, in the words of its furthest line.
 export function placementStage({ lines }) {
