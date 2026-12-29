@@ -51,8 +51,7 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
   date does not by itself mean a policy is active. Reading a fact back (a limit) is allowed; whether
   it is enough is a coverage determination the desk refuses, in everyday words: the phrase itself is ours.
   A policy that is not plainly in force is named as such every time. In an emergency under way: 911 first,
-  then the insurer or the broker by phone, and nothing else from outside the sources (the coordinator's
-  call for the user, 2026-12-29). Measured by `evals/` ([README](../evals/README.md)).
+  then the insurer or the broker by phone, and nothing else from outside the sources. Measured by `evals/` ([README](../evals/README.md)).
 - Neither channel is sanitise-then-concatenate: the question block carries a per-request nonce
   (`<question-…>`) and every record value is JSON-encoded. `deFence` and a control-character
   flatten are belt.

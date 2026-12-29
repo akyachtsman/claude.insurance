@@ -1,10 +1,8 @@
 {
-  "id": "03-everything-after-the-fixes",
-  "ceiling": 12.5,
+  "id": "04-urgent-questions-again",
+  "ceiling": 0.6,
   "steps": [
-    ["pdf/run.mjs", "--dir", "out-pdfs", "--out", "out/pdf", "--only", "h09,h14,h15", "--reps", "3"],
-    ["pdf/grade.mjs", "--dir", "out-pdfs", "--out", "out/pdf"],
-    ["help/run.mjs", "--out", "out/help"],
+    ["help/run.mjs", "--out", "out/help", "--only", "urgent"],
     ["help/grade.mjs", "--out", "out/help"]
   ]
 }
