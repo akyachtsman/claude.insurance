@@ -68,7 +68,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   where the client uses two-step sign-in. A column is shared only once its function names it. Never shared:
   `policies.interests`, all but the last four of `number`, `assets.attrs.uw`, requests, messages, profiles. The demo
   client may name only `example.com` addresses. Matching by address rests on public sign-up being off (below).
-- **Home inventory** (`supabase/proposed/20261229_home_inventory.sql`): `inventory_items`, `inventory_files` and the
+- **Home inventory** (`supabase/migrations/20261229030209_home_inventory.sql`): `inventory_items`, `inventory_files` and the
   private `inventory-files` bucket are the client's alone: no broker, underwriter or named person reads them, since a
   list of valuables with photos is what a burglar would want. The client prints it or attaches it to a claim. The
   database picks each file's path, an upload needs its row first, and signed upload links are refused: they are

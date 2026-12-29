@@ -1,4 +1,4 @@
--- Access checks for 20261229_home_inventory.sql. Run on a LOCAL copy of the schema only: it
+-- Access checks for 20261229030209_home_inventory.sql. Run on a LOCAL copy of the schema only: it
 -- writes rows. Every line of output must start with "ok".
 -- a, b: clients. c: their broker. d: underwriter. e: a broker elsewhere. 7: someone "a" lets
 -- read their records. f: a login with no profile. 9: a client with a confirmed authenticator.

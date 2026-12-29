@@ -9277,6 +9277,22 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   expect(store.gone).toEqual([held[0].file_path]);
   expect(tables.inventory_files.filter((f) => f.item_id === 'i2')).toHaveLength(0);
 
+  // Saved, with only the answer lost: pressing Save again changes that one.
+  let lost = 0;
+  const cut = async (route) => { if (route.request().method() !== 'POST' || lost) return route.fallback(); lost += 1; const b = route.request().postDataJSON(); tables.inventory_items.push({ ...tables.inventory_items[0], ...b, id: 'lost1' }); return route.abort(); };
+  await page.route(/\/rest\/v1\/inventory_items/, cut);
+  await page.getByRole('button', { name: 'Add something' }).click();
+  await dialog.getByLabel('What it is').fill('Mirror');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).toContainText("wasn't saved");
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.unroute(/\/rest\/v1\/inventory_items/, cut);
+  expect(tables.inventory_items.filter((i) => i.name === 'Mirror')).toHaveLength(1);
+  await page.getByRole('button', { name: 'Delete Mirror' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(rows).toHaveCount(5);
+
   // Several in a row: the box stays ticked, and the room is the last one used.
   await page.getByRole('button', { name: 'Add something' }).click();
   await dialog.getByLabel('Add another after this').check();
@@ -9343,9 +9359,14 @@ test('S130b: the list prints by room for a claim, and goes with its home', async
   store.failLinks = true;
   await page.reload();
   await page.getByLabel('Show photos').click();
-  await expect(page.locator('.toast')).toContainText("photos couldn't be loaded");
+  await expect(page.locator('.toast')).toContainText("photos and receipts couldn't be checked");
   await expect(page.getByLabel('Show photos')).not.toBeChecked();
   await expect(sheet).toContainText('Photo kept');
+  let saved = false;
+  page.once('download', () => { saved = true; });
+  await page.getByRole('button', { name: 'Download spreadsheet' }).click();
+  await expect(page.getByRole('button', { name: 'Download spreadsheet' })).toBeEnabled();
+  expect(saved, 'nothing is handed over unchecked').toBe(false);
   store.failLinks = false;
   await page.getByLabel('Show photos').check();
   await expect(sheet.locator('img')).toHaveCount(1);

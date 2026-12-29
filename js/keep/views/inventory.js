@@ -20,11 +20,13 @@ import { dialogField, formDialog } from "./dialogs.js";
 import { readyToSend } from "./photo.js";
 import { BROKER_NAME, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, statTile } from "./shell.js";
 
+// How long the addresses of files are used for. They last an hour.
+const LINKS_FOR = 45 * 60_000;
 const isHome = (asset) => asset.type === "home";
 
 export async function renderKeepInventory(id, act) {
   const found = id ? findAsset(id) : null;
-  if (!found || !isHome(found.asset)) return pickHome();
+  if (!found || !isHome(found.asset)) return pickHome(id);
   const current = renderGuard();
   const [list, defs] = await Promise.all([loadInventory(id), getCoverageParameters().catch(() => null)]);
   if (!current()) return;
@@ -36,17 +38,18 @@ export async function renderKeepInventory(id, act) {
   return act === "print" ? printPage(found.asset, list.items) : listPage(found.asset, list.items, cover, current);
 }
 
-// Without a home named: straight to the only one, or a choice.
-function pickHome() {
+// Without a home named: straight to the only one, or a choice. A link to one that is gone
+// always asks, rather than show another home as if it were that one.
+function pickHome(gone) {
   const homes = getAllAssets().filter((r) => isHome(r.asset));
-  if (homes.length === 1) {
+  if (homes.length === 1 && !gone) {
     // In place, so Back does not land on the bare address and come straight here again.
     replaceRoute(`#/keep/inventory/${homes[0].asset.id}`);
     return renderKeepInventory(homes[0].asset.id);
   }
   mount(page("assets", [
     backLink("#/keep/assets", "assets"), el("h1", { class: "k-h1", text: "Home inventory" }),
-    el("p", { class: "k-sub", text: homes.length ? "Which home?" : "A list of what you own, kept for a claim. Add your home first, then list what is in it." }),
+    el("p", { class: "k-sub", text: homes.length ? `${gone ? "That home isn't on file any more. " : ""}Which home?` : "A list of what you own, kept for a claim. Add your home first, then list what is in it." }),
     homes.length ? el("ul", { class: "k-inv__homes" }, homes.map(({ asset, entity }) => el("li", {}, [
       ilink(`#/keep/inventory/${asset.id}`, asset.name), entity ? el("span", { text: entity.name }) : null,
     ]))) : el("p", {}, [el("a", { class: "btn btn-primary", attrs: { href: "#/keep/add-asset" }, text: "Add a home" })]),
@@ -60,7 +63,7 @@ function listPage(asset, items, cover, current) {
   const finder = el("div", { class: "field k-inv__find" }, [el("label", { class: "label", attrs: { for: "inv-find" }, text: "Find something" }), search]);
   const print = el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/inventory/${asset.id}/print` } }, [window.House.icon("download"), el("span", { text: "Print or download" })]);
   const add = el("button", { class: "btn btn-primary", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add something" })]);
-  let links = new Map(), lastRoom = "";
+  let links = new Map(), signed = 0, lastRoom = "";
 
   function draw() {
     const shown = findItems(items, search.value);
@@ -84,13 +87,14 @@ function listPage(asset, items, cover, current) {
     const asked = items, got = await inventoryLinks(items.flatMap((i) => i.files));
     if (!current() || items !== asked) return; // the list was read again since: its own answer is on the way
     links = got || links;
+    signed = Date.now();
     items = withStored(items, got);
     draw();
   }
 
   async function edit(item, opener) {
     for (let opening = item, batch = false; ; opening = null, batch = true) {
-      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), room: lastRoom, batch, opener });
+      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), ids: items.map((i) => i.id), room: lastRoom, batch, opener });
       if (!current()) return;
       if (done.wrote) { lastRoom = done.room; await reload(); if (!current()) return; }
       if (!done.again) return;
@@ -119,7 +123,7 @@ function listPage(asset, items, cover, current) {
   function rowEl(item) {
     const [photo] = filesKept(item, "photo"), url = photo && links.get(photo.path);
     const thumb = el(item.files.length ? "button" : "span", { class: "k-inv__thumb", attrs: item.files.length ? { type: "button", "aria-label": `Photos and receipts of ${item.name}`, title: "Photos and receipts", "data-at": `files ${item.id}` } : { "aria-hidden": "true" } },
-      [url ? el("img", { attrs: { src: url, alt: "", loading: "lazy", width: "44", height: "44" } }) : window.House.icon(item.files.length ? "paperclip" : "camera")]);
+      [url ? el("img", { attrs: { src: url, alt: "", loading: "lazy", width: "44", height: "44" }, on: { error: () => { if (Date.now() - signed > LINKS_FOR) sign(); } } }) : window.House.icon(item.files.length ? "paperclip" : "camera")]);
     if (item.files.length) thumb.addEventListener("click", () => showFiles(item, thumb, current));
     const total = itemTotal(item);
     return el("li", { class: "k-inv__row" }, [
@@ -190,7 +194,7 @@ function notices(asset, items, cover) {
 
 // ── Adding and changing one thing ───────────────────────────────────────────
 // → { wrote, again, room }: whether anything was saved, whether to open for another, and the room.
-async function itemDialog({ asset, item, rooms, room, batch, opener }) {
+async function itemDialog({ asset, item, rooms, ids, room, batch, opener }) {
   const epoch = authEpoch(), was = item || { name: "", room: room || rooms[0] || ROOMS[0], kind: "furniture", quantity: 1, valueEach: null, year: null, notes: "", apart: false, files: [] };
   const text = (value, attrs) => el("input", { attrs: { type: "text", autocomplete: "off", value: value == null ? "" : String(value), ...attrs } });
   const name = text(was.name, { maxlength: String(LIMITS.name) });
@@ -214,10 +218,11 @@ async function itemDialog({ asset, item, rooms, room, batch, opener }) {
   sync();
   const files = filePicker(was.files);
 
-  let id = item ? item.id : null, wrote = false, savedRoom = was.room;
+  let id = item ? item.id : null, unsure = false, wrote = false, savedRoom = was.room;
   const fields = { name, room: ownRoom, quantity, value, year };
   async function send(row, unseen) {
-    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch });
+    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch, known: unsure ? ids : null });
+    unsure = unsure || Boolean(res.unsure);
     if (!res.ok) return res.error;
     // Kept, so pressing Save again after a photo fails changes this one, not adds a second.
     ({ id } = res);
@@ -365,6 +370,7 @@ function printPage(asset, items) {
   print.addEventListener("click", async () => {
     const done = window.House.busy(print, "Getting it ready…");
     await load();
+    if (!known()) return done();
     await Promise.all([...sheet.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
     done();
     if (current()) window.print();
@@ -374,17 +380,24 @@ function printPage(asset, items) {
     const done = window.House.busy(csv, "Getting it ready…");
     await load();
     done();
-    if (current()) saveFile("home-inventory.csv", "text/csv", inventoryCsv(chosen()));
+    if (known() && current()) saveFile("home-inventory.csv", "text/csv", inventoryCsv(chosen()));
   });
   // Which files are really there, and their addresses: asked again after a failure, and
   // before the hour an address lasts is up.
-  const load = () => (links && Date.now() - asked < 45 * 60_000 ? null : loading = loading || inventoryLinks(files).then((got) => {
+  const load = () => (links && Date.now() - asked < LINKS_FOR ? null : loading = loading || inventoryLinks(files).then((got) => {
     links = got;
     asked = Date.now();
     loading = null;
     rooms = byRoom(withStored(items, got));
     if (current()) draw();
   }));
+
+  // A claim never says a photo or receipt is kept before that is checked.
+  function known() {
+    if (links || !files.length) return true;
+    if (current()) window.House.toast("Your photos and receipts couldn't be checked. Check your connection and try again.", { error: true });
+    return false;
+  }
 
   const row = (i) => {
     const has = (kind) => filesKept(i, kind).length;
@@ -398,7 +411,7 @@ function printPage(asset, items) {
   function draw() {
     const groups = chosen(), t = inventoryTotals(groups.flatMap((g) => g.items));
     const all = t.contents + t.apart;
-    print.disabled = csv.disabled = !groups.length;
+    for (const b of [print, csv]) if (!b.hasAttribute("aria-busy")) b.disabled = !groups.length; // one at work stays off
     sheet.replaceChildren(...[
       el("h1", { class: "k-h1", text: "Home inventory" }),
       el("p", { class: "k-sub", text: `${getHolder()} · ${asset.name} · prepared ${dateFromDays(0)}` }),
@@ -418,10 +431,7 @@ function printPage(asset, items) {
     if (pictures.checked) {
       await load();
       if (!current()) return;
-      if (!links) {
-        pictures.checked = false;
-        window.House.toast("The photos couldn't be loaded. Check your connection and try again.", { error: true });
-      }
+      if (!known()) pictures.checked = false;
     }
     draw();
   });
