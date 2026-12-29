@@ -38,7 +38,7 @@ select pg_temp.check_as('a', 'a client sends a claim', $$insert into public.enha
 select pg_temp.check_as('a', 'an unknown kind is refused', $$insert into public.enhancement_requests (owner, subject, message, kind) values (auth.uid(), 's', 'm', 'x')$$, '23514');
 select pg_temp.check_as('c', 'a broker cannot change the kind', $$update public.enhancement_requests set kind = 'claim' where id = '10000000-0000-0000-0000-000000000001'$$, '42501');
 select pg_temp.check_as('c', 'a broker cannot approve a change', $$update public.enhancement_requests set status = 'approved' where id = '10000000-0000-0000-0000-000000000003'$$, '42501');
-select pg_temp.check_as('c', 'nor move one the underwriter holds', $$update public.enhancement_requests set status = 'declined' where id = '10000000-0000-0000-0000-000000000001'$$, '0');
+select pg_temp.check_as('c', 'nor take back one with the underwriter', $$update public.enhancement_requests set status = 'broker_review' where id = '10000000-0000-0000-0000-000000000001'$$, '42501');
 select pg_temp.check_as('e', 'a broker elsewhere cannot finish a claim', $$update public.enhancement_requests set status = 'approved' where id = '10000000-0000-0000-0000-000000000002'$$, '0');
 select pg_temp.check_as('c', 'a broker can finish a claim', $$update public.enhancement_requests set status = 'approved' where id = '10000000-0000-0000-0000-000000000002'$$, '1');
 select pg_temp.check_as('c', 'nor reopen it', $$update public.enhancement_requests set status = 'broker_review' where id = '10000000-0000-0000-0000-000000000002'$$, '0');

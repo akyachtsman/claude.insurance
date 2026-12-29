@@ -1,4 +1,6 @@
--- A broker records the underwriter's answer on a change to cover. WRITTEN, NOT APPLIED.
+-- A broker records the underwriter's answer on a change to cover.
+--
+-- APPLIED 2026-12-29 with the owner's approval. Checks: supabase/proposed/tests/request_stages.sql on a local copy.
 --
 -- Until now only a person signed in as an underwriter could approve or decline a request at
 -- "underwriting". A brokerage has no such login unless one is made for it, so there every request
@@ -23,7 +25,11 @@ revoke all on function private.keep_request_order() from public, anon, authentic
 
 create trigger keep_request_order before update on public.enhancement_requests for each row execute function private.keep_request_order();
 
--- supabase/proposed/tests/request_stages.sql tries every move by every person.
+-- ── Read back after applying ────────────────────────────────────────────────
+--   A probe as signed-in brokers, rolled back: from underwriting, approved and declined change one row
+--   and broker_review is refused; approved from broker_review is refused; another brokerage's broker
+--   changes nothing.
+--   get_advisors (security): nothing new.
 --
 -- ── Inverse ─────────────────────────────────────────────────────────────────
 --   drop trigger keep_request_order on public.enhancement_requests;
