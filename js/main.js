@@ -87,15 +87,19 @@ export async function route() {
   } catch (err) {
     console.error("route error:", err);
     if (gen !== dispatchGen) return;
-    mount(el("div", { class: "placeholder" }, [
-      el("h1", { class: "placeholder__title", text: "Something went wrong" }),
-      el("p", { text: "We couldn't load this view. Please reload the page." }),
-      savedCardsLink(),
-    ]));
+    mountFailure();
   }
   if (gen !== dispatchGen) return;
   setActiveNav(parts[0] ? `/${parts[0]}` : "/");
   arrive(parts);
+}
+
+function mountFailure() {
+  mount(el("div", { class: "placeholder" }, [
+    el("h1", { class: "placeholder__title", text: "Something went wrong" }),
+    el("p", { text: "We couldn't load this view. Please reload the page." }),
+    savedCardsLink(),
+  ]));
 }
 
 async function dispatch(parts, params, gen) {
@@ -181,8 +185,11 @@ document.addEventListener("click", (e) => {
 });
 
 // js/supabase.js takes an emailed link's tokens out of the address as it loads, which
-// has to come before the first route is read.
-const start = () => (window.HARBORLINE_EMAILED ? loadPortal().catch(() => {}).then(route) : route());
+// has to come before the first route is read. When that download fails they stay in the
+// address, for the reload the page asks for; read as a route, they are the public home.
+const start = () => (window.HARBORLINE_EMAILED
+  ? loadPortal().then(route, (err) => { console.error("portal download:", err); if (!dispatchGen) mountFailure(); })
+  : route());
 window.addEventListener("hashchange", route);
 window.addEventListener("DOMContentLoaded", start);
 if (document.readyState !== "loading") start();

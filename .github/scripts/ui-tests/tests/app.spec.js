@@ -6223,7 +6223,16 @@ test('S97: a public visitor never downloads the portal, and a login link brings 
   await expect(h1).toHaveText('Something went wrong', { timeout: 15_000 });
   await expect(page.locator('#app a[href="id-cards.html"]')).toBeVisible();
   await store(false);
+  // An emailed link says so too, and keeps its one-time answer for the reload.
+  await page.goto('about:blank');
+  await page.goto('./#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid');
+  await expect(h1).toHaveText('Something went wrong', { timeout: 15_000 });
+  await expect(page).toHaveURL(/#error=access_denied&error_code=otp_expired/);
   down = false;
+  await page.reload();
+  await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
+  await expect(page).not.toHaveURL(/error_code/);
+  scripts.length = 0;
   await page.goto('./#/');
   await page.reload();
   await expect(h1).toHaveText(/Understand your coverage/, { timeout: 15_000 });
