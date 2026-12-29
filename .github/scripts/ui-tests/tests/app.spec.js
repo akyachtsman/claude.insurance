@@ -10268,6 +10268,33 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
 }
 const PDF_FILE = { name: 'scan 001.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') };
 
+test('S110b: with a renewal on file, a document goes on the term the broker chooses, never on one chosen for them', async ({ page, renderWitness }) => {
+  renderWitness();
+  const tables = deskTables();
+  const now = Object.assign(tables.policies.find((p) => p.id === 'p1'), { line: 'Homeowners', status: 'active', renews: null, effective_date: dayOffset(-362), renewal_date: dayOffset(3) });
+  tables.policies.push({ ...now, id: 'next', renews: 'p1', effective_date: dayOffset(3), renewal_date: dayOffset(368) });
+  await seedDesk(page, 'r', { tables });
+  const rows = [];
+  await routeDocuments(page, rows, new Set());
+  await page.goto('./#/desk/asset/home1');
+  const card = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Documents', exact: true }) });
+  await card.getByRole('button', { name: 'Add a document' }).click({ timeout: 15_000 });
+  const dialog = page.locator('dialog.dialog[open]'), policy = dialog.getByLabel('Policy');
+  expect(await fitProblems(dialog)).toEqual([]);
+  await expect(policy).toHaveValue('');
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  const add = dialog.getByRole('button', { name: 'Add', exact: true });
+  await add.click();
+  await expect(dialog.locator('.k-error')).toHaveText('Choose which policy it belongs to.');
+  await expect(policy).toBeFocused();
+  expect(rows).toHaveLength(0);
+  await expect(policy.locator('option[value="next"]')).toHaveText(/^Homeowners · .*\w+ \d+, \d{4} to \w+ \d+, \d{4} · Next term$/);
+  await policy.selectOption('next');
+  await add.click();
+  await expect(card.locator('li')).toContainText('Next term');
+  expect(rows.map((r) => r.policy_id)).toEqual(['next']);
+});
+
 test('S110: a broker adds a document to a policy, and removes one', async ({ page, renderWitness }) => {
   renderWitness();
   test.setTimeout(60_000);
