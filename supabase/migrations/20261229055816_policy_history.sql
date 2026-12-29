@@ -1,7 +1,10 @@
 -- Policy history: each renewal is a policy row of its own, pointing at the term before it.
---
--- NOT APPLIED YET. The owner said yes on 2026-12-28, for once the review has passed. Apply it
--- before merging the app and the help-ask function that read `renews`.
+-- APPLIED 2026-12-29 (UTC) as version 20261229055816, with the owner's approval; this header,
+-- begin, commit and the footer were left out of the call. Read back afterwards: the five
+-- functions' text is this file's, and the grants are as written. Probed live and rolled back:
+-- the demo broker, a client and another brokerage's broker can renew nothing; a broker of a
+-- private brokerage files their own client's renewal once, and not from a page that is out of
+-- date. The advisors add no warning.
 --
 -- What it does:
 --   1. public.policies.renews: the term this one follows. A trigger keeps the ones

@@ -1,4 +1,4 @@
--- Access checks for 20261229_policy_history.sql. Run on a LOCAL copy of the schema only: it
+-- Access checks for migrations/20261229055816_policy_history.sql. Run on a LOCAL copy of the schema only: it
 -- writes rows. Every line of output must start with "ok".
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-00000000000a', 'a@test.invalid', now()), ('00000000-0000-0000-0000-00000000000b', 'b@test.invalid', now()),

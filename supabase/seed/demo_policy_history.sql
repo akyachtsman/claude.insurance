@@ -1,7 +1,7 @@
 -- Demo seed: earlier terms of the sample client's policies, and one renewal filed early.
--- Run after demo_florida_policies.sql and 20261229_policy_history.sql. Everything here is
--- made up. Only the sample client's rows (user@example.com) are touched, and running it
--- again changes nothing.
+-- Run after demo_florida_policies.sql and migrations/20261229055816_policy_history.sql,
+-- once the app that reads `renews` is live. Everything here is made up. Only the sample
+-- client's rows (user@example.com) are touched, and running it again changes nothing.
 --
 -- Each new row copies the policy on file and says only what was different in that term. The
 -- existing rows keep every value; they gain only `renews`.
