@@ -63,12 +63,12 @@ const floodAnswer = (flood) => ({ high: true, low: false }[flood && flood.risk])
 
 // The Census Bureau finds the building and drops the unit, so the typed one is put back:
 // ("400 S Pointe Dr, Miami Beach, FL 33139", "400 s pointe dr apt 4b") → "400 S Pointe Dr Apt 4B, Miami …"
-const UNIT = /(?:\b(unit|apt|apartment|suite|ste)\b\.?|#)\s*#?\s*([a-z]{0,2}\d[\w-]*|ph|[a-z])(?![\w'])/i;
-const HIGHWAY = /\b(hwy|highway|route|rte|us|sr|cr|state road|county road)\b\.?\s*#\s*\d+/gi; // "US Highway #1"
+const UNIT = /(?:\b(unit|apt|apartment|suite|ste)\b\.?|#)\s*#?\s*([a-z]{0,2}\d[\w-]*|ph|[a-z])(?![\w'])/gi;
+// A number the Bureau kept is the road's, as in "US Highway #1".
 export function withUnit(address, typed) {
-  const [, kind, number] = String(typed).replace(HIGHWAY, "").match(UNIT) || [];
-  if (!number || UNIT.test(address)) return address;
-  const [street, ...rest] = address.split(", ");
+  const [street, ...rest] = address.split(", "), road = street.toUpperCase().split(/\s+/).slice(1);
+  const [, kind, number] = [...String(typed).matchAll(UNIT)].find(([, , n]) => !road.includes(n.toUpperCase())) || [];
+  if (!number || street.match(UNIT)) return address;
   return [`${street} ${kind ? `${kind[0].toUpperCase()}${kind.slice(1).toLowerCase()} ` : "#"}${number.toUpperCase()}`, ...rest].join(", ");
 }
 
@@ -85,7 +85,9 @@ export function withPlace(attrs, place) {
   const next = { ...(attrs || {}) }, uw = { ...(next.uw || {}) };
   next.uw = uw;
   const old = uw.place, before = floodAnswer(old && old.flood);
-  if (place) uw.place = place;
+  // The client's own answer from before any address, put back when the map's no longer holds.
+  const said = old ? old.said : next.floodZone;
+  if (place) uw.place = { ...place, ...(said === undefined ? {} : { said }) };
   else delete uw.place;
   // The other forms list the states only, so a territory is no answer to theirs.
   if (place && LISTED.includes(place.state)) uw.state = place.state;
@@ -94,6 +96,9 @@ export function withPlace(attrs, place) {
   // The map says what it said before, so an answer the client has changed since stands.
   if (place && old && samePoint(old, place) && now === before) return next;
   if (now !== undefined) next.floodZone = now;
-  else if (before !== undefined && next.floodZone === before) delete next.floodZone;
+  else if (before !== undefined && next.floodZone === before) {
+    if (said === undefined) delete next.floodZone;
+    else next.floodZone = said;
+  }
   return next;
 }

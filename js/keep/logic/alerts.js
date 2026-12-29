@@ -8,7 +8,7 @@ import { eventsFor, stormDeductible, whatIf } from "./what-if.js";
 // The events watched, by what they threaten. Advisories and statements are left out:
 // they are frequent, and nobody has to act on their cover because of one.
 const KINDS = {
-  hurricane: ["Extreme Wind Warning", "Hurricane Warning", "Hurricane Watch", "Tropical Storm Warning", "Tropical Storm Watch", "Storm Surge Warning", "Storm Surge Watch"],
+  hurricane: ["Extreme Wind Warning", "Hurricane Warning", "Hurricane Watch", "Typhoon Warning", "Typhoon Watch", "Tropical Storm Warning", "Tropical Storm Watch", "Storm Surge Warning", "Storm Surge Watch"],
   flood: ["Flood Warning", "Flood Watch", "Flash Flood Warning", "Flash Flood Watch", "Coastal Flood Warning", "Coastal Flood Watch"],
   fire: ["Fire Warning", "Red Flag Warning", "Fire Weather Watch"],
 };

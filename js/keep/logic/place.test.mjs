@@ -21,8 +21,14 @@ test("the unit the client typed is put back on the building's address", () => {
   assert.equal(unit("400 s pointe dr apt 4b, miami beach fl"), "400 S Pointe Dr Apt 4B, Miami Beach, FL 33139");
   assert.equal(unit("400 S Pointe Dr #1204 Miami Beach"), "400 S Pointe Dr #1204, Miami Beach, FL 33139");
   assert.equal(unit("400 S Pointe Dr, Unit PH2, Miami Beach"), "400 S Pointe Dr Unit PH2, Miami Beach, FL 33139");
-  for (const typed of ["400 s pointe dr miami beach fl", "400 Unity Way", "400 Suite Life Rd", "400 US Highway #1, Miami", "400 State Road #7"]) assert.equal(unit(typed), found);
-  assert.equal(unit("400 US Hwy #1 #12, Miami"), "400 S Pointe Dr #12, Miami Beach, FL 33139");
+  for (const typed of ["400 s pointe dr miami beach fl", "400 Unity Way", "400 Suite Life Rd"]) assert.equal(unit(typed), found);
+  // A road's number is not a unit.
+  for (const [road, typed] of [["US Hwy 1", "US Highway #1"], ["State Rd 7", "State Rd #7"], ["County Rd 12", "county rd #12"]]) {
+    const at = `12 ${road}, Miami, FL 33139`;
+    assert.equal(withUnit(at, `12 ${typed}, miami`), at);
+    assert.equal(withUnit(at, `12 ${typed} apt 12b, miami`), `12 ${road} Apt 12B, Miami, FL 33139`);
+  }
+  assert.equal(withUnit("12 Main St, Naples, FL", "12 main st #12"), "12 Main St #12, Naples, FL");
   assert.equal(unit("400 Ocean Rd #4"), "400 S Pointe Dr #4, Miami Beach, FL 33139");
   assert.equal(withUnit("1 Test Way Unit 3, Naples, FL", "1 test way unit 3"), "1 Test Way Unit 3, Naples, FL");
 });
@@ -66,6 +72,8 @@ test("saving a place keeps the other answers and answers the state and flood que
   // The client's own answer stays where the map has none.
   assert.equal(withPlace({ floodZone: true }, { ...PLACE, flood: null }).floodZone, true);
   assert.deepEqual(withPlace(undefined, null), { uw: {} });
+  // What the client said before any address comes back with the address gone.
+  for (const said of [true, false]) assert.equal(withPlace(withPlace(withPlace({ floodZone: said }, PLACE), { ...PLACE, lat: 26.2 }), null).floodZone, said);
 });
 
 test("the same address looked up again loses nothing a service could not say this time", () => {
