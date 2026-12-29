@@ -3,7 +3,7 @@
 //         #/qualify, #/summary, #/keep/… (client portal), #/desk/… (broker desk).
 //         Deep-linkable; old #/hub redirects to #/residential.
 
-import { el, mount } from "./dom.js";
+import { el, focusContent, mount } from "./dom.js";
 import { renderLanding } from "./views/landing.js";
 import { renderSection } from "./views/section.js";
 import { renderCoverage } from "./views/coverage.js";
@@ -307,21 +307,14 @@ function setActiveNav(path) {
   });
 }
 
-// Where the page itself starts. A signed-in page carries its own menu inside #app,
-// so for a keyboard "the content" is what comes after it.
-const contentStart = () => document.querySelector("#app .k-wrap, #app .d-main") || document.getElementById("app");
-function focusContent(scroll) {
-  const start = contentStart();
-  start.setAttribute("tabindex", "-1");
-  start.focus({ preventScroll: !scroll });
-}
-
 // Name the tab, and the region focus goes to, for the page that just arrived. A first
 // load leaves focus at the top of the page, where Tab starts at "Skip to content".
 const HOME_TITLE = document.title;
 let arrived = false;
 function arrive(parts) {
   const app = document.getElementById("app");
+  // An address that only sends on to another has drawn nothing: the next one arrives.
+  if (app.querySelector(".boot")) return;
   document.title = pageTitle(parts, {
     heading: app.querySelector("h1")?.textContent.trim(), signIn: Boolean(app.querySelector(".k-authcard")), home: HOME_TITLE,
   });

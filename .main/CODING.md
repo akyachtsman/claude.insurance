@@ -49,7 +49,7 @@ owner-scoping cannot fence them apart.
 ## Router and data cache
 - `route()` bumps `dispatchGen` immediately before its `try` (after `nav.track` and the hash
   parse); `dispatchKeep` checks it after every await, `route()`'s `catch` checks it, and so do
-  `setActiveNav`/`focusMain`. One counter per layer; an auth change supersedes by calling `route()`.
+  `setActiveNav`/`arrive`. One counter per layer; an auth change supersedes by calling `route()`.
 - `ensureData()` stamps each fill with `cacheGen`, which every `invalidate()` moves, and refuses to
   store a fill whose stamp changed; it still returns the tree, and all three callers
   (`dispatchKeep`, `renderKeepAddEntity`, the add-asset submit) discard it.

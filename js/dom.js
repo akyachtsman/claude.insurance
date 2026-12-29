@@ -17,6 +17,15 @@ export function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+// Where the page itself starts. A signed-in page carries its own menu inside #app, so
+// for a keyboard "the content" is what comes after it, whose records these are first.
+const contentStart = () => document.querySelector("#app :is(.k-viewbar, .k-wrap, .d-main)") || document.getElementById("app");
+export function focusContent(scroll) {
+  const start = contentStart();
+  start.setAttribute("tabindex", "-1");
+  start.focus({ preventScroll: !scroll });
+}
+
 // Every screen's root passes through here, so this is where each one is marked
 // `legacy-screen`: the house-style move (design.md, step 1 of 3, 2026-10-29)
 // holds the old look back under that class in styles/legacy.css. A screen moved
@@ -25,7 +34,10 @@ export function clear(node) {
 export function mount(node, { house = false } = {}) {
   if (!house) node.classList.add("legacy-screen");
   const app = document.getElementById("app");
+  // A page that redraws itself keeps the focus its content took on arrival.
+  const held = document.activeElement === contentStart();
   clear(app);
   app.appendChild(node);
+  if (held) focusContent(false);
   window.scrollTo(0, 0);
 }

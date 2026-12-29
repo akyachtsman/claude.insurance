@@ -27,5 +27,6 @@ test("a public page and a sign-in card use their heading", () => {
   assert.equal(pageTitle(["coverage", "home"], { heading: "Homeowners insurance", home }), "Homeowners insurance — Harborline Insurance");
   assert.equal(pageTitle(["keep", "policy", "p1"], { heading: "Welcome to the Keep", signIn: true, home }), "Welcome to the Keep — Harborline Insurance");
   assert.equal(pageTitle([], { heading: "Understand your coverage before you ever talk to anyone.", home }), home);
-  assert.equal(pageTitle(["qualify"], { heading: "", home }), home);
+  assert.equal(pageTitle(["summary"], { heading: "", home }), home);
+  assert.equal(pageTitle(["qualify"], { heading: "Do you own or rent your home?", home }), "Find coverage — Harborline Insurance");
 });

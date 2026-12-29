@@ -98,7 +98,7 @@ p { margin: 0; }
 
 /* The page's content takes focus when the route changes, for a keyboard or a screen
    reader. It is not a control, so it draws no ring around the whole page. */
-#app:focus-visible, #app :is(.k-wrap, .d-main):focus-visible { outline: none; }
+#app:focus-visible, #app :is(.k-viewbar, .k-wrap, .d-main):focus-visible { outline: none; }
 
 /* The house link is accent, which is 4.26:1 on this canvas; info passes. */
 .link-action { color: var(--color-info); }

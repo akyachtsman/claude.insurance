@@ -6074,6 +6074,19 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
   watch(page);
   await skips(page, '#/residential', 'Residential coverage', 'app');
   await expect(page).toHaveTitle('Residential coverage — Harborline Insurance');
+  const outline = (node) => node.evaluate((e) => { const s = getComputedStyle(e); return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor }; });
+  await page.keyboard.press('Shift');   // the last thing used is the keyboard
+  const onBlue = page.locator('.band--deep a').first();
+  await onBlue.focus();
+  expect((await outline(onBlue)).color, 'the blue band hides an outline of its own colour').toBe('rgb(255, 255, 255)');
+  // An address that only sends on to another is still a first load.
+  await page.goto('about:blank');
+  await page.goto('./#/hub');
+  await expect(page).toHaveTitle('Residential coverage — Harborline Insurance', { timeout: 15_000 });
+  expect(await focused(page), 'a redirect takes focus on a first load').toBe('BODY');
+  // The questionnaire's heading is its question, which changes under one address.
+  await page.goto('./#/qualify');
+  await expect(page).toHaveTitle('Find coverage — Harborline Insurance');
 
   const keep = await context.newPage();
   watch(keep);
@@ -6090,6 +6103,14 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
   await expect(keep).toHaveTitle('Policy — The Keep');
   await expect(lit).toHaveAttribute('aria-current', 'true');
   expect(await focused(keep), 'a new page keeps focus on the last one').toContain('k-wrap');
+  // A page that redraws itself, as when a message arrives, keeps that focus.
+  await keep.evaluate(async () => {
+    const { mount } = await import(new URL('js/dom.js', document.baseURI).href);
+    const again = document.querySelector('#app > *').cloneNode(true);
+    again.querySelector('.k-wrap').removeAttribute('tabindex');
+    mount(again);
+  });
+  expect(await focused(keep), 'a redraw drops focus').toContain('k-wrap');
 
   // A keyboard's focus is a solid outline, on the map's switches too.
   await keep.goto('./#/keep/entities');
@@ -6098,7 +6119,7 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
     await expect(node).toBeVisible();
     await keep.keyboard.press('Shift');   // the last thing used is the keyboard
     await node.focus();
-    const ring = await node.evaluate((e) => { const s = getComputedStyle(e); return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor }; });
+    const ring = await outline(node);
     expect(ring.style, control).toBe('solid');
     expect(ring.width, control).toBeGreaterThanOrEqual(2);
     expect(ring.color, `${control}: a see-through outline cannot be seen`).toBe('rgb(47, 106, 246)');

@@ -26,5 +26,7 @@ const named = (map, sub = "") => (Object.prototype.hasOwnProperty.call(map, sub)
 export function pageTitle(parts, { heading = "", signIn = false, home }) {
   const [top, sub] = parts;
   if ((top === "keep" || top === "desk") && !signIn) return `${named(TITLES[top], sub)} — ${top === "desk" ? "Broker desk" : "The Keep"}`;
+  // Its heading is the question on screen, which changes without a new address.
+  if (top === "qualify") return "Find coverage — Harborline Insurance";
   return top && heading ? `${heading} — Harborline Insurance` : home;
 }
