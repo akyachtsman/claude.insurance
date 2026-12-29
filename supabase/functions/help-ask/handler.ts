@@ -595,10 +595,15 @@ const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other
 // Labels that name a line of a schedule and are everyday words in a question.
 const EVERYDAY = ["total", "property", "item", ...COMMON];
 const telling = (w: string) => w.length > 2 && !COMMON.includes(w);
-// Told in the singular. "Comp" is the workers' kind beside that word, and the car's without it.
-const wordsIn = (v: string) => [...new Set(v.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) =>
-  w === "comp" ? (/\bworker/i.test(v) ? "compensation" : "comprehensive")
-    : w.length < 4 || COMMON.includes(w) ? w : w.replace(/ies$/, "y").replace(/([^s])s$/, "$1")))];
+// Told in the singular. "Workman's comp" and "work comp" are the workers' kind; "comp" with no
+// worker near it is the car's.
+const wordsIn = (v: string) => {
+  const workers = /\bwork(?:er|m[ae]n)|\bwork\W+comp/i.test(v);
+  return [...new Set(v.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) =>
+    w === "comp" ? (workers ? "compensation" : "comprehensive")
+      : workers && /^work(?:ers?|m[ae]ns?)?$/.test(w) ? "worker"
+      : w.length < 4 || COMMON.includes(w) ? w : w.replace(/ies$/, "y").replace(/([^s])s$/, "$1")))];
+};
 export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
   const seen = new Set<string>();
   const named = (text: string) => {

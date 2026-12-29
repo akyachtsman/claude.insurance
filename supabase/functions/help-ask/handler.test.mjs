@@ -822,7 +822,8 @@ test("a word in the question brings the app's own description of it, and nothing
   const both = ["home", "business"].map((t) => ({ key: `${t}.flood`, name: "Flood", pays: "Rising water." }));
   assert.deepEqual(wordsFor("what is flood cover for my business?", both).map((w) => w.of), ["business"]);
   const comp = [{ key: "auto.comp", name: "Comprehensive", pays: "x" }, { key: "business.wc", name: "Workers' compensation", pays: "y" }];
-  assert.deepEqual(["what is comp on my car", "what is workers comp"].map((q) => wordsFor(q, comp).map((w) => w.name).join()), ["Comprehensive", "Workers' compensation"]);
+  assert.deepEqual(["what is comp on my car", "what is workers comp", "what is workman's comp", "workmans comp?", "is work comp on my policy", "worker's compensation"].map((q) => wordsFor(q, comp).map((w) => w.name).join()),
+    ["Comprehensive", ...Array(5).fill("Workers' compensation")]);
   assert.deepEqual(["who was at fault?", "what is no-fault"].map((q) => wordsFor(q, [{ key: "auto.pip", name: "No fault", pays: "x" }]).length), [0, 1]);
   assert.ok(wordsFor("deductible ".repeat(5000), Array.from({ length: 40 }, (_, i) => ({ key: `k.${i}`, name: `Deductible ${i}`, pays: "x" }))).length <= 8);
 

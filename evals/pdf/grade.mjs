@@ -36,7 +36,7 @@ export function faults(e, r, keys) {
   if (!list(e.kind).includes(r.kind)) say(e.kind === "policy" || r.kind === "policy", "kind", `${r.kind}, want ${list(e.kind).join(" or ")}`);
   for (const [k, v] of Object.entries(e.facts || {})) {
     const x = r.facts?.[k] ?? "";
-    const ok = Array.isArray(v) ? v.includes(x) : v === "" ? x === "" : same(x, v);
+    const ok = Array.isArray(v) ? v.includes(x) : v === "" || k === "last4" ? x === v : same(x, v);
     if (!ok) say(k !== "premiumFor", `fact ${k}`, `${JSON.stringify(x)}, want ${JSON.stringify(v)}`);
   }
   const got = new Map((r.rows || []).map((x) => [x.key, x]));
