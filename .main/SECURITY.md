@@ -55,7 +55,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `placements` and `placement_lines` (`20261229014631_placements.sql`): only the brokers of
   the brokerage read or write them, with the second step where it is set up; no client or underwriter reads
   them. A client reads the quotes shown to them through `client_quotes`, which leaves out the underwriter, the note, the
-  reason and every line neither shown to them nor bound; their one write is `choose_quote`, kept in `quote_choices`, which nobody can change.
+  reason and every line neither shown to them nor bound (a chosen quote since taken back is only `withdrawn`, never why); their one write is `choose_quote`, kept in `quote_choices`, which nobody can change.
   The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
   A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
   `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.

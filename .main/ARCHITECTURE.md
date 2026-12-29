@@ -162,7 +162,8 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   desk then shows no sign of placements.
 - **Show quotes to client** moves the ticked lines to `offered`, which is what puts them in the client's view
   `client_quotes`; the client presses **Choose this quote** (`choose_quote`), and the desk says "Client chose". The broker
-  still binds. `quote_choices` keeps the terms chosen, so a quote changed since is asked again. On a database without
+  still binds. `quote_choices` keeps the terms chosen, so a quote changed since is asked again. One that is
+  taken back after it was chosen comes as stage `withdrawn` for 30 days, with the terms chosen (`quoteSets` puts it in `pick`). On a database without
   them, `loadQuotes()` and `canShow` leave every sign of this out.
 - The list shows approved, through a partner and not approved as separate parts (`byApproval`); all three are the
   company's `network` answer.

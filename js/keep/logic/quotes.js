@@ -10,7 +10,8 @@ export const yearlyNote = (q) => (q.period === "mo" ? `${exactUsd(yearly(q))} fo
 
 // Lowest premium first, and those past their date last. `state`: bound (a policy is on its way), issued, chosen, changed
 // (the broker altered the terms of the one chosen), lapsed (the one chosen is past its date and
-// another is not), open, or past (every date has gone by).
+// another is not), withdrawn (the one chosen was taken back: it is the `pick`, not among the
+// `quotes`, which may be none), open, or past (every date has gone by).
 export function quoteSets(rows, now = new Date()) {
   const sets = new Map();
   for (const r of rows) {
@@ -25,15 +26,17 @@ export function quoteSets(rows, now = new Date()) {
     });
   }
   return [...sets.values()].map((s) => {
+    const gone = s.quotes.find((q) => q.stage === "withdrawn");
+    s.quotes = s.quotes.filter((q) => q !== gone);
     s.quotes.sort((a, b) => a.past - b.past || yearly(a) - yearly(b) || a.company.localeCompare(b.company));
     const bound = s.quotes.find((q) => q.stage === "bound" || q.stage === "issued");
     const chosen = s.quotes.find((q) => q.chosenAt);
-    const state = bound ? bound.stage : s.quotes.every((q) => q.past) ? "past" : !chosen ? "open" : chosen.past ? "lapsed" : chosen.changed ? "changed" : "chosen";
-    return { ...s, state, pick: bound || chosen || null };
+    const state = bound ? bound.stage : gone ? "withdrawn" : s.quotes.every((q) => q.past) ? "past" : !chosen ? "open" : chosen.past ? "lapsed" : chosen.changed ? "changed" : "chosen";
+    return { ...s, state, pick: bound || gone || chosen || null };
   });
 }
 // The sets that wait for the client.
-export const toChoose = (sets) => sets.filter((s) => ["open", "changed", "lapsed"].includes(s.state));
+export const toChoose = (sets) => sets.filter((s) => ["open", "changed", "lapsed", "withdrawn"].includes(s.state));
 export const canChoose = (set, q) => q.stage === "offered" && !q.past && !["bound", "issued"].includes(set.state) && !(q.chosenAt && !q.changed);
 // Only a price that is lower than every other one still open, and only where there are two.
 export function lowestOf(quotes) {
@@ -80,6 +83,7 @@ export function setNotice(set) {
   const live = set.quotes.filter((q) => !q.past), n = live.length;
   if (set.state === "changed") return { title: `${set.pick.company} changed its quote for ${set.assetName}`, text: `${set.cover}. Look at the new terms and choose again.` };
   if (set.state === "lapsed") return { title: `The quote you chose for ${set.assetName} has ended`, text: `${set.cover}. Choose another, or ask for a new one.` };
+  if (set.state === "withdrawn") return { title: `The quote you chose for ${set.assetName} is no longer available`, text: `${set.cover}, ${set.pick.company}. ${n ? "Choose another, or wait to hear from your broker." : "Your broker will be in touch."}` };
   return {
     title: n === 1 ? `A quote for ${set.assetName}` : `${n} quotes to compare for ${set.assetName}`,
     text: `${set.cover}, ${n === 1 ? "" : "from "}${quotedPremium(live[0])}.`,

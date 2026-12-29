@@ -181,6 +181,9 @@ const input = (attrs, value) => { const i = el(attrs.rows ? "textarea" : "input"
 const canSee = (p) => Boolean(p.assetId) && !p.closedAt;
 const canStillChoose = (p) => canSee(p) && !p.lines.some(isBound);
 
+// What the client reads for 30 days once the one they chose is taken back.
+const TOLD = "Their page will say that it is no longer available and that you will be in touch.";
+
 // Moves a line to a stage and asks only what that stage needs.
 async function updateLine({ line, placement, opener }) {
   const login = authEpoch();
@@ -210,9 +213,9 @@ async function updateLine({ line, placement, opener }) {
   const seen = el("p", { class: "card-sub" });
   const theirPick = line.stage === "offered" && placement.choice?.lineId === line.id;
   const show = () => {
-    const stage = f.stage.value, takenBack = theirPick && stage !== "offered" && !isBound({ stage });
+    const stage = f.stage.value, takenBack = theirPick && canStillChoose(placement) && stage !== "offered" && !isBound({ stage });
     seen.hidden = !canSee(placement) || !(takenBack || stage === "offered");
-    seen.textContent = takenBack ? "The client chose this quote. Saving takes it out of their account without telling them why, so let them know."
+    seen.textContent = takenBack ? `The client chose this quote. ${TOLD}`
       : "The client sees this quote in their account, as you save it.";
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
@@ -402,15 +405,18 @@ export async function renderPlacement(id, alive) {
   const client = clients.find((c) => c.id === p.owner);
   const sent = p.lines.some((l) => l.sentOn);
 
-  const change = (btn, busy, run, said) => btn.addEventListener("click", async () => {
+  const change = (btn, busy, run, said, ask) => btn.addEventListener("click", async () => {
+    if (ask && !(await window.House.confirm({ ...ask, opener: btn }))) return;
     const done = window.House.busy(btn, busy);
     const out = await run();
     if (out.ok || out.stale) { window.House.toast(out.ok ? said : STALE); redraw("#d-close"); return; }
     done();
     window.House.toast(out.taken ? `${TAKEN} Close that one first.` : OFFLINE, { error: true });
   });
+  const theirs = canStillChoose(p) && p.choice && p.lines.find((l) => l.id === p.choice.lineId && l.stage === "offered");
   const closeBtn = el("button", { class: "btn", attrs: { type: "button", id: "d-close" }, text: p.closedAt ? "Reopen" : "Close placement" });
-  change(closeBtn, "Saving…", () => closePlacement(p, !p.closedAt), p.closedAt ? "Placement reopened." : "Placement closed.");
+  change(closeBtn, "Saving…", () => closePlacement(p, !p.closedAt), p.closedAt ? "Placement reopened." : "Placement closed.",
+    theirs && { title: "Close this placement?", body: `The client chose ${theirs.company}. ${TOLD}`, confirm: "Close placement" });
   const removeBtn = sent ? null : el("button", { class: "btn", attrs: { type: "button" }, text: "Remove" });
   if (removeBtn) {
     removeBtn.addEventListener("click", async () => {
