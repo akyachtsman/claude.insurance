@@ -98,6 +98,7 @@ export async function renderCoverEntry(policyId, alive) {
   async function submit(e) {
     e.preventDefault();
     say("");
+    if (pdf.unread()) return;
     const answers = Object.fromEntries(rows.map((r) => [r.def.key, { answer: r.pick.value, value: r.amount.value }]));
     const res = termsFrom(list.defs, answers, policy.terms);
     for (const r of rows) window.House.message(r.amount, res.errors[r.def.key] || "", { after: r.amount });

@@ -10095,7 +10095,14 @@ test('S151: a PDF fills in a new policy, and then what it covers, from one readi
   await expect(field('Asset name')).toHaveValue('9 Wrong Road');
   reply.facts = facts;
   reads.length = 0;
-  await give('dec.pdf');
+  // Saving with a file chosen and not read points at the file, not at the boxes it would fill.
+  await field('Renewal date').fill('');
+  await page.locator('#policy-pdf').setInputFiles({ name: 'dec.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') });
+  await page.getByRole('button', { name: 'Add policy' }).click();
+  await expect(card).toContainText('This PDF has not been read yet.');
+  await expect(card.getByRole('button', { name: 'Read this PDF' })).toBeFocused();
+  await expect(page.locator('form')).not.toContainText('Choose the renewal date.');
+  await card.getByRole('button', { name: 'Read this PDF' }).click();
   await expect(card).toContainText('Filled in from dec.pdf: kind of policy, policy number, named insured, start date, renewal date, premium.');
   await expect(card).toContainText('The PDF says something else for insurer, and what was there is kept.');
   expect(Object.keys(reads[0]).sort(), 'a policy that is not on file has no id to send').toEqual(['keys', 'pdf']);

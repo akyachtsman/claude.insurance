@@ -88,7 +88,16 @@ export function pdfCard({ policy, keys, alive, onRead }) {
     sub: "Claude reads the declarations page and fills in the form for you to check. The file goes to Anthropic, which deletes it within 30 days, and is not kept here. For now, use a made-up policy, not a real client's.",
   });
   node.classList.add("d-pdf");
-  return { node, take() {
+  // Saving with a file chosen and never read: it looks handed in, and nothing came of it.
+  // → true when the broker was sent back to it.
+  function unread() {
+    if (node.hidden || !pick.file()) return false;
+    pick.say(read.disabled ? "This PDF is still being read. Save once it has filled in the form."
+      : "This PDF has not been read yet. Press “Read this PDF” to fill in the form, or remove it to go on without it.");
+    pick.focus();
+    return true;
+  }
+  return { node, unread, take() {
     const mine = handed && handed.policyId === policy.id && handed.login === authEpoch() ? handed : null;
     handed = null;
     if (!mine) return;
