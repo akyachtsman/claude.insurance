@@ -747,8 +747,12 @@ export async function endWaitingLines(lines) {
   if (error) console.warn("endWaitingLines failed —", error.message);
   return { ok: !error && (data || []).length === lines.length };
 }
-// The client reads a quote from here on. One changed by someone else meanwhile is left alone.
-export async function showQuotes(lines) {
+// The client reads a quote from here on. One changed by someone else meanwhile is left
+// alone, as is a placement another broker has closed, whose quotes no client sees.
+export async function showQuotes(placementId, lines) {
+  const at = await supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle();
+  if (at.error) return { ok: false };
+  if (!at.data || at.data.closed_at) return { ok: true, shown: 0 };
   const { data, error } = await supabase.from("placement_lines").update({ stage: "offered" })
     .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
   if (error) console.warn("showQuotes failed —", error.message);

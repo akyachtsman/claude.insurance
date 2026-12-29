@@ -26,7 +26,7 @@ export function quoteSets(rows, now = new Date()) {
     s.quotes.sort((a, b) => a.past - b.past || yearly(a) - yearly(b) || a.company.localeCompare(b.company));
     const bound = s.quotes.find((q) => q.stage === "bound" || q.stage === "issued");
     const chosen = s.quotes.find((q) => q.chosenAt);
-    const state = bound ? bound.stage : chosen ? (chosen.changed ? "changed" : "chosen") : s.quotes.every((q) => q.past) ? "past" : "open";
+    const state = bound ? bound.stage : chosen && !chosen.changed ? "chosen" : s.quotes.every((q) => q.past) ? "past" : chosen ? "changed" : "open";
     return { ...s, state, pick: bound || chosen || null };
   });
 }
@@ -39,18 +39,28 @@ export function lowestOf(quotes) {
   return b && yearly(a) < yearly(b) ? a : null;
 }
 
-// What a broker typed as limits or a deductible → [[label, amount]]. Each line, or part
-// after ";", is "Dwelling: $1,850,000" or "$1,850,000 dwelling"; anything else keeps
-// its own words under `whole`, so nothing is guessed at or left out.
+// What a broker typed as limits or a deductible → [[label, amount]]. A line, or part after
+// ";", holds "Dwelling: $1,850,000" or "$1,850,000 dwelling", and more of them after a comma
+// or a slash. One that does not come apart into such pairs keeps its own words under
+// `whole`, so no amount is hidden behind another's name.
 const AMOUNT = "(?:\\$\\d[\\d,]*(?:\\.\\d+)?\\s?(?:[KkMm]\\b)?|\\d+(?:\\.\\d+)?%)";
-const NEXT = new RegExp(`\\n|;|,\\s+(?=${AMOUNT})`);
+const STARTS = `(?=${AMOUNT}|[^:$%,;/]{1,60}:)`;
+const APART = [/$^/, new RegExp(`,\\s+${STARTS}`), new RegExp(`,\\s+${STARTS}|\\s+/\\s+${STARTS}`)];
 const LEADING = new RegExp(`^(${AMOUNT})\\s+(?!of\\b)([A-Za-z].*)$`);
+const TWO = new RegExp(`:|,\\s+${AMOUNT}`), MORE = new RegExp(`[:,]|${AMOUNT}`);
+function pair(text) {
+  const named = text.match(/^([^:$%]{1,60}):\s*(\S.*)$/);
+  if (named) return TWO.test(named[2]) ? null : [named[1].trim(), named[2]];
+  const first = text.match(LEADING);
+  return first && !MORE.test(first[2]) ? [first[2], first[1].trim()] : null;
+}
 export function parts(text, whole) {
-  return text.split(NEXT).map((t) => t.trim()).filter(Boolean).map((t) => {
-    const named = t.match(/^([^:$%]{1,60}):\s*(\S.*)$/);
-    if (named) return [named[1].trim(), named[2]];
-    const first = t.match(LEADING);
-    return first ? [first[2], first[1].trim()] : [whole, t];
+  return text.split(/\n|;/).map((t) => t.trim()).filter(Boolean).flatMap((line) => {
+    for (const apart of APART) {
+      const pairs = line.split(apart).map((t) => pair(t.trim()));
+      if (pairs.every(Boolean)) return pairs;
+    }
+    return [[whole, line]];
   });
 }
 

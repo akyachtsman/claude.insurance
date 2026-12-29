@@ -28,6 +28,7 @@ test("where a set stands, and which of its quotes can be chosen", () => {
   for (const [want, set] of Object.entries(states)) assert.equal(set.state, want);
   const open = (s) => states[s].quotes.filter((q) => canChoose(states[s], q)).map((q) => q.company);
   assert.deepEqual(Object.keys(states).map(open), [["A"], [], ["B"], ["A", "B"], [], []]);
+  assert.equal(one(row("A", { chosen_at: "2026-12-20T01:00:00Z", chosen_changed: true, valid_until: "2026-12-28" })).state, "past", "nothing left to choose again");
   assert.equal(one(row("A", { valid_until: "2026-12-29" })).state, "open", "good on its last day");
   assert.equal(states.bound.pick.company, "A", "the bound one, not the one chosen before");
   assert.deepEqual(toChoose(Object.values(states)).map((s) => s.state), ["open", "changed"]);
@@ -50,6 +51,14 @@ test("typed limits split into named amounts, and nothing is lost", () => {
   assert.deepEqual(parts("$5,000", "Deductible"), [["Deductible", "$5,000"]]);
   assert.deepEqual(parts("250/500/100", "Limits"), [["Limits", "250/500/100"]]);
   assert.deepEqual(parts("", "Limits"), []);
+  assert.deepEqual(parts("Dwelling: $1,850,000, Liability: $500,000", "Limits"), [["Dwelling", "$1,850,000"], ["Liability", "$500,000"]]);
+  assert.deepEqual(parts("Dwelling: $1,850,000, $500,000 liability", "Limits"), [["Dwelling", "$1,850,000"], ["liability", "$500,000"]]);
+  assert.deepEqual(parts("$1,000,000 per occurrence / $2,000,000 aggregate", "Limits"), [["per occurrence", "$1,000,000"], ["aggregate", "$2,000,000"]]);
+  assert.deepEqual(parts("2% hurricane / $5,000 all other", "Deductible"), [["hurricane", "2%"], ["all other", "$5,000"]]);
+  assert.deepEqual(parts("Injury: $250,000 / $500,000", "Limits"), [["Injury", "$250,000 / $500,000"]]);
+  for (const odd of ["$500,000 / $1,000,000 liability", "$1,850,000 dwelling and $500,000 liability", "Dwelling $1M, Liability $500K", "Dwelling: $1M Liability: $500K", "2% hurricane, $5,000", "$1M dwelling, loss of use included"]) {
+    assert.deepEqual(parts(odd, "Limits"), [["Limits", odd]], odd);
+  }
 });
 
 test("the comparison lines up what two quotes name the same way", () => {

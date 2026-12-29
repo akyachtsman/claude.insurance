@@ -245,7 +245,7 @@ async function showToClient({ p, quoted, opener }) {
       const picked = quoted.filter((l, i) => boxes[i].checked);
       if (!picked.length) return "Choose at least one quote.";
       if (authEpoch() !== login) return OFFLINE;
-      const res = await showQuotes(picked);
+      const res = await showQuotes(p.id, picked);
       if (!res.ok) return OFFLINE;
       if (!res.shown) { after = STALE; return ""; }
       after = `The client can now compare ${res.shown === 1 ? "this quote" : `these ${res.shown} quotes`}.`;

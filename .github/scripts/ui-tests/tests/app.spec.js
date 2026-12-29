@@ -9956,11 +9956,13 @@ test('S120: a client compares the quotes shown to them and chooses one', async (
   await seedKeepSession(page, 'a', { requests });
   const tables = { client_quotes: clientQuotes(), request_messages: [] };
   await routeTables(page, tables);
+  const push = await routeRealtime(page);
   const calls = [];
-  let answer = 'ok';
+  let answer = 'ok', held = null;
   await page.route(/\/rpc\/choose_quote/, async (route) => {
     const body = JSON.parse(route.request().postData());
     calls.push(body);
+    if (held) await held;
     const row = tables.client_quotes.find((r) => r.id === body.p_line);
     if (answer === 'ok') for (const r of tables.client_quotes) Object.assign(r, { chosen_at: r === row ? new Date().toISOString() : null, chosen_changed: false });
     const reply = { ok: [200, '"2026-12-29T00:00:00Z"'], stale: [200, 'null'], down: [500, '{"message":"down"}'] }[answer];
@@ -10019,8 +10021,32 @@ test('S120: a client compares the quotes shown to them and chooses one', async (
   await expect(page.locator('.k-newmsg')).toHaveCount(0);
   await page.goto('./#/keep/asset/a1');
   await expect(page.locator('.k-quotelinks')).toContainText(/Homeowners: 3 quotes.*Alder Mutual, chosen/, { timeout: 15_000 });
+  // On the request, quotes shown while it is open appear by themselves.
+  const quotes = tables.client_quotes;
+  tables.client_quotes = [];
   await page.goto('./#/keep/conversation/r1');
+  await expect(page.locator('.k-reqcard')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.k-quotelinks')).toHaveCount(0);
+  tables.client_quotes = quotes;
+  await push();
   await page.locator('.k-quotelinks a').click({ timeout: 15_000 });
+
+  // A choice still being saved does not pull the client back from where they went.
+  let release;
+  held = new Promise((done) => { release = done; });
+  await choose('Birch Specialty').click({ timeout: 15_000 });
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect.poll(() => calls.length).toBe(3);
+  await page.evaluate(() => { location.hash = '#/keep/account'; });
+  await expect(page.locator('.k-h1')).toHaveText('Account', { timeout: 15_000 });
+  held = null;
+  release();
+  await expect(page.locator('.toast')).toContainText('You chose Birch Specialty');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('.k-h1')).toHaveText('Account');
+  Object.assign(quotes[0], { chosen_at: quotes[1].chosen_at });
+  quotes[1].chosen_at = null;
+  await page.goto('./#/keep/quotes/pl1');
 
   // The broker changed the terms: said, and asked for again.
   Object.assign(tables.client_quotes[0], { premium: 6100, chosen_changed: true, seen: 'later' });
@@ -10091,6 +10117,15 @@ test('S121: a broker shows quotes to the client and sees which one they chose', 
   expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
   await dialog.getByLabel('Una Co, $4,200 / yr').check();
   await dialog.getByLabel('Bo Co, $5,000 / yr').check();
+  // Closed by another broker meanwhile: nothing is shown, and nobody is told it was.
+  tables.placements[0].closed_at = `${dayOffset(0)}T12:00:00Z`;
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('has changed since you opened it');
+  expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
+  expect(messages).toHaveLength(0);
+  tables.placements[0].closed_at = null;
+  await page.reload();
+  await show.click({ timeout: 15_000 });
   await dialog.getByRole('button', { name: 'Show', exact: true }).click();
   await expect(line('Una')).toContainText('With client', { timeout: 15_000 });
   await expect(line('Bo')).toContainText('With client');

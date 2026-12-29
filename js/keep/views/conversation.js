@@ -54,16 +54,19 @@ export async function renderKeepConversation(id) {
     return;
   }
 
-  const head = el("div");
-  const refresh = newestOnly(() => Promise.all([loadEnhancementRequests(), loadRequestMessages(id)]), ([rs, ms]) => {
+  const head = el("div"), quotes = el("div");
+  const showQuotes = (all) => quotes.replaceChildren(quoteLinks(all.filter((s) => s.requestId === id)) || "");
+  const refresh = newestOnly(() => Promise.all([loadEnhancementRequests(), loadRequestMessages(id), loadQuotes()]), ([rs, ms, qs]) => {
     if (!current()) return;
     request = rs.find((r) => r.id === id) || request;
     head.replaceChildren(summary(request));
+    if (qs.ok) showQuotes(qs.sets);
     thread.draw(ms);
   });
   head.append(summary(request));
+  showQuotes(sets);
   const thread = messageThread(request, first, refresh);
-  mount(page("requests", [backLink("#/keep/requests", "my requests"), head, quoteLinks(sets.filter((s) => s.requestId === id)), ...thread.nodes], { read: true }));
+  mount(page("requests", [backLink("#/keep/requests", "my requests"), head, quotes, ...thread.nodes], { read: true }));
   keepLive(refresh);
 }
 

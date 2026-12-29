@@ -54,7 +54,7 @@ function comparison(set, redraw) {
 }
 
 function choice(set, q, redraw) {
-  if (q === set.pick && set.state !== "changed") {
+  if (q === set.pick && !(q.changed && q.stage === "offered")) {
     const text = q.stage === "offered" ? "Chosen" : q.stage === "bound" ? "Bound" : "Policy issued";
     return [el("span", { class: "k-exp k-exp--ok" }, [icon("check", { size: 14 }), el("span", { text })]), q.stage === "offered" ? el("span", { class: "k-quotes__sub", text: chosenDay(q) }) : null];
   }
@@ -105,7 +105,7 @@ export async function renderKeepQuotes(id) {
     el("h1", { class: "k-h1", text: alone ? `${alone.cover} quotes` : "Quotes" }),
     el("p", { class: "k-sub", text: alone ? `For ${alone.assetName}, gathered by ${BROKER_NAME}.` : `What insurers offered, gathered by ${BROKER_NAME}.` }),
     empty ? el("div", { class: "k-empty", text: empty }) : null,
-    ...shown.map((s) => setSection(s, () => renderKeepQuotes(id), Boolean(alone))),
+    ...shown.map((s) => setSection(s, () => current() && renderKeepQuotes(id), Boolean(alone))),
   ]));
 }
 

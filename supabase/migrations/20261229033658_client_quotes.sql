@@ -15,7 +15,7 @@
 --      stood then. The newest row of a placement is the choice. Nobody edits or deletes
 --      one, so it is also the record of what the client agreed to. Its brokers read it.
 --   2. public.client_quotes: what the client reads. A view over a function that names its
---      columns: the lines a broker marked 'offered', and the one that was then bound.
+--      columns: the lines a broker marked 'offered', and one that was bound.
 --      Never the underwriter, a note, a reason, a decline or a quote not shown yet.
 --   3. public.choose_quote(): the client's only write. It takes the stamp the page read,
 --      made from every term shown, so nobody agrees to terms they did not see. It binds
