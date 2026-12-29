@@ -6244,6 +6244,21 @@ test('S97: a public visitor never downloads the portal, and a login link brings 
   await page.keyboard.press('Enter');
   await expect(page.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.site-header')).toBeHidden();
+
+  // A page left open across a deploy can't use the new files: it starts again, once.
+  const old = await page.context().newPage();
+  await old.goto('./#/');
+  await expect(old.locator('#app h1').first()).toHaveText(/Understand your coverage/, { timeout: 15_000 });
+  let loads = 0;
+  old.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
+  const newer = new Date(Date.now() + 86_400_000).toUTCString();
+  await old.route((url) => url.pathname.endsWith('/'), (route) => (route.request().isNavigationRequest() ? route.fallback()
+    : route.fulfill({ status: 200, headers: { 'last-modified': newer }, body: '' })));
+  await old.route(/js\/portal\.js/, (route) => (loads ? route.fallback() : route.abort()));
+  await old.evaluate(() => { location.hash = '#/keep/login'; });
+  await expect(old.locator('.k-authcard')).toBeVisible({ timeout: 15_000 });
+  expect(loads, 'an old page should start again once').toBe(1);
+  await old.close();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

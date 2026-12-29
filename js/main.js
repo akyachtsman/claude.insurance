@@ -122,8 +122,16 @@ async function dispatch(parts, params, gen) {
       // Before the download, which has no connection either.
       if (top === "keep" && await cardsInstead()) return;
       if (!alive()) return;
-      if (!portal && !document.querySelector(".boot")) mount(el("p", { class: "boot" }, [el("span", { text: "Loading…" })]));
-      const { dispatchKeep, dispatchDesk } = await loadPortal();
+      if (!portal && !document.querySelector(".boot")) {
+        const boot = el("div", { class: "boot" }, [el("span", { text: "Loading…" })]);
+        mount(boot);
+        // On a signal too weak for the portal, the ID cards on this device still open.
+        setTimeout(() => { if (boot.isConnected && !boot.querySelector("a")) boot.append(savedCardsLink()); }, 8000);
+      }
+      const { dispatchKeep, dispatchDesk } = await loadPortal().catch(async (err) => {
+        if (await window.HARBORLINE_RENEW?.(Infinity)) await new Promise(() => {});   // the page starts again
+        throw err;
+      });
       if (!alive()) return;
       return (top === "keep" ? dispatchKeep : dispatchDesk)(parts.slice(1), params, alive);
     }
