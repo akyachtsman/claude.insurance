@@ -93,6 +93,9 @@ function shut(access, save) {
 // Back skips the finished form.
 const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
 
+// After a save. If this fails, the next page says so: the save itself went through.
+const reload = () => ensureData().catch(() => null);
+
 async function loadForm(maxAge) {
   const [access, { ok, clients }, saved, tree] = await Promise.all([mayAddClients(), loadClients(), loadDirectory(), refreshData(maxAge)]);
   return { access, ok: ok && tree.ok, clients, insurers: saved.companies.map((c) => c.name) };
@@ -184,7 +187,7 @@ export async function renderNewPolicy(params, alive) {
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
     if (!alive()) return;
     if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried ||= JSON.stringify(record); return; }
-    await ensureData();
+    await reload();
     if (!alive()) return;
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && tried !== JSON.stringify(record);
@@ -231,6 +234,12 @@ export async function renderEditPolicy(policyId, alive) {
     if (!clean([[form.f, res]])) return;
     if (!Object.keys(res.changes).length) { say("Nothing has changed yet."); return; }
     if (res.changes.number) res.changes.number.seen = last.seen;
+    // Recorded cover was read from one insurer's policy of one kind.
+    const recheck = Boolean((res.changes.line || res.changes.carrier) && Object.keys(policy.terms).length);
+    if (recheck && (!(await window.House.confirm({
+      title: "Check the recorded cover next?", confirm: "Save and check it", opener: save,
+      body: "The cover recorded for this policy stays as it is, and the client keeps seeing it. After saving, Record cover opens so you can check that it still holds.",
+    })) || !alive())) return;
     if (res.changes.effective_date && (!(await mayReplaceTerm(typed.effective, policy, save)) || !alive())) return;
     const done = window.House.busy(save, "Saving…");
     const saved = await changePolicy(policyId, res.changes);
@@ -242,10 +251,10 @@ export async function renderEditPolicy(policyId, alive) {
       tried ||= !saved.stale && !saved.refused && !saved.invalid;
       return;
     }
-    await ensureData();
+    await reload();
     if (!alive()) return;
-    window.House.toast("Changes saved. The client's page shows them now.");
-    finishAt(home);
+    window.House.toast(recheck ? "Changes saved. Now check the cover." : "Changes saved. The client's page shows them now.");
+    if (recheck) leaveTo(`#/desk/cover/${policyId}`); else finishAt(home);
   }
   const client = d.clients.find((c) => c.id === entity.owner);
   page("Edit policy", [

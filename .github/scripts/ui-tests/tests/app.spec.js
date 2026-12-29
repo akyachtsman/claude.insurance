@@ -8875,6 +8875,21 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(form).toContainText('Someone changed this policy since you opened the page. Nothing was saved.');
   expect(sent.at(-1).body.p_changes).toEqual({ number: { was: '…6789', now: 'FL-777776789', seen: 7 } });
+  // Cover recorded for one insurer is checked when the insurer changes.
+  tables.policies[0].terms = { 'home.dwelling': { has: true, value: '$650,000' } };
+  await page.goto('./#/desk/clients');
+  await expect(deskH1(page)).toHaveText('Clients');
+  await page.goto('./#/desk/policy/p1');
+  await expect(field('Insurer')).toHaveValue('Example Casualty', { timeout: 15_000 });
+  await field('Insurer').fill('Example Fire');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  const check = page.getByRole('dialog', { name: 'Check the recorded cover next?' });
+  await check.getByRole('button', { name: 'Cancel' }).click();
+  await expect(check).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await check.getByRole('button', { name: 'Save and check it' }).click();
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
+  Object.assign(tables.policies[0], { terms: {}, carrier: 'Example Casualty' });
   // Saved, but the answer was lost: the next press does not say that nothing was.
   await page.goto('./#/desk/clients');
   await expect(deskH1(page)).toHaveText('Clients');
