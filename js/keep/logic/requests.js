@@ -1,8 +1,11 @@
 // keep/logic/requests.js — pure helpers for policy enhancement requests.
 // No DOM: validation + display mapping, unit-tested (requests.test.mjs).
+import { longDay } from "./format.js";
 
+// The longest the enhancement_requests table takes of each.
 export const SUBJECT_MAX = 200;
 export const MESSAGE_MAX = 4000;
+export const CONTEXT_MAX = 300;
 
 // Validate a request before it's sent. Returns { ok } or { ok:false, error }.
 export function validateRequest({ subject, message } = {}) {
@@ -94,7 +97,7 @@ export function claimRequest({ policyLine, date, today, what }) {
   if (date > today) return { ok: false, field: "date", error: "Choose today or an earlier day." };
   if (!text) return { ok: false, field: "what", error: "Say what happened." };
   const [y, m, d] = date.split("-").map(Number);
-  const day = new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const day = longDay(new Date(y, m - 1, d));
   return fits({ kind: "claim", subject: policyLine ? `Claim on ${policyLine}` : "Claim", message: `Happened on ${day}.\n\n${text}` });
 }
 export function certificateRequest({ policyLine, holder, address, note }) {

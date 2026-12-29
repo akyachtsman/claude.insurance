@@ -7,13 +7,14 @@
 import { el } from "../../dom.js";
 import { go, previousRoute } from "../../main.js";
 import { icon } from "../../icons.js";
+import { monthDay, shortDay } from "../logic/format.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { renewalNotices } from "../logic/attention.js";
 import { policyKind, policyType, statusText, REMINDER_SCHEDULE } from "../logic/policies.js";
 import { KEEP_ACTIONS, matchActions, searchRecords } from "../logic/search.js";
 import { buildPdf, docLines, docName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
-import { entityColorSuffix as colorSuffix, entityAvatarIcon, isIndividual } from "../logic/entity-display.js";
+import { entityAvatarIcon } from "../logic/entity-display.js";
 import { viewerMayOpen } from "../logic/sharing.js";
 import { authEpoch, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
@@ -801,7 +802,6 @@ function coveragePill(status, gapLabel = "Gap") {
   return el("span", { class: "k-pill k-pill--rec" }, [icon("spark", { size: 15 }), el("span", { text: "Suggested" })]);
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Both guard null: `d.getDate() + null` is today, so a date that was never recorded would
 // show as a plausible one. Both columns are nullable.
 // The calendar date `days` from today, or null when there is no usable number.
@@ -810,7 +810,7 @@ function dateAt(days) {
   const d = new Date(); d.setDate(d.getDate() + Number(days));
   return d;
 }
-const dateText = (d) => (d ? `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : "—");
+const dateText = (d) => (d ? shortDay(d) : "—");
 const dateFromDays = (days) => dateText(dateAt(days));
 // A policy's own dates come from the date on file: its count of days belongs to the
 // day it was read, and goes stale on a page left open overnight.
@@ -824,7 +824,7 @@ const startDate = (policy) => dateText(onFile(policy.effectiveDate, policy.effec
 const endDate = (policy) => dateText(renewsOn(policy));
 function endDateShort(policy) {
   const d = renewsOn(policy);
-  return d ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : "—";
+  return d ? monthDay(d) : "—";
 }
 // ⚠️ TAKES THE POLICY, NOT A NUMBER (2026-10-14) — see policyKind. The badge is
 // the Keep's answer to "is this in force?", and until this change it could only
@@ -889,9 +889,7 @@ function primaryEntity() {
 }
 
 function entityAvatar(entity) {
-  // Detailed line icon + colour, both from the single entity-display source.
-  const suffix = isIndividual(entity) ? "person" : colorSuffix(entity);
-  return el("span", { class: `k-bigav k-bigav--${suffix}` }, [icon(entityAvatarIcon(entity), { size: 30 })]);
+  return el("span", { class: "k-bigav" }, [icon(entityAvatarIcon(entity), { size: 30 })]);
 }
 
 

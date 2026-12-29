@@ -4,7 +4,7 @@
 // come from the catalog below. Pure + deterministic, so it's unit-testable.
 
 import { computeNeeds } from "../../rules.js";
-import { policyKind, policyPresentation } from "./policies.js";
+import { policyKind, policyPresentation, renews } from "./policies.js";
 
 // How a policy on file proves a cover. `keys` are policy lines
 // (policyPresentation's key) that can carry it. Where the line alone does not
@@ -16,6 +16,12 @@ import { policyKind, policyPresentation } from "./policies.js";
 // `wide` covers follow the person or company, so a policy on another asset of the
 // same entity counts too.
 const DAMAGE_LIABILITY = /^(?!.*insured motorist).*property damage/i;
+// Which rows of a policy are which cover, by their labels.
+export const LABELS = {
+  autoLiability: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i,
+  hull: /hull|physical|agreed value/i,
+  boatLiability: /liabil|protection.{1,5}indemnity/i,
+};
 const UMBRELLA = /^(?:personal |commercial )?umbrella(?: liability)?$/i;
 const PROOF = {
   dwelling: { keys: ["home", "dwelling", "condo"], denied: /dwelling|^building/i },
@@ -25,10 +31,10 @@ const PROOF = {
   umbrella: { keys: ["umbrella"], wide: true, denied: UMBRELLA },
   "commercial-umbrella": { keys: ["umbrella"], wide: true, denied: UMBRELLA },
   "water-backup": { keys: ["home", "condo"], label: /water back|sewer|sump/i },
-  "auto-liability": { keys: ["auto"], denied: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i, parts: [DAMAGE_LIABILITY] },
+  "auto-liability": { keys: ["auto"], denied: LABELS.autoLiability, parts: [DAMAGE_LIABILITY] },
   "auto-physical": { keys: ["auto"], label: /collision|comprehensive|physical damage/i, parts: [/^(?!.*other than collision).*collision/i, /comprehensive|other than collision/i] },
-  "watercraft-hull": { keys: ["watercraft"], label: /hull|physical|agreed value/i },
-  "watercraft-liability": { keys: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i },
+  "watercraft-hull": { keys: ["watercraft"], label: LABELS.hull },
+  "watercraft-liability": { keys: ["watercraft"], label: LABELS.boatLiability },
   "valuables-floater": { keys: ["valuables"], denied: /total scheduled/i, unless: /blanket|unscheduled/i },
   "general-liability": { keys: ["business", "liability"], line: /general liab|business ?owner|\bbop\b/i, label: /general liab/i },
   "commercial-property": { keys: ["business"], line: /commercial property|business ?owner|\bbop\b/i, label: /business personal property|commercial property|building|contents/i, parts: [/business personal property|contents/i] },
@@ -81,10 +87,7 @@ export function awaitingRenewal(policy) {
   return policyKind(policy) === "exp" && Boolean(policy.autoRenew) && !policy.replaced && policy.renewalInDays > -RENEWAL_GRACE_DAYS;
 }
 
-export function inForce(policy) {
-  const k = policyKind(policy);
-  return k === "ok" || k === "warn" || awaitingRenewal(policy);
-}
+export const inForce = (policy) => renews(policy) || awaitingRenewal(policy);
 
 export function hasEnded(policy) {
   const k = policyKind(policy);

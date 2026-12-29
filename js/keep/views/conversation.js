@@ -11,7 +11,7 @@ import {
   loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
-  FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
+  CONTEXT_MAX, FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
 } from "../logic/requests.js";
 import { policyRows } from "../logic/policies.js";
 import { dialogField, formDialog } from "./dialogs.js";
@@ -94,8 +94,8 @@ export function messageThread(request, messages, onSent) {
 function summary(r) {
   const st = statusDisplay(r.status, r.kind);
   return el("div", { class: "k-reqcard" }, [
-    el("div", { class: "k-reqcard__top" }, [
-      el("div", { class: "k-reqcard__main" }, [
+    el("div", {}, [
+      el("div", {}, [
         el("h1", { class: "k-h1", text: r.subject }),
         el("p", { class: "k-sub", text: [REQUEST_KINDS[r.kind].name, r.context].filter(Boolean).join(" · ") }),
       ]),
@@ -198,7 +198,7 @@ async function startRequest(built, policyId, epoch) {
   const row = policies().find((r) => r.policy.id === policyId);
   const from = location.hash;
   const res = await addEnhancementRequest({ ...built.request, policyId, assetId: row?.asset.id, entityId: row?.entity.id,
-    context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, 300) : null, epoch });
+    context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, CONTEXT_MAX) : null, epoch });
   if (!res.ok) return "Your request couldn't be sent. Please try again.";
   await notifyEnhancement(res.id, "requested");
   if (authEpoch() === epoch && location.hash === from) go(`#/keep/conversation/${res.id}`);

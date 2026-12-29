@@ -2,9 +2,10 @@
 // in what underwriters will ask and sends the broker to find the right insurer.
 // The answers are saved on the asset (logic/underwriting.js), so the broker's
 // asset page and market finder start from them.
-import { el, mount } from "../../dom.js";
+import { el, labelled, mount } from "../../dom.js";
 import { go, redirect } from "../../main.js";
 import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhancement, saveAssetAttrs } from "../../supabase.js";
+import { CONTEXT_MAX } from "../logic/requests.js";
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
 import { backLink, cic, page, renderGuard } from "./shell.js";
 
@@ -21,7 +22,7 @@ function control(f, value) {
     ? el("select", { class: "input", attrs: { id } }, [["", "Not sure"], ...options].map(([v, t]) => el("option", { attrs: { value: v }, text: t })))
     : el("input", { class: "input", attrs: { id, type: "text", inputmode: "numeric", placeholder: PLACEHOLDER[f.kind], autocomplete: "off" } });
   input.value = value;
-  return { key: f.key, input, node: el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: id }, text: f.label }), input]) };
+  return { key: f.key, input, node: labelled(f.label, input) };
 }
 
 export async function renderKeepShop(id) {
@@ -86,7 +87,7 @@ export async function renderKeepShop(id) {
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [
     el("div", { class: "k-shop__fields" }, controls.map((c) => c.node)),
     boxes.length ? el("fieldset", { class: "k-shop__set" }, [el("legend", { class: "label", text: "Tick what applies" }), ...boxes.map((b) => b.node)]) : null,
-    send ? el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "shop-note" }, text: "Anything else your broker should know" }), note]) : null,
+    send ? labelled("Anything else your broker should know", note) : null,
     buttons,
   ]);
   form.addEventListener("submit", async (e) => {
@@ -102,7 +103,7 @@ export async function renderKeepShop(id) {
       const now = await loadRequests();
       if (!now.ok || !sameLogin()) return { ok: false };
       if (openShopRequest(asset, now.requests)) return { ok: false, already: true };
-      return addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, 300), epoch });
+      return addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, CONTEXT_MAX), epoch });
     });
     if (!sameLogin()) return;
     if (res.already) { window.House.toast("Your broker already has this request."); if (here()) go("#/keep/requests"); return; }
