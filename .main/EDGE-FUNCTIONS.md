@@ -1,8 +1,8 @@
 # Edge Functions and deploys — claude.insurance
 
-Six functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
+Seven functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
 (enhancement-request emails), `notify-renewal` (renewal reminders), `notify-lead` (a new lead, to the broker), `policy-read`
-(reads a policy PDF for a broker) and `find-address` (looks up an address with the Census Bureau).
+(reads a policy PDF for a broker), `find-address` (looks up an address with the Census Bureau) and `client-invite` (a broker's new client).
 All deploy with `verify_jwt` ON except `notify-renewal`, which deploys with it OFF
 and checks its caller itself.
 
@@ -188,3 +188,13 @@ and checks its caller itself.
   ```
   A billed non-answer visible in `edge_logs` (201, no DELETE, fast 200) with no matching line here
   means the channel is the defect.
+
+## client-invite
+- `{ name, email, invite }` adds a client: a login (Auth admin API), then `add_client` (their profile and "Me" entity), then the
+  invitation when asked for. `{ clientId, email? }` sends the invitation again, to a corrected address when given, only until the
+  client has signed in.
+- Who may: a caller to whom `may_add_clients()` says yes. The brokerage whose login is published is refused, or anyone could email
+  any address through it. Whose client it is comes from `desk_client_logins`, read as the caller.
+- `service_role` reaches the Auth admin API and `add_client` only, no table. Logs hold a cause, never a name or an address.
+- A failed email leaves the client on file; their page offers it again. The words of the invitation are the dashboard's template
+  (`supabase/templates/invite.html`), and its link needs the app's address in the Auth redirect list.

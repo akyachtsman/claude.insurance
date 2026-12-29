@@ -12,7 +12,7 @@ import { standardRows } from "../../keep/logic/standards.js";
 import { EXAMPLE, MESSAGE_KINDS, SUBJECT_MAX, blanksIn, fill, messagesByKind } from "../logic/messages.js";
 import { JOB_FILTERS, draftFor, filterJobs, outreachJobs, ownSubject, settleRows } from "../logic/outreach.js";
 import { renderWrite } from "./outreach-write.js";
-import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, rowLink, section, selectField, viewState } from "./shell.js";
+import { copyText, dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, pill, rowLink, section, selectField, viewState } from "./shell.js";
 
 const HOME = "#/desk/outreach";
 const BACK = { href: HOME, label: "Outreach" };
@@ -101,10 +101,6 @@ async function renderJobs(alive) {
 }
 
 // ── One message, ready to copy ───────────────────────────────────────────────
-async function copyText(text, field) {
-  try { await navigator.clipboard.writeText(text); return true; } catch { field.focus(); field.select(); return false; }
-}
-
 async function renderDraft(params, alive) {
   const d = await loadJobs();
   if (!alive()) return;

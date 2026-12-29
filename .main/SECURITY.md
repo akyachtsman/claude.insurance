@@ -85,6 +85,14 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   only to the path the database gave that broker, once, and is deleted only after its row is removed. At most 20 files a
   policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
   The demo broker login is published: it reads and downloads, and may not add or remove (`20261229041837_demo_documents.sql`). Made-up documents only.
+- **Home inventory** (`supabase/migrations/20261229030209_home_inventory.sql`): `inventory_items`, `inventory_files` and the
+  private `inventory-files` bucket are the client's alone: no broker, underwriter or named person reads them, since a
+  list of valuables with photos is what a burglar would want. The client prints it or attaches it to a claim. The
+  database picks each file's path, an upload needs its row first, and signed upload links are refused: they are
+  checked when made, not when used, and would pass the caps. JPEG and PDF, 5 MB, 10 files a thing, 600 a client (40 in
+  a demo brokerage, whose login is published). The app removes a home's files once the home is gone. Any it could not
+  reach then, and those of a client deleted in the dashboard, stay in the bucket, open to nobody but that client:
+  empty that folder there. Until then they count toward that client's file cap.
 - **Leads** (`supabase/migrations/20261229015306_leads_inbox.sql`): a real lead is read only by a broker of the one brokerage
   marked `takes_leads`; a check refuses the mark on a `demo` brokerage, so the published login can never read one. It
   reads `sample` leads, which are invented (`example.com`, no phone; no visitor can make one). With no brokerage
@@ -189,12 +197,14 @@ A session asks the owner for the reading and never claims the setting from this 
 - Even with sign-up open, a self-made account sees an empty Keep and never reaches a paid Help desk
   ask, because `help-ask` requires a `profiles` row and no client can create one.
 
-## Invite runbook (every new client)
+## Invite runbook
+A broker adds and invites their own clients on the desk: New client, through the `client-invite` function
+([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). By hand only for staff, or when the desk cannot be used:
 1. Create the auth user through the dashboard or the Admin API. Never a hand-written
    `insert into auth.users`: NULL `confirmation_token`, `recovery_token`, `email_change_token_new`
    or `email_change` make GoTrue answer HTTP 500 "Database error querying schema".
-2. Create the `profiles` row with the right `role` and their `full_name` (emails use it) as `postgres` (dashboard SQL editor). Nothing
-   else creates it; without it the Keep opens, but filing a request and every Help desk question are refused. Set
+2. Create the `profiles` row with the right `role` and their `full_name` (emails use it) as `postgres` (dashboard SQL editor). For a client also their personal
+   `entities` row, which `add_client` makes. Nothing else creates the profile; without it the Keep opens, but filing a request and every Help desk question are refused. Set
    `brokerage_id` too, for clients and staff: without it the person sees nothing of a brokerage and no staff member sees them. Never
    place a real client in the demo brokerage: its staff logins are published.
 3. Before the first real client: rotate the broker and underwriter passwords out of the repo, or
