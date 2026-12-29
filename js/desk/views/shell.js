@@ -20,6 +20,7 @@ const STAFF = ["broker", "underwriter"];
 export const DESK_NAV = [
   { key: "", label: "Coverage", icon: "shield", roles: BROKER },
   { key: "pipeline", label: "Pipeline", icon: "clipboard", roles: STAFF },
+  { key: "leads", label: "Leads", icon: "bell", roles: BROKER },
   { key: "underwriters", label: "Underwriters", icon: "user", roles: BROKER },
   { key: "finder", label: "Market finder", icon: "search", roles: BROKER },
   { key: "clients", label: "Clients", icon: "briefcase", roles: BROKER },
@@ -27,7 +28,7 @@ export const DESK_NAV = [
   { key: "settings", label: "Settings", icon: "lock", roles: STAFF },
 ];
 // Detail pages, each under the menu entry it belongs to.
-const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", client: "clients", request: "pipeline", "client-list": "settings" };
+const DETAIL_OF = { underwriter: "underwriters", asset: "", cover: "", client: "clients", request: "pipeline", lead: "leads", "client-list": "settings" };
 // Detail pages that fewer people may open than the menu entry above them.
 const DETAIL_ROLES = { "client-list": BROKER };
 

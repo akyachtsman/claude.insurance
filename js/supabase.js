@@ -66,6 +66,10 @@ export async function fetchRules() {
 export async function submitLead(lead) {
   const { error } = await publicClient.from("leads").insert(lead);
   if (error) throw new Error(`submitLead failed: ${error.message}`);
+  // The broker's email about it. Best-effort: the lead is saved, and the function is
+  // told nothing, so there is nothing here for a caller to get wrong.
+  publicClient.functions.invoke("notify-lead", { body: {} })
+    .then((r) => { if (r.error) console.warn("notify-lead failed —", r.error.message); }, () => {});
   return { ok: true };
 }
 
@@ -560,6 +564,46 @@ export async function loadClients() {
   if (notShared(error)) return { ok: true, clients: [] };
   if (error) { console.warn("loadClients failed —", error.message); return { ok: false, clients: [] }; }
   return { ok: true, clients: (data || []).map((c) => ({ id: c.id, name: c.full_name || "Unnamed client", named: Boolean(c.full_name) })) };
+}
+
+// Leads from the public questionnaire, newest first, or the one named. The row policy
+// decides whose: the demo login reads invented samples. `takes`: is this login's
+// brokerage the one that receives them, so an empty list can say why.
+export async function loadLeads(id) {
+  const cols = "id, created_at, domain, profile, needs, contact_name, contact_email, contact_phone, sample, status, client_id";
+  const [rows, own] = await Promise.all([
+    allRows(() => {
+      const q = supabase.from("leads").select(cols).order("created_at", { ascending: false }).order("id");
+      return id ? q.eq("id", id) : q;
+    }),
+    supabase.from("brokerages").select("demo, takes_leads").maybeSingle(),
+  ]);
+  const error = rows.error || own.error;
+  if (error) { console.warn("loadLeads failed —", error.message); return { ok: false, leads: [], takes: false }; }
+  return {
+    ok: true, takes: Boolean(own.data && (own.data.takes_leads || own.data.demo)),
+    leads: rows.data.map((r) => ({
+      id: r.id, at: Date.parse(r.created_at), domain: r.domain, profile: r.profile, needs: r.needs,
+      name: r.contact_name, email: r.contact_email, phone: r.contact_phone, sample: r.sample, status: r.status, clientId: r.client_id,
+    })),
+  };
+}
+// One lead for the new-client form, or null.
+export async function loadLead(id) { return (await loadLeads(id)).leads[0] || null; }
+
+// `from` is the status on the person's screen, as in advanceRequest.
+export async function setLeadStatus(id, status, from) {
+  const { data, error } = await supabase.from("leads").update({ status }).eq("id", id).eq("status", from).select("id");
+  if (error) { console.warn("setLeadStatus failed —", error.message); return { ok: false }; }
+  return (data || []).length ? { ok: true } : { ok: false, stale: true };
+}
+// After the invitation made the account: the lead is that client's, and what they told
+// the questionnaire they have is on their record. The database checks both are this broker's.
+export async function leadInvited(leadId, clientId) {
+  const { data, error } = await supabase.rpc("lead_invited", { p_lead: leadId, p_client: clientId });
+  if (error) console.warn("leadInvited failed —", error.message);
+  else invalidate();
+  return { ok: !error && data === true };
 }
 
 // The brokerage's own underwriter list. `shared: false` means there is nowhere
