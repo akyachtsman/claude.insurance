@@ -6070,6 +6070,7 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
   const focused = (p) => p.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : e.id || e.className; });
   // "Skip to content" moves to the page's own content, past the menu, and nowhere else.
   const skips = async (p, hash, heading, content) => {
+    await p.goto('about:blank');
     await p.goto(`./${hash}`);
     const h1 = p.locator('#app h1').first();
     await expect(h1).toHaveText(heading, { timeout: 15_000 });
@@ -6081,6 +6082,11 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
     await expect(p).toHaveURL((url) => url.hash === hash);
     await expect(h1, `the skip link left ${hash}`).toHaveText(heading);
     expect(await focused(p), `the skip link on ${hash}`).toContain(content);
+    await p.keyboard.press('Tab');
+    expect(await p.evaluate(() => {
+      const e = document.activeElement, r = e.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return e.contains(top) || Boolean(top?.contains(e)) || `${top?.className} covers ${e.className || e.tagName}`;
+    }), `the first control after the skip link on ${hash}`).toBe(true);
   };
 
   watch(page);
@@ -6109,11 +6115,15 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
   const lit = keep.locator('.k-nav [aria-current]');
   await expect(lit).toHaveText('Policies');
   await expect(lit).toHaveAttribute('aria-current', 'page');
+  // A page long enough to scroll: its first control must not end up under the sticky bar.
+  await keep.emulateMedia({ reducedMotion: 'reduce' });   // the scroll is over when the key is
+  await keep.setViewportSize({ width: keep.viewportSize().width, height: 500 });
+  await skips(keep, '#/keep/policy/p1', /Homeowners/, 'k-wrap');
   // A record's page is named for its kind: the name goes into the browser's history.
-  await keep.goto('./#/keep/policy/p1');
-  await expect(keep.locator('#app h1')).toContainText('Homeowners');
   await expect(keep).toHaveTitle('Policy — The Keep');
   await expect(lit).toHaveAttribute('aria-current', 'true');
+  await keep.goto('./#/keep/insurance');
+  await expect(keep.locator('#app h1')).toHaveText('Policies');
   expect(await focused(keep), 'a new page keeps focus on the last one').toContain('k-wrap');
   // A page that redraws itself, as when a message arrives, keeps that focus.
   await keep.evaluate(async () => {

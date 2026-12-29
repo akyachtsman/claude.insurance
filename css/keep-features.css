@@ -183,8 +183,8 @@ button.k-year__tile[aria-pressed="true"] { border-color: var(--color-accent); ba
 .k-shop__asked { border-radius: var(--radius-md); margin-bottom: var(--space-4); }
 .card.k-shop { display: grid; gap: var(--space-6); }
 .k-shop__fields { display: grid; gap: var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-/* The app bar is sticky; a field focused for its error must clear it. */
-.k-shop .input { scroll-margin-top: 160px; }
+/* A field focused for its error keeps its label in view. */
+.k-shop .input { scroll-margin-top: 88px; }
 @media (max-width: 620px) { .k-shop__fields { grid-template-columns: minmax(0, 1fr); } }
 .k-shop__set { border: 0; margin: 0; padding: 0; min-width: 0; }
 .k-shop__check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-target-min); cursor: pointer; }

@@ -19,6 +19,9 @@ const DESK = {
 };
 export const TITLES = { keep: KEEP, desk: DESK };
 
+// An address the router does not know draws the home page, and is named for it.
+const PUBLIC = ["residential", "commercial", "coverage", "summary"];
+
 const named = (map, sub = "") => (Object.prototype.hasOwnProperty.call(map, sub) ? map[sub] : map[""]);
 
 // `parts` is the split hash; `heading` the page's h1; `signIn` whether a sign-in card
@@ -28,5 +31,5 @@ export function pageTitle(parts, { heading = "", signIn = false, home }) {
   if ((top === "keep" || top === "desk") && !signIn) return `${named(TITLES[top], sub)} — ${top === "desk" ? "Broker desk" : "The Keep"}`;
   // Its heading is the question on screen, which changes without a new address.
   if (top === "qualify") return "Find coverage — Harborline Insurance";
-  return top && heading ? `${heading} — Harborline Insurance` : home;
+  return (signIn || PUBLIC.includes(top)) && heading ? `${heading} — Harborline Insurance` : home;
 }

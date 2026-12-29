@@ -5,7 +5,9 @@
 
 html, body { margin: 0; padding: 0; }
 
-html { scroll-behavior: smooth; }
+/* What is scrolled to, a control that takes focus included, stops below the sticky bars:
+   69px in the Keep, 49px on the public site. */
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
 
 body {
   background: var(--color-bg);
