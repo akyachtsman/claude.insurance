@@ -2,22 +2,28 @@
 -- on file and download them, but not add, finish or remove one. The same rule as for its
 -- clients and policies (20261229023915_desk_records.sql, private.adding_brokerage()).
 --
--- Two restrictive policies on public.policy_documents, which narrow what is there. The
--- bucket needs none: a file can only be put where a new row of the caller's own points.
--- Nothing existing changes, and there is no DROP.
+-- Four restrictive policies, which narrow what is there: two on the table, and two on the
+-- bucket for rows that login started or removed before this. Nothing existing changes, and
+-- there is no DROP.
 
 begin;
+set local lock_timeout = '5s';
 
 create policy "policy documents not from the demo desk" on public.policy_documents as restrictive for insert to authenticated
   with check ((select private.adding_brokerage()) is not null);
 create policy "policy documents kept from the demo desk" on public.policy_documents as restrictive for update to authenticated
   using ((select private.adding_brokerage()) is not null)
   with check ((select private.adding_brokerage()) is not null);
+create policy "policy_files_put_not_from_demo" on storage.objects as restrictive for insert to authenticated
+  with check (bucket_id <> 'policy-files' or (select private.adding_brokerage()) is not null);
+create policy "policy_files_delete_not_from_demo" on storage.objects as restrictive for delete to authenticated
+  using (bucket_id <> 'policy-files' or (select private.adding_brokerage()) is not null);
 
 commit;
 
 -- Checks: supabase/proposed/tests/demo_documents.sql, policy_documents.sql and
 -- who_reaches_what.sql on a local copy of the schema. After applying, on the live database:
---   select policyname from pg_policies where tablename = 'policy_documents';   -- 7
+--   select policyname from pg_policies where tablename = 'policy_documents';           -- 7
+--   select policyname from pg_policies where policyname like 'policy\_files%';         -- 6
 --   as the demo broker: an insert is refused (42501), an update of removed_at changes no
 --   row, and the documents on file still list and download.

@@ -2784,6 +2784,7 @@ const KEEP_USERS = {
   k: { uid: '33333333-3333-3333-3333-333333333333', email: 'broker@example.com', name: 'Demo Broker', role: 'broker' },
   // Not a demo address, which is refused a password reset and two-step sign-in.
   c: { uid: '55555555-5555-5555-5555-555555555555', email: 'client@harborline.test', name: 'Real Client', role: 'client' },
+  r: { uid: '66666666-6666-6666-6666-666666666666', email: 'broker@harborline.test', name: 'Real Broker', role: 'broker' },
   w: { uid: '44444444-4444-4444-4444-444444444444', email: 'underwriter@example.com', name: 'Demo Underwriter', role: 'underwriter' },
 };
 
@@ -9092,7 +9093,7 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   tables.policies.reverse();
   // The one in force renews by itself and is days past its date: still ahead of a cancelled one.
   Object.assign(tables.policies.find((p) => p.id === 'p3'), { renewal_date: day(-5), auto_renew: true });
-  await seedDesk(page, 'k', { tables });
+  await seedDesk(page, 'r', { tables });
   const rows = [
     documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'Full policy 2026', { kind: 'policy', added_by: 'other', filed_at: null }),
     documentRow('gone', 'p1', 'Wrong file', { removed_at: '2026-12-21T00:00:00Z' }),
@@ -9249,6 +9250,18 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(card).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S110b: the shared demo login sees the documents and can only download them', async ({ page, renderWitness }) => {
+  renderWitness();
+  await seedDesk(page, 'k');
+  const { log } = await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('gone', 'p1', 'Wrong file', { removed_at: '2026-12-21T00:00:00Z' })], new Set(['p1/d1.pdf', 'p1/gone.pdf']));
+  await page.goto('./#/desk/asset/home1');
+  const card = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Documents', exact: true }) });
+  await expect(card).toContainText('it cannot add or remove documents', { timeout: 15_000 });
+  await expect(card.getByRole('button')).toHaveCount(1);
+  await card.getByRole('button', { name: 'Download Declarations page' }).click();
+  await expect.poll(() => log).toEqual([{ opened: 'policy-files/p1/d1.pdf', as: 'Declarations page.pdf' }]);
 });
 
 test('S111: a client downloads the real file of each document, and nothing where there is none', async ({ page, renderWitness }) => {

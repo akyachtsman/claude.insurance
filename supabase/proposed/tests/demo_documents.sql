@@ -19,13 +19,16 @@ insert into public.assets (id, entity_id, type, name) values
 insert into public.policies (id, asset_id, line, number) values
   ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', 'Homeowners', 'HO-1'),
   ('50000000-0000-0000-0000-000000000002', '40000000-0000-0000-0000-000000000002', 'Homeowners', 'HO-2');
--- One on file with its file, and one started before the rule and never finished.
+-- One on file with its file; one started before the rule and never finished; one removed
+-- whose file was left behind.
 alter table public.policy_documents disable trigger user;
 insert into public.policy_documents (id, policy_id, owner, kind, name, file_type, file_path, added_by, filed_at) values
   ('60000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'id_cards', 'On file', 'application/pdf', 'p1/on-file.pdf', '00000000-0000-0000-0000-00000000000c', now()),
   ('60000000-0000-0000-0000-000000000002', '50000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'id_cards', 'Started', 'application/pdf', 'p1/started.pdf', '00000000-0000-0000-0000-00000000000c', null);
+insert into public.policy_documents (id, policy_id, owner, kind, name, file_type, file_path, added_by, filed_at, removed_at) values
+  ('60000000-0000-0000-0000-000000000003', '50000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 'id_cards', 'Removed', 'application/pdf', 'p1/removed.pdf', '00000000-0000-0000-0000-00000000000c', now(), now());
 alter table public.policy_documents enable trigger user;
-insert into storage.objects (bucket_id, name) values ('policy-files', 'p1/on-file.pdf');
+insert into storage.objects (bucket_id, name) values ('policy-files', 'p1/on-file.pdf'), ('policy-files', 'p1/removed.pdf');
 
 create function pg_temp.check_as(who text, label text, q text, want text) returns text language plpgsql as $$
 declare got text; n int;
@@ -45,19 +48,21 @@ create function pg_temp.add(policy int) returns text language sql as $$
 
 \t on
 begin;
-select pg_temp.check_as('c', 'the demo broker sees what is on file', 'select count(*) from public.policy_documents', '2');
-select pg_temp.check_as('c', 'and can open the file', 'select count(*) from storage.objects where bucket_id = ''policy-files''', '1');
+select pg_temp.check_as('c', 'the demo broker sees what is on file', 'select count(*) from public.policy_documents', '3');
+select pg_temp.check_as('c', 'and can open the file', 'select count(*) from storage.objects where name = ''p1/on-file.pdf''', '1');
 select pg_temp.check_as('c', 'the demo broker cannot start a document', pg_temp.add(1), '42501');
 select pg_temp.check_as('c', 'nor for another brokerage', pg_temp.add(2), '42501');
 select pg_temp.check_as('c', 'nor finish one', 'update public.policy_documents set filed_at = now() where name = ''Started''', '0');
 select pg_temp.check_as('c', 'nor remove one', 'update public.policy_documents set removed_at = now()', '0');
 select pg_temp.check_as('c', 'nor delete a file', 'delete from storage.objects where bucket_id = ''policy-files''', '0');
 select pg_temp.check_as('c', 'nor write over one', 'insert into storage.objects (bucket_id, name) values (''policy-files'', ''p1/on-file.pdf'')', '42501');
+select pg_temp.check_as('c', 'nor send the file of one started before', 'insert into storage.objects (bucket_id, name) values (''policy-files'', ''p1/started.pdf'')', '42501');
 select pg_temp.check_as('c', 'nor put a file at a made-up address', 'insert into storage.objects (bucket_id, name) values (''policy-files'', ''p1/any.pdf'')', '42501');
 select pg_temp.check_as('a', 'the demo client still reads theirs', 'select count(*) from public.policy_documents', '1');
 select pg_temp.check_as('a', 'and still adds none', pg_temp.add(1), '42501');
 select pg_temp.check_as('d', 'a real broker still starts one', pg_temp.add(2), '1');
 select pg_temp.check_as('d', 'sends its file', format('insert into storage.objects (bucket_id, name) values (''policy-files'', %L)', (select file_path from public.policy_documents where name = 'New')), '1');
 select pg_temp.check_as('d', 'files it', 'update public.policy_documents set filed_at = now()', '1');
-select pg_temp.check_as('d', 'and removes it', 'update public.policy_documents set removed_at = now()', '1');
+select pg_temp.check_as('d', 'removes it', 'update public.policy_documents set removed_at = now()', '1');
+select pg_temp.check_as('d', 'and deletes its file', 'delete from storage.objects where bucket_id = ''policy-files''', '1');
 rollback;
