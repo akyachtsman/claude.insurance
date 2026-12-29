@@ -11,20 +11,16 @@ import {
   NETWORK, RISK_TYPES, TRAITS, US_STATES, byApproval, companyKind, directoryRows, filterDirectory, findMarkets, stateName,
   findUnderwriter, marketName, networkInfo, traitsFor, valueRange,
 } from "../logic/markets.js";
-import { linkParts } from "../logic/directory.js";
 import { TERRITORY, approvals, inPanel, outside, panelName, writingIn } from "../logic/territory.js";
 import { coverageRow } from "../logic/coverage.js";
 import { tally } from "../logic/placements.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { TRAIT_ASKS, answersOf } from "../../keep/logic/underwriting.js";
-import { placeButton, startsFrom } from "./placements.js";
-import { dataTable, deskPage, emptyState, facts, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
+import { packetLink, placeButton, startsFrom } from "./placements.js";
+import { dataTable, deskPage, emptyState, facts, linked, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 const typeName = (t) => assetMeta(t).label;
 const networkPill = (c) => pill(networkInfo(c).label, networkInfo(c).pill);
-const linked = (note) => (note ? el("span", {}, linkParts(note).map((p) => (p.href
-  ? el("a", { attrs: { href: p.href, target: "_blank", rel: "noopener noreferrer" }, text: p.text })
-  : el("span", { text: p.text })))) : "");
 const daysText = (d) => (d == null ? "" : `${d} day${d === 1 ? "" : "s"}`);
 
 function sampleNote(directory) {
@@ -206,6 +202,7 @@ export async function renderFinder(params, alive) {
             el("p", { class: "card-sub", text: `${m.company.name}.${m.underwriter.days == null ? "" : ` Usually answers in ${daysText(m.underwriter.days)}.`}` }),
             reasons([...m.goods, ...(m.company.partner ? [`Goes through ${m.company.partner}`] : [])]),
             canPlace ? placeButton({ asset: found.asset, underwriter: m.underwriter, placements: placed.placements, chosen: params.get("placement"), redraw: placeAgain, ...from }) : null,
+            found && !directory.sample ? packetLink({ asset: found.asset, underwriter: m.underwriter, placements: canPlace ? placed.placements : [], chosen: params.get("placement") }) : null,
           ])))
           : el("p", { text: ruledOut.length ? "Change an answer, or look at why each one is ruled out below." : "No underwriter on the list writes this kind of asset there." }),
         ruledOut.length ? el("details", { class: "d-ruled" }, [

@@ -17,7 +17,7 @@
   - `#/keep/login/broker` is the same sign-in with the broker card; `profiles.role`, not the page used,
     decides what opens. `dispatchKeep` answers `login` with an early return above the session check; every other Keep
     route goes through the route guard, which sends an unauthenticated visitor to login.
-  - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/pipeline`, `/leads`, `/lead/:id`, `/placements`, `/placement/:id`, `/underwriters`,
+  - The Broker desk: `#/desk` (coverage board), `/asset/:id`, `/packet/:assetId` (`?cover=&to=<underwriter id>`), `/pipeline`, `/leads`, `/lead/:id`, `/placements`, `/placement/:id`, `/underwriters`,
     `/underwriter/:id` (`/edit`, and `/underwriter/new`), `/finder` (`?asset=<id>` starts it from an asset), `/clients`, `/client/:id`,
     `/outreach` (with `/draft?asset=&about=`, `/write`, `/messages`, `/standard`, `/updates`), `/settings`,
     `/policy/new` (add a policy, and its asset and owner when new; `?asset=`, or `?client=`, and `line`, `carrier`, `premium`, `period`, `effective`, `renewal` fill it in),
@@ -109,7 +109,7 @@ The staff portal: its own frame, menu and pages, sharing no screen with the Keep
 components (`styles/components.css`, `window.House`); `css/desk.css` only places them (`d-` prefixed).
 - `js/desk/views/`: `shell.js` (frame, `DESK_NAV`, `mayOpen`, one back control, remembered filters, table and
   field helpers), `coverage.js` (board, asset file, clients), `pipeline.js`, `request.js` (one request, with the
-  Keep's `messageThread`), `leads.js` (the website's questionnaires, and one of them), `placements.js` (every placement, one with its
+  Keep's `messageThread`), `leads.js` (the website's questionnaires, and one of them), `packet.js` (the submission packet for one asset: print, copy, write the email), `placements.js` (every placement, one with its
   underwriters side by side, and the parts the asset page, finder and pipeline show), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
@@ -118,7 +118,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   brokerage's checklist of the rows clients see, a panel for each state), `storms.js` (Storm watch: who is inside a
   weather warning, and the line about it on the board).
 - `js/desk/logic/` (pure, unit-tested): `coverage` (asset rows, urgency, counts that are filters),
-  `pipeline` (stage columns, who may move what), `leads` (a stranger's row in the questionnaire's own words), `placements` (a line's stages,
+  `pipeline` (stage columns, who may move what), `leads` (a stranger's row in the questionnaire's own words), `packet` (what an underwriter is told: only what it names leaves the brokerage), `placements` (a line's stages,
   what each one asks for, the furthest stage, the best price), `markets` (network status, matching with reasons),
   `territory` (the states with a panel), `directory` (the saved list: rows ↔ the shape `markets` reads, and checking what was typed),
   `outreach` (one line per thing to raise with a client, from the Keep's `standards`), `messages` (fills a
