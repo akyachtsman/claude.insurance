@@ -64,8 +64,9 @@ export function client({ tag, maxRetries = 2 } = {}) {
   openLedger();
   const calls = [], self = {};
   // A call that never got its answer (no connection, a rate limit, a fault on the other side)
-  // says nothing about the case, so the runner must not save it. A refused document (400) does.
-  const noted = (e) => { if (![400, 413, 422].includes(e?.status)) self.failed = e; return e; };
+  // says nothing about the case, so the runner must not save it. A refused document (400) does,
+  // but not a 400 that says the account has no credit left.
+  const noted = (e) => { if (![400, 413, 422].includes(e?.status) || /credit|billing/i.test(e?.message ?? "")) self.failed = e; return e; };
   const billed = async (kind, fn, args) => {
     // Near the ceiling, wait for the calls still out: each may cost up to fifteen cents.
     while (flying.size && spent + (flying.size + 1) * 0.15 > CEILING) await Promise.race(flying);

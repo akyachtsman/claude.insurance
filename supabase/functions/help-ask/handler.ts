@@ -585,13 +585,15 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
 // The app's own description of each cover the question names, best match first, then those
 // the question before it named ("and what does that mean?"). Picked from the served list by
 // the words typed, so nothing a client writes becomes part of one. One word shared with a
-// longer name is not naming it: "my home policy" is not "Home business".
+// longer name is not naming it: "my home policy" is not "Home business". A name of one word is
+// matched by that word alone, so "sign in" can bring "Outdoor signs": the prompt has the desk
+// use a description only to explain a word, so one it has no use for costs a line.
 const WORDS_MAX = 8;
 const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit",
   "what", "when", "where", "which", "who", "why", "how", "does", "did", "are", "was", "has", "have", "can", "will", "any", "is", "do", "am", "my", "me", "we", "it", "a", "an", "i", "of", "to", "on", "in"];
 const wordsIn = (v: string) => v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !COMMON.includes(w))
   // "Workers comp", and "comp and collision".
-  .map((w) => w === "comp" ? (/\bworker/i.test(v) ? "compensation" : "comprehensive") : w.length > 3 ? w.replace(/s$/, "") : w);
+  .map((w) => w === "comp" ? (/\bworker/i.test(v) ? "compensation" : "comprehensive") : w.length > 3 ? w.replace(/([^s])s$/, "$1") : w);
 export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
   const seen = new Set<string>();
   const named = (text: string) => {
@@ -830,6 +832,8 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     for (const f of recorded.facts) covers.push({ kind: "policy", name: p.name, ...f });
     for (const c of (Array.isArray(p.coverages) ? p.coverages : []).slice(0, COVERAGES_PER_POLICY)) {
       if (c && c.label && c.limit != null) {
+        // "$500,000, $2,500 deductible" goes as typed: its own words say which amount is which,
+        // and calling the whole of it a limit would not.
         for (const label of recorded.typed(c.label)) covers.push({ kind: "policy", name: p.name, label: /deductible/i.test(`${label} ${c.limit}`) ? label : `${label} limit`, value: String(c.limit) });
       }
     }
