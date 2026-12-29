@@ -54,6 +54,9 @@ and a digest of the caller's own records. Spec: `specs/003-help-desk/`.
   any gateway flag in separate deploys.
 
 ## Spend caps
+- **Doubled until 2027-01-12** (the user, 2026-12-29, for wide testing through the live app): 40 and
+  800 in `handler.ts`. Put 20 and 400 back by then ([OPEN.md](OPEN.md)). The rest of this section
+  describes the standing limits.
 - 20 asks per client per hour and 400 across all clients per day, reserved in `help_queries`
   **before** the model call. Released if nothing was billed (including a provider HTTP error); kept
   on a timeout (billing unknown) and on every path past the provider call. A throttle that cannot

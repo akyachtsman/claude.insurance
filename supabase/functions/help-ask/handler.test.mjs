@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   coverWords, handle, recordedOn, separateKind, resolveModel, HELP_MODELS, DEFAULT_HELP_MODEL,
-  resolveSupabaseKey, DEFAULT_API_KEY_NAME,
+  resolveSupabaseKey, DEFAULT_API_KEY_NAME, HOURLY_CAP, DAILY_TOTAL_CAP,
 } from "./handler.ts";
 
 // ── A PostgREST-shaped fake. It records every query it is asked to run, so a
@@ -245,10 +245,10 @@ test("the hourly cap admits the 20th ask and refuses the 21st", async () => {
   const hour = new Date().toISOString();
   const rows = (n) => Array.from({ length: n }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour }));
 
-  const under = deps({ tables: seed({ help_queries: rows(19) }) });
+  const under = deps({ tables: seed({ help_queries: rows(HOURLY_CAP - 1) }) });
   assert.equal((await (await ask(under.d)).json()).reason, "answered", "the 20th ask was refused");
 
-  const over = deps({ tables: seed({ help_queries: rows(20) }) });
+  const over = deps({ tables: seed({ help_queries: rows(HOURLY_CAP) }) });
   const body = await (await ask(over.d)).json();
   assert.equal(body.reason, "rate_limited", "the 21st ask was allowed");
   assert.equal(body.scope, "client");
@@ -272,7 +272,7 @@ test("the hourly retry time is when the oldest SETTLED ask actually ages out", a
   // settled, so they count — the cap holds until the oldest leaves the rolling
   // window, which is 10 minutes away here, NOT the 60 the old code promised.
   const minsAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
-  const rows = Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50) }));
+  const rows = Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50) }));
   const { d } = deps({ tables: seed({ help_queries: rows }) });
   const body = await (await ask(d)).json();
   assert.equal(body.reason, "rate_limited");
@@ -294,7 +294,7 @@ test("the hourly retry time counts only the CALLER's rows", async () => {
   // lands on one of THOSE and quotes 3300s instead of the caller's own 600s.
   const minsAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
   const { d } = deps({ tables: seed({ help_queries: [
-    ...Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50) })),
+    ...Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50) })),
     ...Array.from({ length: 300 }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: minsAgo(5) })),
   ] }) });
   const body = await (await ask(d)).json();
@@ -320,7 +320,7 @@ test("the daily cap DOES count every client — the stated trade-off, asserted",
   // desk down for everyone, and that is the accepted cost of bounding spend.
   // Asserted so it is a decision on the record rather than a surprise.
   const hour = new Date().toISOString();
-  const theirs = Array.from({ length: 400 }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: hour }));
+  const theirs = Array.from({ length: DAILY_TOTAL_CAP }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: hour }));
   const { d } = deps({ tables: seed({ help_queries: theirs }) });
   assert.equal((await (await ask(d)).json()).reason, "rate_limited");
 });
@@ -335,7 +335,7 @@ test("the shared-cap retry time is read from rows that will SURVIVE the rejectio
   const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
 
   // 400 SETTLED rows: one really must expire, so there is a real number.
-  const settled = Array.from({ length: 400 }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) }));
+  const settled = Array.from({ length: DAILY_TOTAL_CAP }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) }));
   const a = await (await ask(deps({ tables: seed({ help_queries: settled }) }).d)).json();
   assert.equal(a.reason, "rate_limited");
   assert.equal(a.scope, "shared");
@@ -350,7 +350,7 @@ test("the shared-cap retry time is read from rows that will SURVIVE the rejectio
   // reservation — so the table falls straight back to 399 and the next ask fits
   // immediately. Promising a ~24h wait here is the defect.
   const racing = [
-    ...Array.from({ length: 399 }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) })),
+    ...Array.from({ length: DAILY_TOTAL_CAP - 1 }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) })),
     { id: "peer", owner: OTHER, asked_at: new Date().toISOString() },
   ];
   const b = await (await ask(deps({ tables: seed({ help_queries: racing }) }).d)).json();
@@ -370,9 +370,9 @@ test("the shared-cap retry time is read from rows that will SURVIVE the rejectio
 
 test("a refused ask gives its reservation back; an answered one keeps it", async () => {
   const hour = new Date().toISOString();
-  const over = deps({ tables: seed({ help_queries: Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour })) }) });
+  const over = deps({ tables: seed({ help_queries: Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour })) }) });
   await ask(over.d);
-  assert.equal(over.rows('help_queries').length, 20, "the over-cap reservation was not released");
+  assert.equal(over.rows('help_queries').length, HOURLY_CAP, "the over-cap reservation was not released");
 
   const ok = deps();
   await ask(ok.d);
@@ -795,9 +795,9 @@ test("rows outside the window do not count toward either cap", async () => {
 test("the daily cap boundary is exact: 399 others plus the caller is allowed, 400 is not", async () => {
   const now = new Date().toISOString();
   const others = (n) => Array.from({ length: n }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: now }));
-  assert.equal((await (await ask(deps({ tables: seed({ help_queries: others(399) }) }).d)).json()).reason, "answered",
+  assert.equal((await (await ask(deps({ tables: seed({ help_queries: others(DAILY_TOTAL_CAP - 1) }) }).d)).json()).reason, "answered",
     "the 400th ask of the day was refused");
-  assert.equal((await (await ask(deps({ tables: seed({ help_queries: others(400) }) }).d)).json()).reason, "rate_limited",
+  assert.equal((await (await ask(deps({ tables: seed({ help_queries: others(DAILY_TOTAL_CAP) }) }).d)).json()).reason, "rate_limited",
     "the 401st ask of the day was allowed");
 });
 
@@ -938,12 +938,12 @@ test("the two caps are distinguishable on the wire, not guessed from the wait", 
   // The view cannot word a throttle notice correctly without knowing WHICH cap
   // refused, and inferring it from retryAfter blamed innocent clients (see
   // js/keep/logic/help.test.mjs). These are the only two emitters.
-  const mine = await (await ask(deps({ tables: seed({ help_queries: Array.from({ length: 21 }, (_, i) => ({ id: `q${i}`, owner: OWNER, asked_at: new Date().toISOString() })) }) }).d)).json();
+  const mine = await (await ask(deps({ tables: seed({ help_queries: Array.from({ length: HOURLY_CAP + 1 }, (_, i) => ({ id: `q${i}`, owner: OWNER, asked_at: new Date().toISOString() })) }) }).d)).json();
   assert.equal(mine.reason, "rate_limited");
   assert.equal(mine.scope, "client", "the per-client cap did not identify itself");
 
   const now = new Date().toISOString();
-  const others = Array.from({ length: 400 }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: now }));
+  const others = Array.from({ length: DAILY_TOTAL_CAP }, (_, i) => ({ id: `o${i}`, owner: OTHER, asked_at: now }));
   const shared = await (await ask(deps({ tables: seed({ help_queries: others }) }).d)).json();
   assert.equal(shared.reason, "rate_limited");
   assert.equal(shared.scope, "shared", "the aggregate cap did not identify itself");
@@ -1152,7 +1152,7 @@ for (const [label, failAt, stage, ageMins] of [
 ]) {
   test(`when ${label} fails, the hourly refusal falls back to the WINDOW and says so in the log`, async () => {
     const hour = new Date(Date.now() - ageMins * 60_000).toISOString();
-    const rows = Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour }));
+    const rows = Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: hour }));
     const { d, rows: rowsOf } = deps({ tables: seed({ help_queries: rows }), dbOpts: { failSelect: { help_queries: failAt } } });
     const [res, logged] = await capturingConsoleError(() => ask(d));
     const body = await res.json();
@@ -1169,7 +1169,7 @@ for (const [label, failAt, stage, ageMins] of [
     assert.ok(line, `nothing was logged; an operator reading the \`where\` field sees no cause. Got: ${JSON.stringify(logged)}`);
     assert.ok(line.includes(`"stage":"${stage}"`), `the log does not name the stage: ${line}`);
     // And the reservation still goes back — this is the reserved side of the line.
-    assert.equal(rowsOf("help_queries").length, 20, "the refused ask kept its reservation");
+    assert.equal(rowsOf("help_queries").length, HOURLY_CAP, "the refused ask kept its reservation");
   });
 }
 
@@ -1177,7 +1177,7 @@ test("when the SHARED-cap retry time fails, the number is omitted — 'tomorrow'
   // Selects here: #1 reserve, #2 hourly count (the caller is under it), #3 the
   // daily total, #4 survivors. So 4 fails the shared branch's own first query.
   const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
-  const theirs = Array.from({ length: 400 }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) }));
+  const theirs = Array.from({ length: DAILY_TOTAL_CAP }, (_, i) => ({ id: `s${i}`, owner: OTHER, asked_at: hoursAgo(6) }));
   const { d, rows: rowsOf } = deps({ tables: seed({ help_queries: theirs }), dbOpts: { failSelect: { help_queries: 4 } } });
   const [res, logged] = await capturingConsoleError(() => ask(d));
   const body = await res.json();
@@ -1186,7 +1186,7 @@ test("when the SHARED-cap retry time fails, the number is omitted — 'tomorrow'
   assert.equal(body.retryAfter, undefined,
     "a shared-cap failure sent a number it could not know; omitting lands on 'tomorrow', which overstates a rolling window");
   assert.ok(logged.some((l) => l.includes("retry_after")), "the shared-cap failure was silent");
-  assert.equal(rowsOf("help_queries").length, 400, "the refused ask kept its reservation");
+  assert.equal(rowsOf("help_queries").length, DAILY_TOTAL_CAP, "the refused ask kept its reservation");
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1238,7 +1238,7 @@ test("the caller's OWN reservation is excluded by id, not left to the grace wind
   // second-oldest give different answers — seeded at one timestamp they would be
   // indistinguishable and this test would pass either way.
   const minsAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
-  const rows = Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50 - i) }));
+  const rows = Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50 - i) }));
   const { d } = deps({
     tables: seed({ help_queries: rows }),
     dbOpts: { now: new Date(Date.now() - 6_000).toISOString() },
@@ -1263,7 +1263,7 @@ test("the own-slot exclusion applies to the OLDEST-row read too", async () => {
   // count ran, which is extreme; the guard is kept because it is exact and free,
   // and this is the case that makes it load-bearing rather than decorative.
   const minsAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
-  const rows = Array.from({ length: 20 }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50 - i) }));
+  const rows = Array.from({ length: HOURLY_CAP }, (_, i) => ({ id: `h${i}`, owner: OWNER, asked_at: minsAgo(50 - i) }));
   const { d } = deps({
     tables: seed({ help_queries: rows }),
     dbOpts: { now: minsAgo(56) },          // our own row, older than every retained one

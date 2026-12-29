@@ -125,7 +125,12 @@ export interface Deps {
 // Per-client hourly cap. The repo is public and CLAUDE.md publishes the demo
 // credential, so the JWT gate AUTHENTICATES and does nothing about spend. An
 // Anthropic Console workspace limit is the backstop if this has a bug.
-const HOURLY_CAP = 20;
+// ⚠️ DOUBLED FOR NOW, with the daily cap below: 40 and 800 until 2027-01-12, then back to
+// 20 and 400. The user asked for it on 2026-12-29, to test the desk widely through the
+// live app before a promotional API credit ends, and accepted that the published demo
+// logins can spend twice as much meanwhile. Every other number in this file's notes
+// (twenty rows, 20/hour, 400/day) describes the standing limits.
+export const HOURLY_CAP = 40;
 // AGGREGATE cap, and it is not redundant with the per-client one. HOURLY_CAP is
 // keyed on `owner`, so it bounds spend per ACCOUNT — and this project publishes
 // three demo credentials sharing one password (60 paid calls/hour from published
@@ -136,7 +141,7 @@ const HOURLY_CAP = 20;
 // the help desk down for every real client. That is the same trade the Anthropic
 // Console spend limit makes as the backstop — this one just makes it earlier,
 // cheaper, and visible as "unavailable" rather than as a bill.
-const DAILY_TOTAL_CAP = 400;
+export const DAILY_TOTAL_CAP = 800;
 // Per-policy coverage lines sent to the model. Bounded because `coverages` is
 // broker-written jsonb with no length limit and it is re-sent on every question.
 const COVERAGES_PER_POLICY = 20;
