@@ -23,6 +23,7 @@ const LIST = "#/desk/placements";
 const hrefOf = (p) => `#/desk/placement/${p.id}`;
 const OFFLINE = "That was not saved. Check your connection and try again.";
 const notAdded = (res) => (res.closed ? "This placement was closed. Reload the page to see it as it is now." : res.gone ? "This placement was removed. Reload the page to start another." : res.missing ? "They are no longer on your list. Reload the page to see who is." : OFFLINE);
+const TAKEN = "This asset already has an open placement for this cover.";
 const STALE = "This has changed since you opened it. Showing the latest.";
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const dayOf = (iso) => (iso ? dateOf(Date.parse(`${iso}T00:00:00`)) : "");
@@ -93,7 +94,7 @@ async function start({ asset, open, missing, requestId, opener }) {
       if (authEpoch() !== login) return OFFLINE;
       const res = await startPlacement({ assetId: asset.id, requestId, cover: cover.value.trim() });
       made = res.row || null;
-      return res.ok ? "" : res.taken ? "This cover is already being placed for this asset. Reload the page to see it." : res.missing ? "The asset or its request was removed. Reload the page." : OFFLINE;
+      return res.ok ? "" : res.taken ? `${TAKEN} Reload the page to see it, and close it to start another.` : res.missing ? "The asset or its request was removed. Reload the page." : OFFLINE;
     },
   });
   return made;
@@ -301,7 +302,7 @@ export async function renderPlacement(id, alive) {
     const out = await run();
     if (out.ok || out.stale) { window.House.toast(out.ok ? said : STALE); redraw(); return; }
     done();
-    window.House.toast(out.taken ? "This cover is already being placed for this asset. Close that one first." : OFFLINE, { error: true });
+    window.House.toast(out.taken ? `${TAKEN} Close that one first.` : OFFLINE, { error: true });
   });
   const closeBtn = el("button", { class: "btn", attrs: { type: "button" }, text: p.closedAt ? "Reopen" : "Close placement" });
   change(closeBtn, "Saving…", () => closePlacement(p, !p.closedAt), p.closedAt ? "Placement reopened." : "Placement closed.");
