@@ -9229,6 +9229,7 @@ test('S93: an asset is sent to several underwriters, and each answer is kept', a
   await expect(field('Premium (US dollars)')).toBeHidden();
   await field('Stage').selectOption('quoted');
   await expect(field('Reason')).toBeHidden();
+  expect(await page.locator('.d-quote').evaluate((n) => parseFloat(getComputedStyle(n).rowGap)), 'space between the rows').toBeGreaterThan(0);
   expect(await fitProblems(dialog, { timeout: 10_000 })).toEqual([]);
   await save.click();
   await expect(dialog.getByRole('alert')).toContainText('Enter the quoted premium');

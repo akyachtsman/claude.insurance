@@ -123,7 +123,7 @@ body.in-desk .site-footer { display: none; }
 .d-addline { display: flex; align-items: flex-end; gap: var(--space-2); max-width: 560px; }
 .d-addline .field { flex: 1; min-width: 0; }
 .d-nowrap { white-space: nowrap; }
-.d-quote { gap: var(--space-3) var(--space-4); }
+.d-formgrid.d-quote { gap: var(--space-3) var(--space-4); }
 .d-quote:not(:has(> .field:not([hidden]))) { display: none; }
 
 /* Market finder: the questions beside the answers. */
