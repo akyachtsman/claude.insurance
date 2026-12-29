@@ -1,6 +1,9 @@
--- Clients, assets and policies added from the Broker desk.
---
--- NOT APPLIED YET. Approved by the owner; apply it before merging the app that calls it.
+-- Clients, assets and policies added from the Broker desk. APPLIED 2026-12-29 (UTC) as
+-- version 20261229023915, with the owner's approval; this header, begin, commit and the
+-- footer were left out of the call. Read back afterwards: the thirteen functions' text is
+-- this file's, and the grants are as written. Probed live and rolled back: the demo broker
+-- can add, change and see nothing here; a broker of a private brokerage can add and correct
+-- for their own client, and not for the demo's. The advisors add no warning.
 --
 -- What it does:
 --   1. public.brokerages.demo: marks the brokerage whose broker login is published.
@@ -320,7 +323,7 @@ grant execute on function public.change_policy(uuid, jsonb) to authenticated;
 commit;
 
 -- ── Checks ───────────────────────────────────────────────────────────────────
--- tests/desk_records.sql, on a local copy of the schema.
+-- supabase/proposed/tests/desk_records.sql, on a local copy of the schema.
 --
 -- ── Inverse ──────────────────────────────────────────────────────────────────
 --   drop function public.save_policy_cover(uuid, timestamptz, jsonb, jsonb), private.save_policy_cover(uuid, timestamptz, jsonb, jsonb),

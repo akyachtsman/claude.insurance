@@ -53,8 +53,9 @@ function policyFields(v, { type, insurers, number, status }) {
     showOther();
   }
   setType(type);
+  let offered = ""; // the renewal date filled in here, which follows the start date until it is changed
   f.effective.input.addEventListener("change", () => {
-    if (!f.renewal.input.value) f.renewal.input.value = yearAfter(f.effective.input.value);
+    if (f.renewal.input.value === offered) f.renewal.input.value = offered = yearAfter(f.effective.input.value);
   });
   const node = section("Policy", [
     grid(f.line, f.other, f.carrier, f.number, ...(status ? [f.status] : []), f.effective, f.renewal, f.premium, f.period, f.insured, f.form),

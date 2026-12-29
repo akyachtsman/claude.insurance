@@ -55,16 +55,18 @@ export function newAsset({ kind, name, value, state }) {
 }
 
 // ── The policy ──────────────────────────────────────────────────────────────
+// A year still half typed is a real date too: 0026, or 0202.
+const isTermDay = (day) => isDay(day) && day >= "1900";
 // The form's fields → the database's, with what is wrong beside each field.
 function policyRow(typed) {
   const amount = dollarsOf(typed.premium), premium = text(typed.premium);
   const line = typed.line === OTHER ? text(typed.other) : typed.line;
-  const dated = isDay(typed.effective) && isDay(typed.renewal);
+  const dated = isTermDay(typed.effective) && isTermDay(typed.renewal);
   return result({
     line: typed.line ? "" : "Choose the kind of policy.", other: typed.line === OTHER ? named(typed.other, "Type the kind of policy.") : "",
     carrier: named(typed.carrier, "Type the insurer's name."),
-    effective: isDay(typed.effective) ? "" : "Choose the start date.",
-    renewal: !isDay(typed.renewal) ? "Choose the renewal date." : dated && typed.renewal <= typed.effective ? "The renewal date must be after the start date." : "",
+    effective: isTermDay(typed.effective) ? "" : "Choose the start date.",
+    renewal: !isTermDay(typed.renewal) ? "Choose the renewal date." : dated && typed.renewal <= typed.effective ? "The renewal date must be after the start date." : "",
     premium: premium && !(amount < 1e8 && amount != null) ? "Type the premium as an amount, such as $2,400." : "",
   }, {
     line, form: text(typed.form) || null, carrier: text(typed.carrier), number: text(typed.number) || null, named_insured: text(typed.insured) || null,
@@ -105,7 +107,7 @@ export function statusOptions(status) {
 // ── Starting the form ───────────────────────────────────────────────────────
 // A year on, which is how long most policies run. "" when the day is not one.
 export function yearAfter(day) {
-  if (!isDay(day) || day < "1900") return ""; // a year half typed reads as 0202
+  if (!isTermDay(day)) return "";
   const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
   return isDay(next) && new Date(`${next}T12:00Z`).toISOString().startsWith(next) ? next : `${next.slice(0, 8)}28`;
 }

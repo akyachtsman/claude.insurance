@@ -8789,7 +8789,8 @@ test('S90: a broker adds a policy, with its asset and owner when they are new, a
   await field('Insurer').fill('Example Mutual');
   await field('Policy number (optional)').fill('FL-778812');
   // Typed a digit at a time, the year is 0002 first; that is no start to count from.
-  await field('Start date').evaluate((i) => { for (const day of ['0002-03-01', '0202-03-01', '2026-03-01']) { i.value = day; i.dispatchEvent(new Event('change', { bubbles: true })); } });
+  // The date offered follows a start date put right.
+  await field('Start date').evaluate((i) => { for (const day of ['0002-03-01', '0202-03-01', '2026-05-01', '2026-03-01']) { i.value = day; i.dispatchEvent(new Event('change', { bubbles: true })); } });
   await expect(field('Renewal date'), 'a year on is offered').toHaveValue('2027-03-01');
   await field('Premium (optional)').fill('$1,250.50');
   await noOverflow();

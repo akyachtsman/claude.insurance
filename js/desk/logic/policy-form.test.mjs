@@ -81,4 +81,5 @@ test("a link fills in what it can and nothing it should not", () => {
   assert.deepEqual(of("premium=lots&effective=soon&period=week"), { line: "", carrier: "", effective: "", renewal: "", premium: "", period: "yr" });
   assert.equal(yearAfter("2028-02-29"), "2029-02-28");
   assert.equal(yearAfter("0202-03-01"), "");
+  assert.equal(newPolicy({ ...typed, effective: "0026-03-01" }).errors.effective, "Choose the start date.");
 });
