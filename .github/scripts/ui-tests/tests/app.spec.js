@@ -10888,6 +10888,16 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   expect(count()).toEqual(before.map((n) => n + 1));
   await page.unroute(REST_RE, landing);
 
+  // "Is it the same person?" is asked anew for another name.
+  await page.goto('./#/keep/changed/driver');
+  await field('Their name').fill('Ana');
+  const isSame = field('Someone with this name is on file. Is it the same person?');
+  await isSame.selectOption('Yes');
+  await field('Their name').fill('Anab');
+  await expect(isSame).toBeHidden();
+  await field('Their name').fill('Ana');
+  await expect(isSame).toHaveValue('');
+
   // Reading stops working after the car is saved, twice, so the page cannot read the records
   // again either: the third press still finishes it, with one car and one request.
   writes.length = 0;
@@ -10928,6 +10938,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   letGo();
   await expect(page.locator('.toast.err')).toContainText('Fill in Something changed again to finish it');
   await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(page.locator('.k-atable')).toContainText('BMW 2002');
   expect(writes.map((w) => [w.table, w.body.attrs])).toEqual([['assets', {}]]);
   down = '';
 
@@ -10940,12 +10951,12 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   const asked = page.waitForRequest((q) => q.method() === 'POST' && q.url().includes('/entity_relationships'));
   await send.click();
   await asked;
-  await page.goto('./#/keep/insurance');
-  await expect(page.locator('h1')).toHaveText('Policies', { timeout: 15_000 });
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets', { timeout: 15_000 });
   await expect(page.locator('.toast')).toContainText('Your records are updated and your broker has your request.', { timeout: 15_000 });
   await page.waitForTimeout(1_000);
-  await expect(page).toHaveURL(/#\/keep\/insurance$/);
-  await expect(page.locator('h1')).toHaveText('Policies');
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(page.locator('.k-atable')).toContainText('Slow Signal LLC');
   slowly = false;
 
   // A home deleted since the form was opened is not written to: the question is asked again.

@@ -128,6 +128,8 @@ test("what has happened cannot be on a day still to come, but renting can start 
   assert.deepEqual(tell("car", { name: "Kia", owner: "me", date: "2026-12-30" }), { date: "Choose today or an earlier day." });
   assert.deepEqual(Object.keys(tell("driver", { who: "sam", license: "Driver's license", date: "2027-01-01" })), ["date"]);
   assert.deepEqual(Object.keys(tell("company", { name: "X", type: "LLC", does: "holds", date: "2027-01-01" })), ["date"]);
+  // Two digits of a year are not a day long past.
+  assert.deepEqual(Object.keys(tell("rental", { asset: "h1", part: "The whole home", stays: "Both", date: "0027-06-01" })), ["date"]);
   const roof = { asset: "h1", status: "Finished", jobs: ["roof"], roof: "2027" };
   assert.deepEqual(tell("renovation", roof), { roof: "Enter this year or an earlier one." });
   assert.equal(tell("renovation", { ...roof, roof: "2026" }).writes[0].uw.roof, 2026);

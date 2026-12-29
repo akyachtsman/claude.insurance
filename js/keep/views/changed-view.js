@@ -8,7 +8,7 @@ import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch,
 import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { isoDay } from "../logic/days.js";
 import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "../logic/life-events.js";
-import { backLink, noticePanel, page, renderGuard } from "./shell.js";
+import { backLink, noticePanel, page, redrawList, renderGuard, saved } from "./shell.js";
 import { control, oneTab } from "./shop-view.js";
 
 const BUSINESS_KINDS = ASSET_GROUPS.flatMap((g) => g.items).filter((i) => i.type === "business").map((i) => i.label);
@@ -159,7 +159,15 @@ function renderEvent(event, params, about, again = null) {
   ]);
 
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [set, sent, buttons]);
-  form.addEventListener("input", draw);
+  // "Is it the same?" is asked anew when the name typed now is somebody or something else's.
+  const likes = () => (event.likes ? event.likes(ctx, typed()).map((x) => x.id).join() : "");
+  let liked = likes();
+  form.addEventListener("input", () => {
+    const now = likes(), same = fields.find((f) => f.q.key === "same");
+    if (now !== liked && same) same.input.value = "";
+    liked = now;
+    draw();
+  });
   // The answers, or null once each wrong one says what is wrong with it.
   function answers() {
     for (const f of fields) window.House.message(f.input, "");
@@ -208,8 +216,9 @@ function renderEvent(event, params, about, again = null) {
     // The person may have gone to another page meanwhile, and stays there.
     const here = () => send.isConnected && location.hash === at;
     if (!problem) {
-      window.House.toast(saves ? "Your records are updated and your broker has your request." : "Sent to your broker.");
-      if (here()) go("#/keep/requests");
+      const text = saves ? "Your records are updated and your broker has your request." : "Sent to your broker.";
+      if (here()) window.House.toast(text);
+      saved(here, epoch, "#/keep/requests", text);
       return;
     }
     // Drawn from what is on file now or, when that cannot be read, from the last that was.
@@ -218,6 +227,7 @@ function renderEvent(event, params, about, again = null) {
     if (!here()) {
       window.House.toast(saves ? "Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice."
         : "Your update was not sent. Fill in Something changed again to send it.", { error: true });
+      if (saves) redrawList(epoch);
       return;
     }
     if (now) refresh(now);

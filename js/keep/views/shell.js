@@ -639,6 +639,9 @@ export function tellIfLeft(here, epoch, text) {
 export function saved(here, epoch, href, text) {
   if (here()) return go(href);
   tellIfLeft(here, epoch, text);
+  redrawList(epoch);
+}
+export function redrawList(epoch) {
   const busy = document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea, select");
   const lists = isTab(location.hash) || ["entity", "requests"].includes(keepSubRoute(location.hash));
   if (authEpoch() === epoch && lists && !busy) go(location.hash);
