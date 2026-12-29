@@ -5,7 +5,7 @@
 // A question: { key, label, kind, options, start, blank, required, when }. `kind` is one of
 // underwriting.js's (state, choice, number, year) or text, note, money, share, date, many.
 // `required` is what to say when it is blank; `when(values)` hides one that does not apply,
-// and a hidden answer is never read. `past` refuses a day still to come. `start` is the answer it opens with, and
+// and a hidden answer is never read. `past` refuses a day or year still to come. `start` is the answer it opens with, and
 // `quiet(value)` leaves one that only says what is on file out of the request.
 //
 // What is on file already is never added again: an update that was cut off is finished by
@@ -118,7 +118,7 @@ const renovation = {
     { key: "cost", label: "What the work costs (US dollars)", kind: "money" },
     { key: "value", label: "What the property is worth now (US dollars)", kind: "money", when: finished },
     { ...asked("home", "area"), label: "Floor area now (square feet)", when: (v) => finished(v) && v.jobs.includes("space") },
-    { ...asked("home", "roof"), label: "Year the new roof went on", start: ctx.today.slice(0, 4), when: (v) => finished(v) && v.jobs.includes("roof") },
+    { ...asked("home", "roof"), label: "Year the new roof went on", past: true, start: ctx.today.slice(0, 4), when: (v) => finished(v) && v.jobs.includes("roof") },
     { key: "empty", label: "Is it empty during the work?", kind: "choice", options: ["Yes", "No"], when: (v) => v.status === "Under way" || v.status === "Planned" },
   ],
   plan: (ctx, v) => {
@@ -264,7 +264,7 @@ const company = {
     const firm = there && (there.assets || []).find((a) => a.type === "business");
     const run = works(v), share = v.share ? `${v.share}%` : null, by = share ? ` (${share})` : "";
     const owners = there ? ctx.relationships.filter((r) => r.to === there.id) : [];
-    const mine = !me || owners.some((r) => r.from === me.id);
+    const stake = me && owners.find((r) => r.from === me.id), mine = !me || Boolean(stake);
     // Shares cannot add up to more than 100: Edit owners would refuse them.
     const held = totalStake(owners.map((r) => ({ pct: r.stake }))), full = !mine && held + (v.share || 0) > 100;
     const owned = mine || full;
@@ -274,6 +274,7 @@ const company = {
       changes: [
         there ? onFile(there.name) : `${v.name} is added to your entities${me ? `, owned by ${me.name}${by}` : ""}.`,
         there && !owned ? `${me.name} is added as its owner${by}.` : null,
+        stake && share && parsePct(stake.stake) !== v.share ? `Your share on file${stake.stake ? `, ${stake.stake},` : ""} stays as it is. Change it under Edit owners on ${there.name}'s page.` : null,
         full ? `Your share is not added: other owners on file hold ${held}% already. Change it under Edit owners on ${there.name}'s page.` : null,
         run && !firm ? "Its business is added as an asset, and checked for the cover it should carry." : null,
       ],
@@ -339,7 +340,8 @@ export function readAnswers(event, ctx, typed) {
   for (const q of applies(questions, raw)) {
     const { value, error } = readOne(q, raw[q.key]);
     if (error) errors[q.key] = error;
-    else if (q.past && value > ctx.today) errors[q.key] = "Choose today or an earlier day.";
+    else if (q.past && q.kind === "year" && value > Number(ctx.today.slice(0, 4))) errors[q.key] = "Enter this year or an earlier one.";
+    else if (q.past && q.kind === "date" && value > ctx.today) errors[q.key] = "Choose today or an earlier day.";
     else if (q.required && !value.length) errors[q.key] = q.required;
     else values[q.key] = value;
   }

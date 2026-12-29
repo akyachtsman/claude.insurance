@@ -128,6 +128,9 @@ test("what has happened cannot be on a day still to come, but renting can start 
   assert.deepEqual(tell("car", { name: "Kia", owner: "me", date: "2026-12-30" }), { date: "Choose today or an earlier day." });
   assert.deepEqual(Object.keys(tell("driver", { who: "sam", license: "Driver's license", date: "2027-01-01" })), ["date"]);
   assert.deepEqual(Object.keys(tell("company", { name: "X", type: "LLC", does: "holds", date: "2027-01-01" })), ["date"]);
+  const roof = { asset: "h1", status: "Finished", jobs: ["roof"], roof: "2027" };
+  assert.deepEqual(tell("renovation", roof), { roof: "Enter this year or an earlier one." });
+  assert.equal(tell("renovation", { ...roof, roof: "2026" }).writes[0].uw.roof, 2026);
   // The home is not a rental until the day comes.
   const soon = tell("rental", { asset: "h1", part: "The whole home", stays: "Both", date: "2027-01-01" });
   assert.deepEqual([soon.writes, soon.changes.length], [[], 1]);
@@ -169,9 +172,10 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   const one = again("company", raw, (ctx) => ctx.entities.push({ ...firm }));
   assert.deepEqual(one.writes.map((w) => [w.do, w.to || w.entityId]), [["owner", "new"], ["asset", "new"]]);
   assert.deepEqual(one.changes, ["New LLC is on file already and is not added again.", "Me is added as its owner (60%).", "Its business is added as an asset, and checked for the cover it should carry."]);
-  const link = { from: "me", to: "new" };
+  const link = { from: "me", to: "new", stake: "60%" };
   const two = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push(link); });
   assert.deepEqual(two.writes.map((w) => w.do), ["asset"]);
+  assert.equal(two.changes.length, 2, "nothing to say of the same share");
   const three = again("company", raw, (ctx) => { ctx.entities.push({ ...firm, assets: [asset("b1", "business", "New LLC")] }); ctx.relationships.push(link); });
   assert.deepEqual([three.writes, three.request.assetId, three.request.entityId], [[], "b1", "new"]);
   // Somebody else owning it already does not leave the person's share out.
@@ -182,6 +186,9 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   assert.equal(partly("40%").writes[0].do, "owner");
   const over = partly("50%");
   assert.deepEqual(over.writes.map((w) => w.do), ["asset"]);
+  // A share on file is never changed here, and the form says so.
+  const less = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ ...link, stake: "50%" }); });
+  assert.match(less.changes[1], /^Your share on file, 50%, stays as it is\./);
   assert.match(over.changes[1], /^Your share is not added: other owners on file hold 50% already\./);
 });
 
