@@ -89,15 +89,19 @@ p { margin: 0; }
 }
 .skip-link:focus { top: var(--space-3); color: #fff; }
 
+/* Solid: the pale ring (--color-accent-ring) is 1.3:1 on the canvas, and 3:1 is the least. */
 :focus-visible {
-  outline: 3px solid var(--color-accent-ring);
+  outline: 3px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
 
-/* The view container takes focus when the route changes, for a screen reader. It
-   is not a control, so it draws no ring around the whole page. */
-#app:focus-visible { outline: none; }
+/* The page's content takes focus when the route changes, for a keyboard or a screen
+   reader. It is not a control, so it draws no ring around the whole page. */
+#app:focus-visible, #app :is(.k-wrap, .d-main):focus-visible { outline: none; }
+
+/* The house link is accent, which is 4.26:1 on this canvas; info passes. */
+.link-action { color: var(--color-info); }
 
 .icon { display: inline-block; flex: none; vertical-align: middle; }
 /* Every sprite icon is a line drawing. The stroke has to be set on the <svg> that

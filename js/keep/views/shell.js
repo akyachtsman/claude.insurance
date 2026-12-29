@@ -554,7 +554,7 @@ const KEEP_NAV = [
 function navMenu(active) {
   const trigger = el("button", { class: "k-iconbtn k-navmenu", attrs: { type: "button", "aria-label": "Portal menu" } }, [icon("menu", { size: 20 })]);
   const panel = el("nav", { class: "k-menu", attrs: { "aria-label": "Portal" } },
-    KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
+    KEEP_NAV.map((n) => el("a", { class: n.key === active ? "on" : "", attrs: navAttrs(n, active) }, [icon(n.icon, { size: 18 }), el("span", { text: n.label })])));
   // `.k-menu` is right-aligned, for the menus at the bar's right edge. This one hangs off
   // the left, so it needs its own modifier to stay on the screen.
   const wrap = popover(trigger, panel);
@@ -562,11 +562,14 @@ function navMenu(active) {
   return wrap;
 }
 
+// The lit tab, for a screen reader: this page itself, or the section it belongs to.
+const navAttrs = (n, active) => ({ href: n.href, ...(n.key === active ? { "aria-current": location.hash.split("?")[0] === n.href ? "page" : "true" } : {}) });
+
 function appBar(active) {
-  const link = (n) => el("a", { class: n.key === active ? "on" : "", attrs: { href: n.href } }, [el("span", { text: n.label })]);
+  const link = (n) => el("a", { class: n.key === active ? "on" : "", attrs: navAttrs(n, active) }, [el("span", { text: n.label })]);
   return el("header", { class: "k-bar" }, [
     el("div", { class: "k-bar__in" }, [
-      el("a", { class: "k-brand", attrs: { href: "#/keep", "aria-label": "The Keep — home" } }, [
+      el("a", { class: "k-brand", attrs: { href: "#/keep", "aria-label": "Harborline The Keep — home" } }, [
         icon("shield", { size: 26, class: "k-mark" }),
         el("span", { class: "k-brand__name", text: "Harborline" }),
         el("span", { class: "k-tag", text: "The Keep" }),
@@ -930,7 +933,7 @@ function sortableTable(columns, rows, opts = {}) {
   const state = { idx: opts.defaultIdx != null ? opts.defaultIdx : Math.max(0, firstSortable), dir: opts.defaultDir || 1 };
 
   const ths = columns.map((c, i) => {
-    if (!c.get) return el("th", { text: c.label });
+    if (!c.get) return el("th", {}, [el("span", { class: c.label ? "" : "visually-hidden", text: c.label || c.name || "" })]);
     const caret = el("span", { class: "k-th__caret" });
     const btn = el("button", { class: "th-sort", attrs: { type: "button", title: `Sort by ${c.label}` } }, [el("span", { text: c.label }), caret]);
     const th = el("th", {}, [btn]);

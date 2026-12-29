@@ -41,7 +41,7 @@ export function renderKeepAssets(params) {
 
   const columns = [
     // Leading column: the detailed, frame-less asset-type picture. No `get` → not sortable.
-    { label: "", cell: (r) => assetTypeIcon(r.asset) },
+    { label: "", name: "Type", cell: (r) => assetTypeIcon(r.asset) },
     { label: "Asset", get: (r) => r.asset.name, cell: (r) => ilink(`#/keep/asset/${r.asset.id}`, r.asset.name) },
     { label: "Type", get: (r) => assetTypeLabel(r.asset), cell: (r) => el("span", { text: assetTypeLabel(r.asset) }) },
     { label: "Entity", get: (r) => (r.entity ? r.entity.name : "￿"), cell: (r) => entityCell(r.entity) },

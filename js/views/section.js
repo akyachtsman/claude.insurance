@@ -25,6 +25,7 @@ export async function renderSection(id) {
     ]),
     el("section", { class: "band band--surface band--tight" }, [
       el("div", { class: "container" }, [
+        el("h2", { class: "visually-hidden", text: `What ${section.label.toLowerCase()} insurance includes` }),
         el("div", { class: "card-grid card-grid--3 reveal-stagger" },
           section.topics.map((topic) =>
             coverageCard({

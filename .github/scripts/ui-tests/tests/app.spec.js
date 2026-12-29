@@ -6048,6 +6048,73 @@ test('S95: files are kept until a deploy, a newer deploy is picked up once, and 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 96 — Getting around with a keyboard and a screen reader (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S96)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  const watch = (p) => p.on('pageerror', (e) => pageErrors.push(e.message));
+  const focused = (p) => p.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : e.id || e.className; });
+  // "Skip to content" moves to the page's own content, past the menu, and nowhere else.
+  const skips = async (p, hash, heading, content) => {
+    await p.goto(`./${hash}`);
+    const h1 = p.locator('#app h1').first();
+    await expect(h1).toHaveText(heading, { timeout: 15_000 });
+    expect(await focused(p), `${hash} takes focus on a first load, past the skip link`).toBe('BODY');
+    const skip = p.locator('.skip-link');
+    await skip.focus();
+    await expect(skip).toBeInViewport();
+    await p.keyboard.press('Enter');
+    await expect(p).toHaveURL((url) => url.hash === hash);
+    await expect(h1, `the skip link left ${hash}`).toHaveText(heading);
+    expect(await focused(p), `the skip link on ${hash}`).toContain(content);
+  };
+
+  watch(page);
+  await skips(page, '#/residential', 'Residential coverage', 'app');
+  await expect(page).toHaveTitle('Residential coverage — Harborline Insurance');
+
+  const keep = await context.newPage();
+  watch(keep);
+  const u = await seedKeepSession(keep, 'a');
+  await routeTables(keep, browseTables(u.uid));
+  await skips(keep, '#/keep/insurance', 'Policies', 'k-wrap');
+  await expect(keep).toHaveTitle('Policies — The Keep');
+  const lit = keep.locator('.k-nav [aria-current]');
+  await expect(lit).toHaveText('Policies');
+  await expect(lit).toHaveAttribute('aria-current', 'page');
+  // A record's page is named for its kind: the name goes into the browser's history.
+  await keep.goto('./#/keep/policy/p1');
+  await expect(keep.locator('#app h1')).toContainText('Homeowners');
+  await expect(keep).toHaveTitle('Policy — The Keep');
+  await expect(lit).toHaveAttribute('aria-current', 'true');
+  expect(await focused(keep), 'a new page keeps focus on the last one').toContain('k-wrap');
+
+  // A keyboard's focus is a solid outline, on the map's switches too.
+  await keep.goto('./#/keep/entities');
+  for (const control of ['.k-segj__b.is-on', '.k-relzoom__b', '.k-brand']) {
+    const node = keep.locator(control).first();
+    await expect(node).toBeVisible();
+    await keep.keyboard.press('Shift');   // the last thing used is the keyboard
+    await node.focus();
+    const ring = await node.evaluate((e) => { const s = getComputedStyle(e); return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor }; });
+    expect(ring.style, control).toBe('solid');
+    expect(ring.width, control).toBeGreaterThanOrEqual(2);
+    expect(ring.color, `${control}: a see-through outline cannot be seen`).toBe('rgb(47, 106, 246)');
+  }
+  // As one picture, the map would hide its links from a screen reader.
+  await expect(keep.getByRole('group', { name: 'Ownership map of your entities' }).getByRole('link', { name: 'Open Me.' })).toHaveCount(1);
+
+  const desk = await context.newPage();
+  watch(desk);
+  await seedDesk(desk);
+  await skips(desk, '#/desk/clients', 'Clients', 'd-main');
+  await expect(desk).toHaveTitle('Clients — Broker desk');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 58 — Policies and assets can be filtered, and Back keeps it (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S58)
 // ─────────────────────────────────────────────────────────────────────────────

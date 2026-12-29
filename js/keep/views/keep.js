@@ -259,7 +259,7 @@ export function renderKeepInsurance(params) {
 
   const columns = [
     // Leading column: the detailed, frame-less policy-type picture. No `get` → not sortable.
-    { label: "", cell: (r) => policyTypeIcon(r.policy) },
+    { label: "", name: "Type", cell: (r) => policyTypeIcon(r.policy) },
     POLICY_COLUMN,
     ENTITY_COLUMN,
     ASSET_COLUMN,
@@ -491,7 +491,7 @@ export function renderKeepSecurity() {
     el("div", { class: "sgrid" }, SECURITY_CARDS.map((c) =>
       el("div", { class: "scard" }, [
         el("span", { class: "k-cic" }, [icon(c.ic, { size: 24 })]),
-        el("h3", { text: c.t }),
+        el("h2", { text: c.t }),
         el("p", { text: c.b }),
       ]))),
     el("div", { class: "snote" }, [

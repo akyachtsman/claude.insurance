@@ -38,6 +38,7 @@ import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
 import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
+import { pageTitle } from "./titles.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
 export function go(hash) {
@@ -108,7 +109,7 @@ async function route() {
   }
   if (gen !== dispatchGen) return;
   setActiveNav(parts[0] ? `/${parts[0]}` : "/");
-  focusMain();
+  arrive(parts);
 }
 
 async function dispatch(parts, params, gen) {
@@ -306,11 +307,31 @@ function setActiveNav(path) {
   });
 }
 
-// Move focus to the main region on navigation (a11y), without scroll jank.
-function focusMain() {
-  const app = document.getElementById("app");
-  if (app) app.focus({ preventScroll: true });
+// Where the page itself starts. A signed-in page carries its own menu inside #app,
+// so for a keyboard "the content" is what comes after it.
+const contentStart = () => document.querySelector("#app .k-wrap, #app .d-main") || document.getElementById("app");
+function focusContent(scroll) {
+  const start = contentStart();
+  start.setAttribute("tabindex", "-1");
+  start.focus({ preventScroll: !scroll });
 }
+
+// Name the tab, and the region focus goes to, for the page that just arrived. A first
+// load leaves focus at the top of the page, where Tab starts at "Skip to content".
+const HOME_TITLE = document.title;
+let arrived = false;
+function arrive(parts) {
+  const app = document.getElementById("app");
+  document.title = pageTitle(parts, {
+    heading: app.querySelector("h1")?.textContent.trim(), signIn: Boolean(app.querySelector(".k-authcard")), home: HOME_TITLE,
+  });
+  if (arrived) focusContent(false);
+  arrived = true;
+}
+
+// The skip link is a jump, not a route: followed as a link, "#app" is an address the
+// router does not know, which is the public home page.
+document.querySelector(".skip-link").addEventListener("click", (e) => { e.preventDefault(); focusContent(true); });
 
 // The public header's phone menu is a native <details>; this closes it when a
 // link in it is followed, on a tap elsewhere, and on Escape (focus goes back).
