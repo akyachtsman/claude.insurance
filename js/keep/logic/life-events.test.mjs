@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { homeForm } from "./coverage-details.js";
 import { validateRequest } from "./requests.js";
-import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, planFor, questionsOf, readAnswers, resume } from "./life-events.js";
+import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "./life-events.js";
 
 const live = (id, line, carrier) => ({ id, line, carrier, status: "active", effectiveInDays: -100, renewalInDays: 200, coverages: [], endorsements: [], interests: [] });
 const asset = (id, type, name, over = {}) => ({ id, type, name, meta: "", value: null, facts: [], attrs: {}, held: [], policies: [], ...over });
@@ -42,7 +42,7 @@ test("a new car goes under its owner with its state, year and loan, and names th
   assert.deepEqual(p.writes, [{ do: "asset", entityId: "me", type: "auto", name: "2026 Honda CR-V", meta: "Car, truck or SUV", value: 38000, facts: ["Leased"], attrs: { uw: { state: "FL", year: 2026 } } }]);
   assert.deepEqual(p.changes, ["2026 Honda CR-V is added to Me."]);
   assert.match(p.request.message, /^I leased a car\.\n\n- Year, make and model: 2026 Honda CR-V\n/);
-  for (const words of ["December 20, 2026", "$38,000", "Florida", "Quote gap cover", "It replaces Tesla (Personal auto, Geico)", "Two keys."]) assert.ok(p.request.message.includes(words), words);
+  for (const words of ["December 20, 2026", "$38,000", "Florida", "Quote gap cover", "It replaces Tesla, which has on file: Personal auto, Geico", "Two keys."]) assert.ok(p.request.message.includes(words), words);
   assert.equal(p.request.entityId, "me");
   assert.equal(validateRequest(p.request).ok, true);
 });
@@ -81,6 +81,35 @@ test("another car with the same name is added, when it replaces the first or is 
     const again = tell("car", resume(lifeEvent("car"), ctx, now, raw), now);
     assert.deepEqual([again.writes, again.request.assetId, again.request.message], [[], "c2", first.request.message]);
   }
+});
+
+test("two of one name are told apart in a list, and the request reads as before", () => {
+  const ctx = CTX();
+  ctx.entities[0].assets.push(asset("c2", "auto", "tesla"));
+  const q = questionsOf(lifeEvent("driver"), ctx).find((x) => x.key === "asset");
+  assert.deepEqual(optionsFor(q).map(([id, text]) => [id, text]), [["c1", "Tesla (1 of 2, oldest first)"], ["c2", "tesla (2 of 2, oldest first)"]]);
+  const { request } = tell("driver", { who: "sam", license: "Driver's license", asset: "c2" }, ctx);
+  assert.match(request.message, /The car they drive most: tesla$/m);
+  assert.equal(request.assetId, "c2");
+
+  // The car replaced is only named, so the request says which of the two, the same once the new one is saved.
+  const cars = CTX(), typed = { name: "Tesla", owner: "me", date: "2026-12-20", same: "No, add another" };
+  cars.entities[0].assets.push(asset("c2", "auto", "Tesla"));
+  const [one, two] = ["c1", "c2"].map((replaces) => tell("car", { ...typed, replaces }, cars).request.message);
+  assert.match(one, /It replaces Tesla \(1 of 2, oldest first\), which has on file: Personal auto, Geico\./);
+  assert.match(two, /It replaces Tesla \(2 of 2, oldest first\)\./);
+  cars.entities[0].assets.push(asset("new", "auto", "Tesla"));
+  assert.equal(tell("car", { ...typed, same: "Yes", replaces: "c2" }, cars).request.message, two);
+  // Another owner's is told apart by its owner.
+  cars.entities[1].assets.push(asset("c3", "commercial-auto", "Tesla"));
+  assert.match(tell("car", { ...typed, same: "Yes", replaces: "c3" }, cars).request.message, /It replaces Tesla \(Cafe LLC\)\./);
+  // Two owners of one name are told apart too.
+  cars.entities.push({ id: "biz2", kind: "business", name: "Cafe LLC", assets: [asset("c4", "commercial-auto", "Tesla")] });
+  assert.match(tell("car", { ...typed, same: "Yes", replaces: "c4" }, cars).request.message, /It replaces Tesla \(Cafe LLC \(2\)\)\./);
+  // "Yes, the same" is the newest one, and the page says so.
+  const again = tell("car", { ...typed, same: "Yes" }, cars);
+  assert.equal(again.request.assetId, "new");
+  assert.deepEqual(again.changes, ["Tesla, the newest of the 3 with that name, is on file already and is not added again."]);
 });
 
 test("a person or a company whose name is on file is asked about, and can be another one", () => {
@@ -128,6 +157,8 @@ test("what has happened cannot be on a day still to come, but renting can start 
   assert.deepEqual(tell("car", { name: "Kia", owner: "me", date: "2026-12-30" }), { date: "Choose today or an earlier day." });
   assert.deepEqual(Object.keys(tell("driver", { who: "sam", license: "Driver's license", date: "2027-01-01" })), ["date"]);
   assert.deepEqual(Object.keys(tell("company", { name: "X", type: "LLC", does: "holds", date: "2027-01-01" })), ["date"]);
+  // Two digits of a year are not a day long past.
+  assert.deepEqual(Object.keys(tell("rental", { asset: "h1", part: "The whole home", stays: "Both", date: "0027-06-01" })), ["date"]);
   const roof = { asset: "h1", status: "Finished", jobs: ["roof"], roof: "2027" };
   assert.deepEqual(tell("renovation", roof), { roof: "Enter this year or an earlier one." });
   assert.equal(tell("renovation", { ...roof, roof: "2026" }).writes[0].uw.roof, 2026);
@@ -140,6 +171,8 @@ test("what has happened cannot be on a day still to come, but renting can start 
 });
 
 test("an age that cannot be is answered with one that can", () => {
+  assert.deepEqual(tell("driver", { who: "sam", license: "Driver's license", age: "0" }), { age: "Enter 1 or more." });
+  assert.deepEqual(tell("renovation", { asset: "h1", status: "Finished", jobs: ["space"], area: "0" }), { area: "Enter 1 or more." });
   assert.deepEqual(tell("driver", { who: "sam", license: "Driver's license", age: "150" }), { age: "Enter a number, such as 16." });
 });
 
@@ -181,15 +214,21 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   // Somebody else owning it already does not leave the person's share out.
   const shared = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ from: "sam", to: "new" }); });
   assert.deepEqual(shared.writes[0], { do: "owner", from: "me", to: "new", stake: "60%" });
-  // Unless the two would come to more than all of it.
-  const partly = (stake) => again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ from: "sam", to: "new", stake }); });
-  assert.equal(partly("40%").writes[0].do, "owner");
-  const over = partly("50%");
-  assert.deepEqual(over.writes.map((w) => w.do), ["asset"]);
-  // A share on file is never changed here, and the form says so.
-  const less = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ ...link, stake: "50%" }); });
-  assert.match(less.changes[1], /^Your share on file, 50%, stays as it is\./);
-  assert.match(over.changes[1], /^Your share is not added: other owners on file hold 50% already\./);
+  // Unless the two would come to more than all of it. The broker is told the share on file.
+  const told = (...links) => {
+    const ctx = CTX();
+    ctx.entities.push({ ...firm });
+    ctx.relationships.push(...links.map(([from, stake]) => ({ from, to: "new", stake })));
+    const p = tell("company", { ...raw, same: "Yes" }, ctx);
+    return { writes: p.writes.map((w) => w.do), says: p.changes[1], share: (p.request.message.match(/Your share \(%\): (.*)/) || [])[1] };
+  };
+  assert.deepEqual(told(["sam", "40%"]), { writes: ["owner", "asset"], says: "Me is added as its owner (60%).", share: "60%" });
+  const over = told(["sam", "50%"]), less = told(["me", "50%"]);
+  assert.deepEqual([over.writes, over.share], [["asset"], undefined]);
+  assert.match(over.says, /^Your share is not added: other owners on file hold 50% already\./);
+  assert.deepEqual([less.writes, less.share], [["asset"], "50%"]);
+  assert.match(less.says, /^Your share on file, 50%, stays as it is\./);
+  assert.equal(told(["me", null]).share, undefined);
 });
 
 test("a bad amount and a missing name are refused", () => {
@@ -213,6 +252,21 @@ test("finished work changes the value, floor area and roof year; unfinished work
   // A house worth nothing is an answer; a blank one is not.
   assert.deepEqual(tell("renovation", { asset: "h1", status: "Finished", jobs: ["other"], value: "0" }).writes, [{ do: "update", assetId: "h1", patch: { value: 0 } }]);
   assert.deepEqual(tell("renovation", { asset: "h1", status: "Finished", jobs: ["other"], value: "" }).writes, []);
+});
+
+test("the broker reads every policy in force on the asset, and the request points at one only when it is the only one", () => {
+  const ask = (...policies) => {
+    const ctx = CTX();
+    ctx.entities[0].assets.push(asset("x", "home", "The place", { policies }));
+    return tell("renovation", { asset: "x", status: "Planned", jobs: ["roof"] }, ctx).request;
+  };
+  const home = live("a", "Home and contents", "Chubb"), flood = live("b", "Flood (NFIP)", "Wright");
+  assert.match(ask(home).message, /^- Policy on file: Home and contents, Chubb$/m);
+  assert.deepEqual([ask(home).policyId, ask(home).context], ["a", "Home and contents · The place"]);
+  assert.match(ask(home, flood, { ...flood, line: "Old", status: "cancelled" }).message, /^- Policies on file: Home and contents, Chubb; Flood \(NFIP\), Wright$/m);
+  assert.deepEqual([ask(home, flood).policyId, ask(home, flood).context], [null, "The place"]);
+  assert.match(ask(...Array(8).fill(flood)).message, /; and 2 more$/m);
+  assert.doesNotMatch(ask().message, /on file/);
 });
 
 test("a new driver becomes a person on file, and one already there is not added again", () => {

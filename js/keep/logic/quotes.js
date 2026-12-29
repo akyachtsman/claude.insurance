@@ -4,7 +4,7 @@
 import { daysFromToday } from "./days.js";
 import { exactUsd, quotedPremium } from "./format.js";
 
-const yearly = (q) => (q.period === "mo" ? q.premium * 12 : q.premium);
+const yearly = (q) => (q.period === "mo" ? Math.round(q.premium * 1200) / 100 : q.premium); // to the cent, so equal prices tie
 // A monthly price beside a yearly one compares only once both are for a year.
 export const yearlyNote = (q) => (q.period === "mo" ? `${exactUsd(yearly(q))} for a year` : "");
 

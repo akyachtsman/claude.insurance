@@ -177,8 +177,9 @@ async function choose({ asset, open, free, opener, missing, requestId }) {
 // ── One placement: its underwriters side by side ─────────────────────────────
 const input = (attrs, value) => { const i = el(attrs.rows ? "textarea" : "input", { attrs: { autocomplete: "off", ...attrs } }); i.value = value ?? ""; return i; };
 
-// Whether the client can still choose among its quotes.
-const canSee = (p) => Boolean(p.assetId) && !p.closedAt && !p.lines.some(isBound);
+// The client sees its "With client" quotes, and can choose among them until one is bound.
+const canSee = (p) => Boolean(p.assetId) && !p.closedAt;
+const canStillChoose = (p) => canSee(p) && !p.lines.some(isBound);
 
 // Moves a line to a stage and asks only what that stage needs.
 async function updateLine({ line, placement, opener }) {
@@ -206,9 +207,13 @@ async function updateLine({ line, placement, opener }) {
   others.checked = !isBound(line);
   const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting.length === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting.length} still waiting as not taken` })]);
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
-  const seen = el("p", { class: "card-sub", text: "The client sees this quote in their account, as you save it." });
+  const seen = el("p", { class: "card-sub" });
+  const theirPick = line.stage === "offered" && placement.choice?.lineId === line.id;
   const show = () => {
-    seen.hidden = !(f.stage.value === "offered" && canSee(placement));
+    const stage = f.stage.value, takenBack = theirPick && stage !== "offered" && !isBound({ stage });
+    seen.hidden = !canSee(placement) || !(takenBack || stage === "offered");
+    seen.textContent = takenBack ? "The client chose this quote. Saving takes it out of their account without telling them why, so let them know."
+      : "The client sees this quote in their account, as you save it.";
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
@@ -417,7 +422,7 @@ export async function renderPlacement(id, alive) {
     });
   }
 
-  const quoted = res.canShow && canSee(p) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
+  const quoted = res.canShow && canStillChoose(p) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
   const showBtn = quoted.length ? el("button", { class: "btn btn-primary", attrs: { type: "button", id: "d-show" }, text: "Show quotes to client" }) : null;
   if (showBtn) showBtn.addEventListener("click", async () => { if (await showToClient({ p, quoted, opener: showBtn })) redraw("#d-show"); });
 

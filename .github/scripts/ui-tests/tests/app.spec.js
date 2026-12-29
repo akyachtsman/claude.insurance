@@ -11555,6 +11555,15 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   await page.goto('./#/desk/placement/pl1');
   await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
   await expect(page.locator('.d-stageline')).toContainText('With client');
+  // Taking back the one they chose: the form says that nobody tells them.
+  await page.getByRole('button', { name: 'Update Bo' }).click();
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByLabel('Stage').selectOption('declined');
+  await expect(dialog.getByText('The client chose this quote')).toBeVisible();
+  await dialog.getByLabel('Stage').selectOption('bound');
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
   // Setting the stage by hand shows it too, and the form says so while the client can see it.
   await page.getByRole('button', { name: 'Update Una' }).click();
   await expect(dialog.getByText('The client sees this quote')).toBeVisible();
@@ -11572,7 +11581,7 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   Object.assign(choices[0], { premium: ended.premium, valid_until: ended.valid_until });
   await page.reload();
   await expect(line('Bo')).toContainText('It is past its date', { timeout: 15_000 });
-  // Bound on other terms: that is said, and there is nothing more to show them.
+  // Bound on other terms: that is said, and nothing more is offered to them, though one set by hand is still seen.
   choices[0].premium = 5000;
   tables.placement_lines.find((l) => l.id === 'bo').stage = 'bound';
   tables.placement_lines.find((l) => l.id === 'una').stage = 'quoted';
@@ -11580,7 +11589,7 @@ test('S126: a broker shows quotes to the client and sees which one they chose', 
   await expect(line('Bo')).toContainText('The terms have changed since.', { timeout: 15_000 });
   await page.getByRole('button', { name: 'Update Una' }).click();
   await dialog.getByLabel('Stage').selectOption('offered');
-  await expect(dialog.getByText('The client sees this quote')).toBeHidden();
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(show).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
@@ -11637,7 +11646,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   // the request without adding it again.
   down = 'enhancement_requests';
   await send.click();
-  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(page.locator('.k-shop')).toContainText('Your request may not have been sent');
   await expect(sent).toContainText('2026 Honda CR-V is on file already and is not added again.');
   down = '';
   await send.click();
@@ -11657,7 +11666,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await which.selectOption('No, add another');
   down = 'enhancement_requests';
   await send.click();
-  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(page.locator('.k-shop')).toContainText('Your request may not have been sent');
   await expect(which).toHaveValue('Yes');
   down = '';
   await send.click();
@@ -11705,6 +11714,9 @@ test('S130: telling the Keep what changed updates the records and sends the brok
     await field('What it does').selectOption('Trades');
     await field('Employees').fill('3');
   };
+  await page.goto('./#/keep/changed');
+  await page.getByRole('link', { name: 'Write to your broker' }).click();
+  await expect(page.locator('.k-back')).toHaveAttribute('href', '#/keep/changed');
   await page.goto('./#/keep/changed/company');
   await expect(field('Employees')).toBeHidden();
   await found('Bright Wiring LLC');
@@ -11738,7 +11750,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   down = 'enhancement_requests';
   await send.click();
   // Now somebody is on file, so the form asks who; what was typed stays.
-  await expect(page.locator('.k-shop')).toContainText('Your request was not sent');
+  await expect(page.locator('.k-shop')).toContainText('Your request may not have been sent');
   await expect(field('Who is driving')).toHaveValue('new');
   await expect(field('Their name')).toHaveValue('Ana');
   await expect(field('Anything else your broker should know')).toHaveValue('She starts in May.');
@@ -11766,7 +11778,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   const count = () => ['entities', 'entity_relationships', 'assets', 'enhancement_requests'].map((t) => tables[t].length);
   const before = count();
   await found('Lost Signal LLC');
-  for (const said of ['Not everything was saved', 'Not everything was saved', 'Not everything was saved', 'was not sent']) {
+  for (const said of ['Not everything was saved', 'Not everything was saved', 'Not everything was saved', 'may not have been sent']) {
     await send.click();
     await expect(page.locator('.k-shop')).toContainText(said);
     await expect(send).toBeEnabled();
@@ -11775,6 +11787,16 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(page.locator('h1')).toHaveText('My requests');
   expect(count()).toEqual(before.map((n) => n + 1));
   await page.unroute(REST_RE, landing);
+
+  // "Is it the same person?" is asked anew for another name.
+  await page.goto('./#/keep/changed/driver');
+  await field('Their name').fill('Ana');
+  const isSame = field('Someone with this name is on file. Is it the same person?');
+  await isSame.selectOption('Yes');
+  await field('Their name').fill('Anab');
+  await expect(isSame).toBeHidden();
+  await field('Their name').fill('Ana');
+  await expect(isSame).toHaveValue('');
 
   // Reading stops working after the car is saved, twice, so the page cannot read the records
   // again either: the third press still finishes it, with one car and one request.
@@ -11790,7 +11812,7 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.route(REST_RE, cutting);
   for (let i = 0; i < 2; i += 1) {
     await send.click();
-    await expect(page.locator('.k-shop')).toContainText('was not sent');
+    await expect(page.locator('.k-shop')).toContainText('may not have been sent');
     await expect(send).toBeEnabled();
     gone = false;
   }
@@ -11814,8 +11836,9 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await page.goto('./#/keep/assets');
   await expect(page.locator('h1')).toHaveText('Assets');
   letGo();
-  await expect(page.locator('.toast.err')).toContainText('Fill in Something changed again to finish it');
+  await expect(page.locator('.toast.err')).toContainText('fill in Something changed again');
   await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(page.locator('.k-atable')).toContainText('BMW 2002');
   expect(writes.map((w) => [w.table, w.body.attrs])).toEqual([['assets', {}]]);
   down = '';
 
@@ -11828,12 +11851,12 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   const asked = page.waitForRequest((q) => q.method() === 'POST' && q.url().includes('/entity_relationships'));
   await send.click();
   await asked;
-  await page.goto('./#/keep/insurance');
-  await expect(page.locator('h1')).toHaveText('Policies', { timeout: 15_000 });
+  await page.goto('./#/keep/assets');
+  await expect(page.locator('h1')).toHaveText('Assets', { timeout: 15_000 });
   await expect(page.locator('.toast')).toContainText('Your records are updated and your broker has your request.', { timeout: 15_000 });
   await page.waitForTimeout(1_000);
-  await expect(page).toHaveURL(/#\/keep\/insurance$/);
-  await expect(page.locator('h1')).toHaveText('Policies');
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(page.locator('.k-atable')).toContainText('Slow Signal LLC');
   slowly = false;
 
   // A home deleted since the form was opened is not written to: the question is asked again.
@@ -11848,8 +11871,33 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(page.locator('.k-shop')).toContainText('Your records have changed');
   await expect(page.locator('.field').filter({ has: field('Which property') })).toContainText('Choose the property.');
   await expect(field('Solar panels')).toBeChecked();
-  expect(writes).toHaveLength(0);
+  // With no home left there is nothing to ask about, and the page says the press did not end well.
+  const others = tables.assets.filter((a) => a.type === 'home');
+  await page.goto('./#/keep/changed/rental?asset=a9');
+  await field('What you rent out').selectOption('The whole home');
+  await field('Who stays there').selectOption('Both');
+  tables.assets = tables.assets.filter((a) => a.type !== 'home');
+  await send.click();
+  await expect(page.locator('.k-notice')).toContainText('There is no home of yours on file.');
+  await expect(page.locator('main')).toContainText('your update was not finished');
+  tables.assets.push(...others);
   tables.assets.splice(at, 0, home);
+
+  // Leaving while the records are read, which then fails: the page claims neither.
+  await page.goto('./#/keep/changed/car');
+  await field('Year, make and model').fill('Saab 900');
+  let failRead;
+  const reads = new Promise((r) => { failRead = r; });
+  const unread = async (route) => { await reads; await route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }); };
+  await page.route(/\/rest\/v1\/entities\?/, unread);
+  await send.click();
+  await expect(field('Year, make and model')).toBeDisabled();
+  await page.goto('./#/keep/security');
+  failRead();
+  await expect(page.locator('.toast.err')).toContainText('Your update may not be complete.');
+  await page.unroute(/\/rest\/v1\/entities\?/, unread);
+  await page.evaluate(() => document.querySelector('.toast').remove());
+  expect(writes).toHaveLength(0);
 
   // The same person signs in again in another tab while the first save is on its way. The
   // run stops, and telling it again sends only what is left.
@@ -11911,7 +11959,13 @@ test('S130: telling the Keep what changed updates the records and sends the brok
   await expect(field('Company name')).toHaveValue('Still Here LLC');
   await page.unroute(/\/rest\/v1\/(entities|enhancement_requests)/, late);
 
-  // Records that could not be read are not "nothing on file".
+  // Records that could not be read are not "nothing on file", nor owners nobody.
+  const noOwners = (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' });
+  await page.route(/\/rest\/v1\/entity_relationships/, noOwners);
+  await page.goto('./#/keep/changed/company');
+  await reload();
+  await expect(page.locator('.k-empty')).toContainText("couldn't be loaded", { timeout: 15_000 });
+  await page.unroute(/\/rest\/v1\/entity_relationships/, noOwners);
   await page.route(/\/rest\/v1\/assets/, (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
   await page.goto('./#/keep/changed/rental');
   await reload();

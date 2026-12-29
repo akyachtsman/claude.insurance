@@ -5,8 +5,9 @@
 // A question: { key, label, kind, options, start, blank, required, when }. `kind` is one of
 // underwriting.js's (state, choice, number, year) or text, note, money, share, date, many.
 // `required` is what to say when it is blank; `when(values)` hides one that does not apply,
-// and a hidden answer is never read. `past` refuses a day or year still to come. `start` is the answer it opens with, and
-// `quiet(value)` leaves one that only says what is on file out of the request.
+// and a hidden answer is never read. `past` refuses a day or year still to come. `start` is the answer it opens with,
+// `least` the smallest number that can be, and `quiet(value)` leaves one that only says what
+// is on file out of the request.
 //
 // What is on file already is never added again: an update that was cut off is finished by
 // telling it once more, and `planFor` leaves out what the first time saved.
@@ -20,7 +21,6 @@ import { homeForm } from "./coverage-details.js";
 import { ENTITY_TYPE_GROUPS } from "./entity-types.js";
 import { longDay, usd } from "./format.js";
 import { parsePct, totalStake } from "./ownership.js";
-import { policyPresentation } from "./policies.js";
 import { NAME_MAX, parseMoney } from "./record-edit.js";
 import { CONTEXT_MAX, MESSAGE_MAX, SUBJECT_MAX } from "./requests.js";
 import { fieldsFor, readField, stateName } from "./underwriting.js";
@@ -34,14 +34,30 @@ const day = (iso) => {
 
 const allAssets = (ctx) => ctx.entities.flatMap((entity) => (entity.assets || []).map((asset) => ({ asset, entity })));
 const findRow = (ctx, id) => allAssets(ctx).find((r) => r.asset.id === id) || null;
-const optionsOf = (rows) => rows.map((r) => [r.asset.id, r.asset.name]);
 const account = (ctx) => ctx.entities.find((e) => e.kind === "personal") || null;
-const livePolicy = (asset, keys) => (asset.policies || []).find((p) => inForce(p) && keys.includes(policyPresentation(p).key)) || null;
-const HOME_POLICY = ["home", "dwelling", "condo"];
+// Options are [id, what the list shows, what the answer reads as in the request]. Of several
+// with one name the list says which is which, by owner and by age.
+const numbered = (entities) => entities.map(({ id, name }, i) => {
+  const like = (rows) => rows.filter((r) => same(r.name, name)).length;
+  return [id, like(entities) > 1 ? `${name} (${like(entities.slice(0, i + 1))})` : name, name];
+});
+const which = (ctx, rows, { asset, entity }) => {
+  const twins = rows.filter((r) => same(r.asset.name, asset.name)), own = twins.filter((r) => r.entity === entity);
+  const said = [own.length < twins.length ? numbered(ctx.entities).find(([id]) => id === entity.id)[1] : null, own.length > 1 ? `${own.findIndex((r) => r.asset === asset) + 1} of ${own.length}, oldest first` : null];
+  return said.some(Boolean) ? ` (${said.filter(Boolean).join(", ")})` : "";
+};
+const optionsOf = (ctx, rows) => rows.map((r) => [r.asset.id, r.asset.name + which(ctx, rows, r), r.asset.name]);
+// Every policy in force on an asset. A policy's line is free text, so none is picked as "the"
+// home or car policy: the broker reads them all.
+const inForceOn = (asset) => (asset.policies || []).filter(inForce);
+const POLICIES_SAID = 6;
+const policyNames = (list) => list.slice(0, POLICIES_SAID).map((p) => [p.line, p.carrier].filter(Boolean).join(", ")).join("; ")
+  + (list.length > POLICIES_SAID ? `; and ${list.length - POLICIES_SAID} more` : "");
 
 const NOTE = { key: "note", label: "Anything else your broker should know", kind: "note" };
 
-const onFile = (name) => `${name} is on file already and is not added again.`;
+// `like`: what is on file under that name. "Yes, the same" means the newest, so say so.
+const onFile = (name, like) => `${name}${like.length > 1 ? `, the newest of the ${like.length} with that name,` : ""} is on file already and is not added again.`;
 // A name can be on file and still mean someone or something new, so the form asks.
 // `likes(ctx, v)`: what an event finds under the name typed, oldest first.
 const THIS = "Yes", ANOTHER = "No, add another";
@@ -63,12 +79,12 @@ const car = {
     const me = account(ctx);
     return [
       { key: "name", label: "Year, make and model", kind: "text", placeholder: "2026 Honda CR-V", required: "Say which car it is." },
-      { key: "owner", label: "Who owns it", kind: "choice", options: ctx.entities.map((e) => [e.id, e.name]), start: (me || ctx.entities[0] || {}).id, required: "Choose who owns it." },
+      { key: "owner", label: "Who owns it", kind: "choice", options: numbered(ctx.entities), start: (me || ctx.entities[0] || {}).id, required: "Choose who owns it." },
       { key: "date", label: "Day you got it", kind: "date", past: true, start: ctx.today, required: "Choose the day you got it." },
       { key: "paid", label: "How it is paid for", kind: "choice", options: ["Paid in full", "Financed", "Leased"] },
       { key: "value", label: "What it is worth (US dollars)", kind: "money" },
       { ...asked("auto", "state"), label: "State it is kept in" },
-      cars.length ? { key: "replaces", label: "Does it replace a car on file?", kind: "choice", blank: "No, it is an extra car", options: optionsOf(cars) } : null,
+      cars.length ? { key: "replaces", label: "Does it replace a car on file?", kind: "choice", blank: "No, it is an extra car", options: optionsOf(ctx, cars) } : null,
       askSame("A car with this name is on file. Is it the same car?", sameCars, ctx),
     ];
   },
@@ -78,7 +94,9 @@ const car = {
     const work = owner.kind === "business";
     const there = chosen(sameCars, ctx, v);
     const old = v.replaces ? findRow(ctx, v.replaces) : null;
-    const oldPolicy = old && livePolicy(old.asset, ["auto", "commercial-auto"]);
+    // Told apart from the other cars, but not from the new one, which may be saved already.
+    const others = allAssets(ctx).filter((r) => isCar(r.asset) && r.asset !== there);
+    const covered = old ? inForceOn(old.asset) : [];
     // Only in front: the 2002 of "BMW 2002" is a model.
     const year = work ? "" : readField(asked("auto", "year"), (v.name.match(/^\d{4}\b/) || [])[0], Number(ctx.today.slice(0, 4))).value;
     const got = v.paid === "Leased" ? "leased" : "bought";
@@ -86,7 +104,7 @@ const car = {
     const loan = v.paid === "Financed" || v.paid === "Leased";
     return {
       says: `I ${got} a car.`,
-      changes: [there ? onFile(there.name) : `${v.name} is added to ${owner.name}.`],
+      changes: [there ? onFile(there.name, sameCars(ctx, v)) : `${v.name} is added to ${owner.name}.`],
       writes: [there ? null : { do: "asset", entityId: owner.id, type: work ? "commercial-auto" : "auto", name: v.name, meta: work ? "Commercial vehicle" : "Car, truck or SUV",
         value: v.value === "" ? null : v.value, facts: loan ? [v.paid] : [], attrs: Object.keys(uw).length ? { uw } : {} }],
       subject: `${got === "leased" ? "Leased" : "Bought"} a car: ${v.name}`,
@@ -94,9 +112,9 @@ const car = {
         `Add this car to my ${work ? "company's vehicle" : "car"} policy, or start one, from the day I got it.`,
         "Check that the liability limits are still right, and what collision and comprehensive cost.",
         loan ? `The ${v.paid === "Leased" ? "leasing company" : "lender"} will need to be named on the policy. Quote gap cover too.` : null,
-        old ? `It replaces ${old.asset.name}${oldPolicy ? ` (${policyName(oldPolicy)})` : ""}. Please check with me before any cover on that one stops.` : null,
+        old ? `It replaces ${old.asset.name}${which(ctx, others, old)}${covered.length ? `, which has on file: ${policyNames(covered)}` : ""}. Please check with me before any cover on that one stops.` : null,
       ],
-      policy: null, assetId: there ? there.id : null, entityId: owner.id, context: v.name,
+      assetId: there ? there.id : null, entityId: owner.id, context: v.name,
     };
   },
 };
@@ -112,18 +130,17 @@ const renovation = {
   why: "Your policy pays to rebuild the property it knows about. Work that adds space or value can leave you short after a loss.",
   needs: (ctx) => (buildings(ctx).length ? null : { text: "Add the home or building first, then tell us about the work.", href: "#/keep/add-asset", label: "Add asset" }),
   questions: (ctx) => [
-    { key: "asset", label: "Which property", kind: "choice", options: optionsOf(buildings(ctx)), required: "Choose the property." },
+    { key: "asset", label: "Which property", kind: "choice", options: optionsOf(ctx, buildings(ctx)), required: "Choose the property." },
     { key: "status", label: "Where the work stands", kind: "choice", options: ["Finished", "Under way", "Planned"], required: "Say where the work stands." },
     { key: "jobs", label: "What was or will be done", kind: "many", options: JOBS, required: "Tick at least one." },
     { key: "cost", label: "What the work costs (US dollars)", kind: "money" },
     { key: "value", label: "What the property is worth now (US dollars)", kind: "money", when: finished },
-    { ...asked("home", "area"), label: "Floor area now (square feet)", when: (v) => finished(v) && v.jobs.includes("space") },
+    { ...asked("home", "area"), label: "Floor area now (square feet)", least: 1, when: (v) => finished(v) && v.jobs.includes("space") },
     { ...asked("home", "roof"), label: "Year the new roof went on", past: true, start: ctx.today.slice(0, 4), when: (v) => finished(v) && v.jobs.includes("roof") },
     { key: "empty", label: "Is it empty during the work?", kind: "choice", options: ["Yes", "No"], when: (v) => v.status === "Under way" || v.status === "Planned" },
   ],
   plan: (ctx, v) => {
     const { asset, entity } = findRow(ctx, v.asset);
-    const policy = livePolicy(asset, asset.type === "home" ? HOME_POLICY : ["business"]);
     const has = (job) => v.jobs.includes(job);
     const uw = { ...(v.area ? { area: v.area } : {}), ...(v.roof ? { roof: v.roof } : {}) };
     const worth = v.value !== undefined && v.value !== "";
@@ -147,7 +164,7 @@ const renovation = {
         has("solar") ? "Check that the solar panels are covered." : null,
         has("roof") || has("systems") ? "Check whether the work lowers my premium." : null,
       ],
-      policy, assetId: asset.id, entityId: entity.id, context: asset.name,
+      policies: inForceOn(asset), assetId: asset.id, entityId: entity.id, context: asset.name,
     };
   },
 };
@@ -164,14 +181,14 @@ const driver = {
   questions: (ctx) => {
     const known = people(ctx), cars = allAssets(ctx).filter((r) => r.asset.type === "auto");
     return [
-      known.length ? { key: "who", label: "Who is driving", kind: "choice", options: [...known.map((e) => [e.id, e.name]), [NEW, "Someone not on file yet"]], start: NEW, required: "Choose who is driving.", quiet: (who) => who === NEW } : null,
+      known.length ? { key: "who", label: "Who is driving", kind: "choice", options: [...numbered(known), [NEW, "Someone not on file yet"]], start: NEW, required: "Choose who is driving.", quiet: (who) => who === NEW } : null,
       { key: "name", label: "Their name", kind: "text", required: "Enter their name.", when: isNew },
       askSame("Someone with this name is on file. Is it the same person?", samePeople, ctx),
       { key: "relation", label: "They are your", kind: "choice", options: [["Child", "Son or daughter"], ["Sibling", "Brother or sister"], ["Other Family Member", "Another relative"]], start: "Child", required: "Choose how they are related to you.", when: isNew },
-      { key: "age", label: "Their age", kind: "number", max: 120, placeholder: "16" },
+      { key: "age", label: "Their age", kind: "number", least: 1, max: 120, placeholder: "16" },
       { key: "license", label: "What they have", kind: "choice", options: ["Learner's permit", "Driver's license"], required: "Choose a permit or a license." },
       { key: "date", label: "Since", kind: "date", past: true, start: ctx.today },
-      cars.length ? { key: "asset", label: "The car they drive most", kind: "choice", blank: "Not sure, or none of these", options: optionsOf(cars) } : null,
+      cars.length ? { key: "asset", label: "The car they drive most", kind: "choice", blank: "Not sure, or none of these", options: optionsOf(ctx, cars) } : null,
       { key: "away", label: "Away at school without a car?", kind: "choice", options: ["Yes", "No"] },
     ];
   },
@@ -180,10 +197,9 @@ const driver = {
     const known = isNew(v) ? chosen(samePeople, ctx, v) : people(ctx).find((e) => e.id === v.who);
     const name = known ? known.name : v.name;
     const row = v.asset ? findRow(ctx, v.asset) : null;
-    const policy = row && livePolicy(row.asset, ["auto"]);
     return {
       says: `${name} ${v.license === "Driver's license" ? "started driving" : "is learning to drive"}.`,
-      changes: [known ? (isNew(v) ? onFile(name) : null) : `${name} is added to your entities as a person.`],
+      changes: [known ? (isNew(v) ? onFile(name, samePeople(ctx, v)) : null) : `${name} is added to your entities as a person.`],
       writes: [known ? null : { do: "entity", kind: "person", name, typeLabel: v.relation }],
       subject: `New driver: ${name}`,
       asks: [
@@ -191,7 +207,7 @@ const driver = {
         "Check that the liability limits are high enough, and whether an umbrella policy makes sense.",
         `Tell me which discounts they could get, such as for good grades or driver training${v.away === "Yes" ? ", or for being away at school" : ""}.`,
       ],
-      policy, assetId: row ? row.asset.id : null, entityId: known ? known.id : null, context: row ? row.asset.name : name,
+      policies: row ? inForceOn(row.asset) : [], assetId: row ? row.asset.id : null, entityId: known ? known.id : null, context: row ? row.asset.name : name,
     };
   },
 };
@@ -207,7 +223,7 @@ const rental = {
   why: "A homeowners policy is written for the people who live there. Once you rent the home out, it may refuse a claim it would have paid before.",
   needs: (ctx) => (rentable(ctx).length ? null : { text: "There is no home of yours on file. Add the home first, then tell us about renting it out.", href: "#/keep/add-asset", label: "Add asset" }),
   questions: (ctx) => [
-    { key: "asset", label: "Which home", kind: "choice", options: optionsOf(rentable(ctx)), required: "Choose the home." },
+    { key: "asset", label: "Which home", kind: "choice", options: optionsOf(ctx, rentable(ctx)), required: "Choose the home." },
     { key: "part", label: "What you rent out", kind: "choice", options: ["The whole home", "Part of it, and I still live there"], required: "Say what you rent out." },
     { key: "stays", label: "Who stays there", kind: "choice", options: ["A tenant on a lease", "Guests for short stays", "Both"], required: "Say who stays there." },
     { key: "date", label: "From", kind: "date", start: ctx.today },
@@ -215,7 +231,6 @@ const rental = {
   ],
   plan: (ctx, v) => {
     const { asset, entity } = findRow(ctx, v.asset);
-    const policy = livePolicy(asset, HOME_POLICY);
     const whole = v.part === "The whole home", later = Boolean(v.date) && v.date > ctx.today;
     const already = homeForm(asset) === "landlord", turns = whole && !already;
     const rest = String(asset.meta || "").split("·").map((s) => s.trim()).filter((s) => s && !LIVED_IN.some((k) => same(k, s)));
@@ -229,7 +244,7 @@ const rental = {
         "Include liability to the people staying there, and the rent I would lose after a fire.",
         v.stays === "A tenant on a lease" ? "Tell me whether to ask the tenant for renters insurance." : "Check that short stays are covered. Some landlord policies leave them out.",
       ],
-      policy, assetId: asset.id, entityId: entity.id, context: asset.name,
+      policies: inForceOn(asset), assetId: asset.id, entityId: entity.id, context: asset.name,
     };
   },
 };
@@ -271,8 +286,10 @@ const company = {
     const attrs = { ...(typeof v.employees === "number" ? { employees: v.employees } : {}), ...(typeof v.revenue === "number" ? { revenue: v.revenue } : {}), ...(v.state ? { uw: { state: v.state } } : {}) };
     return {
       says: `I formed ${v.name}.`,
+      // The broker reads the share that is on file once this is done, whatever was typed.
+      said: { share: (stake ? parsePct(stake.stake) : full ? null : v.share) || "" },
       changes: [
-        there ? onFile(there.name) : `${v.name} is added to your entities${me ? `, owned by ${me.name}${by}` : ""}.`,
+        there ? onFile(there.name, sameFirms(ctx, v)) : `${v.name} is added to your entities${me ? `, owned by ${me.name}${by}` : ""}.`,
         there && !owned ? `${me.name} is added as its owner${by}.` : null,
         stake && share && parsePct(stake.stake) !== v.share ? `Your share on file${stake.stake ? `, ${stake.stake},` : ""} stays as it is. Change it under Edit owners on ${there.name}'s page.` : null,
         full ? `Your share is not added: other owners on file hold ${held}% already. Change it under Edit owners on ${there.name}'s page.` : null,
@@ -290,7 +307,7 @@ const company = {
         v.space === "Space it leases" ? "Check what the lease says I must insure, and cover what is inside." : v.space === "Space it owns" ? "Cover the building and what is inside." : v.space === "From home" ? "Tell me what my home policy leaves out when I work from home." : null,
         v.vehicles === "Yes" ? "Tell me whether the vehicles need a commercial policy." : null,
       ],
-      policy: null, assetId: run && firm ? firm.id : null, entityId: there ? there.id : null, context: v.name,
+      assetId: run && firm ? firm.id : null, entityId: there ? there.id : null, context: v.name,
     };
   },
 };
@@ -301,7 +318,6 @@ export const questionsOf = (event, ctx) => [...event.questions(ctx).filter(Boole
 // What must be on file before this event can be told, or null.
 export const missingFor = (event, ctx) => (event.needs ? event.needs(ctx) : null);
 
-const policyName = (p) => [p.line, p.carrier].filter(Boolean).join(", ");
 const pairs = (options) => options.map((o) => (Array.isArray(o) ? o : [o, o]));
 export const optionsFor = (q) => (q.options ? pairs(q.options) : []);
 
@@ -321,7 +337,8 @@ function readOne(q, raw) {
     const n = parsePct(text);
     return n == null ? { value: "" } : n >= 1 && n <= 100 ? { value: n } : { error: "Enter a share from 1 to 100." };
   }
-  if (q.kind === "date") return text === "" || /^\d{4}-\d\d-\d\d$/.test(text) ? { value: text } : { error: "Choose a day." };
+  // A year typed with two digits arrives as 0026.
+  if (q.kind === "date") return text === "" || /^[1-9]\d{3}-\d\d-\d\d$/.test(text) ? { value: text } : { error: "Choose a day, with all four digits of the year." };
   if (q.kind === "choice") return text === "" || optionsFor(q).some(([k]) => k === text) ? { value: text } : { error: "Choose one from the list." };
   const read = readField(q, text);
   return read.error && q.placeholder ? { error: `Enter a number, such as ${q.placeholder}.` } : read;
@@ -342,6 +359,7 @@ export function readAnswers(event, ctx, typed) {
     if (error) errors[q.key] = error;
     else if (q.past && q.kind === "year" && value > Number(ctx.today.slice(0, 4))) errors[q.key] = "Enter this year or an earlier one.";
     else if (q.past && q.kind === "date" && value > ctx.today) errors[q.key] = "Choose today or an earlier day.";
+    else if (q.least && value !== "" && value < q.least) errors[q.key] = `Enter ${q.least} or more.`;
     else if (q.required && !value.length) errors[q.key] = q.required;
     else values[q.key] = value;
   }
@@ -355,7 +373,9 @@ function shown(q, value) {
   if (q.kind === "number") return value.toLocaleString("en-US");
   if (q.kind === "many") return optionsFor(q).filter(([k]) => value.includes(k)).map(([, t]) => t).join(", ");
   if (q.kind === "state") return stateName(value);
-  return q.options ? optionsFor(q).find(([k]) => k === value)[1] : String(value);
+  if (!q.options) return String(value);
+  const [, text, plain] = optionsFor(q).find(([k]) => k === value);
+  return plain || text;
 }
 
 // Complete answers → { changes: [sentence…], writes: [step…], request }. The steps run in
@@ -364,10 +384,12 @@ function shown(q, value) {
 // the records are on file already, so `alreadySent` can tell it was sent.
 export function planFor(event, ctx, values) {
   const p = event.plan(ctx, values);
+  const said = { ...values, ...p.said };
   const answers = applies(questionsOf(event, ctx), values)
-    .filter((q) => q.kind !== "note" && !(q.quiet && q.quiet(values[q.key])) && values[q.key] !== "" && values[q.key] !== undefined)
-    .map((q) => `- ${q.label.replace(" (US dollars)", "")}: ${shown(q, values[q.key])}`);
-  if (p.policy) answers.push(`- Policy on file: ${policyName(p.policy)}`);
+    .filter((q) => q.kind !== "note" && !(q.quiet && q.quiet(said[q.key])) && said[q.key] !== "" && said[q.key] !== undefined)
+    .map((q) => `- ${q.label.replace(" (US dollars)", "")}: ${shown(q, said[q.key])}`);
+  const policies = p.policies || [], policy = policies.length === 1 ? policies[0] : null;
+  if (policies.length) answers.push(`- ${policy ? "Policy" : "Policies"} on file: ${policyNames(policies)}`);
   const message = [
     p.says,
     answers.join("\n"),
@@ -379,8 +401,8 @@ export function planFor(event, ctx, values) {
     writes: p.writes.filter(Boolean),
     request: {
       subject: p.subject.slice(0, SUBJECT_MAX), message: message.slice(0, MESSAGE_MAX),
-      policyId: p.policy ? p.policy.id : null, assetId: p.assetId || null, entityId: p.entityId || null,
-      context: (p.policy ? `${p.policy.line} · ${p.context}` : p.context).slice(0, CONTEXT_MAX),
+      policyId: policy ? policy.id : null, assetId: p.assetId || null, entityId: p.entityId || null,
+      context: (policy ? `${policy.line} · ${p.context}` : p.context).slice(0, CONTEXT_MAX),
     },
   };
 }
