@@ -344,14 +344,14 @@ export function whatIf({ asset, entity, event, loss }) {
       }
     }
   }
+  const deductible = deductibleFor(policy, event, limit, loss);
   // Words such as "12 months" are not an amount, and never read as "no limit".
   if (limit == null && !event.statutory) {
-    return { ...none, policy, limitText, pays: null, you: null, note: !limitText ? "The amount this policy pays for this isn't on file. Your broker can tell you."
+    return { ...none, policy, limitText, deductible, pays: null, you: null, note: !limitText ? "The amount this policy pays for this isn't on file. Your broker can tell you."
       : note ? `${note} Add an estimated value to it to see an amount.`
         : `The limit on file is "${limitText}", not an amount. Your broker can tell you what it would pay.` };
   }
 
-  const deductible = deductibleFor(policy, event, limit, loss);
   if (deductible && deductible.amount == null) {
     return { ...none, policy, limit, limitText, deductible, pays: null, you: null, note: `The deductible on file is "${deductible.text}", not an amount. Your broker can tell you what is left to pay.` };
   }
