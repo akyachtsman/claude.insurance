@@ -81,8 +81,8 @@ export function createNavStack() {
     // navigation: what comes after must return to the new address.
     replaceTop(fullHash) { const top = stack[stack.length - 1]; if (top) top.hash = fullHash; },
     // The current entry only sent the visitor on (`redirect` in js/main.js): it is not a
-    // page to return to.
-    dropTop() { stack.pop(); },
+    // page to return to. Answers the address below it.
+    dropTop() { stack.pop(); return stack.length ? stack[stack.length - 1].hash : null; },
     // The route to return to (one below the top), or null at the root.
     previous() { return stack.length >= 2 ? stack[stack.length - 2].hash : null; },
     get depth() { return stack.length; },

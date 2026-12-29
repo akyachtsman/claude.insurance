@@ -495,12 +495,13 @@ function notifMenu() {
     [icon("bell", { size: 20 }), items.length ? el("span", { class: "k-dot" }) : null]);
   const panel = el("div", { class: "k-menu k-notif" }, [
     el("div", { class: "k-notif__title", text: `Notifications${items.length ? ` · ${items.length}` : ""}` }),
-    ...(items.length
+    recordsFailed() ? el("div", { class: "k-notif__empty", text: "Your records couldn't be loaded, so renewals can't be checked." }) : null,
+    ...(items.length || recordsFailed()
       ? items.map((n) => el("a", { class: "k-notif__item", attrs: { href: n.href } }, [
           el("span", { class: `k-notif__dot k-notif__dot--${n.kind}` }, [icon(n.icon || "alert", { size: 16 })]),
           el("div", {}, [el("div", { class: "k-notif__txt", text: n.text }), el("div", { class: "k-notif__sub", text: n.sub })]),
         ]))
-      : [el("div", { class: "k-notif__empty", text: recordsFailed() ? "Your records couldn't be loaded, so renewals can't be checked." : "You're all caught up." })]),
+      : [el("div", { class: "k-notif__empty", text: "You're all caught up." })]),
   ]);
   return popover(trigger, panel);
 }
@@ -631,6 +632,15 @@ function renderGuard() {
 // form's renderGuard and `epoch` its login: the next person is told nothing.
 export function tellIfLeft(here, epoch, text) {
   if (!here() && authEpoch() === epoch) window.House.toast(text);
+}
+// The save went through: on to `href`, or, for a client who has left, say so and draw the
+// list they are on again, which may have been read before it. Not while they type there.
+export function saved(here, epoch, href, text) {
+  if (here()) return go(href);
+  tellIfLeft(here, epoch, text);
+  const typing = document.activeElement?.matches("input, textarea, select");
+  const lists = isTab(location.hash) || ["entity", "requests"].includes(keepSubRoute(location.hash));
+  if (authEpoch() === epoch && lists && !typing) go(location.hash);
 }
 
 // In place of a list that could not be read, which is never shown as an empty one.

@@ -69,7 +69,7 @@ export async function editOwners({ entityId = "", opener }) {
   const which = el("select", {}, targets.map((e) => el("option", { attrs: { value: e.id }, text: e.name })));
   which.value = targets.some((e) => e.id === entityId) ? entityId : targets[0].id;
   const box = el("div", {});
-  let editor, stale = false, partly = false;
+  let editor, stale = false, failed = false;
   function draw() {
     const id = which.value, below = ownedBelow(getRelationships(), id);
     const stored = getOwners(id);
@@ -91,7 +91,6 @@ export async function editOwners({ entityId = "", opener }) {
       const redraw = async () => {
         stale = !(await loadOwners());
         if (stale) return UNREAD;
-        partly = true;
         draw();
         return OFFLINE;
       };
@@ -100,8 +99,10 @@ export async function editOwners({ entityId = "", opener }) {
       if (!v.ok) return v.error;
       const res = await saveOwners(which.value, ownershipChanges(getOwners(which.value), rows));
       // Part of it may be stored, so the next try starts from what is.
+      failed = !res.ok;
       return res.ok ? "" : redraw();
     },
   });
-  if (saved || partly) await refresh(from, from); // cancelled after part of it was stored, too
+  // Cancelled after a save that failed, which may have stored part: once that can be read.
+  if (saved || (failed && await loadOwners())) await refresh(from, from);
 }

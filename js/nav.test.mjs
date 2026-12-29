@@ -310,19 +310,18 @@ test("a redirect leaves no page to return to", () => {
   const nav = createNavStack();
   nav.track("#/home", { id: "1", traversal: false });
   nav.track("#/policy/gone", { id: "2", traversal: false });
-  nav.dropTop();
+  assert.equal(nav.dropTop(), "#/home");
   nav.track("#/policies", { id: "3", traversal: false });
   assert.equal(nav.previous(), "#/home");
 });
 
-test("a redirect onto the page we came from is that page again, on its new entry", () => {
+test("a redirect onto the page we came from is that page again", () => {
   const nav = createNavStack();
   nav.track("#/policies", { id: "1", traversal: false });
   nav.track("#/policy/gone", { id: "2", traversal: false });
-  nav.dropTop();
-  nav.track("#/policies", { id: "3", traversal: false });
+  assert.equal(nav.dropTop(), "#/policies"); // so main.js goes back to it
+  nav.track("#/policies", { id: "1", traversal: true });
   assert.equal(nav.previous(), null);
-  nav.track("#/asset", { id: "4", traversal: false });
-  nav.track("#/policies", { id: "3", traversal: true });
   assert.equal(nav.depth, 1);
+  assert.equal(nav.dropTop(), null);
 });

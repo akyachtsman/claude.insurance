@@ -3,7 +3,7 @@
 // requests list (lifecycle: requested → broker review → underwriting →
 // approved/declined). Hangs in the shared chrome from shell.js. Public: renderKeepPolicy / renderKeepRequest / renderKeepRequests.
 import { el, mount } from "../../dom.js";
-import { go, redirect } from "../../main.js";
+import { redirect } from "../../main.js";
 import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
 import { policyKind, policyStatusLabel, formatPremium, renews } from "../logic/policies.js";
@@ -12,7 +12,7 @@ import { askAbout, coverageDetails } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { MESSAGE_MAX, SUBJECT_MAX, validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
 import { authEpoch, documentsState, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadRequestMessages, loadRequests, notifyEnhancement, viewing } from "../../supabase.js";
-import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel, tellIfLeft } from "./shell.js";
+import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel, saved, tellIfLeft } from "./shell.js";
 import { loadCoverageList } from "./coverage-details.js";
 import { claimAndProofButtons, keepLive, newestOnly } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
@@ -183,8 +183,7 @@ export async function renderKeepRequest(policyId, params) {
     }
     // Best-effort email to broker + client; the request is already saved.
     await notifyEnhancement(res.id, "requested");
-    tellIfLeft(here, epoch, "Sent to your broker.");
-    if (here()) go("#/keep/requests");
+    saved(here, epoch, "#/keep/requests", "Sent to your broker.");
   }
 
   const form = el("form", {}, [

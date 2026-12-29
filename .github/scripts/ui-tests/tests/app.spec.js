@@ -10793,6 +10793,31 @@ test('S89: requests that cannot be read are never shown as none, and an owner th
   await expect(page).toHaveURL(/#\/keep$/);
   await expect(main).toContainText('At a glance');
 
+  // A client who has gone to the list the new asset belongs in sees it there.
+  let done;
+  const slow = new Promise((resolve) => { done = resolve; });
+  await page.route(/\/rest\/v1\/assets/, async (route) => { if (route.request().method() === 'POST') await slow; await route.fallback(); });
+  await page.goto('./#/keep/add-asset');
+  await page.locator('#app .k-choice').first().click();
+  await page.getByLabel('Name').fill('Second Late House');
+  await page.getByLabel('Belongs to').selectOption({ index: 1 });
+  const second = page.waitForRequest((r) => /rest\/v1\/assets/.test(r.url()) && r.method() === 'POST');
+  await page.getByRole('button', { name: /^Add / }).last().click();
+  await second;
+  await page.evaluate(() => { location.hash = '#/keep/assets'; });
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText(/Assets/);
+  await expect(main).not.toContainText('Second Late House');
+  done();
+  await expect(main).toContainText('Second Late House');
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+
+  // A dead link opened from the list costs no extra Back.
+  await page.evaluate(() => { location.hash = '#/keep/asset/gone'; });
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText(/Assets/);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/#\/keep\/assets$/);
+
   // Records that can't be read: no page says there are none, or that one is gone.
   let lost = true;
   await page.route(/\/rest\/v1\/policies/, (route) => (lost ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) }) : route.fallback()));
