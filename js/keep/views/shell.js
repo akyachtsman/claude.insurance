@@ -16,7 +16,7 @@ import { downloadName } from "../logic/docfile.js";
 import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityAvatarIcon } from "../logic/entity-display.js";
 import { viewerMayOpen } from "../logic/sharing.js";
-import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, savePrefs, signOut, viewing } from "../../supabase.js";
+import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, recordsFailed, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -385,6 +385,7 @@ function searchBox() {
       rows.push(el("div", { class: "k-search__lbl list-head", text: "Actions" }));
       actions.forEach((a) => rows.push(resultRow(a, "Action", { option: true })));
     }
+    if (recordsFailed()) rows.unshift(el("div", { class: "k-search__lbl", text: "Your records couldn't be loaded" }));
     panel.replaceChildren(...rows);
   }
 
@@ -494,7 +495,8 @@ function notifMenu() {
     [icon("bell", { size: 20 }), items.length ? el("span", { class: "k-dot" }) : null]);
   const panel = el("div", { class: "k-menu k-notif" }, [
     el("div", { class: "k-notif__title", text: `Notifications${items.length ? ` · ${items.length}` : ""}` }),
-    ...(items.length
+    recordsFailed() ? el("div", { class: "k-notif__empty", text: "Your records couldn't be loaded, so renewals can't be checked." }) : null,
+    ...(items.length || recordsFailed()
       ? items.map((n) => el("a", { class: "k-notif__item", attrs: { href: n.href } }, [
           el("span", { class: `k-notif__dot k-notif__dot--${n.kind}` }, [icon(n.icon || "alert", { size: 16 })]),
           el("div", {}, [el("div", { class: "k-notif__txt", text: n.text }), el("div", { class: "k-notif__sub", text: n.sub })]),
@@ -625,6 +627,28 @@ function renderGuard() {
   const mine = ++renders, hash = location.hash, epoch = authEpoch();
   return () => mine === renders && location.hash === hash && authEpoch() === epoch;
 }
+
+// How a save ended, for a client who has left the form's page by then. `here` is the
+// form's renderGuard and `epoch` its login: the next person is told nothing.
+export function tellIfLeft(here, epoch, text) {
+  if (!here() && authEpoch() === epoch) window.House.toast(text);
+}
+// The save went through: on to `href`, or, for a client who has left, say so and draw the
+// list they are on again, which may have been read before it. Not while they type there or
+// have a dialog open, which a new drawing closes.
+export function saved(here, epoch, href, text) {
+  if (here()) return go(href);
+  tellIfLeft(here, epoch, text);
+  const busy = document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea, select");
+  const lists = isTab(location.hash) || ["entity", "requests"].includes(keepSubRoute(location.hash));
+  if (authEpoch() === epoch && lists && !busy) go(location.hash);
+}
+
+// In place of a list that could not be read, which is never shown as an empty one.
+export const failedBox = (what, retry) => el("div", { class: "k-empty" }, [
+  el("p", { text: `${what} couldn't be loaded. Check your connection and try again.` }),
+  el("button", { class: "btn", attrs: { type: "button" }, on: { click: retry }, text: "Try again" }),
+]);
 
 // Friendly labels for the Keep's static routes (dynamic entity/asset routes
 // fall through to a plain "Back").

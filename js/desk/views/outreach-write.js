@@ -2,6 +2,7 @@
 // write the shared parts, pick who gets it, send. Each client gets their own copy
 // in their account, with their name and the items about what they hold.
 import { el, labelled } from "../../dom.js";
+import { redirect } from "../../main.js";
 import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
@@ -15,7 +16,7 @@ import { isOld } from "./storms.js";
 export async function renderWrite(params, alive) {
   const storm = params.get("storm") ? viewState("storm-letter", {}).letter : null;
   // Reloaded, or read a while ago: ask again who is inside.
-  if (params.get("storm") && (!storm || isOld(storm))) { location.replace("#/desk/storms"); return; }
+  if (params.get("storm") && (!storm || isOld(storm))) { redirect("#/desk/storms"); return; }
   const [library, briefings, { ok: clientsOk, clients }, sent, tree] = await Promise.all([
     getOutreachMessages().catch(() => null), getBriefings().catch(() => null), loadClients(), loadMessages(), refreshData(),
   ]);

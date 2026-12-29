@@ -4,7 +4,7 @@
 // covers comes after, on Record cover (cover-entry.js).
 import { el } from "../../dom.js";
 import { go, previousRoute, replaceRoute } from "../../main.js";
-import { addClientRecord, changePolicy, ensureData, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData } from "../../supabase.js";
+import { addClientRecord, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, rereadData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
 import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "../logic/policy-form.js";
@@ -95,9 +95,6 @@ function shut(access, save) {
 }
 // Back skips the finished form.
 const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
-
-// After a save. If this fails, the next page says so: the save itself went through.
-const reload = () => ensureData().catch(() => null);
 
 async function loadForm(maxAge) {
   const [access, { ok, clients }, saved, tree] = await Promise.all([mayAddClients(), loadClients(), loadDirectory(), refreshData(maxAge)]);
@@ -194,7 +191,7 @@ export async function renderNewPolicy(params, alive) {
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
     if (!alive()) return;
     if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried.add(JSON.stringify(record)); return; }
-    await reload();
+    await rereadData();
     if (!alive()) return;
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
@@ -262,7 +259,7 @@ export async function renderEditPolicy(policyId, alive) {
       }
       return;
     }
-    await reload();
+    await rereadData();
     if (!alive()) return;
     window.House.toast(recheck ? "Changes saved. Now check the cover." : "Changes saved. The client's page shows them now.");
     if (recheck) leaveTo(`#/desk/cover/${policyId}`); else finishAt(home);

@@ -7,8 +7,8 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
-  ensureData, DEMO_CREDENTIAL, addRelationship, loadEnhancementRequests, loadRequestMessages,
-  documentsState, recordsFailed, viewing,
+  rereadData, DEMO_CREDENTIAL, addRelationship, loadRequestMessages, loadRequests,
+  documentsState, recordsFailed, viewing, authEpoch,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
 import { shortDay } from "../logic/format.js";
@@ -24,7 +24,7 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
-import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError } from "./shell.js";
+import { BROKER_NAME, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, ribbon, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -114,7 +114,7 @@ const POLICY_COLUMN = { label: "Policy", get: (r) => r.policy.line, cell: (r) =>
 ] };
 
 // Requests in progress, with their live stage. Links through to the full list.
-function pendingRequestsReport(requests) {
+function pendingRequestsReport({ ok, requests }) {
   const pending = requests.filter((r) => isPending(r.status));
   const rows = pending.length
     ? pending.slice(0, 4).map((r) => {
@@ -125,7 +125,7 @@ function pendingRequestsReport(requests) {
           el("div", { class: "k-prq__wait", text: info.wait }),
         ]);
       })
-    : [el("div", { class: "k-report__empty", text: "No requests in progress — start one from the prompt above." })];
+    : [el("div", { class: "k-report__empty", text: ok ? "No requests in progress — start one from the prompt above." : "Your requests couldn't be loaded. Reload the page to try again." })];
 
   return reportCard("spark", "Request status",
     el("a", { class: "k-report__count", attrs: { href: "#/keep/requests" }, text: pending.length ? `${pending.length} in progress →` : "View all →" }),
@@ -149,6 +149,14 @@ function attentionRow({ policy, asset, gaps, title, kind }) {
     ]),
     status,
   ]);
+}
+
+// In place of any page drawn from the records, when they could not be read.
+export function renderKeepUnread() {
+  mount(page("list", [
+    el("h1", { class: "k-h1", text: viewing() ? "Records" : "Your records" }),
+    failedBox(viewing() ? "These records" : "Your records", () => go(location.hash)),
+  ], { read: true }));
 }
 
 const ATTENTION_SHOWN = 6;
@@ -199,7 +207,7 @@ function attentionReport(entities, settings) {
 export async function renderKeepLanding() {
   const current = renderGuard();
   // Independent reads, so they go out together rather than one after the other.
-  const [settings, requests] = await Promise.all([fetchRules(), loadEnhancementRequests()]);
+  const [settings, asked] = await Promise.all([fetchRules(), loadRequests()]);
   if (!current()) return;
   const user = getUser(), theirs = viewing();
   const first = user.name.split(" ")[0];
@@ -231,9 +239,9 @@ export async function renderKeepLanding() {
     newMessages(),
     theirs ? attentionReport(entities, settings) : el("div", { class: "k-home-cols" }, [
       attentionReport(entities, settings),
-      pendingRequestsReport(requests),
+      pendingRequestsReport(asked),
     ]),
-    el("section", {}, [
+    recordsFailed() ? null : el("section", {}, [
       el("h2", { class: "k-lbl", text: "At a glance" }),
       el("div", { class: "k-stats" }, [
         statTile("Entities", entities.length, null, "#/keep/list"),
@@ -301,6 +309,7 @@ export function renderKeepInsurance(params) {
 
 // Add entity: a small form to create a business or trust you manage.
 export function renderKeepAddEntity() {
+  const current = renderGuard(), login = authEpoch();
   const nameInput = el("input", { attrs: { type: "text", placeholder: "e.g. Coastal Cafe LLC" } });
   // Type picker: specific US entity types grouped by colour category.
   const typeSelect = el("select", {}, ENTITY_TYPE_GROUPS.map((g) =>
@@ -346,16 +355,20 @@ export function renderKeepAddEntity() {
     const typeLabel = typeSelect.value;
     const res = await addEntity({ kind: kindForType(typeLabel), name, typeLabel });
     if (!res.ok) {
-      error.textContent = res.error || "Could not add the entity.";
+      error.textContent = res.error || "Could not add the entity. Please try again.";
+      tellIfLeft(current, login, `${name} was not added. Please try again.`);
       done();
       return;
     }
-    // Record ownership edges (best-effort; the entity is already created).
+    // The entity is saved by now, so an owner that is not is said, not undone.
+    let unsaved = 0;
     for (const r of rows) {
-      await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      const owner = await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      if (!owner.ok) unsaved += 1;
     }
-    await ensureData();
-    go(res.id ? `#/keep/entity/${res.id}` : "#/keep/list");
+    if (unsaved && authEpoch() === login) await window.House.notice({ title: `${name} is added, but not ${unsaved === rows.length ? "its owners" : "every owner"}`, body: "The owners couldn't all be saved. Check them with Edit owners on its page.", opener: submit });
+    await rereadData();
+    saved(current, login, res.id ? `#/keep/entity/${res.id}` : "#/keep/list", `${name} was added.`);
   }
 
   const form = el("form", {}, [
@@ -384,7 +397,7 @@ function collectDocuments() {
 export async function renderKeepDocuments() {
   const current = renderGuard();
   const rows = collectDocuments();
-  const [requests, messages] = await Promise.all([loadEnhancementRequests(), loadRequestMessages()]);
+  const [{ ok, requests }, messages] = await Promise.all([loadRequests(), loadRequestMessages()]);
   if (!current()) return;
   const files = (messages || []).filter((m) => m.filePath).reverse();
 
@@ -421,6 +434,7 @@ export async function renderKeepDocuments() {
     rows.length ? table.wrap : el("div", { class: "k-empty", text: documentsState() === "failed" ? "Your documents couldn't be loaded. Reload the page to try again." : "No documents on file yet." }),
     empty,
     files.length ? sentFiles(files, requests) : null,
+    messages && (ok || !files.length) ? null : el("p", { class: "k-note", text: `${messages ? "The requests these files belong to" : "Files sent on your requests"} couldn't be loaded. Reload the page to try again.` }),
   ]);
   mount(view);
 }
