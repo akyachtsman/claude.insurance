@@ -70,6 +70,14 @@ test("a past term is one by its place, whatever its status", () => {
   assert.equal(wasCalledOff(chain(term("a", -400, -35, { status: "cancelled" }), term("b", -35, 330))[0].past[0]), false);
 });
 
+test("a renewal is said not to have run only where that is known", () => {
+  const off = (...list) => Object.fromEntries(foldTerms(list)[0].past.map((p) => [p.id, wasCalledOff(p)]));
+  assert.deepEqual(off(term("a", -375, -10), term("b", -10, 355, { renews: "a", status: "cancelled" }), term("c", -9, 356, { renews: "a" })), { a: false, b: true }, "passed over");
+  assert.deepEqual(off(term("a", -700, -335), term("b", -335, 30, { renews: "a", status: "cancelled" }), term("c", -100, 265, { renews: "b" })), { a: false, b: false }, "followed");
+  assert.deepEqual(off(term("a", null, -30, { status: "expired" }), term("b", -30, 335, { renews: "a" })), { a: false }, "no start on file");
+  assert.deepEqual(off(term("a", -400, -35), term("b", null, null, { renews: "a", status: "expired" }), term("c", -35, 330, { renews: "b" })), { a: false, b: false });
+});
+
 test("a request and a decision made in one term still stand in the next", () => {
   const low = { coverages: [{ label: "Dwelling", limit: "$500,000", recommended: "$600,000" }] };
   const review = (...terms) => reviewEntities([{ id: "e", owner: "c", assets: [{ id: "h", name: "Home", type: "home", meta: "", held: [], policies: chain(...terms) }] }]).items[0];
@@ -162,6 +170,19 @@ test("a cover turned down says so, and an included one is not a changed amount",
   const was = home({ endorsements: ["Water backup $10K", "Identity theft"] });
   const now = home({ endorsements: ["Water backup excluded"], coverages: [cover("Identity theft", "$25,000")] });
   assert.deepEqual(coverChanges(was, now, "home", DEFS.home).map((r) => [r.kind, r.was, r.now]), [["dropped", "$10K", "Not covered"]]);
+});
+
+test("collision or comprehensive dropped from a car's policy is a loss, though a deductible is its amount", () => {
+  const car = (coverages, deductibles = [], terms = {}) => ({ line: "Personal auto", carrier: "Acme", endorsements: [], coverages, deductibles, terms });
+  const full = car([cover("Bodily injury liability", "$250K / $500K"), cover("Collision", "ACV"), cover("Comprehensive", "ACV")], [["Collision", "$500"], ["Comprehensive", "$500"]]);
+  const less = car([cover("Bodily injury liability", "$250K / $500K"), cover("Comprehensive", "ACV")], [["Comprehensive", "$500"]]);
+  assert.deepEqual(coverChanges(full, less, "auto", DEFS.auto).map((r) => [r.kind, r.name, r.now]), [["dropped", "Collision", "Not listed"]]);
+  assert.deepEqual(coverChanges(less, full, "auto", DEFS.auto).map((r) => [r.kind, r.name]), [["added", "Collision"]]);
+  const said = (has) => car([], [], { "auto.comprehensive": { has, value: has ? "$500" : "" } });
+  assert.deepEqual(coverChanges(said(true), said(false), "auto", DEFS.auto).map((r) => [r.kind, r.name, r.now]), [["dropped", "Comprehensive", "Not covered"]]);
+  // A deductible that is only not listed again is no loss.
+  const home1 = home({ deductibles: [["All other perils", "$2,500"], ["Glass", "$100"]] });
+  assert.deepEqual(coverChanges(home1, home({}), "home", DEFS.home), []);
 });
 
 test("a kind of asset with no list is compared by its own words", () => {

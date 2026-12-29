@@ -374,7 +374,7 @@ export function policySays(policy, type, defs) {
     const key = `${deductible ? "deductible" : "typed"}:${gone ? l.turnedDown : l.label}`, had = rest.get(key);
     const value = l.value || "Included";
     if (had) { had.value = `${had.value} / ${value}`; continue; }
-    rest.set(key, { key, name: l.name, carries: !l.denied && !gone, value, fact: false, deductible });
+    rest.set(key, { key, name: l.name, carries: !l.denied && !gone, value, fact: deductible, deductible });
   }
   return [...out, ...rest.values()];
 }

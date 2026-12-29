@@ -114,7 +114,7 @@ export async function renderCoverEntry(policyId, alive) {
         : row ? problem(saved) : "That was not saved. Check your connection and try again.");
       return;
     }
-    await ensureData();
+    await ensureData().catch(() => null); // it is saved, whether or not the page can be read again
     if (!alive()) return;
     if (saved.again) {
       window.House.toast("An earlier try was saved, perhaps without your last changes. Check it here.");

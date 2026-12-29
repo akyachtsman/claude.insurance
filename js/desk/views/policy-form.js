@@ -10,7 +10,7 @@ import { isListed } from "../../keep/logic/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
 import { formatPremium } from "../../keep/logic/policies.js";
 import { isNextTerm } from "../../keep/logic/terms.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, yearAfter } from "../logic/policy-form.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { mayReplaceTerm } from "./policy-read.js";
 import { choiceField, deskPage, emptyState, finishAt, loadFailed, section, textField } from "./shell.js";
@@ -244,13 +244,13 @@ export async function renderRenewPolicy(policyId, params, alive) {
   async function submit(e) {
     e.preventDefault();
     say("");
-    const res = nextTerm(form.typed(), policy);
+    const typed = form.typed(), before = termBefore(policy, typed.effective), res = nextTerm(typed, before);
     if (!clean([[form.f, res]])) return;
     const done = window.House.busy(save, "Saving…");
-    const saved = await renewPolicy({ policy, id, row: res.row });
+    const saved = await renewPolicy({ policy: before, id, row: res.row });
     if (!alive()) return;
     if (!saved.ok) { done(); say(saved.taken ? "Someone has changed this policy or filed its next term since you opened the page. Nothing was saved. Reload to see it." : problem(saved)); return; }
-    await ensureData();
+    await reload();
     if (!alive()) return;
     window.House.toast(saved.again ? "An earlier try was saved, perhaps without your last changes. Check it here."
       : isListed(asset) ? "The next term is on file. Now check what it covers." : "The next term is on file.");

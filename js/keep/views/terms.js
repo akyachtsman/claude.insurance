@@ -3,7 +3,7 @@
 import { el } from "../../dom.js";
 import { getCoverageParameters } from "../../content.js";
 import { listOf } from "../logic/coverage-details.js";
-import { annualPremium, isPastTerm, policyStatusLabel } from "../logic/policies.js";
+import { annualPremium, isPastTerm, policyStatusLabel, statusIsEnded } from "../logic/policies.js";
 import { compareTerms, isNextTerm, percentText, wasCalledOff } from "../logic/terms.js";
 import { detailGroup, endDate, ilink, noticePanel, startDate } from "./shell.js";
 
@@ -60,7 +60,7 @@ export function comparisonGroup(policy, compare) {
 export function termNotices(policy, compare) {
   const here = (p, text) => el("div", { class: "k-notice__act" }, [el("a", { class: "btn", attrs: { href: `#/keep/policy/${p.id}` }, text })]);
   if (wasCalledOff(policy)) return [noticePanel("gap", "This renewal did not go ahead", `It was to run from ${datesOf(policy)}, and is on file as ${policyStatusLabel(policy)}.`, [here(policy.current, "Open the current term")])];
-  if (isPastTerm(policy)) return [noticePanel("ok", "This is an earlier term", `It ran from ${datesOf(policy)}.`, [here(policy.current, "Open the current term")])];
+  if (isPastTerm(policy)) return [noticePanel("ok", "This is an earlier term", statusIsEnded(policy.status) ? `Its dates on file are ${datesOf(policy)}. Its status is ${policyStatusLabel(policy)}.` : `It ran from ${datesOf(policy)}.`, [here(policy.current, "Open the current term")])];
   if (isNextTerm(policy)) return [noticePanel("ok", "This is the next term", `It starts on ${startDate(policy)}.`, [here(policy.current, "Open the current term")])];
   const { next } = policy;
   if (!next) return [];

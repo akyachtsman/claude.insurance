@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ASSET_META } from "../../keep/logic/asset-meta.js";
 import { policyPresentation } from "../../keep/logic/policies.js";
-import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termOnFile, yearAfter } from "./policy-form.js";
+import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, termBefore, termOnFile, yearAfter } from "./policy-form.js";
 
 const typed = { line: "Homeowners (HO-3)", other: "", form: "", carrier: " Example Mutual ", number: "HO-778812", insured: "", effective: "2026-03-01", renewal: "2027-03-01", autoRenew: true, premium: "$2,400", period: "yr", status: "active" };
 const onFile = { line: "Homeowners (HO-3)", form: null, carrier: "Example Mutual", number: "…8812", status: "active", namedInsured: null, effectiveDate: "2026-03-01", renewalDate: "2027-03-01", autoRenew: true, premiumAmount: 2400, premiumPeriod: "yr" };
@@ -82,6 +82,15 @@ test("a renewal starts the day this term ends, and never shows last year's premi
   const quoted = of("carrier=Other&premium=210&period=mo&effective=2027-03-05");
   assert.deepEqual([quoted.carrier, quoted.effective, quoted.renewal, quoted.premium, quoted.period], ["Other", "2027-03-05", "2028-03-05", "210", "mo"]);
   assert.deepEqual([of("", { renewalDate: null }).effective, of("", { premiumPeriod: "mo" }).period], ["", "mo"]);
+});
+
+test("a term filed in place of a cancelled renewal follows the term before it", () => {
+  const first = { ...onFile, id: "a" }, off = { ...onFile, id: "b", status: "Cancelled", previous: first, effectiveDate: "2027-03-01", renewalDate: "2028-03-01" };
+  assert.deepEqual(["2027-03-01", "2027-02-20", "2027-03-02", ""].map((d) => termBefore(off, d).id), ["a", "a", "b", "b"]);
+  assert.equal(termBefore({ ...off, status: "active" }, "2027-03-01").id, "b");
+  assert.equal(termBefore({ ...off, previous: null }, "2027-03-01").id, "b");
+  const v = prefillRenewal(new URLSearchParams(""), off);
+  assert.deepEqual([v.effective, v.renewal], ["", ""], "its own end is no guide to when the next begins");
 });
 
 test("the next term starts after this one, and is checked like any policy", () => {

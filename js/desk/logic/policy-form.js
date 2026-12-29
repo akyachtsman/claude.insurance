@@ -3,7 +3,7 @@
 import { ASSET_GROUPS } from "../../keep/logic/asset-kinds.js";
 import { attrsInState } from "../../keep/logic/coverage-details.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../../keep/logic/entity-types.js";
-import { statusText } from "../../keep/logic/policies.js";
+import { statusIsEnded, statusText } from "../../keep/logic/policies.js";
 import { NAME_MAX, parseMoney } from "../../keep/logic/record-edit.js";
 import { US_STATES } from "../../keep/logic/underwriting.js";
 import { dollarsOf, isDay } from "./policy-read.js";
@@ -129,10 +129,14 @@ export function yearAfter(day) {
   const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
   return isDay(next) && new Date(`${next}T12:00Z`).toISOString().startsWith(next) ? next : `${next.slice(0, 8)}28`;
 }
-// The next term, before anything is typed: it starts the day this one ends. The premium is
-// left blank, since last year's would pass for the new one.
+// The term a new one follows. A cancelled renewal may have run for a while or never begun:
+// a start no later than its own takes its place, and any other comes after it.
+export const termBefore = (policy, effective) => (statusIsEnded(policy.status) && policy.previous && effective && policy.effectiveDate && effective <= policy.effectiveDate ? policy.previous : policy);
+// The next term, before anything is typed: it starts the day this one ends, or, when this
+// one was cancelled, on a day only the broker knows. The premium is left blank, since last
+// year's would pass for the new one.
 export function prefillRenewal(params, policy) {
-  const said = prefill(params), effective = said.effective || policy.renewalDate || "";
+  const said = prefill(params), effective = said.effective || (statusIsEnded(policy.status) ? "" : policy.renewalDate) || "";
   return {
     line: policy.line, carrier: said.carrier || policy.carrier, effective, renewal: said.renewal || yearAfter(effective), autoRenew: policy.autoRenew,
     premium: said.premium, period: said.premium ? said.period : policy.premiumPeriod || "yr", insured: policy.namedInsured, form: policy.form,

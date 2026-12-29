@@ -853,7 +853,8 @@ test("today's date is grounded, so 'still active' is answerable", async () => {
   let sent = "";
   const { d } = deps({ anthropic: { messages: { create: async (a) => { sent = JSON.stringify(a); return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } } });
   await ask(d);
-  assert.ok(sent.includes(new Date().toISOString().slice(0, 10)),
+  const { todayInUS } = await import("./handler.ts");
+  assert.ok(sent.includes(`TODAY IS ${todayInUS()}`),
     "no current date reached the model, so it answers renewal questions from its own guess at today");
 });
 
@@ -994,6 +995,11 @@ test("an earlier term is not read back as cover on file, and one still in force 
   assert.deepEqual(await lines([term("t1", null, -700), term("t2", "t1", -335, { status: "cancelled" }), term("t3", "t2", -5)]), ["t3"]);
   // One that was called off, and the one filed in its place.
   assert.deepEqual(await lines([term("t1", null, -335), term("t2", "t1", -5, { status: "cancelled" }), term("t3", "t1", -4)]), ["t3"]);
+});
+
+test("a term begins on its day in the client's part of the world, not in UTC", async () => {
+  const { todayInUS } = await import("./handler.ts");
+  assert.deepEqual(["2026-01-05T01:00Z", "2026-01-05T07:59Z", "2026-01-05T08:00Z"].map((t) => todayInUS(new Date(t))), ["2026-01-04", "2026-01-04", "2026-01-05"]);
 });
 
 test("the facts of a term still to come can't pass for the policy's own", async () => {

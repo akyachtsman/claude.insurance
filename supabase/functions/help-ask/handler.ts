@@ -479,6 +479,10 @@ const labelsOf = (n: CoverName) => [...(n.labels ?? []), ...(n.sharedLabels ?? [
 // that label still speaks for: a combined limit goes on for the half with no answer. On
 // a separate flood policy "Building" is its flood limit, and "Contents" is another.
 const CONTENTS = ["contents", "personal property", "business personal property"];
+// The day in the last of the clients' time zones to reach it, as in private.renewals_due():
+// in UTC the next day, and with it the next term, would begin in the afternoon.
+export const todayInUS = (now = new Date()) => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(now);
+
 // Each renewal is a row of its own that names the term before it. Once a term in force has
 // begun, the ones that began before it go: their dates and limits would pass for today's.
 // One still to come, or called off, is named as a later term, so its facts can't pass for the
@@ -619,7 +623,7 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
 
   const policies = withoutPastTerms(await inChunks<PolicyRow>(assetIds, (chunk) => db.from("policies")
     .select("id, renews, line, carrier, number, status, effective_date, renewal_date, premium_amount, premium_period, coverages, terms, asset_id")
-    .in("asset_id", chunk), "policies"), new Date().toISOString().slice(0, 10));
+    .in("asset_id", chunk), "policies"), todayInUS());
   const assetName = new Map(assets.map((a) => [a.id, a.name] as const));
   // Without the names the facts are still right, named by their keys.
   let names: CoverName[] = [];
@@ -1092,7 +1096,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // my policy still active?" and "what renews soon?" from its own guess at the
   // date, against renewal dates it had been given in full. Passed separately so
   // it does not take a record tag or make a record-less client look stocked.
-  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, today: new Date().toISOString().slice(0, 10) });
+  const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, today: todayInUS() });
 
   // Resolved before the billing line because it is configuration, not spend. A
   // rejected value is logged on every ask that uses the fallback, deliberately:

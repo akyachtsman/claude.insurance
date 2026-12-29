@@ -39,8 +39,11 @@ export function foldTerms(policies) {
 export const openTerms = (policy) => (policy.next ? [policy, policy.next] : [policy]);
 export const termById = (policies, id) => policies.flatMap(termsOf).find((p) => p.id === id) || null;
 export const isNextTerm = (policy) => Boolean(policy.current && policy.current.next === policy);
-// A renewal that never took over.
-export const wasCalledOff = (policy) => isPastTerm(policy) && statusIsEnded(policy.status) && policy.effectiveInDays >= policy.current.effectiveInDays;
+// A renewal that is known not to have run: called off before its start, or passed over for
+// another. A term ended later, or with no start on file, may have been cover the client had.
+export const wasCalledOff = (policy) => isPastTerm(policy) && Boolean(policy.previous) && statusIsEnded(policy.status) && policy.effectiveInDays != null
+  && (policy.effectiveInDays > 0 || policy.effectiveInDays >= policy.current.effectiveInDays
+    || termsOf(policy.current).some((p) => p !== policy && p.renews === policy.renews && !statusIsEnded(p.status)));
 // The newest term that stands, which is the one to hold against the term before it.
 export const latestTerm = (policy) => (policy.next && statusIsAffirmative(policy.next.status) ? policy.next : policy);
 
@@ -96,7 +99,7 @@ export function coverChanges(was, now, type, defs = []) {
       if (way === 0 || [a.value, b.value].includes("Included")) continue;
       const better = way === null || (fact && !deductible) ? 0 : deductible ? -way : way;
       rows.push({ name, was: a.value, now: b.value, kind: ["less", "changed", "more"][better + 1] });
-    } else if (had !== has && !(fact || deductible)) {
+    } else if (had !== has && !fact) {
       const absent = (s) => (s ? "Not covered" : "Not listed");
       rows.push(had ? { name, was: a.value, now: absent(b), kind: "dropped" } : { name, was: absent(a), now: b.value, kind: "added" });
     }
