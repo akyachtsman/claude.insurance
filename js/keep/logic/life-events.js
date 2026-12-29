@@ -278,6 +278,8 @@ const company = {
     const attrs = { ...(typeof v.employees === "number" ? { employees: v.employees } : {}), ...(typeof v.revenue === "number" ? { revenue: v.revenue } : {}), ...(v.state ? { uw: { state: v.state } } : {}) };
     return {
       says: `I formed ${v.name}.`,
+      // The broker reads the share that is on file once this is done, whatever was typed.
+      said: { share: (stake ? parsePct(stake.stake) : full ? null : v.share) || "" },
       changes: [
         there ? onFile(there.name) : `${v.name} is added to your entities${me ? `, owned by ${me.name}${by}` : ""}.`,
         there && !owned ? `${me.name} is added as its owner${by}.` : null,
@@ -372,9 +374,10 @@ function shown(q, value) {
 // the records are on file already, so `alreadySent` can tell it was sent.
 export function planFor(event, ctx, values) {
   const p = event.plan(ctx, values);
+  const said = { ...values, ...p.said };
   const answers = applies(questionsOf(event, ctx), values)
-    .filter((q) => q.kind !== "note" && !(q.quiet && q.quiet(values[q.key])) && values[q.key] !== "" && values[q.key] !== undefined)
-    .map((q) => `- ${q.label.replace(" (US dollars)", "")}: ${shown(q, values[q.key])}`);
+    .filter((q) => q.kind !== "note" && !(q.quiet && q.quiet(said[q.key])) && said[q.key] !== "" && said[q.key] !== undefined)
+    .map((q) => `- ${q.label.replace(" (US dollars)", "")}: ${shown(q, said[q.key])}`);
   if (p.policy) answers.push(`- Policy on file: ${policyName(p.policy)}`);
   const message = [
     p.says,

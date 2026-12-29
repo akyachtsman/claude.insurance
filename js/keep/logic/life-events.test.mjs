@@ -183,15 +183,21 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   // Somebody else owning it already does not leave the person's share out.
   const shared = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ from: "sam", to: "new" }); });
   assert.deepEqual(shared.writes[0], { do: "owner", from: "me", to: "new", stake: "60%" });
-  // Unless the two would come to more than all of it.
-  const partly = (stake) => again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ from: "sam", to: "new", stake }); });
-  assert.equal(partly("40%").writes[0].do, "owner");
-  const over = partly("50%");
-  assert.deepEqual(over.writes.map((w) => w.do), ["asset"]);
-  // A share on file is never changed here, and the form says so.
-  const less = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ ...link, stake: "50%" }); });
-  assert.match(less.changes[1], /^Your share on file, 50%, stays as it is\./);
-  assert.match(over.changes[1], /^Your share is not added: other owners on file hold 50% already\./);
+  // Unless the two would come to more than all of it. The broker is told the share on file.
+  const told = (...links) => {
+    const ctx = CTX();
+    ctx.entities.push({ ...firm });
+    ctx.relationships.push(...links.map(([from, stake]) => ({ from, to: "new", stake })));
+    const p = tell("company", { ...raw, same: "Yes" }, ctx);
+    return { writes: p.writes.map((w) => w.do), says: p.changes[1], share: (p.request.message.match(/Your share \(%\): (.*)/) || [])[1] };
+  };
+  assert.deepEqual(told(["sam", "40%"]), { writes: ["owner", "asset"], says: "Me is added as its owner (60%).", share: "60%" });
+  const over = told(["sam", "50%"]), less = told(["me", "50%"]);
+  assert.deepEqual([over.writes, over.share], [["asset"], undefined]);
+  assert.match(over.says, /^Your share is not added: other owners on file hold 50% already\./);
+  assert.deepEqual([less.writes, less.share], [["asset"], "50%"]);
+  assert.match(less.says, /^Your share on file, 50%, stays as it is\./);
+  assert.equal(told(["me", null]).share, undefined);
 });
 
 test("a bad amount and a missing name are refused", () => {
