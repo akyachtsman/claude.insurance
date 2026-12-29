@@ -20,7 +20,7 @@ import { coverageDropdown, loadCoverageList } from "./coverage-details.js";
 import { canAskWhatIf } from "./what-if-view.js";
 import { placeLine } from "./place.js";
 import { assetStorms } from "./storm-view.js";
-import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, cic, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
+import { BROKER_NAME, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel } from "./shell.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
 function assetBrowser(columns, rows, params) {
@@ -123,7 +123,7 @@ function depreciationSection(asset) {
   ]);
 }
 
-export async function renderKeepAsset(params, id) {
+export async function renderKeepAsset(id) {
   const found = findAsset(id);
   if (!found) return renderKeepAssets(new URLSearchParams()); // unknown asset → the assets list, not entities
   const { entity, asset } = found;
@@ -250,7 +250,6 @@ function coverPreview(type, settings) {
 // Asset choices grouped by section. `type` is the underlying category that
 // drives icon + coverage analysis (home/auto/watercraft/valuables/commercial-*/
 // other); `label` is the specific kind stored on the asset and shown in lists.
-// `entity: true` diverts to the add-entity flow (a business is an entity).
 const ASSET_GROUPS = [
   { title: "Property", items: [
     { type: "home", label: "Home", sub: "Single-family you own & live in", icon: "home" },
@@ -335,7 +334,6 @@ export async function renderKeepAddAsset(preselectEntityId) {
   const state = { step: 1, type: null, label: null };
 
   function chooseType(c) {
-    if (c.entity) { go("#/keep/add-entity"); return; }
     state.type = c.type; state.label = c.label; state.step = 2; render();
   }
 

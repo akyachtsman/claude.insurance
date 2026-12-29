@@ -288,7 +288,7 @@ export function renderKeepEntities() {
   mount(view);
 }
 
-export async function renderKeepEntity(params, id) {
+export async function renderKeepEntity(id) {
   // No id (the Entities tab lands here) → open the client's own "Me" entity.
   const entity = getEntity(id) || primaryEntity();
   if (!entity) return renderKeepEntityList();
@@ -347,13 +347,13 @@ export async function renderKeepEntity(params, id) {
   const ownedBlock = owned.length ? el("div", { class: "k-eowned" }, [
     el("h2", { class: "k-lbl", text: "Entities owned" }),
     el("div", { class: "k-owned" }, owned.map((o) => {
-      const e = o.ent, managed = e && e._managed;
+      const e = o.ent;
       const kids = [
         e ? entityAvatar(e) : null,
         el("span", { class: "k-ownrow__name", text: o.name || (e && e.name) || "Entity" }),
         el("span", { class: "k-ownrow__pct", text: `${o.stake || `${o.pct}%`} owned` }),
       ];
-      return managed
+      return e
         ? el("a", { class: "k-ownrow k-ilink", attrs: { href: `#/keep/entity/${e.id}` } }, kids)
         : el("div", { class: "k-ownrow" }, kids);
     })),

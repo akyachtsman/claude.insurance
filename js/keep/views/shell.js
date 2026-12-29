@@ -219,16 +219,11 @@ function downloadButton(doc, context) {
   return b;
 }
 
-// A document row: the document (optionally linking to its policy) plus a
-// download button. `context` lines are embedded in the generated PDF.
-function docItem(doc, href, context, dataDoc) {
+// A document row: the document plus a download button. `context` lines are embedded in the generated PDF.
+function docItem(doc, context) {
   const name = docName(doc); // accepts a string or a { name, kind } record
-  const label = href
-    ? el("a", { class: "k-doclink", attrs: { href } }, [icon("doc", { size: 15 }), el("span", { text: name })])
-    : el("span", { class: "k-doclink" }, [icon("doc", { size: 15 }), el("span", { text: name })]);
-  const row = el("div", { class: "k-docrow" }, [label, downloadButton(doc, context)]);
-  if (dataDoc) row.setAttribute("data-doc", dataDoc);
-  return row;
+  const label = el("span", { class: "k-doclink" }, [icon("doc", { size: 15 }), el("span", { text: name })]);
+  return el("div", { class: "k-docrow" }, [label, downloadButton(doc, context)]);
 }
 
 // A single Download control per policy that opens a menu of its documents to
@@ -524,8 +519,8 @@ function landingCommand() {
   return el("div", { class: "k-cmd-wrap" }, [wrap, el("div", { class: "k-cmd__chips" }, chips)]);
 }
 
-function popover(trigger, panel, alignRight) {
-  const wrap = el("div", { class: `k-pop${alignRight ? " k-pop--right" : ""}` });
+function popover(trigger, panel) {
+  const wrap = el("div", { class: "k-pop" });
   trigger.setAttribute("aria-haspopup", "true");
   trigger.setAttribute("aria-expanded", "false");
   trigger.addEventListener("click", (e) => {
@@ -569,7 +564,7 @@ function notifMenu() {
         ]))
       : [el("div", { class: "k-notif__empty", text: "You're all caught up." })]),
   ]);
-  return popover(trigger, panel, true);
+  return popover(trigger, panel);
 }
 
 function accountMenu() {
@@ -595,7 +590,7 @@ function accountMenu() {
     el("div", { class: "k-menu__sep" }),
     signOutButton("k-menu__item k-menu__danger"),
   ]);
-  return popover(trigger, panel, true);
+  return popover(trigger, panel);
 }
 
 // Sign out of Supabase Auth, clear the cache, return to login.
@@ -640,7 +635,7 @@ function navMenu(active) {
   // menus hang off the bar's right edge. This one hangs off the LEFT, beside
   // the brand, so without the modifier the panel would extend leftwards and
   // run off the viewport at exactly the narrow widths it exists to serve.
-  const wrap = popover(trigger, panel, false);
+  const wrap = popover(trigger, panel);
   wrap.classList.add("k-pop--nav");
   return wrap;
 }

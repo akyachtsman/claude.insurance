@@ -141,13 +141,13 @@ async function dispatch(parts, params, gen) {
       return renderLanding();
     case "residential":
     case "commercial":
-      return renderSection(params, top);
+      return renderSection(top);
     case "coverage":
-      return renderCoverage(params, sub);
+      return renderCoverage(sub);
     case "qualify":
       return renderQualify(params);
     case "summary":
-      return renderSummary(params);
+      return renderSummary();
     case "keep":
       return dispatchKeep(parts.slice(1), params, gen);
     case "desk":
@@ -219,15 +219,15 @@ async function dispatchKeep(rest, params, gen) {
     case "entities":
       return renderKeepEntities();
     case "entity":
-      return renderKeepEntity({}, id);
+      return renderKeepEntity(id);
     case "assets":
       return renderKeepAssets(params);
     case "asset":
-      return renderKeepAsset({}, id);
+      return renderKeepAsset(id);
     case "shop":
       return renderKeepShop(id);
     case "policy":
-      return renderKeepPolicy({}, id);
+      return renderKeepPolicy(id);
     case "request":
       return renderKeepRequest(id, params);
     case "requests":
