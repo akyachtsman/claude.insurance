@@ -47,6 +47,7 @@ await pool(jobs, concurrency, async ({ f, rep }) => {
     userClient: async () => ({ data: { user: { id: STAFF } } }),
     anthropic, loadCovers: async () => covers, hasKeys: true,
   });
+  if (real.over) throw real.over; // not read, so not saved: a later run reads it
   const reading = await res.json(), call = real.calls.at(-1);
   appendFileSync(file, JSON.stringify({
     file: f, rep, model: call?.model ?? model, status: res.status, ms: Date.now() - started, asked: keys.length,

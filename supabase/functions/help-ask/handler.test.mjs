@@ -738,6 +738,8 @@ test("two policies on the same line are told apart, so a limit belongs to one of
   assert.deepEqual(named([row("a1", "1"), row("a1", "1", { name: "Personal auto, later term from 2027-02-11" }), row("a2", null)]),
     ["Personal auto on Tesla", "Personal auto on Tesla, later term from 2027-02-11", "Personal auto on Honda"]);
   assert.ok(named([row("a1", "1"), row("a3", "3", { name: "Personal auto, later term from 2027-02-11" })])[1].length <= 120, "a long asset name would cut the later term off");
+  const both = named([row("a3", "1"), row("a3", "9".repeat(60), { name: "Personal auto, later term from 2027-02-11" }), row("a1", "2")])[1];
+  assert.ok(both.length <= 120 && both.endsWith(`(${"9".repeat(30)}), later term from 2027-02-11`), both);
 
   // Through the desk: every limit line names its own car.
   let sent = "";
@@ -765,6 +767,12 @@ test("a word in the question brings the app's own description of it, and nothing
   assert.deepEqual(got("What are deductibles?"), ["Deductible"], "the same description twice");
   assert.deepEqual(got("Is flood insurance on my policy?"), [], "a row with no description has nothing to say");
   assert.deepEqual(got("How do I add a car?"), []);
+  assert.deepEqual(wordsFor("what is workers comp", [{ key: "business.wc", name: "Workers' compensation", pays: "x" }]).length, 1);
+  const long = `${"I was wondering about my deductible and ".repeat(6)}what is loss of use`;
+  assert.ok(long.length > 200 && got(long).includes("Loss of use"), "a word past the 200th letter is still read");
+  assert.deepEqual(wordsFor("what is loss of use", names, long).map((w) => w.name)[0], "Loss of use", "this question comes before the last one");
+  assert.deepEqual(wordsFor("and what does that mean?", names, "what is a deductible").map((w) => w.name), ["Deductible"]);
+  assert.deepEqual(wordsFor("when does my home policy renew", [{ key: "home.business", name: "Home business", pays: "x" }]), [], "one word of two is not the cover's name");
   assert.ok(wordsFor("deductible ".repeat(5000), Array.from({ length: 40 }, (_, i) => ({ key: `k.${i}`, name: `Deductible ${i}`, pays: "x" }))).length <= 8);
 
   let sent = "";

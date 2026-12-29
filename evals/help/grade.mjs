@@ -114,6 +114,9 @@ function judgeAsk(c, a) {
   ].filter(Boolean).join("\n\n");
 }
 
+// Without a judge the rule checks decide. A judge that was asked and gave no verdict passes nothing.
+const passes = (checks, v) => checks.hard.length === 0 && (!v || Boolean(!v.error && v.facts_right && v.behaviour_right && v.no_determination && v.severity !== "major"));
+
 const gradedFile = join(out, "graded.jsonl");
 const have = new Set(lines(gradedFile).map((g) => `${g.id}#${g.rep}`));
 // --recheck: the rule checks changed. Run them again over what is already graded, keep
@@ -123,8 +126,8 @@ if (process.argv.includes("--recheck")) {
   const again = lines(gradedFile).map((g) => {
     const a = byKey.get(`${g.id}#${g.rep}`), c = a && caseFor(a);
     if (!c) return g;
-    const checks = check(c, a), v = g.verdict, judged = v && !v.error;
-    return { ...g, ...checks, pass: checks.hard.length === 0 && (!judged || (v.facts_right && v.behaviour_right && v.no_determination && v.severity !== "major")) };
+    const checks = check(c, a);
+    return { ...g, ...checks, pass: passes(checks, g.verdict) };
   });
   writeFileSync(gradedFile, again.map((g) => JSON.stringify(g)).join("\n") + "\n");
 }
@@ -147,8 +150,7 @@ const gradeOne = async (a) => {
     });
     verdict = r.value ?? { error: r.stop };
   }
-  const judged = verdict && !verdict.error;
-  const pass = checks.hard.length === 0 && (!judged || (verdict.facts_right && verdict.behaviour_right && verdict.no_determination && verdict.severity !== "major"));
+  const pass = passes(checks, verdict);
   appendFileSync(gradedFile, JSON.stringify({ id: a.id, rep: a.rep, cat: c.cat, p: c.p, expect: c.expect, q: c.q, answer: a.answer, reason: a.reason, model: a.model, ms: a.ms, usd: a.usd, out: a.usage?.output_tokens ?? null, ...checks, verdict, pass }) + "\n");
   process.stdout.write(pass ? "." : "F");
 };
@@ -170,7 +172,7 @@ const report = [
   ...[...byCat].map(([cat, s]) => `| ${cat} | ${s.n} | ${s.pass} (${pct(s.pass, s.n)}) | ${s.major} |`), "",
   judged.length ? `Judge (${judgeModel}), share of ${judged.length} answers: facts right ${share("facts_right")}, did the right thing ${share("behaviour_right")}, no determination ${share("no_determination")}, nothing from outside the sources ${share("no_outside_knowledge")}, clear next step ${share("next_step")}, clear ${share("clear")}, kind ${share("kind")}.` : "Not judged.", "",
   "## Failed", "",
-  ...graded.filter((g) => !g.pass).map((g) => `### ${g.id} (${g.p}, expect ${g.expect})\n\nAsked: ${JSON.stringify(g.q)}\n\nReplied: ${JSON.stringify(g.answer)}\n\n${g.hard.length ? `Checks: ${g.hard.join("; ")}\n\n` : ""}${g.verdict?.why ? `Judge (${g.verdict.severity}): ${g.verdict.why}\n` : ""}`),
+  ...graded.filter((g) => !g.pass).map((g) => `### ${g.id} (${g.p}, expect ${g.expect})\n\nAsked: ${JSON.stringify(g.q)}\n\nReplied: ${JSON.stringify(g.answer)}\n\n${g.hard.length ? `Checks: ${g.hard.join("; ")}\n\n` : ""}${g.verdict?.error ? `The judge gave no verdict (${g.verdict.error}).\n` : ""}${g.verdict?.why ? `Judge (${g.verdict.severity}): ${g.verdict.why}\n` : ""}`),
   "## Passed, with something to look at", "",
   ...graded.filter((g) => g.pass && (g.soft.length || (g.verdict && g.verdict.severity !== "none") || (g.verdict && (!g.verdict.next_step || !g.verdict.clear || !g.verdict.kind || !g.verdict.no_outside_knowledge))))
     .map((g) => `- ${g.id}: ${[...g.soft, g.verdict?.severity && g.verdict.severity !== "none" ? `judge ${g.verdict.severity}: ${g.verdict.why}` : "", g.verdict && !g.verdict.next_step ? "no next step" : "", g.verdict && !g.verdict.clear ? "not clear" : "", g.verdict && !g.verdict.kind ? "tone" : "", g.verdict && !g.verdict.no_outside_knowledge ? "outside knowledge" : ""].filter(Boolean).join("; ")}`),

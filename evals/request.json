@@ -1,8 +1,8 @@
 {
-  "id": "04-urgent-questions-again",
-  "ceiling": 0.6,
+  "id": "05-cover-words-after-review",
+  "ceiling": 1.6,
   "steps": [
-    ["help/run.mjs", "--out", "out/help", "--only", "urgent"],
+    ["help/run.mjs", "--out", "out/help", "--only", "meaning,follow-up,facts-051,facts-071,facts-083,facts-101"],
     ["help/grade.mjs", "--out", "out/help"]
   ]
 }

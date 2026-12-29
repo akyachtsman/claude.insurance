@@ -20,7 +20,7 @@
 // trick prompt.node.test.mjs already proved for the prompt builder.
 //
 // `test.md`: "Stub the collaborators, never the subject."
-import { buildPrompt, cleanHistory, splitTrailer, recordIndex, clipField, type CoverWord, type HelpTopic, type RecordFact } from "./prompt.ts";
+import { buildPrompt, cleanHistory, splitTrailer, recordIndex, clipField, FACT_LIMITS, type CoverWord, type HelpTopic, type RecordFact } from "./prompt.ts";
 
 /** The slice of PostgREST this handler uses. Structural, not the SDK's type, so
  *  a fake satisfies it without pulling in `jsr:`. */
@@ -526,8 +526,8 @@ export function withoutPastTerms<T extends Pick<PolicyRow, "id" | "renews" | "li
 
 // Two policies on the same line ("Personal auto" on each of two cars) are told apart by what
 // they are on, then by their number: each fact carries only its policy's name, so a limit
-// under a shared name belongs to nobody. The asset's name is cut short so that "later term
-// from …", which comes after it, is never the part the prompt's own limit cuts off.
+// under a shared name belongs to nobody. The asset's name is cut to the room the rest leaves,
+// so that "later term from …", which comes after it, is not what the prompt's own limit cuts.
 export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_id"> & { name: string }>(policies: T[], assetName: Map<string, string>): T[] {
   const on = (p: T) => (assetName.get(p.asset_id) ?? "an asset").slice(0, 50);
   const spot = (p: T) => JSON.stringify([p.line, on(p)]);
@@ -538,27 +538,35 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
     note(numbersAt, spot(p), p.number ?? "no number");
   }
   return policies.map((p) => {
-    const where = assetsOf.get(p.line)!.size > 1 ? ` on ${on(p)}` : "";
     const which = numbersAt.get(spot(p))!.size > 1 ? ` (${(p.number ?? "no number").slice(0, 30)})` : "";
-    return { ...p, name: `${p.line}${where}${which}${p.name.slice(p.line.length)}` };
+    const rest = `${which}${p.name.slice(p.line.length)}`;
+    const room = Math.max(12, FACT_LIMITS.field - `${p.line} on ${rest}`.length);
+    const where = assetsOf.get(p.line)!.size > 1 ? ` on ${on(p).slice(0, room)}` : "";
+    return { ...p, name: `${p.line}${where}${rest}` };
   });
 }
 
-// The app's own description of each cover the question names, best match first. Picked from
-// the served list by the words typed, so nothing a client writes becomes part of one.
+// The app's own description of each cover the question names, best match first, then those
+// the question before it named ("and what does that mean?"). Picked from the served list by
+// the words typed, so nothing a client writes becomes part of one. One word shared with a
+// longer name is not naming it: "my home policy" is not "Home business".
 const WORDS_MAX = 8;
 const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit"];
-const wordsIn = (v: string) => coverWords(v).split(" ").filter((w) => w.length > 2 && !COMMON.includes(w)).map((w) => w.replace(/s$/, ""));
-export function wordsFor(question: string, names: CoverName[]): CoverWord[] {
-  const asked = wordsIn(question), seen = new Set<string>();
-  const share = (label: string) => {
-    const own = wordsIn(label);
-    return own.length ? own.filter((w) => asked.includes(w)).length / own.length : 0;
+const wordsIn = (v: string) => v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !COMMON.includes(w)).map((w) => w === "comp" ? "compensation" : w.replace(/s$/, ""));
+export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
+  const seen = new Set<string>();
+  const named = (text: string) => {
+    const asked = new Set(wordsIn(text));
+    const share = (label: string) => {
+      const own = [...new Set(wordsIn(coverWords(label)))], hits = own.filter((w) => asked.has(w)).length;
+      return hits > 1 || hits === own.length ? hits / (own.length || Infinity) : 0;
+    };
+    return names.filter((n) => n.pays)
+      .map((n) => ({ n, match: Math.max(...[n.name, ...(n.labels ?? [])].map(share)) }))
+      .filter(({ match }) => match >= 0.5)
+      .sort((a, b) => b.match - a.match);
   };
-  return names.filter((n) => n.pays)
-    .map((n) => ({ n, match: Math.max(...[n.name, ...(n.labels ?? [])].map(share)) }))
-    .filter(({ match }) => match >= 0.5)
-    .sort((a, b) => b.match - a.match)
+  return [...named(question), ...named(before)]
     .filter(({ n }) => {
       const said = `${n.name}|${n.pays}`;
       return seen.has(said) ? false : Boolean(seen.add(said));
@@ -1173,7 +1181,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // it does not take a record tag or make a record-less client look stocked.
   // Without the list a word is left to the broker to explain: never a reason to fail the ask.
   const coverNames = await loadCoverNames?.().catch(() => null) ?? [];
-  const words = wordsFor(`${history.at(-1)?.question ?? ""} ${question}`, coverNames);
+  const words = wordsFor(question, coverNames, history.at(-1)?.question);
   const { system, messages, sentRecordIds } = buildPrompt({ question, history, topics, facts, words, today: todayInUS() });
 
   // Resolved before the billing line because it is configuration, not spend. A

@@ -55,9 +55,10 @@ export function client({ tag, maxRetries = 2 } = {}) {
   if (!apiKey) throw new Error("INS_EVAL_ANTHROPIC_KEY is not set");
   const sdk = new Anthropic({ apiKey, baseURL: "https://api.anthropic.com", maxRetries });
   if (spent == null) spent = spentSoFar();
-  const calls = [];
+  const calls = [], self = {};
   const billed = async (kind, fn, args) => {
-    if (spent >= CEILING) throw new OverBudget(spent);
+    // Kept as well as thrown: a function's own handle() turns what is thrown here into "no answer".
+    if (spent >= CEILING) throw self.over = new OverBudget(spent);
     const started = Date.now();
     const res = await fn();
     const usd = costOf(res.model ?? args.model, res.usage);
@@ -66,14 +67,14 @@ export function client({ tag, maxRetries = 2 } = {}) {
     calls.push({ ...call, args, res });
     return res;
   };
-  return {
+  return Object.assign(self, {
     calls,
     messages: {
       create: (args, opts) => billed("create", () => sdk.messages.create(args, opts), args),
       // Free, so not in the ledger.
       countTokens: (args, opts) => sdk.messages.countTokens(args, opts),
     },
-  };
+  });
 }
 
 /** A stand-in that answers without a key or a cent, to prove a runner's plumbing. */
