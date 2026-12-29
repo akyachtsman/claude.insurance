@@ -108,11 +108,13 @@ function groupsOf(policy, type) {
   return groups;
 }
 
+// One that ended says less than its next term, which is still to start.
+const withNext = (policies) => policies.flatMap((p) => (hasEnded(p) && p.next ? [p, p.next] : [p]));
 const FORMS = { condo: "condo", "rental property": "landlord" };
 export function homeForm(asset) {
   const listed = FORMS[String(asset.meta || "").split("·")[0].trim().toLowerCase()];
   if (listed) return listed;
-  const keys = (asset.policies || []).filter((p) => !hasEnded(p)).map(facet);
+  const keys = withNext(asset.policies || []).filter((p) => !hasEnded(p)).map(facet);
   if (keys.includes("home")) return "owner";
   return keys.includes("condo") ? "condo" : keys.includes("renters") ? "renter" : keys.includes("dwelling") ? "landlord" : "owner";
 }
@@ -278,14 +280,14 @@ function linesOf(policy) {
   return [
     ...(policy.coverages || []).filter(Boolean).map((c) => {
       const limit = String(c.limit || "").trim();
-      return { from: "coverage", label: normal(c.label), value: limit, denied: isNothing(limit), text: [c.label, limit].filter(Boolean).join(": ") };
+      return { from: "coverage", name: String(c.label || ""), label: normal(c.label), value: limit, denied: isNothing(limit), text: [c.label, limit].filter(Boolean).join(": ") };
     }),
     ...(policy.endorsements || []).filter((e) => typeof e === "string").map((e) => {
       const read = readEndorsement(e);
-      return { from: "endorsement", ...read, denied: read.value !== "" && isNothing(read.value), text: e };
+      return { from: "endorsement", name: e.replace(AMOUNT, " ").replace(/\s+/g, " ").trim(), ...read, denied: read.value !== "" && isNothing(read.value), text: e };
     }),
     ...(policy.deductibles || []).filter(Array.isArray).map(([label, amount]) => ({
-      from: "deductible", label: deductibleLabel(label), value: String(amount || "").trim(),
+      from: "deductible", name: `${label}${/deductible/i.test(label) ? "" : " deductible"}`, label: deductibleLabel(label), value: String(amount || "").trim(),
       text: `${label}${/deductible/i.test(label) ? "" : " deductible"}: ${amount}`,
     })),
   ];
@@ -329,7 +331,7 @@ function readPolicy(def, { policy, lines, groups, items }) {
   }
   if (def.items && own && items.length && !denied.length) {
     const stated = carried.find((l) => /\d/.test(l.value));
-    return { policy, carries: true, value: stated ? stated.value : totalOf(items) || "Included", used: [...carried, ...items] };
+    return { policy, carries: true, value: stated ? stated.value : totalOf(items) || "Included", used: [...carried, ...items], main: stated };
   }
   // A separate policy is the cover itself, whatever its lines are called.
   const present = named && !def.detail && def.value !== "deductible";
@@ -339,10 +341,13 @@ function readPolicy(def, { policy, lines, groups, items }) {
   const used = [...carried, ...charged, ...denied];
 
   const best = Math.min(...carried.map((l) => order.indexOf(l.label)));
-  const values = carried.filter((l) => l.label === order[best] && l.value).map((l) => l.value);
+  const main = carried.filter((l) => l.label === order[best]);
+  const values = main.filter((l) => l.value).map((l) => l.value);
   let value = values.join(" / ") || "Included";
   if (def.value === "deductible") value = charged.length ? asDeductible(charged[0].value) : values.some(isAmount) ? value : "Included";
-  return { policy, carries: true, value, used };
+  // `kept`: the lines whose words are in the value. A policy can have others about the same
+  // cover, such as the contents limit of a flood policy, or an aggregate.
+  return { policy, carries: true, value, used, kept: [...main, ...(def.value === "deductible" ? charged.slice(0, 1) : []), ...denied], main: main[0] };
 }
 
 function readable(policy, type, defs) {
@@ -352,6 +357,38 @@ function readable(policy, type, defs) {
 // What the policy's own text says, before a broker has recorded anything.
 export function textSays(def, policy, type, defs) {
   return readPolicy(def, readable(policy, type, defs));
+}
+// Everything one policy says, once each: the list's own parameters, then whatever else is
+// typed on it. `defs` is empty for a kind of asset with no list.
+// It starts from the text as typed: `withRecorded` has put the recorded answers in there
+// too, under our own titles, and each would be read twice.
+// `recordedOnly`: the broker recorded it, and the text says nothing of it. `summed`: it is
+// the total of items that have rows of their own. `main` is the line its value is from.
+// → [{ key, name, carries, value, fact, deductible, recordedOnly, summed, main }]
+export function policySays(recorded, type, defs) {
+  const policy = { ...recorded, ...recorded.typed }, lines = linesOf(policy), used = new Set(), out = [];
+  const r = defs.length ? readable(policy, type, defs) : null;
+  if (r) {
+    for (const def of defs) {
+      const says = saysOf(def, r);
+      if (!says) continue;
+      const about = [...(says.kept || says.used), ...(def.items && !says.carries ? r.items : [])];
+      // The items of a list go on as rows of their own, unless it is recorded as gone.
+      const items = def.items && says.carries ? r.items : [];
+      about.filter((l) => !items.includes(l)).forEach((l) => used.add(l.text));
+      out.push({ key: def.key, name: def.name, carries: says.carries, value: says.value, fact: Boolean(def.fact), deductible: def.value === "deductible", recordedOnly: !about.length, main: says.main,
+        summed: items.length > 0 && (!says.recorded || !limitAmounts(says.value).length || sameAmount(says.value, totalOf(items))) });
+    }
+  }
+  const rest = new Map();
+  for (const l of lines.filter((x) => !used.has(x.text))) {
+    const deductible = l.from === "deductible", gone = l.turnedDown !== undefined && l.turnedDown !== l.label;
+    const key = `${deductible ? "deductible" : "typed"}:${gone ? l.turnedDown : l.label}`, had = rest.get(key);
+    const value = l.value || "Included";
+    if (had) { had.value = `${had.value} / ${value}`; continue; }
+    rest.set(key, { key, name: l.name, carries: !l.denied && !gone, value, fact: deductible, deductible });
+  }
+  return [...out, ...rest.values()];
 }
 // The policies this one is besides the home or car policy itself ("flood").
 export function separateKinds(policy, type) {
@@ -364,7 +401,7 @@ function saysOf(def, r) {
   const entry = (policy.terms || {})[def.key];
   if (!entry) return text;
   const value = !entry.has ? "" : !entry.value ? (text && text.carries && text.value) || "Included" : def.value === "deductible" ? asDeductible(entry.value) : entry.value;
-  return { policy, carries: entry.has, value, used: text ? text.used : [], recorded: true };
+  return { policy, carries: entry.has, value, used: text ? text.used : [], kept: text ? text.kept : undefined, main: text ? text.main : undefined, recorded: true };
 }
 
 // Best first. Only a policy in force can say that a cover is absent, and that says
@@ -413,7 +450,7 @@ export function plainPanel(panels) {
 // owner, where an umbrella may be. Every row of `panel` is shown (shownPanel). → { bands: [{ id, rows }], counts, other }.
 export function coverageDetails(asset, { defs, panel, around = [] }) {
   const policies = asset.policies || [];
-  const all = [...policies, ...around.filter((p) => !policies.includes(p) && followsOwner(p, asset.type))];
+  const all = withNext([...policies, ...around.filter((p) => !policies.includes(p) && followsOwner(p, asset.type))]);
   const read = all.map((policy) => readable(policy, asset.type, defs));
   const form = formOf(asset);
   const byKey = new Map(defs.map((d) => [d.key, d]));

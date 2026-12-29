@@ -7,14 +7,14 @@ const KEEP = {
   "": "Home", login: "Log in", reset: "Reset your password", "set-password": "Choose your password",
   list: "Entities", grid: "Entities", entities: "Relationships", entity: "Entity", "add-entity": "Add an entity",
   assets: "Assets", asset: "Asset", "add-asset": "Add an asset", shop: "Shop this asset",
-  insurance: "Policies", policy: "Policy", summary: "Summary of insurance", "what-if": "What if this happened?",
+  insurance: "Policies", policy: "Policy", quotes: "Quotes", summary: "Summary of insurance", "what-if": "What if this happened?",
   inventory: "Home inventory", changed: "Something changed", requests: "My requests", request: "New request", conversation: "Request",
   documents: "Documents", review: "Coverage review", updates: "Insurance updates", messages: "Messages", help: "Help",
   shared: "Shared with you", account: "Account", security: "Security",
 };
 const DESK = {
   "": "Coverage", asset: "Asset", cover: "Record cover", pipeline: "Pipeline", request: "Request", leads: "Leads", lead: "Lead",
-  packet: "Submission packet", placements: "Placements", placement: "Placement", policy: "Policy", storms: "Storm watch",
+  packet: "Submission packet", placements: "Placements", placement: "Placement", policy: "Policy", renewals: "Renewals", storms: "Storm watch",
   underwriters: "Underwriters", underwriter: "Underwriter", finder: "Market finder", clients: "Clients", client: "Client",
   outreach: "Outreach", settings: "Settings", "client-list": "What clients see",
 };

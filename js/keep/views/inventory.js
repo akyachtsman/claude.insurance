@@ -262,6 +262,7 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener, here }
       } finally { form.inert = false; }
     },
   });
+  files.done();
   return { wrote, id, again: saved && !item && more.box.checked, room: savedRoom };
 }
 
@@ -320,6 +321,8 @@ function filePicker(files) {
   return {
     node: el("div", { class: "k-inv__pick", attrs: { role: "group", "aria-label": "Photos and receipts" } }, [el("div", { class: "k-inv__btns" }, [photoIn, photo, receiptIn, receipt]), said, list]),
     preparing: () => preparing > 0,
+    // The pictures of what was picked are let go, saved or not.
+    done: () => waiting.then(() => { for (const url of chips.values()) URL.revokeObjectURL(url); chips.clear(); }),
     // "" when all is stored, or what was not. What went through is not sent again.
     // `unseen`: Save was pressed with files still being got ready, so one that turned out not
     // to be a photo is said before the form closes on it.
@@ -341,7 +344,6 @@ function filePicker(files) {
         draw();
       }
       if (refused) return `Saved, except for this: ${refused}`;
-      for (const url of chips.values()) URL.revokeObjectURL(url);
       return "";
     },
   };

@@ -9,6 +9,7 @@ import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, isReplaced } from "../../keep/logic/analysis.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { formatPremium, policyKind, policyStatusLabel, renews } from "../../keep/logic/policies.js";
+import { openTerms } from "../../keep/logic/terms.js";
 import { REQUEST_KINDS, isPending } from "../../keep/logic/requests.js";
 import { floodText, placeOf } from "../../keep/logic/place.js";
 import { limitLines } from "../../keep/logic/schedule.js";
@@ -22,7 +23,9 @@ export const PACKET_LIMITS = { asked: 1000, note: 1500 };
 // One item a line; a dash or bullet typed in front is dropped, since each is shown with one.
 const linesOf = (text) => String(text || "").split("\n").map((l) => l.trim().replace(/^[-*•–]\s+/, "")).filter(Boolean);
 const isChange = (r) => !r.kind || r.kind === "change" || !Object.hasOwn(REQUEST_KINDS, r.kind);
-const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
+// Each term that runs or is still to come counts as a policy of its own here.
+const onFile = (policies) => (policies || []).flatMap(openTerms);
+const listed = (asset) => onFile(asset.policies).filter((p) => !p.replaced);
 
 // Bound, and starting soon enough that nobody need quote the time until then.
 const startsSoon = (p) => policyKind(p) === "pending" && p.effectiveInDays <= RENEWAL_WINDOW;
@@ -47,7 +50,7 @@ const sameCover = (p, later) => isReplaced({ ...p, autoRenew: false }, [{ ...lat
 // request the client typed is not copied in: its words are theirs (openAsks shows it to
 // the broker instead). `dayText` turns days from now into a date.
 export function askedFor({ asset, entity, missing = [] }, dayText) {
-  const own = listed(asset).map(asRunning), around = entityPolicies(entity).map(asRunning);
+  const own = listed(asset).map(asRunning), around = onFile(entityPolicies(entity)).map(asRunning);
   // The next term of `p` starts about when `p` renews. One that starts long before or after,
   // or nobody knows when, may be a second policy beside it: both are asked for.
   const next = (p) => (o) => p.renewalInDays != null && !p.undated && o.effectiveInDays != null && Math.abs(o.effectiveInDays - p.renewalInDays) < RENEWAL_WINDOW;
@@ -70,13 +73,13 @@ export function askedFor({ asset, entity, missing = [] }, dayText) {
 // The cover an asset lacks, less any already bound and starting soon: its title, and the
 // policy that carried it if one ended.
 export function toFind({ asset, entity, settings }) {
-  const read = { ...asset, policies: (asset.policies || []).map(asRunning) };
-  const { mustHave, recommended } = analyzeAsset(read, settings, entityPolicies(entity).map(asRunning));
+  const read = { ...asset, policies: onFile(asset.policies).map(asRunning) };
+  const { mustHave, recommended } = analyzeAsset(read, settings, onFile(entityPolicies(entity)).map(asRunning));
   return [...mustHave, ...recommended].filter((c) => c.status === "gap" && !(c.basis === "pending" && startsSoon(c.policy)))
     .map(({ title, policy }) => ({ title, policy }));
 }
 // Files on this asset's policies that are really there, for the broker to attach.
-export const filesOn = (asset) => (asset.policies || []).flatMap((p) => (p.documents || []).filter((d) => d.filed).map((doc) => ({ doc, line: p.line })));
+export const filesOn = (asset) => onFile(asset.policies).flatMap((p) => (p.documents || []).filter((d) => d.filed).map((doc) => ({ doc, line: p.line })));
 export const openAsks = (requests) => requests.filter((r) => isPending(r.status) && isChange(r));
 
 // The questions underwriters ask about this kind of asset that nobody has answered.
@@ -116,7 +119,7 @@ export function buildPacket({ asset, entity, client, to, asked, start, note, nam
   // The client's own first entity is called "Me": their name says it.
   const owner = entity && entity.kind !== "personal" ? entity.name : "";
   // An ended policy that another in force took over from is history, not a lapse.
-  const own = listed(asset), running = own.filter(runs), around = entityPolicies(entity).filter(runs);
+  const own = listed(asset), running = own.filter(runs), around = onFile(entityPolicies(entity)).filter(runs);
   const policies = own.filter((p) => !hasEnded(asRunning(p)) || !followed(p, running, around)).sort((a, b) => RANK(a) - RANK(b)).map((p) => policyPart(p, { named, premiums, dayText }));
   const place = placeOf(asset);
   const items = linesOf(asked), words = String(note || "").trim();

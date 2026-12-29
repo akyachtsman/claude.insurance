@@ -3,7 +3,8 @@
 import { ASSET_GROUPS } from "../../keep/logic/asset-kinds.js";
 import { attrsInState } from "../../keep/logic/coverage-details.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../../keep/logic/entity-types.js";
-import { statusText } from "../../keep/logic/policies.js";
+import { statusIsEnded, statusIsStopped, statusText } from "../../keep/logic/policies.js";
+import { outOfOrder } from "../../keep/logic/terms.js";
 import { NAME_MAX, parseMoney } from "../../keep/logic/record-edit.js";
 import { US_STATES } from "../../keep/logic/underwriting.js";
 import { dollarsOf, isDay } from "./policy-read.js";
@@ -75,6 +76,24 @@ function policyRow(typed) {
   });
 }
 export const newPolicy = policyRow;
+// The next term of a policy: the same fields, starting after the term on file.
+export function nextTerm(typed, policy) {
+  const { errors, row } = policyRow(typed);
+  if (!errors.effective && policy.effectiveDate && typed.effective <= policy.effectiveDate) errors.effective = "The new term must start after the one on file did.";
+  return result(errors, row);
+}
+// The same, where only the dates and premium were given: the rest stays as it is.
+export const termOnFile = (policy, { effective, renewal, premium, period }) => ({
+  line: policy.line, form: policy.form || null, carrier: policy.carrier, number: null, named_insured: policy.namedInsured || null,
+  effective_date: effective ?? policy.effectiveDate, renewal_date: renewal ?? policy.renewalDate, auto_renew: Boolean(policy.autoRenew),
+  premium_amount: premium ?? policy.premiumAmount, premium_period: (premium ?? policy.premiumAmount) == null ? null : period || policy.premiumPeriod || "yr",
+});
+
+// What such a term still lacks, in words, or "".
+export function termGap(row, policy) {
+  if (!row.line || !row.carrier) return "This policy has no insurer or kind on file, so its next term can't be filed from here. Use Renew on the asset's page.";
+  return row.renewal_date && row.renewal_date > row.effective_date && row.renewal_date > (policy.renewalDate || "") ? "" : "Set the renewal date to the day the next term ends.";
+}
 
 const ON_FILE = {
   line: "line", form: "form", carrier: "carrier", number: "number", status: "status", named_insured: "namedInsured", effective_date: "effectiveDate",
@@ -86,6 +105,10 @@ export function policyChanges(typed, policy) {
   const { errors, row } = policyRow(typed);
   if (!typed.effective && !policy.effectiveDate) delete errors.effective;
   if (!typed.renewal && !policy.renewalDate) delete errors.renewal;
+  if (!errors.effective && typed.effective !== (policy.effectiveDate || "")) {
+    const why = outOfOrder(policy, typed.effective);
+    if (why) errors.effective = why;
+  }
   const now = { ...row, status: typed.status || null };
   if (now.number === null) delete now.number;
   if (now.premium_amount === null) delete now.premium_period;
@@ -111,11 +134,34 @@ export function statusOptions(status) {
 }
 
 // ── Starting the form ───────────────────────────────────────────────────────
-// A year on, which is how long most policies run. "" when the day is not one.
-export function yearAfter(day) {
+// The same day so many months on, or that month's last. "" when the day is not one.
+export function monthsAfter(day, months) {
   if (!isTermDay(day)) return "";
-  const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
-  return isDay(next) && new Date(`${next}T12:00Z`).toISOString().startsWith(next) ? next : `${next.slice(0, 8)}28`;
+  const [y, m, d] = day.split("-").map(Number), last = new Date(Date.UTC(y, m - 1 + months + 1, 0));
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last.getUTCDate()))).toISOString().slice(0, 10);
+}
+// A year on, which is how long most policies run.
+export const yearAfter = (day) => monthsAfter(day, 12);
+// How many months a term runs, by its dates on file; a year when they don't say, or are
+// not whole months apart.
+export function termMonths({ effectiveDate: from, renewalDate: to }) {
+  if (!isTermDay(from) || !isTermDay(to)) return 12;
+  const n = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
+  return n > 0 && monthsAfter(from, n) === to ? n : 12;
+}
+// A renewal that was cancelled, or not taken up, may have run for a while or never begun,
+// which the records don't say, so the form asks first. One that expired ran its course. The new term then follows it, or takes its place after the one before.
+export const mayNotHaveRun = (policy) => Boolean(statusIsEnded(policy.status) && !/^\s*expired\s*$/i.test(policy.status) && policy.previous);
+export const termBefore = (policy, ran) => (!mayNotHaveRun(policy) || ran === "yes" ? policy : ran === "no" ? policy.previous : null);
+// The next term, before anything is typed: it starts the day this one ends, or, when this
+// one was cancelled, on a day only the broker knows. The premium is left blank, since last
+// year's would pass for the new one. It runs as long as this one, a six-month policy too.
+export function prefillRenewal(params, policy) {
+  const said = prefill(params), months = termMonths(policy), effective = said.effective || (statusIsStopped(policy.status) ? "" : policy.renewalDate) || "";
+  return {
+    line: policy.line, carrier: said.carrier || policy.carrier, effective, renewal: isDay(text(params.get("renewal"))) ? said.renewal : monthsAfter(effective, months), months, autoRenew: policy.autoRenew,
+    premium: said.premium, period: said.premium ? said.period : policy.premiumPeriod || "yr", insured: policy.namedInsured, form: policy.form,
+  };
 }
 // What a link to the form may fill in: a quote that was accepted, for one.
 export function prefill(params) {

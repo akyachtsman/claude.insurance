@@ -104,11 +104,15 @@ select to_regclass('public.placements') is not null as has_placements,
        to_regclass('public.inventory_items') is not null as has_inventory \gset
 \if :has_placements
 insert into public.placements (id, brokerage_id, asset_id, cover) values
-  ('80000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-00000000000a', 'Flood'),
-  ('80000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', '40000000-0000-0000-0000-000000000007', 'Flood');
+  ('80000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-00000000000a', 'Flood'),
+  ('80000000-0000-0000-0000-000000000007', '20000000-0000-0000-0000-000000000002', '40000000-0000-0000-0000-000000000007', 'Flood');
 insert into public.placement_lines (brokerage_id, placement_id, underwriter_id) values
-  ('20000000-0000-0000-0000-000000000001', '80000000-0000-0000-0000-000000000001', '61000000-0000-0000-0000-000000000001'),
-  ('20000000-0000-0000-0000-000000000002', '80000000-0000-0000-0000-000000000002', '61000000-0000-0000-0000-000000000002');
+  ('20000000-0000-0000-0000-000000000001', '80000000-0000-0000-0000-00000000000a', '61000000-0000-0000-0000-000000000001'),
+  ('20000000-0000-0000-0000-000000000002', '80000000-0000-0000-0000-000000000007', '61000000-0000-0000-0000-000000000002');
+-- A's quote is shown to them, and chosen once. Sent, so its brokers can no longer delete it.
+update public.placement_lines set stage = 'offered', sent_on = current_date, premium = 900 where placement_id = '80000000-0000-0000-0000-00000000000a';
+insert into public.quote_choices (placement_id, brokerage_id, line_id, seen, asset_name, cover, company_name, market, premium, premium_period, limits, deductible, leaves_out)
+  select placement_id, brokerage_id, id, 'x', 'Home A', 'Flood', company_name, market, premium, premium_period, limits, deductible, leaves_out from public.placement_lines where stage = 'offered';
 \endif
 \if :has_documents
 alter table public.policy_documents disable trigger user;
@@ -209,7 +213,8 @@ insert into may_read values
   ('shared_relationships', 'viewer 1'),
   ('storage.objects', 'broker 2, broker 2 2, broker G 1, client A 2, client G 1, underwriter 1, underwriter G 1');
 \if :has_placements
-insert into may_read values ('placements', 'broker 1, broker 2 1, broker G 1'), ('placement_lines', 'broker 1, broker 2 1, broker G 1');
+insert into may_read values ('placements', 'broker 1, broker 2 1, broker G 1'), ('placement_lines', 'broker 1, broker 2 1, broker G 1'),
+  ('quote_choices', 'broker 1, broker 2 1'), ('client_quotes', 'client A 1');
 \endif
 \if :has_documents
 insert into may_read values ('policy_documents', 'broker 3, broker 2 3, broker G 1, client A 1');
@@ -271,8 +276,8 @@ insert into may_change values
   ('profiles', 'outreach_offers outreach_reviews outreach_updates reminder_email reminder_schedule: broker 1, broker 2 1, broker G 1, client A 1, client B 1, client G 1, client M 1, underwriter 1, underwriter G 1');
 \if :has_placements
 insert into may_change values
-  ('placements', 'DELETE: broker 1, broker 2 1, broker G 1 / closed_at cover note: broker 1, broker 2 1, broker G 1'),
-  ('placement_lines', 'DELETE: broker 1, broker 2 1, broker G 1 / answered_on deductible leaves_out limits note premium premium_period reason sent_on stage valid_until: broker 1, broker 2 1, broker G 1');
+  ('placements', 'DELETE: broker G 1 / closed_at cover note: broker 1, broker 2 1, broker G 1'),
+  ('placement_lines', 'DELETE: broker G 1 / answered_on deductible leaves_out limits note premium premium_period reason sent_on stage valid_until: broker 1, broker 2 1, broker G 1');
 \endif
 \if :has_documents
 insert into may_change values
@@ -413,6 +418,14 @@ insert into tries (who, label, q, want) values
   ('f', 'viewer sees loan number or full policy number', $$select count(*) from public.shared_policies p where to_jsonb(p)::text ~ '99887766|123456789'$$, '0'),
   ('c', 'broker sees loan number or full policy number', $$select count(*) from public.desk_policies p where to_jsonb(p)::text ~ '99887766|123456789|11223344'$$, '0'),
   ('f', 'viewer sees underwriting answers', $$select count(*) from public.shared_assets a where to_jsonb(a)::text ~ 'claims'$$, '0');
+\if :has_placements
+insert into tries (who, label, q, want) select who, label, format('select public.choose_quote(%L, %L) is not null', l.id, coalesce(seen, md5(jsonb_build_array(p.asset_name, p.cover, l.company_name, l.market, l.premium, l.premium_period, l.limits, l.deductible, l.leaves_out, l.valid_until)::text))), want
+  from public.placement_lines l join public.placements p on p.id = l.placement_id,
+       (values ('a', 'client A chooses the quote shown to them', null, 'true'), ('a', 'client A chooses terms they did not see', 'x', 'false'),
+               ('b', 'client B chooses A''s quote', null, 'E42501'), ('7', 'client G chooses A''s quote', null, 'E42501'), ('c', 'broker chooses for A', null, 'E42501'),
+               ('d', 'underwriter chooses for A', null, 'E42501'), ('f', 'viewer chooses for A', null, 'E42501'), ('0', 'visitor chooses for A', null, 'E42501')) v (who, label, seen, want)
+ where l.stage = 'offered';
+\endif
 \if :has_documents
 insert into tries (who, label, q, want) values
   ('c', 'broker uploads the policy file they started', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/2.pdf'$$), '1'),

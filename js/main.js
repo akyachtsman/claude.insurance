@@ -24,6 +24,7 @@ import { renderKeepShop } from "./keep/views/shop-view.js";
 import { renderKeepChanged } from "./keep/views/changed-view.js";
 import { renderKeepReview, renderKeepUpdates } from "./keep/views/outreach-view.js";
 import { renderKeepMessages } from "./keep/views/messages-view.js";
+import { renderKeepQuotes } from "./keep/views/quotes-view.js";
 import { renderKeepShared, renderKeepLocked, renderKeepNothingShared } from "./keep/views/sharing.js";
 import { isOwnPage, viewerMayOpen } from "./keep/logic/sharing.js";
 import { mayOpen, deskHome } from "./desk/views/shell.js";
@@ -40,10 +41,12 @@ import { renderStorms } from "./desk/views/storms.js";
 import { renderSettings } from "./desk/views/settings.js";
 import { renderEditClient, renderNewClient } from "./desk/views/client-form.js";
 import { renderCoverEntry } from "./desk/views/cover-entry.js";
-import { renderEditPolicy, renderNewPolicy } from "./desk/views/policy-form.js";
+import { renderEditPolicy, renderNewPolicy, renderRenewPolicy } from "./desk/views/policy-form.js";
+import { renderRenewals } from "./desk/views/renewals.js";
 import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
+import { cardsInstead, checkSavedCards, savedCardsLink } from "./keep/views/saved-cards.js";
 import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 import { pageTitle } from "./titles.js";
@@ -120,6 +123,7 @@ async function route() {
     mount(el("div", { class: "placeholder" }, [
       el("h1", { class: "placeholder__title", text: "Something went wrong" }),
       el("p", { text: "We couldn't load this view. Please reload the page." }),
+      savedCardsLink(),
     ]));
   }
   if (gen !== dispatchGen) return;
@@ -167,6 +171,8 @@ async function dispatch(parts, params, gen) {
 // user's data once before rendering so the views can read it synchronously.
 async function dispatchKeep(rest, params, gen) {
   const [sub, id] = rest;
+  if (await cardsInstead()) return;
+  if (gen !== dispatchGen) return;
   if (sub === "login") return renderKeepLogin(id);
   if (sub === "reset") return renderKeepReset();
   if (sub === "set-password") return openSetPassword(gen);
@@ -184,6 +190,7 @@ async function dispatchKeep(rest, params, gen) {
   await refreshData();
   // The last gate before a signed-in view mounts (see `dispatchGen`).
   if (gen !== dispatchGen) return;
+  checkSavedCards();
   // Staff have their own portal; nothing in the Keep is for them.
   if (isStaff()) return redirect("#/desk");
   const instead = viewerPage(rest, params);
@@ -242,6 +249,8 @@ async function dispatchKeep(rest, params, gen) {
       return renderKeepUpdates();
     case "messages":
       return renderKeepMessages();
+    case "quotes":
+      return renderKeepQuotes(id);
     case "shared":
       return renderKeepShared();
     default:
@@ -296,6 +305,7 @@ async function dispatchDesk(rest, params, gen) {
   }
   await ensureData(session.user);
   if (gen !== dispatchGen) return;
+  checkSavedCards();
   if (!isStaff()) return redirect("#/keep");
   const { role } = getUser();
   if (!mayOpen(role, sub)) return redirect(deskHome(role));
@@ -321,7 +331,8 @@ async function dispatchDesk(rest, params, gen) {
     case "storms": return renderStorms(alive);
     case "settings": return renderSettings();
     case "cover": return renderCoverEntry(id, alive);
-    case "policy": return id === "new" ? renderNewPolicy(params, alive) : renderEditPolicy(id, alive);
+    case "policy": return id === "new" ? renderNewPolicy(params, alive) : act === "renew" ? renderRenewPolicy(id, params, alive) : renderEditPolicy(id, alive);
+    case "renewals": return renderRenewals(alive);
     case "client-list": return renderClientList(alive);
   }
 }

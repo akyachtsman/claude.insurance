@@ -34,7 +34,7 @@ test("the sample home: an ended windstorm policy, a flood renewal and a low liab
   const by = Object.fromEntries(home.findings.map((f) => [f.id, f.group]));
   assert.deepEqual(by, {
     umbrella: "missing", "ended-wind-marina": "fix", "renew-flood-marina": "fix",
-    "recommended-ho3-marina-4": "fix", "excess-flood": "consider",
+    "recommended-ho3-marina-personal-liability": "fix", "excess-flood": "consider",
   });
   assert.equal(home.met, false);
 });
@@ -158,7 +158,7 @@ test("an uninsured-motorist limit is not read as the auto liability limit", () =
 
 test("a recommendation is compared part by part", () => {
   const car = { type: "auto", held: [], policies: [policy("Personal auto", [cov("Bodily injury liability", "$250K / $300K", "$250K / $500K"), cov("Collision", "ACV")])] };
-  assert.deepEqual(ids(car, "fix"), ["recommended-Personal auto-0"]);
+  assert.deepEqual(ids(car, "fix"), ["recommended-Personal auto-bodily-injury-liability"]);
 });
 
 test("an automatic renewal just past its date is confirmed, not called missing", () => {

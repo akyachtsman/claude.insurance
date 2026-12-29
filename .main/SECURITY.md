@@ -51,11 +51,14 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   change the demo brokerage's list, so no real person goes in it.
   `placements` and `placement_lines` (`20261229014631_placements.sql`): only the brokers of
   the brokerage read or write them, with the second step where it is set up; no client or underwriter reads
-  them. The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
+  them. A client reads the quotes shown to them through `client_quotes`, which leaves out the underwriter, the note, the
+  reason and every line neither shown to them nor bound; their one write is `choose_quote`, kept in `quote_choices`, which nobody can change.
+  The database stamps the brokerage, the owner and the names; a line that was sent cannot be deleted.
   A broker writes to a client's records only through functions. `save_policy_cover` (it calls `save_policy_record`): `policies.terms`,
   `terms_checked_at`, the start and renewal dates, the premium and its period. `add_client_record`: a new entity, asset or policy.
   `change_policy`: what a policy says about itself, never its loan number or documents. `rename_client`: the client's
-  name, not logged. The last three refuse a brokerage marked `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step.
+  name, not logged. `renew_policy`: the next term of a policy, as a new row that carries the lender over; the term on
+  file is not changed. The last four refuse a brokerage marked `demo`. Only `save_coverage_checklist` writes `coverage_checklists`. All check the brokerage, the role and the second step.
   A change to a policy or the checklist is refused over a version not read, and logged in `coverage_log`, which only that
   brokerage's brokers read. A new asset or entity with no policy is not logged. `save_policy_record` and `save_policy_terms`
   can still be called directly, and check only the version of the cover.
@@ -85,6 +88,9 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   only to the path the database gave that broker, once, and is deleted only after its row is removed. At most 20 files a
   policy. Deleting a policy, asset, entity or account leaves its files stored and unreadable: remove the documents first.
   The demo broker login is published: it reads and downloads, and may not add or remove (`20261229041837_demo_documents.sql`). Made-up documents only.
+- **ID cards on a device** (`saved-cards.js`): off until the client turns it on; the copies then open without signing in, for
+  anyone who can unlock the device. Sign-out, or another login's records loading, deletes them, and so does a session the server
+  ends while the Keep is open. One that runs out while it is closed does not. A cancelled policy's card is never kept.
 - **Home inventory** (`supabase/migrations/20261229030209_home_inventory.sql`): `inventory_items`, `inventory_files` and the
   private `inventory-files` bucket are the client's alone: no broker, underwriter or named person reads them, since a
   list of valuables with photos is what a burglar would want. The client prints it or attaches it to a claim. The
@@ -156,7 +162,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   number (secret); `policies.number` is borderline, treated as secret. Only the owning client reads
   either (anon 42501; broker, underwriter and a profile-less user read 0 rows). Reviewed and not secret: `policies.details` (a VIN), `leads.contact_*` (PII; read as *Leads* above says), `auth.users.encrypted_password` (`anon`/`authenticated` get 42501). `public` holds two views,
   `desk_clients` and `desk_policies`, both `security_invoker`; the definer functions that read `policies` are `private.desk_policy_rows()`, without `interests` and with
-  the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker; `help-ask` sends `number`, not `interests`.
+  the last four characters of `number`, and `private.desk_policy_terms()` (`terms` and its stamp only), for the client's own broker, and `private.policy_links()` (`id` and `renews` only), for that broker and the people the client names; `help-ask` sends `number`, not `interests`.
   Check 3 (column grant / definer reader) is **not applied, accepted**: only the client reads the
   table, and a column revoke would break `loadTree`'s `select("*")`. A person the client names reads
   `private.shared_policy_rows()`, which leaves both out as staff's does. **Revisit trigger:** any

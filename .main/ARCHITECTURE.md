@@ -10,7 +10,7 @@
   - The Keep: `#/keep` (landing/home), `#/keep/login`, `#/keep/list` (My Entities),
     `#/keep/entities` (Relationships map), `#/keep/entity/:id`, `#/keep/asset/:id`, `#/keep/shop/:id` (Shop this asset), `#/keep/changed` (Something changed; `/:event` is one event's questions, `?asset=<id>` starts them on an asset),
     `#/keep/policy/:id`, `#/keep/add-asset`, `#/keep/add-entity`, `#/keep/documents`,
-    `#/keep/insurance` (all policies), `#/keep/summary` (the same to print), `#/keep/what-if`, `#/keep/inventory/:id` (what is in a home; `/print`), `#/keep/requests` (My requests), `#/keep/request/:id` (and
+    `#/keep/insurance` (all policies), `#/keep/summary` (the same to print), `#/keep/what-if`, `#/keep/inventory/:id` (what is in a home; `/print`), `#/keep/requests` (My requests), `#/keep/quotes` and `/quotes/:id` (quotes side by side), `#/keep/request/:id` (and
     bare `#/keep/request`, the general enhancement form; `?asset=<id>&cover=<finding id>` prefills it
     from the Coverage review), `#/keep/assets` (all assets),
     `#/keep/grid`, `#/keep/help` (Help desk), `#/keep/review` (Coverage review), `#/keep/updates` (insurance updates), `#/keep/messages` (messages from the broker), `#/keep/account`, `#/keep/security`.
@@ -64,7 +64,10 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
   - `coverage-details.js` — the "Coverage possibilities" drop-down in the box that names every kind of asset (of "other", only land; `logic/coverage-details`): every parameter
     of the asset's own state that the brokerage shows clients, and what the broker recorded or the policies' text says.
     A row that is not in place links to a request about it (`#/keep/request?asset=&row=`).
-  - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. There is no service worker: nothing works offline and nothing is cached.
+  - `install.js` — "On your phone" on the Account page; `manifest.webmanifest` and `icons/` make the site installable. Only the saved ID cards work offline (next line).
+  - `saved-cards.js` — "ID cards on this device" on the Documents page, off until turned on: the files go in IndexedDB
+    (`js/keep/card-store.js`), and `sw.js` (registered only then, gone at sign-out) opens `id-cards.html` when a page can't
+    load. It stores no app file; keep it that way, or a deploy can be held back. Whatever `id-cards.html` loads must be in its list.
   - `dialogs.js` — edit and delete dialogs for entities and assets, on `window.House`.
   - `outreach-view.js` — Coverage review, insurance updates, and the home page's latest update
     (clients only). On the review a client can keep a gap as it is; it stays in the counts.
@@ -79,6 +82,7 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
     `shared_*` views, `main.js` opens only the routes `logic/sharing.js` lists, and `page()` takes out links to the rest.
     **A button that writes must check `viewing()` itself**; S86 allow-lists the buttons a viewer sees.
   - `conversation.js` — a request as messages, files and steps, live through Realtime; the claim and proof-of-insurance dialogs.
+  - `quotes-view.js` — the quotes for one cover side by side, and the client's choice.
 - `js/keep/logic/` (pure, unit-tested, no DOM): `analysis` (asset → coverage analysis, reuses
   `rules.js`; an in-force policy proves a cover, `assets.held` only fills in where the policies are
   silent, and pass `entityPolicies(entity)` so an umbrella filed elsewhere counts), `standards` (the
@@ -117,7 +121,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   underwriters side by side, and the parts the asset page, finder and pipeline show), `underwriters.js` (list, profile, market finder), `underwriter-form.js` (add,
   change or remove an entry), `outreach.js` (who to contact, the draft, message library, minimum standard,
   insurance updates), `outreach-write.js` (one message to many clients), `settings.js` (profile, two-step sign-in,
-  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `policy-form.js` (add a policy, or correct one), `client-form.js` (add a client, or correct one), `documents.js` (the files kept under an
+  Help desk model tier), `cover-entry.js` (one answer for each coverage row of a policy), `policy-read.js` (on that form: fill it from a PDF, and the dates and premium), `policy-form.js` (add a policy, correct one, or file its next term), `renewals.js` (each policy's newest term against the one before), `client-form.js` (add a client, or correct one), `documents.js` (the files kept under an
   asset's policies: add, download, remove), `file-box.js` (the one upload box), `client-list.js` (the
   brokerage's checklist of the rows clients see, a panel for each state), `storms.js` (Storm watch: who is inside a
   weather warning, and the line about it on the board).
@@ -129,6 +133,9 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   message, lists the blanks left, and picks who a message to many goes to), `cover-entry` (the form's rows, what a typed amount becomes, what is
   saved), `policy-form` and `client-form` (what those forms offer, check and send), `policy-read` (what a read PDF does to the cover form), `client-list` (ticks as exceptions to the starting list). `js/keep/logic/decisions.js` says
   how a gap was settled, for both sides.
+- Each renewal is a `policies` row of its own, and `renews` names the term before it. `foldTerms` (`js/keep/logic/terms.js`)
+  runs as the tree loads, so `asset.policies` holds one row for each policy: the newest term in force. The others hang behind it
+  (`past`, `next`, and `previous` on every term), `findPolicy` finds any of them. A renewal that was called off stays in `past`, beside the one filed in its place, and nothing in the database rolls over on a date.
 - What a broker records sits in `policies.terms`, one `{ has, value }` for each parameter key; a key that is not there
   was never recorded. It outranks the policy's typed text everywhere: `withRecorded` (`logic/coverage-details.js`)
   puts the core covers into `policy.coverages` as the tree loads, and `policy.typed` keeps what was typed. Both
@@ -144,10 +151,14 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   the list is empty. Never put a real
   insurer or underwriter in it: the repo is public.
 - A placement is one cover being shopped for one asset (`placements`), with a line for each underwriter approached
-  (`placement_lines`): stage, dates, premium, limits, deductible, what it leaves out. Broker only. A line keeps the
+  (`placement_lines`): stage, dates, premium, limits, deductible, what it leaves out. Broker only, except the quotes a broker shows the client. A line keeps the
   underwriter's name as sent, so it outlives a change to the list. Once somebody is approached, the board shows the
   placement's furthest stage. `loadPlacements()` answers `shared: false` on a database without the tables, and the
   desk then shows no sign of placements.
+- **Show quotes to client** moves the ticked lines to `offered`, which is what puts them in the client's view
+  `client_quotes`; the client presses **Choose this quote** (`choose_quote`), and the desk says "Client chose". The broker
+  still binds. `quote_choices` keeps the terms chosen, so a quote changed since is asked again. On a database without
+  them, `loadQuotes()` and `canShow` leave every sign of this out.
 - The list shows approved, through a partner and not approved as separate parts (`byApproval`); all three are the
   company's `network` answer.
 - A page that differs by state passes `deskPage({ states: (code) => content })` and gets the California / Florida switch
@@ -210,12 +221,14 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `entity_relationships` (directed owner/trustee links), `assets`, `policies`,
   `enhancement_requests` (the Keep, auth-keyed); `help_queries` (Help desk throttle log, server-only);
   `outreach_campaigns`, `outreach_messages`, `outreach_decisions` (broker messages and settled gaps);
-  `placements`, `placement_lines` (what was sent to underwriters, and their quotes);
+  `placements`, `placement_lines` (what was sent to underwriters, and their quotes), `quote_choices` (what a client chose;
+  clients read quotes from the view `client_quotes`);
   `help_settings` (singleton model tier); `enhancement_notifications` and `renewal_reminders` (server-only claim tables).
   RLS on every table, default-deny. Grants and policies: [SECURITY.md](SECURITY.md).
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).
 - `supabase/seed/` — the demo seed in run order: `base_demo.sql` → `entity_relationships_demo.sql`
-  → `assets_held_demo.sql` → `demo_florida_policies.sql` (the sample policies as Florida would allow them).
+  → `assets_held_demo.sql` → `demo_florida_policies.sql` (the sample policies as Florida would allow them)
+  → `demo_policy_history.sql` (their earlier terms, and one renewal filed early).
 - `supabase/functions/find-address/` (`index.ts`, `handler.ts`); `supabase/functions/help-ask/` and `supabase/functions/policy-read/` (each `index.ts`, `handler.ts`, `prompt.ts`),
   `supabase/functions/notify-enhancement/` and `supabase/functions/notify-renewal/`
   ([EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md)). `notify-lead` does not exist yet.

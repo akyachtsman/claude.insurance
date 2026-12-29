@@ -12,13 +12,16 @@ import { markReplaced } from "./keep/logic/analysis.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
-import { policyPresentation, REMINDER_SCHEDULE } from "./keep/logic/policies.js";
+import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/policies.js";
+import { foldTerms, termById } from "./keep/logic/terms.js";
 import { parseAuthLink, authProblem } from "./keep/logic/auth-link.js";
 import { storageName } from "./keep/logic/requests.js";
+import { clearCards } from "./keep/card-store.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
+import { quoteSets } from "./keep/logic/quotes.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
-import { placementsFrom } from "./desk/logic/placements.js";
+import { isBound, placementsFrom } from "./desk/logic/placements.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -173,6 +176,8 @@ export async function signIn(email, password) {
 export async function signOut() {
   // 'local': this browser only. The default, 'global', ends the person's session on every
   // device, and on the shared demo account everybody else's.
+  // The ID cards kept on this device go first: the request below can hang on a weak signal.
+  clearCards().catch(() => {});
   await supabase.auth.signOut({ scope: "local" });
   setupFlag.clear();
   announceLogin(null);
@@ -317,7 +322,7 @@ export async function ensureData(user) {
 // Where the documents alone could not be read, the ones already here stay, if nothing was
 // saved since and they are known for every policy, and the next page asks again.
 function store(tree) {
-  const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies));
+  const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies.flatMap(termsOf)));
   const had = new Map(cache && !stale && !cache.failed && cache.documents === "ok" ? policies(cache).map((p) => [p.id, p.documents]) : []);
   const kept = tree.documents === "failed" && !tree.failed && had.size > 0 && policies(tree).every((p) => had.has(p.id));
   if (kept) {
@@ -430,7 +435,9 @@ async function loadTree(knownUser) {
 
   // Index policies under their asset, assets under their entity.
   const docsByPolicy = groupBy((docRes.data || []).map(adaptDocument), (d) => d.policyId);
-  const polByAsset = groupBy(policyRows.map((r) => withRecorded(adaptPolicy(r, docsByPolicy[r.id]), defs[listOf(typeOf.get(r.asset_id))] || [])), (p) => p._assetId);
+  // A policy's earlier terms and its next one hang behind the one that counts today.
+  const policies = foldTerms(policyRows.map((r) => withRecorded(adaptPolicy(r, docsByPolicy[r.id]), defs[listOf(typeOf.get(r.asset_id))] || [])));
+  const polByAsset = groupBy(policies, (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
   const entities = markReplaced(entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed))));
@@ -545,6 +552,8 @@ function adaptPolicy(row, documents = []) {
     // What the broker recorded for each coverage parameter, and when.
     terms: row.terms || {},
     termsCheckedAt: row.terms_checked_at || null,
+    // The term before this one (logic/terms.js).
+    renews: row.renews || null,
   };
 }
 
@@ -742,11 +751,30 @@ export async function loadNumberSeen(policyId) {
   return { ok: !error, seen: data && data[0] ? data[0].id : null };
 }
 // `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
+// `taken`: a renewal that was called off can't be brought back beside the one that replaced it.
 export async function changePolicy(id, changes) {
   const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
   invalidate(); // refused as stale, or without an answer, what is on screen is old too
-  if (error) { console.warn("changePolicy failed —", error.message); return notSaved(error); }
+  if (error) { console.warn("changePolicy failed —", error.message); return { ...notSaved(error), taken: error.code === "23505" }; }
   return data ? { ok: true } : { ok: false, stale: true };
+}
+
+// The next term of a policy, beside the one on file. `id` is the new term's own, so
+// sending the same form twice files it once. `terms` is its cover, or null when that is
+// still to be recorded. `policy` is the term on file as the page read it.
+// → { ok, again } | { ok: false, taken, refused, invalid }
+export async function renewPolicy({ policy, id, row, terms = null }) {
+  const seen = {
+    status: policy.status, line: policy.line, form: policy.form, carrier: policy.carrier, effective_date: policy.effectiveDate, renewal_date: policy.renewalDate,
+    premium_amount: policy.premiumAmount, premium_period: policy.premiumPeriod,
+    named_insured: policy.namedInsured, auto_renew: policy.autoRenew, terms_checked_at: policy.termsCheckedAt,
+  };
+  const { data, error } = await supabase.rpc("renew_policy", { p_policy: policy.id, p_id: id, p_new: row, p_terms: terms, p_seen: seen });
+  invalidate(); // as in changePolicy
+  if (error && error.code !== "23505") { console.warn("renewPolicy failed —", error.message); return notSaved(error); }
+  // The same id again is this form, filed by an earlier try; a second renewal of the term is not.
+  if (error) return /another term already stands/.test(error.message) ? { ok: false, taken: true } : { ok: true, again: true };
+  return data ? { ok: true } : { ok: false, taken: true };
 }
 
 // Take an underwriter off the list, and their company with the last of its people.
@@ -766,14 +794,17 @@ export async function removeUnderwriter({ underwriter, company, last }) {
 export async function loadPlacements() {
   const none = { ok: true, shared: false, placements: [] };
   if (getUser()?.role !== "broker") return none;
-  const [p, l] = await Promise.all([
+  const [p, l, c] = await Promise.all([
     allRows(() => supabase.from("placements").select("*").order("created_at", { ascending: false }).order("id")),
     allRows(() => supabase.from("placement_lines").select("*").order("created_at").order("id")),
+    allRows(() => supabase.from("quote_choices").select("*").order("id")),
   ]);
-  const error = p.error || l.error;
+  // Until its migration is applied no client can choose, so there is nothing to show.
+  const canShow = !notShared(c.error);
+  const error = p.error || l.error || (canShow ? c.error : null);
   if (notShared(error)) return none;
   if (error) { console.warn("loadPlacements failed —", error.message); return { ok: false, shared: true, placements: [] }; }
-  return { ok: true, shared: true, placements: placementsFrom(p.data, l.data) };
+  return { ok: true, shared: true, canShow, placements: placementsFrom(p.data, l.data, c.data || []) };
 }
 // → { ok, row } ; `taken` is the same cover already open on this asset, or the same
 // underwriter already on this placement ; `stale` a change made since by someone else.
@@ -796,12 +827,37 @@ export async function endWaitingLines(lines) {
   if (error) console.warn("endWaitingLines failed —", error.message);
   return { ok: !error && (data || []).length === lines.length };
 }
+// The client reads a quote from here on. One changed by someone else meanwhile is left
+// alone, as is a placement another broker has closed or bound, where no client can choose.
+export async function showQuotes(placementId, lines) {
+  const [at, now] = await Promise.all([
+    supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle(),
+    supabase.from("placement_lines").select("placement_id,stage").eq("placement_id", placementId),
+  ]);
+  if (at.error || now.error) return { ok: false };
+  if (!at.data || at.data.closed_at || now.data.some(isBound)) return { ok: true, shown: 0 };
+  const { data, error } = await supabase.from("placement_lines").update({ stage: "offered" })
+    .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
+  if (error) console.warn("showQuotes failed —", error.message);
+  return { ok: !error, shown: (data || []).length };
+}
 // Only what was never sent can go; the database refuses the rest.
 export async function removePlaced(table, id) {
   const { data, error } = await supabase.from(table).delete().eq("id", id).select("id");
   if (error) console.warn("removePlaced failed —", error.message);
   return { ok: !error && (data || []).length > 0 };
 }
+
+// ── Quotes the broker shows the client (js/keep/views/quotes-view.js) ────────
+// Not shared with a viewer. A database without the view has none to show.
+export async function loadQuotes() {
+  if (viewing() || getUser()?.role !== "client") return { ok: true, sets: [] };
+  const { data, error } = await allRows(() => supabase.from("client_quotes").select("*").order("placement_id").order("id"));
+  if (error && !notShared(error)) { console.warn("loadQuotes failed —", error.message); return { ok: false, sets: [] }; }
+  return { ok: true, sets: quoteSets(data || []) };
+}
+// `stale`: it is not as the client saw it, and nothing was chosen.
+export const chooseQuote = (quote) => saveSeen("choose_quote", { p_line: quote.id, p_seen: quote.seen });
 
 // True when the entities, assets or policies could not be read, so a view that
 // judges cover can say so instead of reporting everything as missing.
@@ -831,11 +887,12 @@ export function findAsset(assetId) {
   return { asset, entity: cache.entityById.get(asset._entityId) || null };
 }
 
+// Any term of a policy, an earlier or a next one too.
 export function findPolicy(policyId) {
   if (!cache) return null;
   for (const entity of cache.entities) {
     for (const asset of entity.assets) {
-      const policy = (asset.policies || []).find((p) => p.id === policyId);
+      const policy = termById(asset.policies || [], policyId);
       if (policy) return { entity, asset, policy };
     }
   }
@@ -1167,6 +1224,13 @@ export async function fileLink(path, name, bucket = FILE_BUCKET) {
   if (error) { console.warn("fileLink failed —", error.message); return null; }
   // Not the client library's `download` option: it encodes the name twice, so a comma saves as "%2C".
   return `${data.signedUrl}&download=${encodeURIComponent(name)}`;
+}
+
+// A stored file's bytes, or null.
+export async function downloadStored(path, bucket) {
+  const { data, error } = await supabase.storage.from(bucket).download(path);
+  if (error) { console.warn("downloadStored failed —", error.message); return null; }
+  return data.arrayBuffer();
 }
 
 // ── Policy documents (policy_documents, the policy-files bucket) ─────────────

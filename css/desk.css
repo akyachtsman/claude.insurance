@@ -236,6 +236,7 @@ body.in-desk .site-footer { display: none; }
 .d-ticks label { flex: 1; min-width: 0; min-height: var(--size-target-min); cursor: pointer; }
 .d-ticks code { margin-left: var(--space-2); color: var(--color-text-secondary); font-size: var(--font-sm); overflow-wrap: anywhere; }
 .d-ticks .card-sub { display: block; }
+.d-rowacts { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 
 /* ── Documents on an asset (documents.js) ─────────────────────────────────── */
 .d-docs { margin-bottom: var(--space-3); }
@@ -251,3 +252,4 @@ body.in-desk .site-footer { display: none; }
 .d-storm__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); background: var(--color-warning-bg); color: var(--color-warning); }
 .d-page > div:empty { display: none; }
 .d-frame .d-storm .table td:last-child { min-width: 260px; }
+.d-chose { color: var(--color-warning); font-weight: 700; }
