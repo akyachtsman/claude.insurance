@@ -9282,13 +9282,14 @@ test('S130: a client lists what is in a home, with photos, against the contents 
   const cut = async (route) => { if (route.request().method() !== 'POST' || lost) return route.fallback(); lost += 1; const b = route.request().postDataJSON(); tables.inventory_items.push({ ...tables.inventory_items[0], ...b, id: 'lost1' }); return route.abort(); };
   await page.route(/\/rest\/v1\/inventory_items/, cut);
   await page.getByRole('button', { name: 'Add something' }).click();
-  await dialog.getByLabel('What it is').fill('Mirror');
+  await dialog.getByLabel('What it is').fill('Miror');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.locator('.k-error')).toContainText("wasn't saved");
+  await dialog.getByLabel('What it is').fill('Mirror');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
   await page.unroute(/\/rest\/v1\/inventory_items/, cut);
-  expect(tables.inventory_items.filter((i) => i.name === 'Mirror')).toHaveLength(1);
+  expect(tables.inventory_items.filter((i) => /^Mirr?or$/.test(i.name)).map((i) => i.name)).toEqual(['Mirror']);
   await page.getByRole('button', { name: 'Delete Mirror' }).click();
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
   await expect(rows).toHaveCount(5);
@@ -9361,7 +9362,7 @@ test('S130b: the list prints by room for a claim, and goes with its home', async
   await page.getByLabel('Show photos').click();
   await expect(page.locator('.toast')).toContainText("photos and receipts couldn't be checked");
   await expect(page.getByLabel('Show photos')).not.toBeChecked();
-  await expect(sheet).toContainText('Photo kept');
+  await expect(sheet, 'nor called kept').not.toContainText('kept');
   let saved = false;
   page.once('download', () => { saved = true; });
   await page.getByRole('button', { name: 'Download spreadsheet' }).click();

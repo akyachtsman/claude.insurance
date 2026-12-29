@@ -8,7 +8,7 @@ import { getCoverageParameters } from "../../content.js";
 import { replaceRoute } from "../../main.js";
 import {
   addInventoryFile, authEpoch, deleteInventoryItem, findAsset, getAllAssets, getHolder, getUser, inventoryLinks,
-  loadInventory, removeInventoryFile, saveInventoryItem,
+  loadInventory, recordsFailed, removeInventoryFile, saveInventoryItem,
 } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
 import { isDemoAddress } from "../logic/auth-link.js";
@@ -25,6 +25,11 @@ const LINKS_FOR = 45 * 60_000;
 const isHome = (asset) => asset.type === "home";
 
 export async function renderKeepInventory(id, act) {
+  // Records that couldn't be read are not a client without a home.
+  if (recordsFailed()) return mount(page("assets", [
+    backLink("#/keep/assets", "assets"), el("h1", { class: "k-h1", text: "Home inventory" }),
+    el("div", { class: "k-empty", text: "Your records couldn't be loaded. Reload the page to try again." }),
+  ]));
   const found = id ? findAsset(id) : null;
   if (!found || !isHome(found.asset)) return pickHome(id);
   const current = renderGuard();
@@ -218,11 +223,11 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener }) {
   sync();
   const files = filePicker(was.files);
 
-  let id = item ? item.id : null, unsure = false, wrote = false, savedRoom = was.room;
+  let id = item ? item.id : null, lost = null, wrote = false, savedRoom = was.room;
   const fields = { name, room: ownRoom, quantity, value, year };
   async function send(row, unseen) {
-    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch, known: unsure ? ids : null });
-    unsure = unsure || Boolean(res.unsure);
+    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch, lost });
+    if (res.unsure && !lost) lost = { name: row.name, room: row.room, ids };
     if (!res.ok) return res.error;
     // Kept, so pressing Save again after a photo fails changes this one, not adds a second.
     ({ id } = res);
@@ -341,12 +346,13 @@ async function showFiles(item, opener, current) {
   const box = el("dialog", { class: "dialog" }, [el("div", { class: "dialog-header" }, [el("h2", { class: "dialog-title", text: item.name }), close]), body]);
   document.body.append(box);
   const closed = window.House.dialog.open(box, { opener }).then(() => box.remove());
-  const links = await inventoryLinks(item.files) || new Map();
+  const links = await inventoryLinks(item.files);
   if (!current()) return closed;
+  if (!links) { body.replaceChildren(el("p", { text: "These couldn't be opened. Check your connection and try again." })); return closed; }
   const nth = { photo: 0, receipt: 0 };
   body.replaceChildren(...item.files.map((f) => {
     const url = links.get(f.path), label = `${f.kind === "photo" ? "Photo" : "Receipt"} ${nth[f.kind] += 1}`;
-    if (!url) return el("p", { text: `${label} couldn't be opened. Check your connection, or remove it under Edit and add it again.` });
+    if (!url) return el("p", { text: `${label} never arrived. Remove it under Edit and add it again.` });
     if (f.type === "image/jpeg") return el("img", { attrs: { src: url, alt: `${label} of ${item.name}` } });
     return el("p", {}, [el("a", { class: "btn", attrs: { href: url, target: "_blank", rel: "noopener" } }, [window.House.icon("paperclip"), el("span", { text: `Open ${label.toLowerCase()} (PDF)` })])]);
   }));
@@ -400,7 +406,7 @@ function printPage(asset, items) {
   }
 
   const row = (i) => {
-    const has = (kind) => filesKept(i, kind).length;
+    const has = (kind) => (links ? filesKept(i, kind).length : 0);
     const shots = pictures.checked && links ? filesKept(i, "photo").map((f) => links.get(f.path)).filter(Boolean) : [];
     const details = [kindLabel(i.kind), i.year ? `Bought ${i.year}` : "", i.notes, i.apart ? "Insured on its own" : "", has("receipt") ? "Receipt kept" : "", has("photo") > shots.length ? "Photo kept" : ""].filter(Boolean);
     const total = itemTotal(i);

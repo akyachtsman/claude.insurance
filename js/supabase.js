@@ -1052,16 +1052,17 @@ async function writeRefused(epoch) {
 
 // Adds a thing, or changes the one named by `id`. `epoch` is the login the form was drawn under.
 // `unsure` in the answer means a new thing may have been saved with only the answer lost.
-// Pass the ids on the list back as `known` then, and one that did arrive is changed, not added twice.
-export async function saveInventoryItem({ id, assetId, row, epoch, known = null }) {
+// Pass what was sent and the ids on the list back as `lost` then ({ name, room, ids }), and one
+// that did arrive is changed, not added twice.
+export async function saveInventoryItem({ id, assetId, row, epoch, lost = null }) {
   if (viewing()) return { ok: false, error: "These records are read only." };
   const refused = await writeRefused(epoch);
   if (refused) return { ok: false, error: refused };
   const table = supabase.from("inventory_items");
-  if (!id && known) {
-    const { data, error } = await table.select("id").eq("asset_id", assetId).eq("name", row.name).eq("room", row.room);
+  if (!id && lost) {
+    const { data, error } = await table.select("id").eq("asset_id", assetId).eq("name", lost.name).eq("room", lost.room);
     if (error) return { ok: false, error: NOT_SAVED, unsure: true };
-    id = data.map((r) => r.id).find((r) => !known.includes(r)) || null;
+    id = data.map((r) => r.id).find((r) => !lost.ids.includes(r)) || null;
   }
   const { data, error } = await (id ? table.update(row).eq("id", id) : table.insert({ asset_id: assetId, ...row })).select("id");
   if (error) { console.warn("saveInventoryItem failed —", error.message); return { ok: false, error: inventoryProblem(error, "This list is full. Remove something first."), unsure: !error.code }; }
