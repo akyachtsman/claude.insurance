@@ -19,7 +19,8 @@ import { mailLink } from "./leads.js";
 
 export const PACKET_LIMITS = { asked: 1000, note: 1500 };
 
-const linesOf = (text) => String(text || "").split("\n").map((l) => l.trim()).filter(Boolean);
+// One item a line; a dash or bullet typed in front is dropped, since each is shown with one.
+const linesOf = (text) => String(text || "").split("\n").map((l) => l.trim().replace(/^[-*•–]\s+/, "")).filter(Boolean);
 const isChange = (r) => !r.kind || r.kind === "change" || !Object.hasOwn(REQUEST_KINDS, r.kind);
 const listed = (asset) => (asset.policies || []).filter((p) => !p.replaced);
 

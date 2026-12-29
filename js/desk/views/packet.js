@@ -127,7 +127,7 @@ export async function renderPacket(id, params, alive) {
       params = new URLSearchParams(params);
       params.set("to", pick.value);
       const theirs = viewState(`packet:${id}?${params}`, {});
-      st = theirs.mine ? theirs : Object.assign(theirs, st);
+      st = theirs.mine ? theirs : Object.assign(theirs, st, { mine: false }); // carried along, not yet written for them
       replaceRoute(`#/desk/packet/${id}?${params}`);
     }
     st.to = pick.value;

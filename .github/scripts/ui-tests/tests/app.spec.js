@@ -10926,7 +10926,7 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   Object.assign(tables.policies[0], { number: '…4471', premium_amount: 3420, premium_period: 'yr', coverages: [{ label: 'Dwelling', limit: '$920,000' }], deductibles: [['All-peril', '$5,000']] });
   tables.enhancement_requests.push({ id: 'r-home', owner: KEEP_USERS.a.uid, asset_id: 'home1', subject: 'Raise it, money is tight', message: 'Private words.', status: 'requested', created_at: `${dayOffset(-1)}T00:00:00Z` });
   tables.desk_companies = [{ id: 'c1', name: 'Gulf Example', kind: 'insurer', market: 'surplus', network: 'none', states: ['FL'], updated_at: 'x' }];
-  tables.desk_underwriters = [{ id: 'u1', company_id: 'c1', name: 'Dana Example', email: 'dana@example.com', submit: 'Email only', needs: ['Wind inspection'], writes: ['home'], updated_at: 'x' }];
+  tables.desk_underwriters = [{ id: 'u1', company_id: 'c1', name: 'Dana Example', email: 'dana@example.com', submit: 'Email only', needs: ['Wind inspection'], writes: ['home'], updated_at: 'x' }, { id: 'u2', company_id: 'c1', name: 'Lou Example', writes: ['home'], needs: [], updated_at: 'x' }];
   const at = '2026-12-20T00:00:00Z';
   tables.placements = [{ id: 'pl1', owner: KEEP_USERS.a.uid, asset_id: 'home1', asset_name: 'Lake house', request_id: null, cover: 'Wind & hail', note: '', created_at: at, closed_at: null, updated_at: 'x' }];
   tables.placement_lines = [['l1', 'u1', 'Dana Example', 'ready'], ['l2', 'gone', 'Lee Example', 'declined']].map(([id, underwriter_id, underwriter_name, stage]) =>
@@ -11013,6 +11013,12 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   await expect(page.getByLabel('Note to the underwriter')).toHaveValue('');
   await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
   await expect(page.getByLabel('Note to the underwriter')).toHaveValue('For anyone.');
+  // Somebody only looked at is shown the latest of it, not what it said the first time.
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Lou Example, Gulf Example (not approved)' });
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Nobody in particular' });
+  await page.getByLabel('Note to the underwriter').fill('Said better.');
+  await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Lou Example, Gulf Example (not approved)' });
+  await expect(sheet).toContainText('Said better.');
   // Leaving something off is a draft too.
   await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Dana Example, Gulf Example (not approved)' });
   await page.getByLabel('Name the client').uncheck();

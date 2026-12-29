@@ -139,6 +139,10 @@ test("cover bound but not started yet is not asked for again", () => {
   assert.equal(find([policy(), policy({ line: "Flood", status: "cancelled" })]).length, 1);
 });
 
+test("a list typed with its own bullets is not given two", () => {
+  assert.match(textOf({ asked: "- Flood\n• Wind\n-5% deductible" }), /ASKING FOR\n- Flood\n- Wind\n- -5% deductible\n/);
+});
+
 test("with nothing asked for there is no empty heading", () => {
   const titles = (over) => buildPacket({ ...base, asked: " \n", start: "", note: " ", ...over }, dayText).parts.map((p) => p.title);
   assert.deepEqual(titles(), ["About the asset", "Policies on file"]);
