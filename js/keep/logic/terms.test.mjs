@@ -396,6 +396,9 @@ test("a policy that ended just before its next term is about that term, wherever
   assert.deepEqual([gap.messageId, gone.messageId], ["not-started", "ended"]);
   assert.match(gap.finding.why, /^It is no longer in force\. Its next term starts in 3 days\. Until then, no policy on file carries: /);
   assert.equal(draftFor(gap, { subject: "{date}", body: "" }, { dateOf: (d) => `day ${d}` }).subject, "day 3");
+  // One called off before it began, with another in its place: the day is that one's.
+  const [instead] = jobs(term("a", 10, 375, { ...next, status: "cancelled" }), term("b", 20, 385, next));
+  assert.equal(draftFor(instead, { subject: "{date}", body: "" }, { dateOf: (d) => `day ${d}` }).subject, "day 20");
   const panel = { asset: "home", top: [{ key: "home.dwelling" }] };
   assert.equal(coverageDetails(home(term("a", -370, -5, next), term("b", 3, 368, next)), { defs: DEFS.home, panel }).bands[0].rows[0].status, "pending");
   // An umbrella already bought is not advised.

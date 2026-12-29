@@ -165,7 +165,7 @@ export function ownSubject(job, message, options) {
 // `options`: `broker` signs it, `dateOf` turns a day count into a date.
 export function draftFor(job, message, options = {}) {
   const { policy } = policyIn(job.entity, job.finding.policyId);
-  const day = policy && (job.messageId !== "not-started" ? policy.renewalInDays : policy.effectiveInDays > 0 ? policy.effectiveInDays : daysToNext(policy));
+  const day = policy && (job.messageId !== "not-started" ? policy.renewalInDays : messageIdFor(job.finding) === "ended" ? daysToNext(policy) : policy.effectiveInDays);
   const facts = {
     first_name: firstName(job.client),
     entity: job.entity.name, asset: job.asset.name, broker: options.broker || "",
