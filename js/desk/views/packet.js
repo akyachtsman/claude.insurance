@@ -60,7 +60,10 @@ export async function renderPacket(id, params, alive) {
   const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, assetState(asset)) }));
   // `asked` stays null until the broker writes their own, so a gap closed since is not
   // still asked for.
-  let st = viewState(`packet:${id}?${params}`, { to: params.get("to") || "", asked: null, start: "", note: "", named: true, premiums: true });
+  // Only what the broker wrote here (`mine`) is kept: text carried over from another
+  // underwriter may have changed there since.
+  let st = viewState(`packet:${id}?${params}`, {});
+  if (!st.mine) Object.assign(st, { to: params.get("to") || "", asked: null, start: "", note: "", named: true, premiums: true });
   const user = getUser(), broker = { name: user.name, firm: BROKERAGE, email: user.email };
   const who = () => people.find((r) => r.underwriter.id === st.to) || null;
   // Not a number while empty, or when the year has a digit too many.
@@ -129,7 +132,7 @@ export async function renderPacket(id, params, alive) {
       const theirs = viewState(`packet:${id}?${params}`, {});
       st = theirs.mine ? theirs : Object.assign(theirs, st, { mine: false }); // carried along, not yet written for them
       replaceRoute(`#/desk/packet/${id}?${params}`);
-    }
+    } else st.mine = true;
     st.to = pick.value;
     shows.forEach((show) => show());
     drawAbout(); draw();

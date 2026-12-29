@@ -11019,6 +11019,12 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   await page.getByLabel('Note to the underwriter').fill('Said better.');
   await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Lou Example, Gulf Example (not approved)' });
   await expect(sheet).toContainText('Said better.');
+  // Nor is their own link: what was only carried to them is not their draft.
+  await page.goto('./#/desk/asset/home1');
+  await expect(deskH1(page)).toHaveText('Lake house');
+  await page.goto('./#/desk/packet/home1?to=u2&cover=Wind+%26+hail');
+  await expect(sheet).toContainText('For Lou Example');
+  await expect(sheet).not.toContainText('Said better.');
   // Leaving something off is a draft too.
   await page.getByLabel('Underwriter', { exact: true }).selectOption({ label: 'Dana Example, Gulf Example (not approved)' });
   await page.getByLabel('Name the client').uncheck();
