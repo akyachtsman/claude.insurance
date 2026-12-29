@@ -12,10 +12,10 @@ import {
 } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
 import { isDemoAddress } from "../logic/auth-link.js";
+import { wholeUsd } from "../logic/format.js";
 import {
   CAPPED_SOURCE, KINDS, LIMITS, ROOMS, askWords, byRoom, contentsCover, filesKept, findItems, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, kindLabel, sameRoom, things, withStored,
 } from "../logic/inventory.js";
-import { dollars } from "../logic/standards.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { readyToSend } from "./photo.js";
 import { BROKER_NAME, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, statTile } from "./shell.js";
@@ -108,7 +108,7 @@ function listPage(asset, items, cover, current) {
     el("p", { text: "Nothing listed yet. Start with one room: a photo of each thing, and what a new one would cost." }),
   ]);
   const roomEl = ({ room, items: list, total, count: n }) => el("section", { class: "k-inv__room" }, [
-    el("h2", {}, [el("span", { text: room }), el("span", { class: "k-inv__sum", text: `${things(n)}${total ? ` · ${dollars(total)}` : ""}` })]),
+    el("h2", {}, [el("span", { text: room }), el("span", { class: "k-inv__sum", text: `${things(n)}${total ? ` · ${wholeUsd(total)}` : ""}` })]),
     el("ul", { class: "k-inv__list" }, list.map(rowEl)),
   ]);
   const button = (name, label, at, fn) => {
@@ -129,7 +129,7 @@ function listPage(asset, items, cover, current) {
         el("span", { text: [kindLabel(item.kind), item.year ? `Bought ${item.year}` : "", item.notes].filter(Boolean).join(" · ") }),
         item.apart ? el("span", { text: "Insured on its own" }) : null,
       ]),
-      el("span", { class: `k-inv__v${total == null ? " is-none" : ""}`, text: total == null ? "No value yet" : dollars(total) }),
+      el("span", { class: `k-inv__v${total == null ? " is-none" : ""}`, text: total == null ? "No value yet" : wholeUsd(total) }),
       el("div", { class: "k-inv__acts" }, [button("pencil", `Edit ${item.name}`, `edit ${item.id}`, (b) => edit(item, b)), button("trash", `Delete ${item.name}`, `delete ${item.id}`, (b) => remove(item, b))]),
     ]);
   }
@@ -155,18 +155,18 @@ function listPage(asset, items, cover, current) {
 const COVER_TEXT = { denied: "Not covered", ended: "Policy ended", none: "Not on file" };
 function figures(items, cover) {
   const t = inventoryTotals(items), c = cover && cover.contents;
-  const limit = !c ? "Not available" : COVER_TEXT[c.status] || (c.amount != null ? dollars(c.amount) : c.text);
+  const limit = !c ? "Not available" : COVER_TEXT[c.status] || (c.amount != null ? wholeUsd(c.amount) : c.text);
   const why = !c ? "reload to try again" : c.status === "pending" ? "not started yet" : c.status === "unclear" ? "to confirm with your broker" : c.policy ? c.policy.line : "ask your broker";
   return el("div", { class: "k-astats" }, [
     statTile("Listed", things(t.count), t.unvalued ? `${t.unvalued} with no value yet` : "each has a value"),
-    statTile("Cost to replace", dollars(t.contents), "at today's prices"),
+    statTile("Cost to replace", wholeUsd(t.contents), "at today's prices"),
     statTile("Contents limit", limit, why),
-    statTile("Insured on its own", t.apartCount ? dollars(t.apart) : "None", t.apartCount ? things(t.apartCount) : "listed by name on a policy"),
+    statTile("Insured on its own", t.apartCount ? wholeUsd(t.apart) : "None", t.apartCount ? things(t.apartCount) : "listed by name on a policy"),
   ]);
 }
 
 // Several amounts in one limit, one for each kind, are shown as the policy has them.
-const specialLimit = ({ amount, status, text }) => (amount != null ? `Yours is ${dollars(amount)}.`
+const specialLimit = ({ amount, status, text }) => (amount != null ? `Yours is ${wholeUsd(amount)}.`
   : status === "carried" && text ? `Yours reads “${text}”.` : "Yours isn't on file.");
 
 // Only what needs doing: a list that fits its policy says so in the figures above.
@@ -174,12 +174,12 @@ function notices(asset, items, cover) {
   const ask = (about, label) => el("a", { class: "btn", attrs: { href: `#/keep/request?${new URLSearchParams({ asset: asset.id, message: askWords(about, asset) })}` }, text: label });
   const found = inventoryNotices(items, cover), over = found.find((n) => n.id === "over"), capped = found.filter((n) => n.id === "capped");
   return [
-    over ? noticePanel("gap", `Your list is ${dollars(over.by)} over your contents limit`,
-      `After a total loss the policy pays at most ${dollars(over.limit)} for belongings. Yours would cost ${dollars(over.total)} to replace.`,
+    over ? noticePanel("gap", `Your list is ${wholeUsd(over.by)} over your contents limit`,
+      `After a total loss the policy pays at most ${wholeUsd(over.limit)} for belongings. Yours would cost ${wholeUsd(over.total)} to replace.`,
       [el("p", { class: "k-notice__act" }, [ask([over], "Ask about a higher limit")])]) : null,
     capped.length ? noticePanel("gap", capped.some((n) => n.limit != null) ? "Some things are worth more than your policy pays for them" : "Check how much your policy pays for these",
       `Home policies hold some kinds of things to a special limit, inside the contents limit. ${specialLimit(cover.special)} Listing one by name on the policy insures it for its own value.`, [
-      el("ul", { class: "k-inv__capped" }, capped.map((n) => el("li", {}, [el("span", { text: kindLabel(n.kind) }), el("b", { text: dollars(n.total) })]))),
+      el("ul", { class: "k-inv__capped" }, capped.map((n) => el("li", {}, [el("span", { text: kindLabel(n.kind) }), el("b", { text: wholeUsd(n.total) })]))),
       el("p", { class: "k-notice__act k-inv__src" }, [
         ask(capped, "Ask about insuring them by name"),
         el("a", { attrs: { href: CAPPED_SOURCE.url, target: "_blank", rel: "noopener" }, text: `Source: ${CAPPED_SOURCE.name}` }),
@@ -391,7 +391,7 @@ function printPage(asset, items) {
     const shots = pictures.checked && links ? filesKept(i, "photo").map((f) => links.get(f.path)).filter(Boolean) : [];
     const details = [kindLabel(i.kind), i.year ? `Bought ${i.year}` : "", i.notes, i.apart ? "Insured on its own" : "", has("receipt") ? "Receipt kept" : "", has("photo") > shots.length ? "Photo kept" : ""].filter(Boolean);
     const total = itemTotal(i);
-    const cells = [[i.name], details, [i.quantity.toLocaleString("en-US")], [i.valueEach == null ? "—" : dollars(i.valueEach)], [total == null ? "—" : dollars(total)]];
+    const cells = [[i.name], details, [i.quantity.toLocaleString("en-US")], [i.valueEach == null ? "—" : wholeUsd(i.valueEach)], [total == null ? "—" : wholeUsd(total)]];
     return [el("tr", {}, cells.map((lines, n) => el("td", { attrs: { "data-label": COLUMNS[n] } }, lines.map((t) => el("div", { text: t }))))),
       shots.length ? el("tr", { class: "k-inv__shots" }, [el("td", { attrs: { colspan: "5" } }, shots.map((src, n) => el("img", { attrs: { src, alt: `Photo ${n + 1} of ${i.name}` } })))]) : null].filter(Boolean);
   };
@@ -408,9 +408,9 @@ function printPage(asset, items) {
           el("thead", {}, [el("tr", {}, COLUMNS.map((c) => el("th", { attrs: { scope: "col" }, text: c })))]),
           el("tbody", {}, g.items.flatMap(row)),
         ]),
-        g.total ? el("p", { class: "k-sched__total", text: `${g.room}: ${dollars(g.total)}` }) : null,
+        g.total ? el("p", { class: "k-sched__total", text: `${g.room}: ${wholeUsd(g.total)}` }) : null,
       ])),
-      groups.length ? el("p", { class: "k-sched__total k-sched__total--all", text: `${things(t.count)}, ${dollars(all)} to replace${t.unvalued ? `, not counting ${t.unvalued} with no value yet` : ""}` }) : el("p", { text: "Choose at least one room." }),
+      groups.length ? el("p", { class: "k-sched__total k-sched__total--all", text: `${things(t.count)}, ${wholeUsd(all)} to replace${t.unvalued ? `, not counting ${t.unvalued} with no value yet` : ""}` }) : el("p", { text: "Choose at least one room." }),
       el("p", { class: "k-sched__note", text: "Listed by the owner. Costs are what a new one would cost, as the owner entered them." }),
     ].filter(Boolean));
   }

@@ -2,9 +2,10 @@
 // adds up to against the policy's contents limit, and which things need a word with the
 // broker. Unit-tested.
 import { coverageDetails } from "./coverage-details.js";
+import { wholeUsd } from "./format.js";
 import { parseMoney } from "./record-edit.js";
 import { csvFile } from "./schedule.js";
-import { dollars, limitAmounts } from "./standards.js";
+import { limitAmounts } from "./standards.js";
 
 export const ROOMS = ["Living room", "Dining room", "Kitchen", "Main bedroom", "Bedroom", "Bathroom", "Office", "Hall and closets", "Laundry", "Garage", "Attic or basement", "Patio and yard", "Storage unit"];
 export const LIMITS = { room: 60, name: 120, notes: 500, quantity: 1000, value: 100_000_000, files: 10 };
@@ -121,8 +122,8 @@ export function inventoryNotices(items, cover) {
 // The words of a request about one kind of notice; the client reads and sends it.
 export function askWords(notices, asset) {
   const [first] = notices;
-  if (first.id === "over") return `My belongings at ${asset.name} would cost about ${dollars(first.total)} to replace, and my contents limit is ${dollars(first.limit)}. What would a higher limit cost?`;
-  return `At ${asset.name} I have ${notices.map((n) => `${kindLabel(n.kind).toLowerCase()} worth about ${dollars(n.total)}`).join("; ")}. How much does my policy pay for these, and what would it cost to insure them by name?`;
+  if (first.id === "over") return `My belongings at ${asset.name} would cost about ${wholeUsd(first.total)} to replace, and my contents limit is ${wholeUsd(first.limit)}. What would a higher limit cost?`;
+  return `At ${asset.name} I have ${notices.map((n) => `${kindLabel(n.kind).toLowerCase()} worth about ${wholeUsd(n.total)}`).join("; ")}. How much does my policy pay for these, and what would it cost to insure them by name?`;
 }
 
 // Marks each file that `links` shows was never stored: a page closed while one was going up

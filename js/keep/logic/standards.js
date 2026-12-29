@@ -6,8 +6,10 @@
 //   missing   a cover this asset should carry is not in place (analyzeAsset gaps)
 //   fix       cover exists, but it has ended, ends soon, or is below the standard
 //   consider  worth asking about; not a shortfall
-import { analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
+import { LABELS, analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
+import { wholeUsd } from "./format.js";
 import { policyPresentation } from "./policies.js";
+import { CONTEXT_MAX, SUBJECT_MAX } from "./requests.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
 // `rule_settings.settings.standards.<key>`.
@@ -56,10 +58,6 @@ export function limitAmounts(text) {
   return out;
 }
 
-export function dollars(n) {
-  return `$${Math.round(n).toLocaleString("en-US")}`;
-}
-
 const key = (p) => policyPresentation(p).key;
 // A deductible listed among the covers is not a limit.
 const rows = (p) => (p.coverages || []).filter((c) => c && typeof c.label === "string" && !/deductible/i.test(c.label));
@@ -85,7 +83,7 @@ function findLimit(policies, lines, label) {
     const person = matches.find((c) => part(c) === "person"), accident = matches.find((c) => part(c) === "accident");
     if (part(matches[0]) && person && accident) {
       const [a, b] = [person.amounts[0], accident.amounts[0]];
-      return { policy, rows: [person, accident], limit: `${dollars(a)} per person and ${dollars(b)} per accident`, amounts: [a, b] };
+      return { policy, rows: [person, accident], limit: `${wholeUsd(a)} per person and ${wholeUsd(b)} per accident`, amounts: [a, b] };
     }
     const { limit, amounts } = matches[0];
     return { policy, rows: [matches[0]], limit, amounts, part: part(matches[0]) };
@@ -116,8 +114,8 @@ function higherAdvice(found, min) {
 
 const LIABILITY = {
   home: { lines: ["home", "dwelling", "condo", "renters"], label: /personal liability|^liability/i, what: "Personal liability" },
-  auto: { lines: ["auto"], label: /^(?!.*insured motorist).*bodily injury|\bcsl\b|combined single|^liability/i, what: "Auto liability" },
-  watercraft: { lines: ["watercraft"], label: /liabil|protection.{1,5}indemnity/i, what: "Boat liability" },
+  auto: { lines: ["auto"], label: LABELS.autoLiability, what: "Auto liability" },
+  watercraft: { lines: ["watercraft"], label: LABELS.boatLiability, what: "Boat liability" },
 };
 
 function liabilityMinimum(type, s, underUmbrella) {
@@ -127,7 +125,7 @@ function liabilityMinimum(type, s, underUmbrella) {
     ? { single: s.underlyingAutoSingleLimit, person: s.underlyingAutoPerPerson, accident: s.underlyingAutoPerAccident }
     : { single: s.autoSingleLimit, person: s.autoPerPerson, accident: s.autoPerAccident };
 }
-const minimumText = (m) => m.person ? `${dollars(m.person)} per person and ${dollars(m.accident)} per accident` : dollars(m.single);
+const minimumText = (m) => m.person ? `${wholeUsd(m.person)} per person and ${wholeUsd(m.accident)} per accident` : wholeUsd(m.single);
 
 const finding = (group, id, title, why, policy) => ({ group, id, title, why, policyId: policy ? policy.id : null });
 
@@ -209,30 +207,30 @@ function amountFindings(asset, live, s) {
       // is a question; below 80% many policies also cut what they pay on a claim.
       const far = d.amounts[0] < value * 0.8;
       out.push(finding(far ? "fix" : "consider", "limit-dwelling", "Dwelling limit is below the home's value",
-        `The policy covers ${d.limit} and the value on file is ${dollars(value)}. The right limit is the cost to rebuild, so ask for a rebuild estimate.`, d.policy));
+        `The policy covers ${d.limit} and the value on file is ${wholeUsd(value)}. The right limit is the cost to rebuild, so ask for a rebuild estimate.`, d.policy));
     }
     // An excess flood policy adds to the first one.
     const floods = live.map((p) => findLimit([p], ["flood"], /building|dwelling/i)).filter(Boolean);
     const f = floods[0];
     const flood = floods.reduce((sum, x) => sum + x.amounts[0], 0);
-    const covers = floods.length > 1 ? `The flood policies cover ${dollars(flood)}` : f && `The flood policy covers ${f.limit}`;
+    const covers = floods.length > 1 ? `The flood policies cover ${wholeUsd(flood)}` : f && `The flood policy covers ${f.limit}`;
     const need = (d && d.amounts[0]) || value;
     if (f && need) {
       const cap = Math.min(need, s.floodProgramBuilding);
       if (flood < cap) {
         out.push(finding("fix", "limit-flood", "Flood limit is below the home's value",
-          `${covers} for the building, and up to ${dollars(cap)} is available from the federal program.`, f.policy));
+          `${covers} for the building, and up to ${wholeUsd(cap)} is available from the federal program.`, f.policy));
       } else if (flood < need) {
         out.push(finding("consider", "excess-flood", "Excess flood cover",
-          `${covers} for the building, less than the home's ${dollars(need)}. The federal program stops at ${dollars(s.floodProgramBuilding)}; excess flood covers the rest.`, f.policy));
+          `${covers} for the building, less than the home's ${wholeUsd(need)}. The federal program stops at ${wholeUsd(s.floodProgramBuilding)}; excess flood covers the rest.`, f.policy));
       }
     }
   }
   if (asset.type === "watercraft" && value) {
-    const h = findLimit(live, ["watercraft"], /hull|physical|agreed value/i);
+    const h = findLimit(live, ["watercraft"], LABELS.hull);
     if (h && h.amounts[0] < value) {
       out.push(finding("fix", "limit-hull", "Hull limit is below the boat's value",
-        `The policy covers ${h.limit} and the value on file is ${dollars(value)}.`, h.policy));
+        `The policy covers ${h.limit} and the value on file is ${wholeUsd(value)}.`, h.policy));
     }
   }
   if (asset.type === "valuables" && value) {
@@ -240,7 +238,7 @@ function amountFindings(asset, live, s) {
     const total = floaters.reduce((sum, p) => sum + scheduledFor(p), 0);
     if (total && total < value) {
       out.push(finding("fix", "limit-valuables", "Scheduled items are below their value",
-        `Items are scheduled for ${dollars(total)} in all and the value on file is ${dollars(value)}. Ask for a new appraisal if it is out of date.`, floaters[0]));
+        `Items are scheduled for ${wholeUsd(total)} in all and the value on file is ${wholeUsd(value)}. Ask for a new appraisal if it is out of date.`, floaters[0]));
     }
   }
   return out;
@@ -324,16 +322,15 @@ function householdFindings(entity, asset, around, findings, settings) {
 // link carries ids only. `context` names the finding, and stays the same when the
 // client rewrites the subject or a day count moves, so an open request can be
 // matched to it (askedAbout).
-const CONTEXT_MAX = 300; // the enhancement_requests.context check
 export function requestFor(item, findingId) {
   const { asset } = item;
   const f = findingId ? item.findings.find((x) => x.id === findingId) : null;
-  if (!f) return { subject: `Review cover for ${asset.name}`.slice(0, 200), message: "", context: asset.name.slice(0, CONTEXT_MAX), policyId: null };
+  if (!f) return { subject: `Review cover for ${asset.name}`.slice(0, SUBJECT_MAX), message: "", context: asset.name.slice(0, CONTEXT_MAX), policyId: null };
   const ask = f.group === "missing" ? "I'd like to add this cover."
     : f.group === "fix" ? "Please help me put this right."
       : "I'd like to know whether this makes sense for me, and what it would cost.";
   return {
-    subject: `${f.title}: ${asset.name}`.slice(0, 200),
+    subject: `${f.title}: ${asset.name}`.slice(0, SUBJECT_MAX),
     message: `From my coverage review of ${asset.name}:\n\n${f.title}. ${f.why}\n\n${ask}`,
     context: `${f.title} · ${asset.name}`.slice(0, CONTEXT_MAX),
     policyId: f.policyId,
@@ -355,9 +352,9 @@ export function standardRows(settings) {
   const auto = liabilityMinimum("auto", s, false);
   return [
     { type: "home", carries: `${must("home")}. Flood in a flood zone, and an umbrella above the value your broker sets`,
-      limits: `Dwelling at the cost to rebuild. Liability at least ${dollars(s.homeLiability)}` },
+      limits: `Dwelling at the cost to rebuild. Liability at least ${wholeUsd(s.homeLiability)}` },
     { type: "auto", carries: must("auto"), limits: `Liability at least ${minimumText(auto)}` },
-    { type: "watercraft", carries: must("watercraft"), limits: `Hull at the boat's value. Liability at least ${dollars(s.boatLiability)}` },
+    { type: "watercraft", carries: must("watercraft"), limits: `Hull at the boat's value. Liability at least ${wholeUsd(s.boatLiability)}` },
     { type: "valuables", carries: must("valuables"), limits: "Scheduled at the full value of the items" },
     { type: "commercial-space", carries: `${must("commercial-space")}. Workers' compensation with staff`, limits: "Any higher limit your broker recommends" },
     { type: "commercial-auto", carries: must("commercial-auto"), limits: "Any higher limit your broker recommends" },

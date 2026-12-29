@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, bandTitle, coverageDetails, homeForm, isListed, listOf, normal, officialName, plainPanel, shownPanel, stateName, withRecorded, textSays } from "./coverage-details.js";
+import { PANEL_STATES, LISTED_TYPES, askAbout, assetState, attrsInState, bandTitle, coverageDetails, homeForm, isListed, listOf, normal, officialName, plainPanel, shownPanel, withRecorded, textSays } from "./coverage-details.js";
+import { stateName } from "./underwriting.js";
 import { analyzeAsset } from "./analysis.js";
 import { reviewAsset } from "./standards.js";
 import { eventsFor, whatIf } from "./what-if.js";
