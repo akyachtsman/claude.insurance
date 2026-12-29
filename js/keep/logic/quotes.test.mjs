@@ -31,6 +31,7 @@ test("where a set stands, and which of its quotes can be chosen", () => {
   assert.deepEqual(Object.keys(states).map(open), [["A"], [], ["B"], ["A", "B"], ["B"], [], []]);
   assert.equal(one(row("A", { chosen_at: "2026-12-20T01:00:00Z", chosen_changed: true, valid_until: "2026-12-28" })).state, "past", "nothing left to choose again");
   assert.equal(one(row("A", { valid_until: "2026-12-29" })).state, "open", "good on its last day");
+  assert.equal(one(row("A", { stage: "issued", valid_until: "2026-12-01" })).quotes[0].past, false, "a policy does not end with its quote");
   assert.equal(states.bound.pick.company, "A", "the bound one, not the one chosen before");
   assert.deepEqual(toChoose(Object.values(states)).map((s) => s.state), ["open", "changed", "lapsed"]);
 });
@@ -78,6 +79,7 @@ test("an amount has its own row only when every quote names it, and none is said
     { label: "Hurricane deductible", values: ["2%", "5%"] }, { label: "All other deductible", values: ["$5,000", "$2,500"] }]);
   assert.deepEqual(compareRows(one(row("A")).quotes).map((r) => r.label), ["Limits", "Deductible", "What it leaves out"]);
   assert.deepEqual(compareRows(one(row("A", { limits: "Water: $5,000; water: $9,000" })).quotes)[0].values, ["$5,000, $9,000"], "said twice, both kept");
+  assert.deepEqual(rows({ deductible: "AOP: $5,000" }, { deductible: "$2,500 aop" })[1].label, "AOP deductible", "in the broker's own capitals");
 });
 
 test("the home page's line", () => {

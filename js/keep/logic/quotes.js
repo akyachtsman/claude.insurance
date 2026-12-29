@@ -19,7 +19,8 @@ export function quoteSets(rows, now = new Date()) {
     sets.get(r.placement_id).quotes.push({
       id: r.id, company: r.company_name, surplus: r.market === "surplus", stage: r.stage, premium: Number(r.premium), period: r.premium_period,
       limits: r.limits || "", deductible: r.deductible || "", leavesOut: r.leaves_out || "", validUntil: r.valid_until || "",
-      past: r.valid_until ? daysFromToday(r.valid_until, now) < 0 : false,
+      // Its last day is for choosing by; once bound, the cover does not end with it.
+      past: r.stage === "offered" && r.valid_until ? daysFromToday(r.valid_until, now) < 0 : false,
       seen: r.seen, chosenAt: r.chosen_at ? Date.parse(r.chosen_at) : null, changed: Boolean(r.chosen_changed),
     });
   }
@@ -74,7 +75,7 @@ export function compareRows(quotes) {
     const key = (p) => p.label.toLowerCase();
     const shared = [...new Set((stating[0] || []).map(key))].filter((k) => k && stating.every((ps) => ps.some((p) => key(p) === k)));
     const rows = shared.map((k) => {
-      const text = kind && !k.includes(kind) ? `${k} ${kind}` : k;
+      const { label } = stating[0].find((p) => key(p) === k), text = kind && !k.includes(kind) ? `${label} ${kind}` : label;
       return { label: text[0].toUpperCase() + text.slice(1), values: said.map((ps) => ps.filter((p) => key(p) === k).map((p) => p.amount).join(", ") || null) };
     });
     const others = said.map((ps) => ps.filter((p) => !shared.includes(key(p))).map((p) => p.text).join("\n"));

@@ -76,6 +76,8 @@ test("what the client chose is the broker's turn, until the terms change or it i
   assert.equal(placementStage(placed([row("a", "declined", quote), row("b", "offered", quote)], [choice(1, "a")])).label, "With client", "the one they chose has gone");
   assert.equal(placed(offered, [choice(1, "a", { valid_until: "2027-01-31" })]).choice.changed, true, "its last day is a term too");
   assert.equal(placed(offered, [choice(1, "a", { cover: "Flood" })]).choice.changed, true, "and so is the cover");
+  const ended = placed([row("a", "offered", { ...quote, valid_until: "2026-12-28" })], [choice(1, "a", { valid_until: "2026-12-28" })]);
+  assert.deepEqual([placementStage(ended, "2026-12-28").label, placementStage(ended, "2026-12-29").label], ["Client chose", "With client"], "until its last day has gone");
   assert.equal(placed(offered, []).choice, null);
   assert.equal(placed(offered, [choice(1, "gone")]).choice, null);
 });

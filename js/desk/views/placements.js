@@ -187,7 +187,9 @@ async function updateLine({ line, placement, opener }) {
   others.checked = !isBound(line);
   const othersRow = el("label", { class: "d-check" }, [others, el("span", { text: waiting.length === 1 ? "Mark the other underwriter still waiting as not taken" : `Mark the other ${waiting.length} still waiting as not taken` })]);
   const cleared = el("p", { class: "card-sub", text: "Saving as Sent clears what they answered before." });
+  const seen = el("p", { class: "card-sub", text: "The client sees this quote in their account once you save." });
   const show = () => {
+    seen.hidden = !(f.stage.value === "offered" && line.stage !== "offered");
     cleared.hidden = !(f.stage.value === "sent" && line.stage !== "sent" && hasAnswer(line));
     const wanted = asks(f.stage.value);
     for (const [k, node] of Object.entries(fields)) node.hidden = !wanted.includes(k);
@@ -206,7 +208,7 @@ async function updateLine({ line, placement, opener }) {
   let after = "", stale = false, partly = false;
   const saved = await formDialog({
     title: line.name, intro: line.company, submit: "Save", opener,
-    body: [dialogField("Stage", f.stage), cleared, el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
+    body: [dialogField("Stage", f.stage), cleared, seen, el("div", { class: "d-formgrid d-quote" }, Object.values(fields)), othersRow, dialogField("Note, for the brokerage only", f.note)],
     save: async () => {
       // A date with a part missing reads as empty, and must not clear the one on file.
       const half = asks(f.stage.value).find((k) => f[k].validity.badInput);
@@ -263,7 +265,8 @@ async function showToClient({ p, quoted, opener }) {
 // Under the line the client asked for.
 function chosenNote(p, l) {
   if (!p.choice || p.choice.lineId !== l.id) return null;
-  const day = dateOf(p.choice.at), asked = l.stage === "offered" && !p.closedAt && !p.lines.some(isBound) && !isExpired(l, today());
+  const day = dateOf(p.choice.at), ended = isExpired(l, today()), asked = l.stage === "offered" && !p.closedAt && !p.lines.some(isBound) && !ended;
+  if (ended) return el("div", { class: "card-sub d-chose", text: `Client chose it ${day}. It is past its date, so they are told to choose another or ask you for a new one.` });
   return el("div", { class: "card-sub d-chose", text: p.choice.changed ? `Client chose it ${day} at ${premiumText(p.choice)}. The terms have changed since${asked ? ", so they are asked to choose again" : ""}.` : `Client chose it ${day}` });
 }
 

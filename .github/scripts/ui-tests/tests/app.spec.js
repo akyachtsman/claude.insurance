@@ -10068,9 +10068,13 @@ test('S120: a client compares the quotes shown to them and chooses one', async (
   await expect(choose('Birch Specialty')).toBeVisible();
 
   // Bound: no more choosing.
+  // Two of them share this cover, and a bound one does not end with its quote.
   Object.assign(tables.client_quotes[0], { stage: 'bound', chosen_changed: false });
+  tables.client_quotes[2].stage = 'bound';
   await page.reload();
-  await expect(page.locator('.k-notice')).toContainText('Alder Mutual is bound', { timeout: 15_000 });
+  await expect(page.locator('.k-notice')).toContainText('is bound', { timeout: 15_000 });
+  await expect(cells('Your choice').filter({ hasText: 'Bound' })).toHaveCount(2);
+  await expect(table).not.toContainText('Ended');
   await expect(table.getByRole('button')).toHaveCount(0);
 
   // Taken back, none, and unread are three different things.
@@ -10158,6 +10162,20 @@ test('S121: a broker shows quotes to the client and sees which one they chose', 
   await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
   await expect(line('Bo')).toContainText('asked to choose again');
   await expect(page.locator('.d-stageline')).toContainText('With client');
+  // Setting the stage by hand shows it too, and the form says so.
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await expect(dialog.getByText('The client sees this quote')).toBeHidden();
+  await dialog.getByLabel('Stage').selectOption('quoted');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(line('Una')).toContainText('Quoted', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await dialog.getByLabel('Stage').selectOption('offered');
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The chosen one has ended: it is the client's turn again.
+  Object.assign(tables.placement_lines.find((l) => l.id === 'bo'), { valid_until: dayOffset(-1) });
+  await page.reload();
+  await expect(line('Bo')).toContainText('It is past its date', { timeout: 15_000 });
   // Bound on other terms: the client is asked nothing more, and there is nothing more to show them.
   tables.placement_lines.find((l) => l.id === 'bo').stage = 'bound';
   tables.placement_lines.find((l) => l.id === 'una').stage = 'quoted';

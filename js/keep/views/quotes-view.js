@@ -55,7 +55,7 @@ function comparison(set, redraw) {
 }
 
 function choice(set, q, redraw) {
-  if (q === set.pick && !(q.changed && q.stage === "offered")) {
+  if (q.stage !== "offered" || (q === set.pick && !q.changed)) {
     const text = q.stage === "offered" ? "Chosen" : q.stage === "bound" ? "Bound" : "Policy issued";
     return [el("span", { class: "k-exp k-exp--ok" }, [icon("check", { size: 14 }), el("span", { text })]), q.stage === "offered" ? el("span", { class: "k-quotes__sub", text: chosenDay(q) }) : null];
   }

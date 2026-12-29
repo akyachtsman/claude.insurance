@@ -4,6 +4,7 @@
 // Pure (placements.test.mjs).
 import { money } from "./directory.js";
 import { networkInfo } from "./markets.js";
+import { isoDay } from "../../keep/logic/days.js";
 import { formatPremium } from "../../keep/logic/policies.js";
 
 // In order: a placement stands where its furthest line does. The database holds the
@@ -62,10 +63,10 @@ export const stageRank = (key) => PROGRESS.indexOf(key);
 const rank = (line) => stageRank(line.stage);
 
 // Where a placement stands, in the words of its furthest line.
-export function placementStage({ lines, choice }) {
+export function placementStage({ lines, choice }, today = isoDay(new Date())) {
   const live = lines.filter(isLive).sort((a, b) => rank(b) - rank(a))[0];
   // The broker's turn: the client has said which one they want.
-  if (live && live.stage === "offered" && choice && !choice.changed && lines.some((l) => l.id === choice.lineId && l.stage === "offered")) {
+  if (live && live.stage === "offered" && choice && !choice.changed && lines.some((l) => l.id === choice.lineId && l.stage === "offered" && !isExpired(l, today))) {
     return { key: "offered", label: "Client chose", pill: "pill-warning", since: choice.at };
   }
   if (live) return { key: live.stage, ...stageOf(live.stage), since: live.stageAt };
