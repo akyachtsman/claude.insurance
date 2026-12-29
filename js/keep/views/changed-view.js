@@ -2,13 +2,12 @@
 // event): what happened, a few questions, and one button that updates the records and
 // sends the request. What each event asks and changes is logic/life-events.js.
 import { el, labelled, mount } from "../../dom.js";
-import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, getEntities, getRelationships, getUser, invalidate, loadRequests, notifyEnhancement, ownersKnown, recordsFailed, refreshData, saveAssetAttrs, updateAsset } from "../../supabase.js";
 import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { isoDay } from "../logic/days.js";
 import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "../logic/life-events.js";
-import { backLink, noticePanel, page, renderGuard } from "./shell.js";
+import { backLink, noticePanel, page, redrawList, renderGuard, saved } from "./shell.js";
 import { control, oneTab } from "./shop-view.js";
 
 const BUSINESS_KINDS = ASSET_GROUPS.flatMap((g) => g.items).filter((i) => i.type === "business").map((i) => i.label);
@@ -38,7 +37,8 @@ async function readRecords(event) {
 }
 
 const CUT_OFF = "Not everything was saved. Check your connection and press the button again: what is saved already is not added twice.";
-const NOT_SENT = "Your request was not sent. Check your connection and press the button again.";
+const NOT_SENT = "Your request may not have been sent. Check your connection and press the button again: nothing is sent twice.";
+const UNREAD = "Your records could not be read. Check your connection and press the button again: nothing is added or sent twice.";
 
 // Carries out the plan and sends its request. Returns what went wrong, or "". Nothing is
 // kept for later: the next press, or the same answers on another day, is planned from what
@@ -69,7 +69,7 @@ export function renderKeepChanged(id, params) {
   const from = getEntities().flatMap((e) => e.assets || []).find((a) => a.id === params.get("asset"));
   const about = from ? `?${new URLSearchParams({ asset: from.id })}` : "";
   const notice = (text) => mount(page("requests", [backLink("#/keep", "home"), el("h1", { class: "k-h1", text: "Something changed" }), el("div", { class: "k-empty", text })], { read: true }));
-  if (recordsFailed()) return notice("Your records couldn't be loaded, so they can't be updated. Please reload the page.");
+  if (recordsFailed() || (event && event.links && !ownersKnown())) return notice("Your records couldn't be loaded, so they can't be updated. Please reload the page.");
   if (event) return renderEvent(event, params, about);
   mount(page("requests", [
     from ? backLink(`#/keep/asset/${from.id}`, from.name) : backLink("#/keep", "home"),
@@ -100,7 +100,7 @@ function renderEvent(event, params, about, again = null) {
   ];
   const missing = missingFor(event, ctx);
   if (missing) {
-    mount(page("requests", [...head, noticePanel("gap", missing.text, "", [
+    mount(page("requests", [...head, again ? el("p", { class: "k-sub", text: "Your records have changed, so your update was not finished." }) : null, noticePanel("gap", missing.text, "", [
       el("div", { class: "k-notice__act" }, [el("a", { class: "btn btn-primary", attrs: { href: missing.href }, text: missing.label })]),
     ])], { read: true }));
     return;
@@ -159,7 +159,15 @@ function renderEvent(event, params, about, again = null) {
   ]);
 
   const form = el("form", { class: "card k-shop", attrs: { novalidate: "novalidate" } }, [set, sent, buttons]);
-  form.addEventListener("input", draw);
+  // "Is it the same?" is asked anew when the name typed now is somebody or something else's.
+  const likes = () => (event.likes ? event.likes(ctx, typed()).map((x) => x.id).join() : "");
+  let liked = likes();
+  form.addEventListener("input", () => {
+    const now = likes(), same = fields.find((f) => f.q.key === "same");
+    if (now !== liked && same) same.input.value = "";
+    liked = now;
+    draw();
+  });
   // The answers, or null once each wrong one says what is wrong with it.
   function answers() {
     for (const f of fields) window.House.message(f.input, "");
@@ -194,7 +202,7 @@ function renderEvent(event, params, about, again = null) {
     const problem = await oneTab("keep.changed", async () => {
       const now = authEpoch() === epoch && await readRecords(event);
       if (authEpoch() !== epoch) return "";
-      if (!now) return saves ? CUT_OFF : "Nothing was saved. Check your connection and press the button again.";
+      if (!now) return UNREAD;
       refresh(now);
       const { ok, values } = missingFor(event, ctx) ? { ok: false } : readAnswers(event, ctx, raw);
       wrong = !ok;
@@ -208,14 +216,19 @@ function renderEvent(event, params, about, again = null) {
     // The person may have gone to another page meanwhile, and stays there.
     const here = () => send.isConnected && location.hash === at;
     if (!problem) {
-      window.House.toast(saves ? "Your records are updated and your broker has your request." : "Sent to your broker.");
-      if (here()) go("#/keep/requests");
+      const text = saves ? "Your records are updated and your broker has your request." : "Sent to your broker.";
+      if (here()) window.House.toast(text);
+      saved(here, epoch, "#/keep/requests", text);
       return;
     }
     // Drawn from what is on file now or, when that cannot be read, from the last that was.
     const now = here() && await readRecords(event);
     if (authEpoch() !== epoch) return;
-    if (!here()) { window.House.toast("Your update was cut off. Fill in Something changed again to finish it: what is saved already is not added twice.", { error: true }); return; }
+    if (!here()) {
+      window.House.toast("Your update may not be complete. If it is not under My requests, fill in Something changed again: what is saved already is not added twice.", { error: true });
+      redrawList(epoch);
+      return;
+    }
     if (now) refresh(now);
     const records = { entities: ctx.entities, relationships: ctx.relationships };
     renderEvent(event, params, about, { typed: raw, problem, wrong, saves, records, tried });

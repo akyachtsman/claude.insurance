@@ -644,6 +644,9 @@ export function tellIfLeft(here, epoch, text) {
 export function saved(here, epoch, href, text) {
   if (here()) return go(href);
   tellIfLeft(here, epoch, text);
+  redrawList(epoch);
+}
+export function redrawList(epoch) {
   const busy = document.querySelector("dialog[open]") || document.activeElement?.matches("input, textarea, select");
   const lists = isTab(location.hash) || ["entity", "requests"].includes(keepSubRoute(location.hash));
   if (authEpoch() === epoch && lists && !busy) go(location.hash);
@@ -674,13 +677,14 @@ const KEEP_LABELS = {
   "#/keep/updates": "updates",
   "#/keep/messages": "messages",
   "#/keep/shared": "shared with you",
+  "#/keep/changed": "something changed",
   "#/keep/account": "account",
   "#/keep/security": "security",
 };
 
 // Which routes a back control may point at. Not `login`: the stack records it as the origin
 // of the first page of every sign-in, and the router draws the login card for it with no
-// session check. Not the single-use forms (`add-asset`, `add-entity`, `request`): going back
+// session check. Not the single-use forms (`add-asset`, `add-entity`, `request`, `changed/:event`): going back
 // to one that was just submitted invites a second submission. `request` is listed bare, so
 // the general form is covered too.
 // An allow-list, so forgetting a route costs a missing back control, never a wrong one.
@@ -706,7 +710,7 @@ const BACK_ELIGIBLE = {
   request: false,        // ⚠️ single-use form; returning duplicates a request
   requests: true,        // the LIST is an ordinary page — not the form
   shop: false,           // ⚠️ single-use form
-  changed: false,        // ⚠️ single-use form
+  changed: true,         // the list of events; `originRoute` leaves out each one's form
   "add-asset": false,    // ⚠️ single-use form
   "add-entity": false,   // ⚠️ single-use form
   documents: true,
@@ -736,7 +740,7 @@ function originRoute() {
   // `null` is a non-Keep route (the public site); an unlisted one is a Keep route
   // nobody has classified. Neither is offered — the guard script turns the second
   // into a build failure rather than leaving it to be noticed in review.
-  if (sub === null || BACK_ELIGIBLE[sub] !== true || !mayFollow(prev)) return null;
+  if (sub === null || BACK_ELIGIBLE[sub] !== true || prev.startsWith("#/keep/changed/") || !mayFollow(prev)) return null;
   return prev;
 }
 
