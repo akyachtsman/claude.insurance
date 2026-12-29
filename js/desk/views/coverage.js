@@ -12,7 +12,7 @@ import { answerRows } from "../../keep/logic/underwriting.js";
 import { floodText, placeOf } from "../../keep/logic/place.js";
 import { isPending } from "../../keep/logic/requests.js";
 import { relationLabel } from "../../keep/logic/sharing.js";
-import { formatPremium, policyKind, statusText } from "../../keep/logic/policies.js";
+import { formatPremium, policyKind, renews, statusText } from "../../keep/logic/policies.js";
 import { BOARD_FILTERS, clientSummaries, coverageBoard, filterBoard, requestsFor } from "../logic/coverage.js";
 import { dollars } from "../logic/markets.js";
 import { pipelineColumns } from "../logic/pipeline.js";
@@ -146,11 +146,11 @@ export async function renderAssetFile(id, alive) {
       { label: "Insurer", sort: (p) => p.carrier, cell: (p) => p.carrier || "" },
       { label: "Number", cell: (p) => p.number || "" },
       { label: "Status", cell: (p) => policyPill(p) },
-      { label: "Renews", sort: (p) => p.renewalInDays, cell: (p) => (["ok", "warn"].includes(policyKind(p)) ? renewText : dayText)(p.renewalInDays) || "No date" },
+      { label: "Renews", sort: (p) => p.renewalInDays, cell: (p) => (renews(p) ? renewText : dayText)(p.renewalInDays) || "No date" },
       { label: "Premium", sort: (p) => p.premiumAmount, cell: (p) => formatPremium(p) },
       ...(role === "broker" && isListed(asset) ? [{ label: "Cover recorded", cell: (p) => rowLink(`#/desk/cover/${p.id}`, recordedText(p)) }] : []),
     ], asset.policies, "Policies") : el("p", { text: "No policies on file." }), { sub: listText(asset, entity, list) }),
-    el("section", { class: "d-under" }, [
+    el("section", {}, [
       el("h2", { class: "d-h2", text: "Underwriting" }),
       mine.length ? el("div", { class: "grid d-two" }, mine.map((r) => requestCard(r, { role, clientName: client && client.name, showStage: true, onMoved: () => renderAssetFile(id, alive) })))
         : el("p", { text: "No underwriting work for this asset." }),

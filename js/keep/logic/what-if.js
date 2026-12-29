@@ -7,6 +7,7 @@
 // guessed, and a cover listed as not carried pays nothing. The policy wording decides a real claim, and the page says that too.
 
 import { FOR_BUSINESS, FOR_PERSONAL, NOT_COVERED, TAKES_AWAY, entityPolicies, inForce } from "./analysis.js";
+import { usd } from "./format.js";
 import { policyPresentation } from "./policies.js";
 
 const isLine = (...keys) => (p) => keys.includes(policyPresentation(p).key);
@@ -335,7 +336,7 @@ export function whatIf({ asset, entity, event, loss }) {
     limitText = "Set by state law";
   } else if (event.every) {
     limit = scheduledLimit(rows.filter(carried));
-    limitText = limit == null ? "" : `$${limit.toLocaleString("en-US")} for everything listed`;
+    limitText = limit == null ? "" : `${usd(limit)} for everything listed`;
   } else {
     const row = coverRow(policy, event);
     if (row) {
@@ -371,7 +372,6 @@ export function whatIf({ asset, entity, event, loss }) {
     const top = (p) => umbrellaLimit(p, asset);
     umbrella = umbrellas.find((p) => top(p) != null) || umbrellas[0] || null;
     if (umbrella && top(umbrella) == null) {
-      const usd = (n) => `$${n.toLocaleString("en-US")}`;
       return { ...none, policy, umbrella, limit, limitText, pays, umbrellaPays: null, you: null, note: `Your ${policy.line} policy would pay ${usd(pays)}. The limit of your umbrella policy isn't on file, so how much of the other ${usd(you - first)} it would pay isn't known.` };
     }
     // The deductible stays the client's: an umbrella pays above the policy's limit.

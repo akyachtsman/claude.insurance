@@ -2,6 +2,7 @@
 // property cover, which assets they cover, and what each means for the client. Pure
 // (alerts.test.mjs); js/weather.js does the asking.
 import { awaitingRenewal, hasEnded } from "./analysis.js";
+import { usd } from "./format.js";
 import { policyKind } from "./policies.js";
 import { eventsFor, stormDeductible, whatIf } from "./what-if.js";
 
@@ -92,7 +93,6 @@ export function stepsFor(kinds) {
 }
 
 // ── What it would cost ──────────────────────────────────────────────────────
-const usd = (n) => `$${n.toLocaleString("en-US")}`;
 const deductibleText = (d) => (/\$/.test(d.text) || !d.amount ? d.text : `${usd(d.amount)} (${d.text})`);
 // "Excluded" or "N/A" is not an amount, and may mean more than "nothing to pay".
 const unread = (d) => d.amount === 0 && !/\d/.test(d.text);

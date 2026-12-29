@@ -2,7 +2,7 @@
 // covers it, what is missing, when it renews and where it is in underwriting.
 // Pure (coverage.test.mjs).
 import { analyzeAsset, assetStatus, entityPolicies, hasEnded, inForce } from "../../keep/logic/analysis.js";
-import { policyKind } from "../../keep/logic/policies.js";
+import { policyKind, renews } from "../../keep/logic/policies.js";
 import { REQUEST_STAGES, isPending } from "../../keep/logic/requests.js";
 import { isChange, stageTitle } from "./pipeline.js";
 
@@ -26,7 +26,7 @@ function openWork(asset, entity, requests) {
 // The next renewal among policies still in force; an ended one is counted, never
 // shown as an upcoming renewal.
 function renewal(policies) {
-  const days = policies.filter((p) => ["ok", "warn"].includes(policyKind(p))).map((p) => p.renewalInDays);
+  const days = policies.filter(renews).map((p) => p.renewalInDays);
   return { days: days.length ? Math.min(...days) : null, ended: policies.filter(hasEnded).length };
 }
 
