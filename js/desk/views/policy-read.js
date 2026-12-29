@@ -56,8 +56,7 @@ export function pdfCard({ policy, keys, alive, onRead, onTakeOut }) {
   box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("is-over"); take(e.dataTransfer.files[0]); });
 
   read.addEventListener("click", async () => {
-    say("");
-    result.replaceChildren();
+    say(""); // the last file's answers are still in the form, so its warning and undo stay
     reading = drop.disabled = true;
     const done = window.House.busy(read, "Reading… up to 2 minutes");
     const from = file.name;

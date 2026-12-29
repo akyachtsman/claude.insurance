@@ -8632,6 +8632,12 @@ test('S80: a policy PDF fills in the cover form for the broker to check', async 
   // It looked like the wrong document, so the right one leaves nothing of it behind.
   await expect(page.locator('[data-band]', { has: row('home.dwelling') }).locator('summary')).toContainText('answered');
   const wrong = reply;
+  reply = { ok: false, reason: 'too_long' };
+  await pick('long.pdf', '%PDF-1.7 too long');
+  await read.click();
+  await expect(card).toContainText('This file is too long to read.');
+  await expect(card, 'a refused file took away the undo for the answers still in the form').toContainText('A quote is not cover.');
+  await expect(card.getByRole('button', { name: 'Take these answers out' })).toBeVisible();
   reply = { ok: true, model: 'claude-opus-5-6', kind: 'policy', facts: { insurer: 'Example Mutual', insured: 'Pat Example', item: '', last4: '6789', effective: '', renewal: '', premium: '', premiumFor: '', page: 1 },
     rows: [{ key: 'home.liability', answer: 'covered', value: '$300,000', page: 1, quote: 'Coverage E $300,000' }] };
   await pick('right.pdf', '%PDF-1.7 the right one');
