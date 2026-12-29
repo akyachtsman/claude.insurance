@@ -99,7 +99,7 @@ function boardTable(rows, { withClient = true } = {}) {
     { label: "Cover", sort: (r) => r.urgency, cell: (r) => el("div", {}, [coverPill(r), r.missing.length ? el("div", { class: "card-sub", text: r.missing.join(", ") }) : null]) },
     { label: "Insurer", sort: (r) => r.insurers.join(", "), cell: (r) => r.insurers.join(", ") || "None" },
     { label: "Renews", sort: (r) => r.renewsInDays, cell: (r) => el("div", {}, [el("div", { text: renewText(r.renewsInDays) || "No date" }), r.ended ? pill(`${r.ended} ended`, "pill-expired") : null]) },
-    { label: "Underwriting", sort: (r) => r.stage, cell: (r) => (r.stage ? pill(r.stage, "pill-warning") : "None open") },
+    { label: "Underwriting", sort: (r) => r.stage, cell: (r) => (r.stage ? pill(r.stage, r.stagePill) : "None open") },
     { label: "Insured value", sort: (r) => r.asset.value, cell: (r) => dollars(r.asset.value) },
   ], rows, "Client assets");
 }

@@ -107,6 +107,8 @@ test("the asset stands where its underwriters do, once one was approached", () =
   assert.equal(row([placement(["issued"])], asked).stage, "With underwriters");
   assert.equal(row([placement(["not_taken", "declined"])], asked).stage, "With underwriters", "we ended it, so it hides no new request");
   assert.equal(row([placement(["not_taken"])]).stage, "Not taken");
-  for (const other of [[], ["not_taken"], ["issued"]]) assert.equal(row([placement(other, { id: "q" }), placement(["declined"])], asked).stage, "Declined by all", `beside ${other}`);
+  assert.deepEqual([["issued"], ["declined"], ["ready"]].map((s) => row([placement(s)]).stagePill), ["pill-success", "pill-danger", ""], "a colour means one thing");
+  assert.equal(row([], asked).stagePill, "pill-warning");
+  for (const other of [[], ["ready"], ["not_taken"], ["issued"]]) assert.equal(row([placement(other, { id: "q" }), placement(["declined"])], asked).stage, "Declined by all", `beside ${other}`);
   assert.equal(row([placement(["ready"], { id: "q" }), placement(["not_taken"])], asked).stage, "With underwriters");
 });

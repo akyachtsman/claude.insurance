@@ -43,6 +43,11 @@ function urgency(row) {
   return 4;
 }
 
+const stageShown = (work, placement) => {
+  const { label, pill } = work ? { label: stageTitle(work.status), pill: "pill-warning" } : placement ? placementStage(placement) : { label: "", pill: "" };
+  return { stage: label, stagePill: pill };
+};
+
 export function coverageRow({ asset, entity, client, requests = [], placements = [], settings }) {
   const around = entityPolicies(entity);
   const status = assetStatus(asset, settings, around);
@@ -59,7 +64,7 @@ export function coverageRow({ asset, entity, client, requests = [], placements =
     asset, entity: entity || null, client: client || null,
     status, missing: [...mustHave, ...recommended].filter((c) => c.status === "gap").map((c) => c.title),
     insurers, renewsInDays: days, ended,
-    work, placement, stage: work && !out ? stageTitle(work.status) : placement ? placementStage(placement).label : "",
+    work, placement, ...stageShown(work && !out ? work : null, placement),
   };
   row.urgency = urgency(row);
   return row;

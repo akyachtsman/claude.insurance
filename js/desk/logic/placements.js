@@ -61,7 +61,7 @@ export const isDone = (placement) => placementStage(placement).key === "issued";
 // The open placement that speaks for an asset. What is under way comes first, then what
 // the underwriters said, then what we ended or have not begun. One whose policy was issued
 // comes last: it must not hide other cover still being placed.
-const STANDING = ["issued", "none", "not_taken", "declined", ...KEYS.filter((k) => k !== "issued" && !ENDED.includes(k))];
+const STANDING = ["issued", "none", "not_taken", "ready", "declined", "sent", "details", "quoted", "offered", "bound"];
 export function furthest(placements) {
   const at = (p) => STANDING.indexOf(placementStage(p).key);
   return placements.filter((p) => !p.closedAt).sort((a, b) => at(b) - at(a))[0] || null;
@@ -99,13 +99,13 @@ export function stageChoices(line) {
   if (!line.sentOn) return KEYS.filter((k) => k !== "not_taken");
   return KEYS.filter((k) => k !== "ready" && !(k === "not_taken" && line.stage === "declined"));
 }
-// The day to offer for the underwriter's answer: the one on file while the answer is the
-// same, else today. A quote carries on to the policy; a question and a refusal are
+// The day to offer for the underwriter's answer: the one on file, or none, while the
+// answer is the same, else today. A quote carries on to the policy; a question and a refusal are
 // answers of their own; Not taken is ours, so the answer under it is what they last gave.
 const answerAt = (stage) => (PRICED.includes(stage) ? "quoted" : stage);
 export function answerDay(line, stage, today) {
-  const last = line.stage !== "not_taken" ? line.stage : line.premium != null ? "quoted" : "details";
-  return line.answeredOn && answerAt(last) === answerAt(stage) ? line.answeredOn : today;
+  const last = line.stage !== "not_taken" ? line.stage : line.premium != null ? "quoted" : line.answeredOn ? "details" : "sent";
+  return answerAt(last) === answerAt(stage) ? line.answeredOn : today;
 }
 // What the form asks at a stage.
 export function asks(stage) {

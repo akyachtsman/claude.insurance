@@ -46,8 +46,9 @@ test("the furthest open placement speaks for the asset; a declined one never out
   const issued = one(row("d", "issued", { premium: 1 }));
   assert.equal(furthest([issued, sent]), sent, "cover still being placed is not hidden by a policy already issued");
   assert.equal(furthest([issued]), issued);
-  const none = one(), ended = one(row("e", "not_taken"));
-  for (const order of [[none, ended, lost, issued], [issued, lost, ended, none]]) assert.equal(furthest(order), lost, "a refusal is not hidden by one nobody was added to");
+  const none = one(), ended = one(row("e", "not_taken")), next = one(row("f", "ready"));
+  assert.deepEqual(new Set(Object.keys(STAGES).filter((k) => furthest([one(row("g", k, { premium: 1 })), none]) !== none)), new Set(Object.keys(STAGES).filter((k) => k !== "issued")), "every stage has its place");
+  for (const order of [[none, next, ended, lost, issued], [issued, lost, ended, next, none]]) assert.equal(furthest(order), lost, "a refusal is not hidden by one nothing was sent for");
 });
 
 test("counts say who was approached and how they answered", () => {
@@ -91,6 +92,8 @@ test("an answer keeps its day while it stands, and a new one starts from today",
   assert.equal(day("not_taken", "details", { premium: null }), "2026-12-12");
   assert.equal(day("not_taken", "quoted", { premium: null }), TODAY);
   assert.equal(day("sent", "quoted", { answered_on: null }), TODAY);
+  assert.equal(day("quoted", "quoted", { answered_on: null }), "", "a day left blank is not made up later");
+  assert.equal(day("not_taken", "details", { answered_on: null, premium: null }), TODAY);
   assert.ok(!stageChoices(line("a", "declined")).includes("not_taken"));
 });
 
