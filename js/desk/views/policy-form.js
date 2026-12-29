@@ -5,10 +5,11 @@
 import { el } from "../../dom.js";
 import { addClientRecord, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, rereadData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
+import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
-import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "../logic/policy-form.js";
+import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, fillFrom, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
-import { mayReplaceTerm } from "./policy-read.js";
+import { handOver, mayReplaceTerm, pdfCard } from "./policy-read.js";
 import { choiceField, clean, deskPage, emptyState, finishAt, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const NEW = "new";
@@ -25,6 +26,7 @@ function groupedField(label, first, groups) {
   return field;
 }
 
+const READ_NAMES = { line: "kind of policy", carrier: "insurer", number: "policy number", insured: "named insured", effective: "start date", renewal: "renewal date", premium: "premium" };
 // The policy's own fields. `v` holds what each starts with.
 function policyFields(v, { type, insurers, number, status }) {
   const f = {
@@ -43,6 +45,7 @@ function policyFields(v, { type, insurers, number, status }) {
   // The kinds on offer follow the asset. A kind typed in is kept; one picked from the
   // list goes when the next asset does not offer it.
   function setType(next) {
+    type = next;
     const other = f.line.input.value === OTHER, picked = other ? "" : f.line.input.value;
     let parts = other && !f.other.input.value ? { line: OTHER, other: "" } : lineParts(picked || f.other.input.value || (f.line.input.options.length ? "" : v.line), next);
     if (picked && parts.line === OTHER) parts = { line: "", other: "" };
@@ -62,7 +65,20 @@ function policyFields(v, { type, insurers, number, status }) {
     grid(f.line, f.other, f.carrier, f.number, ...(status ? [f.status] : []), f.effective, f.renewal, f.premium, f.period, f.insured, f.form),
     el("label", { class: "d-check d-formgrid__after" }, [auto, el("span", { text: "Renews automatically" })]), names,
   ]);
-  return { f, node, setType, typed: () => ({ ...typedIn(f), autoRenew: auto.checked }) };
+  const typed = () => ({ ...typedIn(f), autoRenew: auto.checked });
+  // → what to tell the broker about a PDF that was read
+  function fill(facts, from) {
+    const { fill: said, differs, note } = fillFrom(facts, typed());
+    const { line, ...rest } = said;
+    for (const [key, value] of Object.entries(rest)) f[key].input.value = value;
+    if (line) { f.line.input.value = OTHER; f.other.input.value = line; setType(type); }
+    for (const x of Object.values(f)) window.House.message(x.input, "");
+    const names = (keys) => keys.filter((k) => k !== "period").map((k) => READ_NAMES[k]).join(", ");
+    const got = names(Object.keys(said));
+    return [got ? `Filled in from ${from}: ${got}.` : `Nothing new was filled in from ${from}.`, differs.length ? `The PDF says something else for ${names(differs)}, and what was there is kept.` : "",
+      note, "Check each one against the page before you save."].filter(Boolean).join(" ");
+  }
+  return { f, node, setType, typed, fill };
 }
 
 async function loadForm(maxAge) {
@@ -124,6 +140,7 @@ export async function renderNewPolicy(params, alive) {
   }
   function showOwner() { owner.type.node.hidden = owner.name.node.hidden = owner.owner.input.value !== NEW; }
   function showPolicy() {
+    pdf.node.hidden = !withPolicy() || !d.access.may;
     policy.node.hidden = !withPolicy();
     save.textContent = withPolicy() ? "Add policy" : "Add asset";
   }
@@ -132,7 +149,23 @@ export async function renderNewPolicy(params, alive) {
     policy.setType(old ? old.asset.type : kindType(asset.kind.input.value));
   }
   asset.kind.input.addEventListener("change", showType);
-  if (!fixed) showClient();
+
+  // ── Filling it in from its PDF ──
+  let read = null;
+  const kindSet = () => (fixed ? fixed.asset : isNew() ? newAsset(typedIn(asset)).row : (findAsset(who.asset.input.value) || {}).asset);
+  const pdf = pdfCard({
+    policy: {}, alive,
+    // Every row of the asset's own list, for Record cover; none while the asset is not known.
+    async keys() {
+      const about = kindSet(), list = about && about.type ? await loadCoverageList(about, { all: true }) : null;
+      return list && list.defs ? list.defs.map((d) => d.key) : [];
+    },
+    onRead(reading, from) {
+      read = { reading, from };
+      if (!fixed && isNew() && !asset.name.input.value) asset.name.input.value = reading.facts.item;
+      return policy.fill(reading.facts, from);
+    },
+  });
 
   async function submit(e) {
     e.preventDefault();
@@ -165,16 +198,18 @@ export async function renderNewPolicy(params, alive) {
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
     const cover = filed && isListed(now.asset);
+    if (cover && !older && read && read.reading.rows.length) handOver(id, read.reading, read.from);
     window.House.toast(older ? "An earlier try was saved, perhaps without your last changes. Check it here."
       : res.again ? "This was already saved." : cover ? "Policy added. Now record what it covers." : pol ? "Policy added." : "Asset added.");
     leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : cover ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
   }
 
+  if (fixed) showPolicy(); else showClient();
   page([
     lockedNote(d.access, save),
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
       fixed ? null : section("What it insures", [grid(who.client, who.asset), details]),
-      policy.node, acts,
+      pdf.node, policy.node, acts,
     ]),
   ], fixed ? [known && known.name, fixed.asset.name].filter(Boolean).join(" · ") : "");
 }

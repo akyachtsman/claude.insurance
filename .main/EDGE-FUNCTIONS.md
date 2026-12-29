@@ -189,6 +189,11 @@ and checks its caller itself.
   A billed non-answer visible in `edge_logs` (201, no DELETE, fast 200) with no matching line here
   means the channel is the defect.
 
+- `#/desk/policy/new` sends `{ keys, pdf }` with no `policyId`: a policy not on file yet. Who may: `may_add_clients()`, so not the
+  published demo login. The answer adds the kind of policy and its whole number, which that form files; every other read gets the last
+  four characters. `keys` is empty until the asset is known, and then only the facts are asked for. The rows are handed to Record
+  cover in memory, so one file is one read.
+
 ## client-invite
 - `{ name, email, invite }` adds a client: a login (Auth admin API), then `add_client` (their profile and "Me" entity), then the
   invitation when asked for. `{ clientId, email? }` sends the invitation again, to a corrected address when given, only until the

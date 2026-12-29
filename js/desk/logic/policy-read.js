@@ -109,7 +109,7 @@ const plain = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter((w
 const tail = (s) => String(s || "").replace(/[^a-z0-9]/gi, "").slice(-4).toUpperCase();
 
 // → sentences for the broker, the most serious first
-export function doubts(reading, policy) {
+export function doubts(reading, policy, asked = true) {
   const { kind, facts, rows } = reading, out = [];
   if (kind === "quote") out.push("This looks like a quote or an application, not a policy in force. A quote is not cover.");
   if (kind === "certificate") out.push("This looks like a certificate or an ID card, which leaves out most of what a policy says.");
@@ -119,7 +119,7 @@ export function doubts(reading, policy) {
   const a = plain(facts.insurer), b = plain(policy.carrier);
   if (a && b && !a.includes(b) && !b.includes(a)) out.push(`Its insurer is ${facts.insurer}, and this policy's is ${policy.carrier}.`);
   if (facts.renewal && facts.renewal < isoDay(new Date())) out.push("Its term has already ended.");
-  if (!rows.length) out.push("No row could be answered from it.");
+  if (asked && !rows.length) out.push("No row could be answered from it.");
   return out;
 }
 export const madeOutTo = ({ insured, item }) => [insured, item].filter(Boolean).join(", ");

@@ -157,12 +157,14 @@ export async function renderCoverEntry(policyId, alive) {
     ...policy.typed.coverages.map((c) => [c.label, c.limit]), ...policy.typed.deductibles.map(([k, v]) => [`${k} deductible`.replace(/deductible deductible$/i, "deductible"), v]),
     ...policy.typed.endorsements.map((x) => ["Endorsement", x]),
   ];
+  const pdf = pdfCard({ policy, keys: () => rows.map((r) => r.def.key), alive, onRead: fillFrom });
   page(title, [asset.name, policy.carrier, list.state ? `${stateName(list.state)} list` : "General list, because this asset has no state on file"].filter(Boolean).join(" · "), [
     el("p", { class: "d-lead", text: `Answer from the declarations page. A row left at “${ANSWERS[""]}” reads “Not on file” to the client, never a dash.` }),
     policy.termsCheckedAt ? el("p", { class: "card-sub", text: `Last checked on ${dateOf(Date.parse(policy.termsCheckedAt))}. Save again to confirm it for this term.` }) : null,
     filled ? el("p", { class: "banner d-banner", text: `${filled} ${filled === 1 ? "row is" : "rows are"} filled in from the policy text. Check them: saving records them as your answer.` }) : null,
-    pdfCard({ policy, keys: rows.map((r) => r.def.key), alive, onRead: fillFrom }),
+    pdf.node,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit, change: recount } }, [facts.node, ...bands.map(bandNode), acts]),
     typed.length ? section("On file as typed", el("ul", { class: "d-bullets" }, typed.map(([k, v]) => el("li", { text: [k, v].filter(Boolean).join(": ") })))) : null,
   ]);
+  pdf.take();
 }

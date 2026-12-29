@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ASSET_META } from "../../keep/logic/asset-meta.js";
 import { policyPresentation } from "../../keep/logic/policies.js";
-import { KIND_GROUPS, OTHER, STATE_OPTIONS, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "./policy-form.js";
+import { KIND_GROUPS, OTHER, STATE_OPTIONS, fillFrom, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, policyChanges, prefill, statusOptions, yearAfter } from "./policy-form.js";
 
 const typed = { line: "Homeowners (HO-3)", other: "", form: "", carrier: " Example Mutual ", number: "HO-778812", insured: "", effective: "2026-03-01", renewal: "2027-03-01", autoRenew: true, premium: "$2,400", period: "yr", status: "active" };
 const onFile = { line: "Homeowners (HO-3)", form: null, carrier: "Example Mutual", number: "…8812", status: "active", namedInsured: null, effectiveDate: "2026-03-01", renewalDate: "2027-03-01", autoRenew: true, premiumAmount: 2400, premiumPeriod: "yr" };
@@ -82,4 +82,13 @@ test("a link fills in what it can and nothing it should not", () => {
   assert.equal(yearAfter("2028-02-29"), "2029-02-28");
   assert.equal(yearAfter("0202-03-01"), "");
   assert.equal(newPolicy({ ...typed, effective: "0026-03-01" }).errors.effective, "Choose the start date.");
+});
+
+test("a PDF fills the blanks, and says what it would have changed", () => {
+  const facts = { insurer: "Example Mutual", insured: "Pat Example", item: "1 Test Way", last4: "8812", number: "HO-778812", line: "Dwelling", effective: "2026-03-01", renewal: "2026-09-01", premium: "$900.00", premiumFor: "term" };
+  const blank = { ...typed, line: "", carrier: "", number: "", effective: "", renewal: "", premium: "" };
+  assert.deepEqual(fillFrom(facts, blank), { fill: { line: "Dwelling", carrier: "Example Mutual", number: "HO-778812", insured: "Pat Example", effective: "2026-03-01", renewal: "2026-09-01", premium: "1800", period: "yr" }, differs: [], note: "The PDF shows $900.00 for 6 months." });
+  const res = fillFrom(facts, { ...blank, carrier: "Other Casualty", premium: "$1,800", line: OTHER, other: "dwelling" });
+  assert.deepEqual([Object.keys(res.fill), res.differs], [["number", "insured", "effective", "renewal"], ["carrier"]]);
+  assert.deepEqual(fillFrom({ ...facts, line: "", insurer: "", number: undefined, insured: "", effective: "", renewal: "", premium: "" }, blank).fill, {});
 });

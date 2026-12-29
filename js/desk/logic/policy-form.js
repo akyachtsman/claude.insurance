@@ -6,7 +6,7 @@ import { ENTITY_TYPE_GROUPS, kindForType } from "../../keep/logic/entity-types.j
 import { statusText } from "../../keep/logic/policies.js";
 import { NAME_MAX, parseMoney } from "../../keep/logic/record-edit.js";
 import { US_STATES } from "../../keep/logic/underwriting.js";
-import { dollarsOf, isDay } from "./policy-read.js";
+import { dollarsOf, isDay, readFacts } from "./policy-read.js";
 import { TERRITORY } from "./territory.js";
 
 export const OTHER = "other";
@@ -23,6 +23,7 @@ const LINES = {
   valuables: ["Scheduled personal property"],
   "commercial-space": BUSINESS, business: BUSINESS,
 };
+export const LINE_CHOICES = [...new Set(Object.values(LINES).flat())];
 const linesFor = (type) => (Object.hasOwn(LINES, type) ? LINES[type] : ["General liability", "Umbrella"]);
 // → [value, label] pairs for the picker
 export const lineOptions = (type) => [["", "Choose the kind of policy"], ...linesFor(type).map((l) => [l, l]), [OTHER, "Another kind"]];
@@ -126,4 +127,20 @@ export function prefill(params) {
     line: get("line", MAX.line), carrier: get("carrier", MAX.carrier), effective: day("effective"), renewal: day("renewal") || yearAfter(day("effective")),
     premium: dollarsOf(premium) == null ? "" : premium, period: get("period") === "mo" ? "mo" : "yr",
   };
+}
+
+// A PDF that was read → each field it fills in, and those it would have changed: what the
+// broker typed stays. `now` is the form as it stands.
+export function fillFrom(facts, now) {
+  const said = readFacts(facts);
+  const from = { line: facts.line, carrier: facts.insurer, number: facts.number, insured: facts.insured, effective: said.effective, renewal: said.renewal, premium: said.premium };
+  const fill = {}, differs = [];
+  for (const [key, value] of Object.entries(from)) {
+    const mine = text(key === "line" && now.line === OTHER ? now.other : now[key]);
+    const same = key === "premium" ? dollarsOf(mine) === dollarsOf(value) : mine.toLowerCase() === text(value).toLowerCase();
+    if (!text(value) || same) continue;
+    if (mine) differs.push(key); else fill[key] = text(value).slice(0, MAX[key] || 40);
+  }
+  if (fill.premium) fill.period = said.period;
+  return { fill, differs, note: said.note };
 }
