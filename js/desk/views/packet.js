@@ -3,7 +3,7 @@
 // it, copies it or writes the email. Nothing is saved or sent from here.
 import { el } from "../../dom.js";
 import { fetchRules, findAsset, getUser, loadClients, loadDirectory, loadRequests, refreshData } from "../../supabase.js";
-import { answersOf } from "../../keep/logic/underwriting.js";
+import { assetState } from "../../keep/logic/coverage-details.js";
 import { coverageRow, requestsFor } from "../logic/coverage.js";
 import { directoryRows, networkInfo } from "../logic/markets.js";
 import { PACKET_LIMITS, askedFor, buildPacket, openAsks, packetEmail, packetText, unanswered } from "../logic/packet.js";
@@ -51,7 +51,7 @@ export async function renderPacket(id, params, alive) {
   const client = clients.find((c) => c.id === entity.owner) || null;
   const { missing } = coverageRow({ asset, entity, client, settings });
   const suggested = params.get("cover") || askedFor({ asset, missing }, dayText);
-  const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, answersOf(asset).values.state) }));
+  const people = directoryRows(directory).map((r) => ({ ...r, company: approvalIn(r.company, assetState(asset)) }));
   // `asked` stays null until the broker writes their own, so a gap closed since is not
   // still asked for.
   const st = viewState(`packet:${id}?${params}`, { to: params.get("to") || "", asked: null, start: "", note: "", named: true, premiums: true });
