@@ -19,6 +19,7 @@ import { storageName } from "./keep/logic/requests.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
+import { WAITING, placementsFrom } from "./desk/logic/placements.js";
 
 const CONFIG = {
   url: "https://bdsegmjcgfmgzuxwiplj.supabase.co",
@@ -290,6 +291,9 @@ let cachedAt = 0;
 // load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
 export function invalidate() { cache = null; cacheGen += 1; }
+// A save went without an answer, or was refused as stale: the rows stay on screen, and the
+// next page reads them again.
+function expire() { cachedAt = 0; }
 
 // Optionally pass the already-known signed-in user (the route guard has it) to
 // skip a redundant getUser() round-trip.
@@ -600,12 +604,12 @@ export async function loadDirectory() {
 }
 
 // Add an entry, or change the one `entry` was read as. `stale`: someone else has
-// changed or removed it since, and nothing was written.
+// changed or removed it since, and nothing was written. `missing`: a record it names is gone.
 async function saveListed(table, row, entry) {
   const { data, error } = entry
     ? await supabase.from(table).update(row).eq("id", entry.id).eq("updated_at", entry.seen).select("*")
     : await supabase.from(table).insert(row).select("*");
-  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505" }; }
+  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505", missing: error.code === "23503" }; }
   return (data || []).length ? { ok: true, row: data[0] } : { ok: false, stale: true };
 }
 export const saveCompany = (row, entry) => saveListed("desk_companies", row, entry);
@@ -620,12 +624,21 @@ async function saveSeen(fn, args) {
   return data ? { ok: true, stamp: data } : { ok: false, stale: true };
 }
 // `facts`: { effective, renewal, premium, period }, null for each that did not change.
+// Each is sent with the value it replaces, since Edit policy changes them too, and so
+// are the kind of policy and the insurer the covers were typed for.
 export async function savePolicyRecord(policy, terms, facts) {
-  const res = await saveSeen("save_policy_record", {
+  const changed = [
+    ["effective_date", policy.effectiveDate, facts.effective], ["renewal_date", policy.renewalDate, facts.renewal],
+    ["premium_amount", policy.premiumAmount, facts.premium], ["premium_period", policy.premiumPeriod, facts.period],
+  ];
+  // An amount means nothing without its period, so either one brings the other along.
+  const pay = facts.premium !== null || facts.period !== null;
+  const sent = changed.filter(([column, , now]) => now !== null || (pay && column.startsWith("premium")));
+  const res = await saveSeen("save_policy_cover", {
     p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
-    p_effective: facts.effective, p_renewal: facts.renewal, p_premium: facts.premium, p_period: facts.period,
+    p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(sent.map(([column, was, now]) => [column, { was: was ?? null, now: now ?? was ?? null }])) },
   });
-  if (res.ok) invalidate();
+  if (res.ok) invalidate(); else expire();
   return res;
 }
 // One policy PDF, as base64, read by Claude for the Record cover form. Nothing is kept.
@@ -633,6 +646,14 @@ export async function savePolicyRecord(policy, terms, facts) {
 export async function readPolicyPdf({ policyId, keys, pdf }) {
   const { data, error } = await supabase.functions.invoke("policy-read", { body: { policyId, keys, pdf } });
   if (error) console.warn("readPolicyPdf failed —", error.message);
+  return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
+}
+// An address as typed → the ones the Census Bureau knows it as: { ok, matches: [{ address,
+// state, lat, lng }] } or { ok: false, reason }. It is asked by our server, which is all
+// the Census Bureau sees: nothing about who is asking.
+export async function findAddress(address) {
+  const { data, error } = await supabase.functions.invoke("find-address", { body: { address } });
+  if (error) console.warn("findAddress failed —", error.message);
   return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
 }
 export const saveChecklist = (state, seen, choices) => saveSeen("save_coverage_checklist", { p_state: state, p_seen: seen, p_choices: choices });
@@ -648,6 +669,43 @@ export async function loadChecklists() {
   return { ok: !error || notShared(error), of: (state) => rows.get(state) || { choices: {}, seen: null } };
 }
 
+// ── Adding clients' records (js/desk/views/policy-form.js) ──
+// → { ok, may, ready }: `ready` is false until the database change is in, and `may` is
+// false for the demo broker, whose sign-in is public.
+export async function mayAddClients() {
+  const { data, error } = await supabase.rpc("may_add_clients");
+  if (error && error.code === "PGRST202") return { ok: true, ready: false, may: false };
+  if (error) console.warn("mayAddClients failed —", error.message);
+  return { ok: !error, ready: true, may: data === true };
+}
+const notSaved = ({ code }) => ({ ok: false, refused: code === "42501", invalid: /^2[23]/.test(code || "") }); // 22, 23: a value it will not take
+// An asset, a policy or both, in one step. `id` is the new record's own, so sending the
+// same form twice adds it once. → { ok, asset, policy } | { ok: true, again } | { ok: false, refused, invalid }
+export async function addClientRecord({ id, clientId, entity = null, asset, policy = null }) {
+  const { data, error } = await supabase.rpc("add_client_record", { p_client: clientId, p_id: id, p_entity: entity, p_asset: asset, p_policy: policy });
+  if (error && error.code !== "23505") {
+    console.warn("addClientRecord failed —", error.message);
+    expire();
+    return notSaved(error);
+  }
+  invalidate();
+  return error ? { ok: true, again: true } : { ok: true, ...data };
+}
+// The last change of a policy's number, or null. The desk sees only its last four
+// characters, which two numbers can share, so a new number is saved over this one only.
+export async function loadNumberSeen(policyId) {
+  const { data, error } = await supabase.from("coverage_log").select("id").eq("policy_id", policyId).eq("key", "policy.number").order("id", { ascending: false }).limit(1);
+  if (error) console.warn("loadNumberSeen failed —", error.message);
+  return { ok: !error, seen: data && data[0] ? data[0].id : null };
+}
+// `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
+export async function changePolicy(id, changes) {
+  const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
+  invalidate(); // refused as stale, or without an answer, what is on screen is old too
+  if (error) { console.warn("changePolicy failed —", error.message); return notSaved(error); }
+  return data ? { ok: true } : { ok: false, stale: true };
+}
+
 // Take an underwriter off the list, and their company with the last of its people.
 export async function removeUnderwriter({ underwriter, company, last }) {
   const { data, error } = await supabase.from("desk_underwriters").delete().eq("id", underwriter.id).select("id");
@@ -658,6 +716,46 @@ export async function removeUnderwriter({ underwriter, company, last }) {
   // Refused by the database when somebody has been added there since.
   if (last) await supabase.from("desk_companies").delete().eq("id", company.id);
   return { ok: true };
+}
+
+// ── Placements (js/desk/views/placements.js): who an asset was sent to, and each answer ──
+// `shared: false` means the database cannot keep them yet, so the desk leaves them out.
+export async function loadPlacements() {
+  const none = { ok: true, shared: false, placements: [] };
+  if (getUser()?.role !== "broker") return none;
+  const [p, l] = await Promise.all([
+    allRows(() => supabase.from("placements").select("*").order("created_at", { ascending: false }).order("id")),
+    allRows(() => supabase.from("placement_lines").select("*").order("created_at").order("id")),
+  ]);
+  const error = p.error || l.error;
+  if (notShared(error)) return none;
+  if (error) { console.warn("loadPlacements failed —", error.message); return { ok: false, shared: true, placements: [] }; }
+  return { ok: true, shared: true, placements: placementsFrom(p.data, l.data) };
+}
+// → { ok, row } ; `taken` is the same cover already open on this asset, or the same
+// underwriter already on this placement ; `stale` a change made since by someone else.
+export const startPlacement = ({ assetId, requestId, cover }) => saveListed("placements", { asset_id: assetId, request_id: requestId || null, cover });
+export const closePlacement = (placement, closed) => saveListed("placements", { closed_at: closed ? new Date().toISOString() : null }, placement);
+// `closed`, `gone`: another broker closed or removed the placement while this page was open.
+export async function addPlacementLine(placementId, underwriterId) {
+  const { data, error } = await supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle();
+  if (error) return { ok: false };
+  if (!data) return { ok: false, gone: true };
+  if (data.closed_at) return { ok: false, closed: true };
+  return saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
+}
+export const savePlacementLine = (row, line) => saveListed("placement_lines", row, line);
+// Once one is bound, the ones still waiting are not taken.
+export async function endWaitingLines(placementId, exceptId) {
+  const { error } = await supabase.from("placement_lines").update({ stage: "not_taken" }).eq("placement_id", placementId).neq("id", exceptId).in("stage", WAITING);
+  if (error) console.warn("endWaitingLines failed —", error.message);
+  return { ok: !error };
+}
+// Only what was never sent can go; the database refuses the rest.
+export async function removePlaced(table, id) {
+  const { data, error } = await supabase.from(table).delete().eq("id", id).select("id");
+  if (error) console.warn("removePlaced failed —", error.message);
+  return { ok: !error && (data || []).length > 0 };
 }
 
 // True when the entities, assets or policies could not be read, so a view that

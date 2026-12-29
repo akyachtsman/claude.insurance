@@ -1,7 +1,11 @@
 -- Placements: which underwriters an asset was sent to, and what each one answered.
 --
--- NOT APPLIED. Waits for the owner's approval. Tested on a local copy of the schema
--- with supabase/proposed/tests/placements.sql.
+-- APPLIED 2026-12-29 as version 20261229014631, with the owner's approval. Read back
+-- afterwards: the recorded text is this file's but for these lines, both Supabase
+-- Defaults queries return no rows, and the security advisor shows nothing new. Probed
+-- with the demo logins in a block that undid itself: the broker saved a quote and could
+-- not delete it, the client and the underwriter read nothing, the public was refused.
+-- Checks on a local copy of the schema: supabase/proposed/tests/placements.sql.
 --
 -- Why: the pipeline tracks the CLIENT's request, so two insurers quoting the same
 -- home cannot be told apart. The owner asked for "the stages that it's in through
