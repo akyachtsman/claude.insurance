@@ -8846,6 +8846,8 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
     { ...tables.policies[0], id: 'old', line: 'Umbrella', status: 'cancelled', renewal_date: day(-300) });
   // As the database sends them: the oldest first.
   tables.policies.reverse();
+  // The one in force renews by itself and is days past its date: still ahead of a cancelled one.
+  Object.assign(tables.policies.find((p) => p.id === 'p3'), { renewal_date: day(-5), auto_renew: true });
   await seedDesk(page, 'k', { tables });
   const rows = [
     documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'Full policy 2026', { kind: 'policy', added_by: 'other', filed_at: null }),
@@ -8916,7 +8918,7 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await name.fill('ID card, Pat');
   refuse.full = true;
   await add.click();
-  await expect(dialog.locator('.k-error')).toContainText('already holds 20 documents');
+  await expect(dialog.locator('.k-error')).toContainText('it holds 20 documents at a time');
   refuse.full = false;
   log.length = 0;
   await kind.selectOption('certificate');
