@@ -7,7 +7,7 @@ import { go } from "../../main.js";
 import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
-  rereadData, DEMO_CREDENTIAL, addRelationship, loadRequestMessages, loadRequests,
+  rereadData, DEMO_CREDENTIAL, addRelationship, loadQuotes, loadRequestMessages, loadRequests,
   documentsState, recordsFailed, viewing, authEpoch,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
@@ -25,6 +25,7 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
+import { quotesToChoose } from "./quotes-view.js";
 import { brokerName, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
@@ -206,7 +207,7 @@ function attentionReport(entities, settings) {
 export async function renderKeepLanding() {
   const current = renderGuard();
   // Independent reads, so they go out together rather than one after the other.
-  const [settings, asked] = await Promise.all([fetchRules(), loadRequests()]);
+  const [settings, asked, { sets }] = await Promise.all([fetchRules(), loadRequests(), loadQuotes()]);
   if (!current()) return;
   const user = getUser(), theirs = viewing();
   const first = user.name.split(" ")[0];
@@ -236,6 +237,7 @@ export async function renderKeepLanding() {
     ]),
     homeStorms(),
     newMessages(),
+    ...quotesToChoose(sets),
     theirs ? attentionReport(entities, settings) : el("div", { class: "k-home-cols" }, [
       attentionReport(entities, settings),
       pendingRequestsReport(asked),

@@ -7713,6 +7713,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       for (const r of hit) Object.assign(r, body, { updated_at: stamp }, body.stage && body.stage !== r.stage ? { stage_at: stamp } : {});
       return answer(hit);
     }
+    if (table === 'quote_choices') return tables.quote_choices ? answer(tables.quote_choices) : missing(table);
     // The brokerage's own underwriter list, kept as the database keeps it: a
     // change must name the version it was made from.
     if (['desk_companies', 'desk_underwriters'].includes(table)) {
@@ -11209,6 +11210,281 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.empty-state')).toContainText('No warnings over any client property');
   await expect(page.locator('.empty-state')).toContainText('2 properties checked');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIOS 125, 126 — Quotes side by side for the client, and the broker's half (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S125, S126)
+// Who may read a quote or choose one is the database's job
+// (supabase/proposed/tests/client_quotes.sql); this checks the screens.
+// ─────────────────────────────────────────────────────────────────────────────
+const quoteRow = (id, over) => ({ id, placement_id: 'pl1', asset_id: 'a1', asset_name: 'Harbour House', cover: 'Homeowners', request_id: 'r1', company_name: id, market: 'standard', stage: 'offered', premium: 4200, premium_period: 'yr',
+  limits: '', deductible: '', leaves_out: '', valid_until: dayOffset(20), seen: `seen-${id}`, chosen_at: null, chosen_changed: false, ...over });
+const clientQuotes = () => [
+  quoteRow('Alder Mutual', { premium: 5400, limits: 'Dwelling: $1,850,000\nLiability: $500,000', deductible: '2% hurricane, $5,000 all other', leaves_out: 'Flood' }),
+  quoteRow('Birch Specialty', { market: 'surplus', premium: 390, premium_period: 'mo', limits: 'Dwelling: $1,700,000', deductible: '$10,000' }),
+  quoteRow('Cedar Home', { premium: 4100, valid_until: dayOffset(-2) }),
+];
+test('S125: a client compares the quotes shown to them and chooses one', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const requests = [{ id: 'r1', asset_id: 'a1', subject: 'New home insurance', message: 'Shop it please', status: 'underwriting', created_at: `${dayOffset(-5)}T00:00:00Z` }];
+  await seedKeepSession(page, 'a', { requests });
+  const tables = { client_quotes: clientQuotes(), request_messages: [] };
+  await routeTables(page, tables);
+  const push = await routeRealtime(page);
+  const calls = [];
+  let answer = 'ok', held = null;
+  await page.route(/\/rpc\/choose_quote/, async (route) => {
+    const body = JSON.parse(route.request().postData());
+    calls.push(body);
+    if (held) await held;
+    const row = tables.client_quotes.find((r) => r.id === body.p_line);
+    if (answer === 'ok') for (const r of tables.client_quotes) Object.assign(r, { chosen_at: r === row ? new Date().toISOString() : null, chosen_changed: false });
+    const reply = { ok: [200, '"2026-12-29T00:00:00Z"'], stale: [200, 'null'], down: [500, '{"message":"down"}'] }[answer];
+    return route.fulfill({ status: reply[0], headers: { ...CORS, 'content-type': 'application/json' }, body: reply[1] });
+  });
+  const table = page.locator('.k-quotes'), cells = (label) => table.locator('tr', { has: page.getByRole('rowheader', { name: label, exact: true }) }).locator('td');
+  const dialog = page.getByRole('dialog');
+  const choose = (name) => table.getByRole('button', { name: `Choose ${name}` });
+  const noSideways = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // Home says there is something to choose, without the one past its date.
+  await page.goto('./#/keep');
+  const line = page.locator('.k-newmsg');
+  await expect(line).toContainText('2 quotes to compare for Harbour House', { timeout: 15_000 });
+  await expect(line).toContainText('Homeowners, from $390 / mo.');
+  await line.click();
+
+  // Side by side, lowest first and the one past its date last. A limit both name has its own row.
+  await expect(page.locator('.k-h1')).toHaveText('Homeowners quotes', { timeout: 15_000 });
+  await expect(table.locator('thead th')).toHaveText([/Birch Specialty\s*Surplus lines/, 'Alder Mutual', 'Cedar Home']);
+  await expect(cells('Premium')).toHaveText([/\$390 \/ mo\s*\$4,680 for a year\s*Lowest premium/, '$5,400 / yr', '$4,100 / yr']);
+  await expect(cells('Dwelling')).toHaveText(['$1,700,000', '$1,850,000', 'Not stated']);
+  await expect(cells('Other limits')).toHaveText(['Nothing else listed', 'Liability: $500,000', 'Not stated']);
+  await expect(cells('Deductible')).toHaveText(['$10,000', '2% hurricane, $5,000 all other', 'Not stated']);
+  await expect(cells('What it leaves out')).toHaveText(['Not stated', 'Flood', 'Not stated']);
+  await expect(cells('Good until').last()).toContainText('Ended');
+  await expect(choose('Cedar Home'), 'one past its date cannot be chosen').toHaveCount(0);
+  await expect(page.locator('.k-quoteset')).toContainText('guaranty fund');
+  await noSideways();
+  const target = await minTarget(page);
+  expect((await choose('Alder Mutual').boundingBox()).height).toBeGreaterThanOrEqual(target);
+
+  // Choosing asks first, and says it is not cover yet.
+  await choose('Alder Mutual').click();
+  await expect(dialog).toContainText('Choose Alder Mutual at $5,400 / yr?');
+  await expect(dialog).toContainText('You are not covered by it until');
+  expect(await fitProblems(dialog, { timeout: 10_000 })).toEqual([]);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(calls).toHaveLength(0);
+  answer = 'down';
+  await choose('Alder Mutual').click();
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect(page.locator('.toast')).toContainText("wasn't saved");
+  await expect(choose('Alder Mutual')).toBeEnabled();
+  answer = 'ok';
+  await choose('Alder Mutual').click();
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect(page.locator('.k-notice')).toContainText('You chose Alder Mutual', { timeout: 15_000 });
+  expect(calls.at(-1), 'the version on the screen goes with it').toEqual({ p_line: 'Alder Mutual', p_seen: 'seen-Alder Mutual' });
+  await expect(cells('Your choice').nth(1)).toContainText('Chosen');
+  await expect(choose('Birch Specialty'), 'they can still change their mind').toBeVisible();
+
+  // The home page stops asking; the asset and the request still lead here.
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-welcome__h')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.k-newmsg')).toHaveCount(0);
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('.k-quotelinks')).toContainText(/Homeowners: 3 quotes.*Alder Mutual, chosen/, { timeout: 15_000 });
+  // On the request, quotes shown while it is open appear by themselves.
+  const quotes = tables.client_quotes;
+  tables.client_quotes = [];
+  await page.goto('./#/keep/conversation/r1');
+  await expect(page.locator('.k-reqcard')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.k-quotelinks')).toHaveCount(0);
+  tables.client_quotes = quotes;
+  await push();
+  await page.locator('.k-quotelinks a').click({ timeout: 15_000 });
+
+  // A choice still being saved does not pull the client back from where they went.
+  let release;
+  held = new Promise((done) => { release = done; });
+  await choose('Birch Specialty').click({ timeout: 15_000 });
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect.poll(() => calls.length).toBe(3);
+  await page.evaluate(() => { location.hash = '#/keep/account'; });
+  await expect(page.locator('.k-h1')).toHaveText('Account', { timeout: 15_000 });
+  held = null;
+  release();
+  await expect(page.locator('.toast')).toContainText('You chose Birch Specialty');
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('.k-h1')).toHaveText('Account');
+  Object.assign(quotes[0], { chosen_at: quotes[1].chosen_at });
+  quotes[1].chosen_at = null;
+  await page.goto('./#/keep/quotes/pl1');
+
+  // The broker changed the terms: said, and asked for again.
+  Object.assign(tables.client_quotes[0], { premium: 6100, chosen_changed: true, seen: 'later' });
+  await page.reload();
+  await expect(page.locator('.k-notice')).toContainText('Alder Mutual changed its quote after you chose it', { timeout: 15_000 });
+  await expect(choose('Alder Mutual')).toBeVisible();
+  // It changed once more while the page was open: nothing is agreed to.
+  answer = 'stale';
+  await choose('Alder Mutual').click();
+  Object.assign(tables.client_quotes[0], { premium: 6400 });
+  await dialog.getByRole('button', { name: 'Choose this quote' }).click();
+  await expect(page.locator('.toast')).toContainText('has changed or is no longer offered');
+  await expect(cells('Premium').nth(1)).toContainText('$6,400', { timeout: 15_000 });
+
+  // The one chosen has ended and another has not: asked for again.
+  Object.assign(tables.client_quotes[0], { chosen_changed: false, valid_until: dayOffset(-1) });
+  await page.reload();
+  await expect(page.locator('.k-notice')).toContainText("Alder Mutual's quote is past its date", { timeout: 15_000 });
+  await expect(choose('Birch Specialty')).toBeVisible();
+  await expect(cells('Your choice').nth(1)).toHaveText('Past its date');
+
+  // Bound: no more choosing.
+  // Two of them share this cover, and a bound one does not end with its quote.
+  Object.assign(tables.client_quotes[0], { stage: 'bound', chosen_changed: false });
+  tables.client_quotes[2].stage = 'bound';
+  await page.reload();
+  await expect(page.locator('.k-notice')).toContainText('is bound', { timeout: 15_000 });
+  await expect(cells('Your choice').filter({ hasText: 'Bound' })).toHaveCount(2);
+  await expect(table).not.toContainText('Ended');
+  await expect(table.getByRole('button')).toHaveCount(0);
+
+  // Taken back, none, and unread are three different things.
+  tables.client_quotes = [];
+  await page.reload();
+  await expect(page.locator('.k-empty')).toContainText('no longer open', { timeout: 15_000 });
+  await page.goto('./#/keep/quotes');
+  await expect(page.locator('.k-empty')).toContainText('No quotes yet', { timeout: 15_000 });
+  await page.route(/\/client_quotes/, (route) => route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }));
+  await page.reload();
+  await expect(page.locator('.k-empty')).toContainText("couldn't be loaded", { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S126: a broker shows quotes to the client and sees which one they chose', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = placedTables();
+  tables.placements = [{ id: 'pl1', owner: KEEP_USERS.a.uid, asset_id: 'home1', asset_name: 'Lake house', request_id: 'r-new', cover: 'Homeowners', note: '', created_at: `${dayOffset(-9)}T00:00:00Z`, closed_at: null, updated_at: 'x' }];
+  const quoted = (id, name, over) => ({ id, placement_id: 'pl1', underwriter_id: `u-${id}`, underwriter_name: name, company_name: `${name} Co`, market: 'standard', stage: 'quoted', stage_at: `${dayOffset(-2)}T00:00:00Z`,
+    sent_on: dayOffset(-8), answered_on: dayOffset(-2), premium: 4200, premium_period: 'yr', limits: 'Dwelling: $1,850,000', deductible: '', leaves_out: '', valid_until: null, reason: '', note: '', updated_at: 'x', ...over });
+  tables.placement_lines = [quoted('una', 'Una'), quoted('bo', 'Bo', { premium: 5000 }), quoted('cy', 'Cy', { stage: 'declined', reason: 'Roof' })];
+  const sent = await seedDesk(page, 'k', { tables });
+  const messages = [];
+  await page.route(/\/rest\/v1\/request_messages/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    messages.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ status: 201, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'm1', created_at: new Date().toISOString(), ...messages.at(-1) }) });
+  });
+  await routeNotify(page);
+  const show = page.getByRole('button', { name: 'Show quotes to client' }), dialog = page.getByRole('dialog');
+  const line = (name) => page.locator('.d-page tbody tr', { hasText: `${name} Co` });
+
+  // Before the database can keep a choice, the client could see nothing: no button.
+  await page.goto('./#/desk/placement/pl1');
+  await expect(line('Una')).toBeVisible({ timeout: 15_000 });
+  await expect(show).toHaveCount(0);
+
+  const choices = tables.quote_choices = [];
+  await page.reload();
+  await show.click({ timeout: 15_000 });
+  await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+  await expect(dialog).not.toContainText('Cy Co');
+  expect(await fitProblems(dialog, { timeout: 10_000 })).toEqual([]);
+  await dialog.getByLabel('Una Co, $4,200 / yr').uncheck();
+  await dialog.getByLabel('Bo Co, $5,000 / yr').uncheck();
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Choose at least one quote');
+  expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
+  await dialog.getByLabel('Una Co, $4,200 / yr').check();
+  await dialog.getByLabel('Bo Co, $5,000 / yr').check();
+  // Closed by another broker meanwhile: nothing is shown, and nobody is told it was.
+  tables.placements[0].closed_at = `${dayOffset(0)}T12:00:00Z`;
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('has changed since you opened it');
+  expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
+  expect(messages).toHaveLength(0);
+  tables.placements[0].closed_at = null;
+  // Nor once another has been bound.
+  await page.reload();
+  await show.click({ timeout: 15_000 });
+  Object.assign(tables.placement_lines[2], { stage: 'bound' });
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('has changed since you opened it');
+  expect(sent.filter((s) => s.table === 'placement_lines')).toHaveLength(0);
+  Object.assign(tables.placement_lines[2], { stage: 'declined' });
+  await page.reload();
+  await show.click({ timeout: 15_000 });
+  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(line('Una')).toContainText('With client', { timeout: 15_000 });
+  await expect(line('Bo')).toContainText('With client');
+  await expect(line('Cy')).toContainText('Declined');
+  await expect(show).toHaveCount(0);
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toMatchObject({ request_id: 'r-new', body: expect.stringContaining('Your Homeowners quotes for Lake house') });
+
+  // The client chose: said on the line, the list and the board.
+  choices.push({ id: 1, placement_id: 'pl1', line_id: 'bo', chosen_at: `${dayOffset(-1)}T12:00:00Z`, cover: 'Homeowners', company_name: 'Bo Co', premium: 5000, premium_period: 'yr', limits: 'Dwelling: $1,850,000', deductible: '', leaves_out: '' });
+  await page.reload();
+  await expect(line('Bo')).toContainText('Client chose it', { timeout: 15_000 });
+  await expect(line('Una')).not.toContainText('Client chose');
+  await expect(page.locator('.d-stageline')).toContainText('Client chose');
+  await page.goto('./#/desk/placements');
+  await expect(deskH1(page)).toHaveText('Placements', { timeout: 15_000 });
+  await expect(page.locator('.d-page tbody tr')).toContainText('Client chose', { timeout: 15_000 });
+  await page.goto('./#/desk');
+  await expect(page.locator('.d-page tbody tr', { hasText: 'Lake house' })).toContainText('Client chose', { timeout: 15_000 });
+
+  // Terms altered since are not what they agreed to.
+  tables.placement_lines[1].premium = 5600;
+  await page.goto('./#/desk/placement/pl1');
+  await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
+  await expect(page.locator('.d-stageline')).toContainText('With client');
+  // Taking back the one they chose: the form says that nobody tells them.
+  await page.getByRole('button', { name: 'Update Bo' }).click();
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByLabel('Stage').selectOption('declined');
+  await expect(dialog.getByText('The client chose this quote')).toBeVisible();
+  await dialog.getByLabel('Stage').selectOption('bound');
+  await expect(dialog.getByText('The client chose this quote')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  // Setting the stage by hand shows it too, and the form says so while the client can see it.
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
+  await dialog.getByLabel('Stage').selectOption('quoted');
+  await expect(dialog.getByText('The client sees this quote')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(line('Una')).toContainText('Quoted', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await dialog.getByLabel('Stage').selectOption('offered');
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The chosen one has ended: it is the client's turn again.
+  const ended = tables.placement_lines.find((l) => l.id === 'bo');
+  ended.valid_until = dayOffset(-1);
+  Object.assign(choices[0], { premium: ended.premium, valid_until: ended.valid_until });
+  await page.reload();
+  await expect(line('Bo')).toContainText('It is past its date', { timeout: 15_000 });
+  // Bound on other terms: that is said, and nothing more is offered to them, though one set by hand is still seen.
+  choices[0].premium = 5000;
+  tables.placement_lines.find((l) => l.id === 'bo').stage = 'bound';
+  tables.placement_lines.find((l) => l.id === 'una').stage = 'quoted';
+  await page.reload();
+  await expect(line('Bo')).toContainText('The terms have changed since.', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Update Una' }).click();
+  await dialog.getByLabel('Stage').selectOption('offered');
+  await expect(dialog.getByText('The client sees this quote')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(show).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

@@ -1,7 +1,11 @@
 -- Client quotes: a client reads the quotes their broker shows them, and says which one
 -- they want.
 --
--- NOT APPLIED. Waits for the owner's approval. Needs migrations/20261229014631_placements.sql.
+-- APPLIED 2026-12-29 as version 20261229033658, with the owner's approval, on top of
+-- 20261229014631_placements.sql. Read back afterwards: both Supabase Defaults queries
+-- return no rows, and the security advisor shows nothing new. Probed with the demo logins
+-- in a block that undid itself: the client saw the one quote shown and chose it, the
+-- broker read the choice, the underwriter, another brokerage and the public got nothing.
 -- Checks on a local copy of the schema: supabase/proposed/tests/client_quotes.sql.
 --
 -- Why: a quote reaches the client today as a message or a file, with nothing to compare.
@@ -11,7 +15,7 @@
 --      stood then. The newest row of a placement is the choice. Nobody edits or deletes
 --      one, so it is also the record of what the client agreed to. Its brokers read it.
 --   2. public.client_quotes: what the client reads. A view over a function that names its
---      columns: the lines a broker marked 'offered', and the one that was then bound.
+--      columns: the lines a broker marked 'offered', and one that was bound.
 --      Never the underwriter, a note, a reason, a decline or a quote not shown yet.
 --   3. public.choose_quote(): the client's only write. It takes the stamp the page read,
 --      made from every term shown, so nobody agrees to terms they did not see. It binds
@@ -136,10 +140,6 @@ grant execute on function public.choose_quote(uuid, text) to authenticated;
 
 commit;
 
--- ── After applying ───────────────────────────────────────────────────────────
--- Read only: both Supabase Defaults queries (claude.directives .main/SUPABASE_AUDIT.md)
--- return no rows, and get_advisors (security) shows no new WARN.
---
 -- ── Inverse ──────────────────────────────────────────────────────────────────
 --   drop function public.choose_quote(uuid, text);
 --   drop function private.choose_quote(uuid, text);

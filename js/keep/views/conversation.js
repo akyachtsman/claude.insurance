@@ -7,7 +7,7 @@ import { el, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
 import {
   addEnhancementRequest, authEpoch, getEntities, getUser, recordsFailed,
-  loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, watchRequests, viewing,
+  loadQuotes, loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, watchRequests, viewing,
 } from "../../supabase.js";
 import {
   CONTEXT_MAX, FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
@@ -16,6 +16,7 @@ import { policyRows } from "../logic/policies.js";
 import { termOn } from "../logic/terms.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { backLink, failedBox, formError, openFile, page, renderGuard, requestStepper, saved, setButtonBusy, tellIfLeft } from "./shell.js";
+import { quoteLinks } from "./quotes-view.js";
 
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -45,7 +46,7 @@ export function newestOnly(read, draw) {
 
 export async function renderKeepConversation(id) {
   const current = renderGuard();
-  const [{ ok, requests }, first] = await Promise.all([loadRequests(), loadRequestMessages(id)]);
+  const [{ ok, requests }, first, { sets }] = await Promise.all([loadRequests(), loadRequestMessages(id), loadQuotes()]);
   if (!current()) return;
   if (!ok) {
     mount(page("requests", [backLink("#/keep/requests", "my requests"), el("h1", { class: "k-h1", text: "Request" }), failedBox("This request", () => renderKeepConversation(id))], { read: true }));
@@ -57,16 +58,19 @@ export async function renderKeepConversation(id) {
     return;
   }
 
-  const head = el("div");
-  const refresh = newestOnly(() => Promise.all([loadRequests(), loadRequestMessages(id)]), ([{ requests: rs }, ms]) => {
+  const head = el("div"), quotes = el("div");
+  const showQuotes = (all) => quotes.replaceChildren(quoteLinks(all.filter((s) => s.requestId === id)) || "");
+  const refresh = newestOnly(() => Promise.all([loadRequests(), loadRequestMessages(id), loadQuotes()]), ([{ requests: rs }, ms, qs]) => {
     if (!current()) return;
     request = rs.find((r) => r.id === id) || request;
     head.replaceChildren(summary(request));
+    if (qs.ok) showQuotes(qs.sets);
     thread.draw(ms);
   });
   head.append(summary(request));
+  showQuotes(sets);
   const thread = messageThread(request, first, refresh);
-  mount(page("requests", [backLink("#/keep/requests", "my requests"), head, ...thread.nodes], { read: true }));
+  mount(page("requests", [backLink("#/keep/requests", "my requests"), head, quotes, ...thread.nodes], { read: true }));
   keepLive(refresh);
 }
 
