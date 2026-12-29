@@ -201,8 +201,8 @@ async function startRequest(built, policyId, epoch, day) {
   const res = await addEnhancementRequest({ ...built.request, policyId: row && day ? termOn(row.policy, day).id : policyId, assetId: row?.asset.id, entityId: row?.entity.id,
     context: row ? `${row.policy.line} · ${row.asset.name}`.slice(0, CONTEXT_MAX) : null, epoch });
   if (!res.ok) {
-    tellIfLeft(here, epoch, "Your request was not sent. Please try again.");
-    return "Your request couldn't be sent. Please try again.";
+    tellIfLeft(here, epoch, `Your request was not sent. ${res.error || "Please try again."}`);
+    return res.error || "Your request couldn't be sent. Please try again.";
   }
   await notifyEnhancement(res.id, "requested");
   saved(here, epoch, `#/keep/conversation/${res.id}`, "Sent to your broker.");

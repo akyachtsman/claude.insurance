@@ -20,6 +20,7 @@ import { cleanName, savedName, storedPath } from "./keep/logic/docfile.js";
 import { clearCards } from "./keep/card-store.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
 import { quoteSets } from "./keep/logic/quotes.js";
+import { fileRefusal, refusal } from "./keep/logic/room.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
 import { isBound, placementsFrom } from "./desk/logic/placements.js";
@@ -43,7 +44,7 @@ export const supabase = createClient(CONFIG.url, CONFIG.anonKey, { auth: { detec
 // Public client — never carries a session, so the anonymous lead-capture path
 // always runs as the `anon` role even if a Keep user is signed in elsewhere.
 const publicClient = createClient(CONFIG.url, CONFIG.anonKey, {
-  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  auth: { storageKey: "keep-public", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
 });
 
 // Demo logins (RLS still scopes every read/write). Two roles for testing:
@@ -636,6 +637,7 @@ export async function loadLeads(id) {
     }),
     supabase.from("brokerages").select("demo, takes_leads").maybeSingle(),
   ]);
+  if (rows.error?.code === "22P02") return { ok: true, leads: [], takes: false }; // a mistyped address names no lead
   const error = rows.error || own.error;
   if (error) { console.warn("loadLeads failed —", error.message); return { ok: false, leads: [], takes: false }; }
   return {
@@ -681,7 +683,7 @@ async function saveListed(table, row, entry) {
   const { data, error } = entry
     ? await supabase.from(table).update(row).eq("id", entry.id).eq("updated_at", entry.seen).select("*")
     : await supabase.from(table).insert(row).select("*");
-  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505", missing: error.code === "23503" }; }
+  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505", missing: error.code === "23503", error: refusal(error, table) }; }
   return (data || []).length ? { ok: true, row: data[0] } : { ok: false, stale: true };
 }
 export const saveCompany = (row, entry) => saveListed("desk_companies", row, entry);
@@ -1031,7 +1033,7 @@ export async function addEntity({ kind, name, typeLabel, industry, epoch }) {
   const { data, error } = await supabase.from("entities")
     .insert({ owner: user.id, kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) })
     .select().single();
-  if (error) { console.warn("addEntity failed —", error.message); return { ok: false }; }
+  if (error) { console.warn("addEntity failed —", error.message); return { ok: false, error: refusal(error, "entities") }; }
   invalidate();
   return { ok: true, id: data.id, owner: user.id };
 }
@@ -1043,7 +1045,7 @@ export async function addEntity({ kind, name, typeLabel, industry, epoch }) {
 export async function addRelationship({ owner, fromEntity, toEntity, role, stake }) {
   const { error } = await supabase.from("entity_relationships")
     .insert({ owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null });
-  if (error) { console.warn("addRelationship failed —", error.message); return { ok: false }; }
+  if (error) { console.warn("addRelationship failed —", error.message); return { ok: false, error: refusal(error, "entity_relationships") }; }
   invalidate();
   return { ok: true };
 }
@@ -1072,13 +1074,17 @@ export async function saveOwners(entityId, { add, update, remove }) {
     ...add.map((a) => () => addRelationship({ owner: entity.owner, fromEntity: a.from, toEntity: entityId, role: a.role, stake: a.stake })),
     ...remove.map((id) => () => table().delete().eq("id", id).select("id")),
   ];
-  let ok = true;
+  let ok = true, error;
   for (const step of steps) {
     const res = await step();
-    if (res.ok === false || res.error || (res.data && !res.data.length)) { ok = false; break; }
+    if (res.ok === false || res.error || (res.data && !res.data.length)) {
+      ok = false;
+      error = typeof res.error === "string" ? res.error : undefined; // addRelationship's own words
+      break;
+    }
   }
   invalidate();
-  return { ok };
+  return { ok, error };
 }
 
 export async function addAsset({ entityId, type, name, meta, value, facts = [], attrs = {} }) {
@@ -1089,7 +1095,7 @@ export async function addAsset({ entityId, type, name, meta, value, facts = [], 
       facts, attrs, held: [],
     })
     .select().single();
-  if (error) { console.warn("addAsset failed —", error.message); return { ok: false }; }
+  if (error) { console.warn("addAsset failed —", error.message); return { ok: false, error: refusal(error, "assets") }; }
   invalidate();
   return { ok: true, id: data.id };
 }
@@ -1206,7 +1212,7 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
       context: context || null, kind,
     })
     .select().single();
-  if (error) { console.warn("addEnhancementRequest failed —", error.message); return { ok: false }; }
+  if (error) { console.warn("addEnhancementRequest failed —", error.message); return { ok: false, error: refusal(error, "enhancement_requests") }; }
   return { ok: true, id: data.id };
 }
 
@@ -1246,13 +1252,13 @@ export async function sendMessage(requestId, { body, file, epoch }) {
     if (!row.file_path?.startsWith(`${requestId}/`)) {
       row.file_path = `${requestId}/${crypto.randomUUID()}/${storageName(file.name)}`;
       const { error } = await supabase.storage.from(FILE_BUCKET).upload(row.file_path, file, { contentType: file.type });
-      if (error) { console.warn("upload failed —", error.message); return { ok: false, error: "That file could not be sent. Please try again." }; }
+      if (error) { console.warn("upload failed —", error.message); return { ok: false, error: fileRefusal(error) || "That file could not be sent. Please try again." }; }
       uploadedTo.set(file, row.file_path);
     }
     if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   }
   const { data, error } = await supabase.from("request_messages").insert(row).select().single();
-  if (error) { console.warn("sendMessage failed —", error.message); return { ok: false, error: "Your message could not be sent. Please try again." }; }
+  if (error) { console.warn("sendMessage failed —", error.message); return { ok: false, error: refusal(error, "request_messages") || "Your message could not be sent. Please try again." }; }
   if (file) uploadedTo.delete(file);
   if (isStaff()) notifyEnhancement(requestId, "message"); // the client's email; nobody waits for it
   return { ok: true, message: adaptMessage(data) };

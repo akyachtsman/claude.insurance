@@ -116,8 +116,8 @@ export async function renderKeepShop(id) {
     if (res.already) { window.House.toast("Your broker already has this request."); if (current()) go("#/keep/requests"); return; }
     if (!res.ok) {
       done();
-      window.House.message(send, "Your details are saved, but the request was not sent. Try again.", { after: buttons });
-      tellIfLeft(current, epoch, `Your request about ${asset.name} was not sent. Please try again.`);
+      window.House.message(send, `Your details are saved, but the request was not sent. ${res.error || "Try again."}`, { after: buttons });
+      tellIfLeft(current, epoch, `Your request about ${asset.name} was not sent. ${res.error || "Please try again."}`);
       return;
     }
     await notifyEnhancement(res.id, "requested"); // best effort; the request is saved

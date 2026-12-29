@@ -387,7 +387,7 @@ export function renderKeepAddEntity() {
     const res = await addEntity({ kind: kindForType(typeLabel), name, typeLabel });
     if (!res.ok) {
       error.textContent = res.error || "Could not add the entity. Please try again.";
-      tellIfLeft(current, login, `${name} was not added. Please try again.`);
+      tellIfLeft(current, login, `${name} was not added. ${res.error || "Please try again."}`);
       done();
       return;
     }

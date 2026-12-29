@@ -7188,6 +7188,78 @@ test('S145: a request that fails to send keeps the words, and sends once when tr
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 152 — A save the database has no room for (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S152)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S152: a save past a storage limit says which limit, never that the connection failed', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'c');
+  const tables = { ...browseTables(u.uid), entity_relationships: [], enhancement_requests: [requestRow(u.uid)], request_messages: [] };
+  const writes = await routeTables(page, tables);
+  // What the live database answers: 20261229172229_room_limits.sql.
+  await page.route(REST_RE, (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 413, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"54000","message":"no room for more","details":null,"hint":null}' }) : route.fallback()));
+  await page.route(/\/storage\/v1\//, (route) => (route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: { ...CORS, 'access-control-allow-headers': '*' } })
+    : route.fulfill({ status: 400, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"statusCode":"403","error":"Unauthorized","message":"new row violates row-level security policy"}' })));
+  const main = page.locator('#app'), dialog = page.locator('dialog.dialog[open]');
+  const said = async (box, words) => {
+    await expect(box).toContainText(words);
+    await expect(box, 'the connection is blamed').not.toContainText(/connection|Please try again/);
+  };
+  const REQUESTS = 'the limit on requests for one day';
+
+  await page.goto('./#/keep/request/p1');
+  await main.locator('form textarea').fill('Please add water backup cover.');
+  await page.getByRole('button', { name: 'Send request to broker' }).click();
+  await said(main.locator('form'), REQUESTS);
+
+  await page.goto('./#/keep/shop/a1');
+  await page.getByLabel('State', { exact: true }).selectOption('CA');
+  await page.getByRole('button', { name: 'Send to my broker' }).click();
+  await said(page.locator('.k-shop'), REQUESTS);
+
+  await page.goto('./#/keep/changed/car');
+  await page.getByLabel('Year, make and model', { exact: true }).fill('2026 Honda CR-V');
+  await page.getByLabel('How it is paid for', { exact: true }).selectOption('Financed');
+  await page.getByLabel('State it is kept in', { exact: true }).selectOption('CA');
+  await page.getByRole('button', { name: 'Update and send to my broker' }).click();
+  await said(page.locator('.k-shop'), 'Not everything was saved. There is no room for more assets.');
+
+  await page.goto('./#/keep/conversation/q1');
+  await page.getByLabel('Write a message').fill('Hello');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await said(page.locator('.k-compose'), 'the limit on messages for one day');
+  await page.locator('.k-compose input[type=file]').setInputFiles({ name: 'roof.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await said(page.locator('.k-compose'), '50 files on one request, or 100 in a day');
+  await expect(page.getByLabel('Write a message')).toHaveValue('Hello');
+
+  await page.goto('./#/keep/add-entity');
+  await page.getByLabel(/name/i).first().fill('Harlow Holdings');
+  await page.locator('form select').first().selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Add entity' }).click();
+  await said(main.locator('form'), 'There is no room for more entities.');
+
+  await page.goto('./#/keep/add-asset');
+  await page.getByRole('button', { name: /^Home/ }).click();
+  await page.getByLabel('Name').fill('Lake cabin');
+  await page.getByLabel('Belongs to').selectOption('e1');
+  await page.getByRole('button', { name: 'Add home' }).click();
+  await said(main.locator('form'), 'There is no room for more assets.');
+
+  await page.goto('./#/keep/entity/e2');
+  await page.getByRole('button', { name: /owner/i }).first().click();
+  await dialog.getByRole('button', { name: 'Add owner' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await said(dialog, 'There is no room for more owners.');
+  expect(writes.filter((w) => w.method === 'POST')).toEqual([]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 146 — The home page's list and its "what would you like to do" box (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S146)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -9000,6 +9072,13 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await save.click();
   await expect(page.locator('.d-editform')).toContainText('The underwriter was not saved');
   await expect(field('Name')).toHaveValue('Una Reed');
+  await page.unroute(/desk_underwriters/);
+  // A list that is full is named, not taken for a lost connection.
+  await page.route(/desk_underwriters/, (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 413, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"54000","message":"no room for more"}' }) : route.fallback()), { times: 2 });
+  await save.click();
+  await expect(page.locator('.d-editform')).toContainText('Your list has no room for more underwriters');
+  await expect(page.locator('.d-editform')).not.toContainText('Check your connection');
   await page.unroute(/desk_underwriters/);
   await save.click();
   const rows = page.locator('.d-results tbody tr');
@@ -11026,6 +11105,9 @@ test('S92b: the demo says its leads are invented, and a brokerage that takes non
   await expect(page.locator('.d-banner')).toContainText('Sample leads', { timeout: 15_000 });
   await page.goto('./#/desk/lead/l-new');
   await expect(page.locator('.d-banner')).toContainText('Sample leads');
+  // An address that names no lead shows none, not the first one.
+  await page.goto('./#/desk/lead');
+  await expect(page.locator('.d-page')).toContainText('This lead is not on file.');
   Object.assign(tables, { leads: [], brokerages: [{ demo: false, takes_leads: false }] });
   await page.goto('./#/desk/leads');
   await expect(page.locator('.d-page')).toContainText('Leads are not switched on');

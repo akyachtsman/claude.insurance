@@ -88,11 +88,11 @@ export async function editOwners({ entityId = "", opener }) {
     submit: "Save", opener,
     save: async () => {
       // After a save that failed part-way, nothing is sent until the stored owners are shown.
-      const redraw = async () => {
+      const redraw = async (why) => {
         stale = !(await loadOwners());
         if (stale) return UNREAD;
         draw();
-        return OFFLINE;
+        return why ? `${why} The owners stored now are shown here.` : OFFLINE;
       };
       if (stale) return redraw();
       const rows = editor.read(), v = validateOwnership(rows);
@@ -100,7 +100,7 @@ export async function editOwners({ entityId = "", opener }) {
       const res = await saveOwners(which.value, ownershipChanges(getOwners(which.value), rows));
       // Part of it may be stored, so the next try starts from what is.
       failed = !res.ok;
-      return res.ok ? "" : redraw();
+      return res.ok ? "" : redraw(res.error);
     },
   });
   // Cancelled after a save that failed, which may have stored part: once that can be read.

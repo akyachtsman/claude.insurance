@@ -375,7 +375,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
       });
       if (!res.ok) {
         error.textContent = res.error || "Could not add the asset. Please try again.";
-        tellIfLeft(here, epoch, `${name} was not added. Please try again.`);
+        tellIfLeft(here, epoch, `${name} was not added. ${res.error || "Please try again."}`);
         done();
         return;
       }

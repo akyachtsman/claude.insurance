@@ -52,7 +52,7 @@ export async function renderLead(id, alive) {
   if (!alive()) return;
   const frame = { active: "leads", title: "Lead", back: { href: "#/desk/leads", label: "Leads" } };
   if (!ok) { deskPage(frame, [loadFailed(() => renderLead(id, alive))]); return; }
-  const lead = leads[0];
+  const lead = id && leads[0]; // with no id, every lead was read
   if (!lead) { deskPage(frame, [emptyState({ title: "This lead is not on file.", text: "It may not be one you can see." })]); return; }
 
   const login = authEpoch();
