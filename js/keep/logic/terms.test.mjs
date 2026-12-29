@@ -6,6 +6,7 @@ import { isPastTerm, isRenewed, policyKind, policyStatusLabel } from "./policies
 import { attentionItems, renewalNotices } from "./attention.js";
 import { askedAbout, requestFor, reviewAsset, reviewEntities } from "./standards.js";
 import { searchRecords } from "./search.js";
+import { renewalMark } from "./entity-mark.js";
 import { renewalMonths, renewalsCalendar } from "./renewals.js";
 import { termGap, termOnFile } from "../../desk/logic/policy-form.js";
 import { coverageBoard } from "../../desk/logic/coverage.js";
@@ -166,10 +167,10 @@ test("amounts are held against each other only where the rest of the value agree
   assert.deepEqual([perils("2%", "5%"), perils("5%", "2%"), perils("2% ($500 minimum)", "5% ($500 minimum)")], [["less"], ["more"], ["changed"]]);
 });
 
-test("a cover turned down says so, and an included one is not a changed amount", () => {
+test("a cover turned down says so, and an included one with an amount is neither lost nor gained", () => {
   const was = home({ endorsements: ["Water backup $10K", "Identity theft"] });
   const now = home({ endorsements: ["Water backup excluded"], coverages: [cover("Identity theft", "$25,000")] });
-  assert.deepEqual(coverChanges(was, now, "home", DEFS.home).map((r) => [r.kind, r.was, r.now]), [["dropped", "$10K", "Not covered"]]);
+  assert.deepEqual(coverChanges(was, now, "home", DEFS.home).map((r) => [r.kind, r.was, r.now]), [["dropped", "$10K", "Not covered"], ["changed", "Included", "$25,000"]]);
 });
 
 test("collision or comprehensive dropped from a car's policy is a loss, though a deductible is its amount", () => {
@@ -180,9 +181,34 @@ test("collision or comprehensive dropped from a car's policy is a loss, though a
   assert.deepEqual(coverChanges(less, full, "auto", DEFS.auto).map((r) => [r.kind, r.name]), [["added", "Collision"]]);
   const said = (has) => car([], [], { "auto.comprehensive": { has, value: has ? "$500" : "" } });
   assert.deepEqual(coverChanges(said(true), said(false), "auto", DEFS.auto).map((r) => [r.kind, r.name, r.now]), [["dropped", "Comprehensive", "Not covered"]]);
-  // A deductible that is only not listed again is no loss.
-  const home1 = home({ deductibles: [["All other perils", "$2,500"], ["Glass", "$100"]] });
-  assert.deepEqual(coverChanges(home1, home({}), "home", DEFS.home), []);
+});
+
+test("a deductible only one term lists is a difference, and one where there was none is less cover", () => {
+  const of = (...deductibles) => home({ deductibles }), rows = (a, b) => coverChanges(a, b, "home", DEFS.home).map((r) => [r.kind, r.name, r.was, r.now]);
+  assert.deepEqual(rows(of(), of(["Hurricane", "5%"])), [["changed", "Hurricane deductible", "Not listed", "5% deductible"]]);
+  assert.deepEqual(rows(of(["Glass", "$100"]), of()), [["changed", "Glass deductible", "$100", "Not listed"]]);
+  assert.deepEqual([rows(of(["All other perils", "$0"]), of(["All other perils", "$2,500"])), rows(of(["All other perils", "$2,500"]), of(["All other perils", "None"]))].map((r) => r[0][0]), ["less", "more"]);
+  assert.deepEqual(rows(of(["All other perils", "$0"]), of(["All other perils", "None"])), []);
+  // A fact that states no amount, such as a named lender, is not one of these.
+  const lender = home({ coverages: [cover("Mortgagee", "")] });
+  assert.deepEqual(rows(lender, of()), []);
+});
+
+test("a gap between two terms is still an alarm, and says when cover starts again", () => {
+  const homes = (...terms) => [{ id: "e", owner: "c", assets: [{ id: "h", name: "Home", type: "home", meta: "", held: [], policies: chain(...terms) }] }];
+  const bell = (...terms) => renewalNotices(homes(...terms)).map((n) => [n.kind, n.sub]);
+  assert.deepEqual(bell(term("a", -370, -5)), [["exp", "Home · action needed"]]);
+  assert.deepEqual(bell(term("a", -370, -5), term("b", 3, 368)), [["exp", "Home · next term starts in 3 days"]]);
+  assert.deepEqual(bell(term("a", -370, -5), term("b", 3, 368, { status: "quoted" })), [["exp", "Home · action needed"]]);
+  const said = (...terms) => reviewEntities(homes(...terms)).items[0].findings.map((f) => f.why).filter((w) => w.includes("Its next term starts in 1 day."));
+  assert.ok(said(term("a", -370, -5), term("b", 1, 366)).length);
+  assert.equal(said(term("a", -370, -5)).length, 0);
+});
+
+test("on the map, a renewed policy does not hide one that is about to end", () => {
+  const mark = (...policies) => renewalMark({ assets: [{ policies }] }, new Date(2026, 0, 1, 12));
+  const [renewed] = chain(term("a", -355, 10), term("b", 10, 375)), car = term("z", -350, 15);
+  assert.deepEqual([mark(renewed, car), mark(renewed).tone], [{ text: "Renews Jan 16", tone: "warn" }, "ok"]);
 });
 
 test("a kind of asset with no list is compared by its own words", () => {

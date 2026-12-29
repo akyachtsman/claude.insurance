@@ -8,7 +8,7 @@
 //   consider  worth asking about; not a shortfall
 import { LABELS, analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
 import { wholeUsd } from "./format.js";
-import { firstTerm, isRenewed, policyPresentation, termsOf } from "./policies.js";
+import { firstTerm, isRenewed, nextTermText, policyPresentation, termsOf } from "./policies.js";
 import { CONTEXT_MAX, SUBJECT_MAX } from "./requests.js";
 
 // The house minimums. Starting figures: a broker overrides any of them with
@@ -129,8 +129,9 @@ const minimumText = (m) => m.person ? `${wholeUsd(m.person)} per person and ${wh
 
 const finding = (group, id, title, why, policy) => ({ group, id, title, why, policyId: policy ? policy.id : null });
 
+const after = (p) => (nextTermText(p) ? ` ${nextTermText(p)}` : "");
 const WHY_NOT = {
-  ended: (c) => `The ${c.policy.line} policy that covered this has ended.`,
+  ended: (c) => `The ${c.policy.line} policy that covered this has ended.${after(c.policy)}`,
   pending: (c) => `The ${c.policy.line} policy that covers this starts in ${c.policy.effectiveInDays} day${c.policy.effectiveInDays === 1 ? "" : "s"}.`,
   unclear: (c) => `The records don't say whether the ${c.policy.line} policy is in force.`,
 };
@@ -155,7 +156,8 @@ export function reviewAsset(asset, settings, around = []) {
   for (const p of policies.filter(hasEnded)) {
     if (told.has(p.id) || isReplaced(p, policies, around)) continue;
     out.push(finding("fix", `ended-${p.id}`, `${p.line} has ended`,
-      "It is no longer in force and no other policy on file replaces it. Renew it, or confirm you no longer need it.", p));
+      nextTermText(p) ? `It is no longer in force.${after(p)} Ask whether you can be covered until then.`
+        : "It is no longer in force and no other policy on file replaces it. Renew it, or confirm you no longer need it.", p));
   }
   for (const p of live) {
     if (awaitingRenewal(p)) {

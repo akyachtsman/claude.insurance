@@ -3,7 +3,7 @@
 
 import { entitySummary } from "./analysis.js";
 import { monthDay } from "./format.js";
-import { policyKind, renews } from "./policies.js";
+import { lastTerm, policyKind, renews } from "./policies.js";
 import { renewalDate } from "./renewals.js";
 
 // → { text, tone } where tone is "bad" | "warn" | "ok" | "none".
@@ -19,8 +19,8 @@ export function renewalMark(entity, today) {
   if (!policies.length) return { text: "No policies", tone: "none" };
   const lapsed = policies.filter((p) => ["exp", "ended"].includes(policyKind(p))).length;
   if (lapsed) return { text: `${lapsed} lapsed`, tone: "bad" };
-  const next = policies.filter(renews).sort((a, b) => a.renewalInDays - b.renewalInDays)[0];
+  const next = policies.filter(renews).map(lastTerm).filter((p) => p.renewalInDays != null).sort((a, b) => a.renewalInDays - b.renewalInDays)[0];
   if (!next) return { text: "No renewal date", tone: "none" };
   const d = renewalDate(next, today), date = monthDay(d);
-  return policyKind(next) === "warn" ? { text: `Renews ${date}`, tone: "warn" } : { text: `Next renewal ${date}`, tone: "ok" };
+  return next.renewalInDays <= 30 ? { text: `Renews ${date}`, tone: "warn" } : { text: `Next renewal ${date}`, tone: "ok" };
 }

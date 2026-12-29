@@ -2,7 +2,7 @@
 // calendar file. `today` is passed in, so both are testable.
 
 import { MONTHS } from "./format.js";
-import { annualPremium, isRenewed, renews } from "./policies.js";
+import { annualPremium, isRenewed, lastTerm, renews } from "./policies.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -27,7 +27,7 @@ export function renewalMonths(rows, today) {
     if (!renews(row.policy)) continue;
     const m = months.find((x) => x.key === monthKey(renewalDate(row.policy, today)));
     if (!m) continue;
-    const p = annualPremium(isRenewed(row.policy) ? row.policy.next : row.policy);
+    const p = annualPremium(lastTerm(row.policy));
     m.rows.push(row);
     if (p == null) m.unpriced += 1; else m.premium += p;
   }

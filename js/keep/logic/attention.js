@@ -3,7 +3,7 @@
 // review's own findings (standards.js), so nothing can be wrong there and fine
 // here. Added to them are the renewals that need no action yet.
 import { assetStatus, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced } from "./analysis.js";
-import { isRenewed, policyKind, renewalBand } from "./policies.js";
+import { isRenewed, nextTermText, policyKind, renewalBand } from "./policies.js";
 import { reviewEntities } from "./standards.js";
 
 // Most urgent first. `confirm` renews by itself but has no new dates on file;
@@ -63,7 +63,7 @@ export function renewalNotices(entities) {
       if (state === "warn") return say("warn", `expires in ${days} day${days === 1 ? "" : "s"}`, "renew soon");
       if (state !== "exp" || isReplaced(policy, asset.policies, around)) return [];
       if (awaitingRenewal(policy)) return say("warn", days === 0 ? "renews today" : "was due to renew", "confirm that it renewed");
-      return say("exp", days === 0 ? "is due today" : "has lapsed", "action needed");
+      return say("exp", days === 0 ? "is due today" : "has lapsed", (days < 0 && nextTermText(policy).replace(/^Its|\.$/g, "").trim()) || "action needed");
     }));
   });
 }

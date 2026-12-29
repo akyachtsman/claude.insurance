@@ -22,7 +22,7 @@ export async function renderRenewals(alive) {
   const all = renewalRows(policyRows(getEntities())).map((r) => {
     const changes = coverChanges(r.was, r.now, r.asset.type, defs[listOf(r.asset.type)] || []);
     const n = (kind) => changes.filter((c) => c.kind === kind).length;
-    return { ...r, client: nameOf.get(r.entity.owner) || "", dropped: n("dropped"), less: n("less") };
+    return { ...r, client: nameOf.get(r.entity.owner) || "", dropped: n("dropped"), less: n("less"), changed: n("changed") };
   });
   if (!all.length) {
     deskPage(page, [emptyState({ title: "No renewals yet.", text: "File a policy's next term with Renew, on its asset's page. It is then compared here with the term before it." })]);
@@ -63,7 +63,7 @@ function table(rows, limit) {
     { label: "Last premium", sort: (r) => r.premium && r.premium.was, cell: (r) => (r.premium ? `${dollars(r.premium.was)} / yr` : "") },
     { label: "New premium", sort: (r) => r.premium && r.premium.now, cell: (r) => (r.premium ? `${dollars(r.premium.now)} / yr` : "") },
     { label: "Term starts", sort: (r) => r.now.effectiveInDays, cell: (r) => dayText(r.now.effectiveInDays) },
-    { label: "Cover", sort: (r) => r.dropped * 100 + r.less, cell: (r) => (lost(r) ? pill(lost(r), "pill-warning") : r.now.termsCheckedAt ? "No loss" : "No loss on file") },
+    { label: "Cover", sort: (r) => r.dropped * 100 + r.less, cell: (r) => (lost(r) ? pill(lost(r), "pill-warning") : r.changed ? pill(`${r.changed} changed`, "") : r.now.termsCheckedAt ? "No loss" : "No loss on file") },
     { label: "Insurer", sort: (r) => r.now.carrier, cell: (r) => (r.was.carrier && r.was.carrier !== r.now.carrier ? `${r.now.carrier}, was ${r.was.carrier}` : r.now.carrier || "") },
   ], rows, "Renewals");
 }

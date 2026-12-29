@@ -73,10 +73,12 @@ function valueOf(text) {
   const said = share ? "%" : PAIR.test(text) ? "" : String(text || "").toLowerCase().replace(AMOUNT, " ").replace(FRAMING, " ");
   return { amounts, rest: said.replace(/[^a-z0-9%]+/g, " ").trim() };
 }
+const isNone = (text) => /^\s*(?:no deductible|none|\$?0)\s*$/i.test(text || "");
 // 1 up, -1 down, 0 the same, null when the two can't be put in order.
 function direction(a, b) {
-  if (plain(a) === plain(b)) return 0;
+  if (plain(a) === plain(b) || (isNone(a) && isNone(b))) return 0;
   const x = valueOf(a), y = valueOf(b);
+  if (isNone(a) || isNone(b)) return Math.max(...x.amounts, ...y.amounts) > 0 ? (isNone(a) ? 1 : -1) : null;
   if (!x.amounts.length || x.amounts.length !== y.amounts.length || x.rest !== y.rest) return null;
   const up = y.amounts.some((n, i) => n > x.amounts[i]), down = y.amounts.some((n, i) => n < x.amounts[i]);
   return up && down ? null : up ? 1 : down ? -1 : 0;
@@ -94,14 +96,15 @@ export function coverChanges(was, now, type, defs = []) {
     const { name, fact, deductible } = b || a;
     const had = Boolean(a && a.carries), has = Boolean(b && b.carries);
     if (had && has) {
-      // "Included" states no amount, so it can't be told from one.
       const way = direction(a.value, b.value);
-      if (way === 0 || [a.value, b.value].includes("Included")) continue;
+      if (way === 0) continue;
       const better = way === null || (fact && !deductible) ? 0 : deductible ? -way : way;
       rows.push({ name, was: a.value, now: b.value, kind: ["less", "changed", "more"][better + 1] });
-    } else if (had !== has && !fact) {
-      const absent = (s) => (s ? "Not covered" : "Not listed");
-      rows.push(had ? { name, was: a.value, now: absent(b), kind: "dropped" } : { name, was: absent(a), now: b.value, kind: "added" });
+    } else if (had !== has && !(fact && (had ? a : b).value === "Included")) {
+      // A fact, such as a deductible, that one term leaves out is a difference, not a cover lost.
+      const absent = (s) => (s ? (fact ? "None" : "Not covered") : "Not listed");
+      const kind = fact ? "changed" : had ? "dropped" : "added";
+      rows.push(had ? { name, was: a.value, now: absent(b), kind } : { name, was: absent(a), now: b.value, kind });
     }
   }
   return rows.sort((x, y) => ORDER.indexOf(x.kind) - ORDER.indexOf(y.kind));

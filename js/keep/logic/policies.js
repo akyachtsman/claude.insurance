@@ -74,6 +74,14 @@ export function isRenewed(policy) {
   return Boolean(next) && statusIsAffirmative(next.status) && next.effectiveInDays != null && renewalInDays != null && next.effectiveInDays <= renewalInDays;
 }
 
+// The term whose end is the next date to act on: the next one, once this one is renewed.
+export const lastTerm = (policy) => (isRenewed(policy) ? policy.next : policy);
+// "Its next term starts in 3 days.", for one that ended with a gap before the next, or "".
+export function nextTermText(policy) {
+  const { next } = policy || {}, days = next && statusIsAffirmative(next.status) ? next.effectiveInDays : null;
+  return days > 0 ? `Its next term starts in ${days} day${days === 1 ? "" : "s"}.` : "";
+}
+
 // Badge state for a policy.
 //
 // Takes the policy, not its days: `status` comes first, then cover start, then the renewal
