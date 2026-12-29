@@ -6158,6 +6158,17 @@ test('S96: the skip link stays on the page, each page names its tab, and the foc
     expect(ring.width, control).toBeGreaterThanOrEqual(2);
     expect(ring.color, `${control}: a see-through outline cannot be seen`).toBe('rgb(47, 106, 246)');
   }
+  // A card outlined for its state gives way to the focus outline.
+  await keep.goto('./#/keep/asset/a1');
+  const card = keep.locator('a.k-pcard').first();
+  await expect(card).toBeVisible();
+  for (const state of ['exp', 'lapsed']) {
+    await card.evaluate((e, s) => { e.classList.remove('exp', 'lapsed'); e.classList.add(s); }, state);
+    await keep.keyboard.press('Shift');
+    await card.focus();
+    expect((await outline(card)).color, `a focused ${state} policy card`).toBe('rgb(47, 106, 246)');
+  }
+  await keep.goto('./#/keep/entities');
   // As one picture, the map would hide its links from a screen reader.
   await expect(keep.getByRole('group', { name: 'Ownership map of your entities' }).getByRole('link', { name: 'Open Me.' })).toHaveCount(1);
 

@@ -485,8 +485,8 @@ a.k-ownrow:hover { background: var(--color-bg); color: inherit; }
 
 .k-pcard { display: block; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: var(--space-4); margin-bottom: var(--space-3); color: inherit; transition: transform .16s, box-shadow .16s; }
 a.k-pcard:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); color: inherit; }
-.k-pcard.exp { outline: 2px solid #f3ddb6; }
-.k-pcard.lapsed { outline: 2px solid #f4c7cf; }
+.k-pcard.exp:not(:focus-visible) { outline: 2px solid #f3ddb6; }
+.k-pcard.lapsed:not(:focus-visible) { outline: 2px solid #f4c7cf; }
 .k-pcard__head { display: flex; align-items: center; gap: 14px; }
 .k-pcard__t { flex: 1; min-width: 0; }
 .k-pcard__line { font: 700 var(--font-base) var(--font-display); }
