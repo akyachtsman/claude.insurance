@@ -2,10 +2,9 @@
 // an entity when it is asked to show coverage gaps or renewals.
 
 import { entitySummary } from "./analysis.js";
-import { policyKind } from "./policies.js";
-import { renewalDate, renews } from "./renewals.js";
-
-const SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+import { monthDay } from "./format.js";
+import { policyKind, renews } from "./policies.js";
+import { renewalDate } from "./renewals.js";
 
 // → { text, tone } where tone is "bad" | "warn" | "ok" | "none".
 export function gapMark(entity, settings) {
@@ -22,6 +21,6 @@ export function renewalMark(entity, today) {
   if (lapsed) return { text: `${lapsed} lapsed`, tone: "bad" };
   const next = policies.filter(renews).sort((a, b) => a.renewalInDays - b.renewalInDays)[0];
   if (!next) return { text: "No renewal date", tone: "none" };
-  const d = renewalDate(next, today), date = `${SHORT[d.getMonth()]} ${d.getDate()}`;
+  const d = renewalDate(next, today), date = monthDay(d);
   return policyKind(next) === "warn" ? { text: `Renews ${date}`, tone: "warn" } : { text: `Next renewal ${date}`, tone: "ok" };
 }

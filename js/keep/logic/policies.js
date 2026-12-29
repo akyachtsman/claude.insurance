@@ -1,6 +1,7 @@
 // keep/logic/policies.js — pure helpers for policy expiry + renewal reminders.
 // No Date use here so it's deterministic/testable; the view supplies the actual
 // calendar date for display. "renewalInDays" is days from now (negative = past).
+import { wholeUsd } from "./format.js";
 
 // Default lead-times (days before renewal) to send reminders on. Mirrored by the
 // profiles.reminder_schedule column default in supabase/migrations — keep in sync.
@@ -105,6 +106,10 @@ export function policyKind(policy) {
   if (d <= 30 && !isRenewed(p)) return "warn";  // expiring soon
   return "ok";                 // active
 }
+
+// In force by its dates, so a renewal is still to come. `analysis.inForce` also counts an
+// automatic renewal nobody has recorded yet.
+export const renews = (policy) => ["ok", "warn"].includes(policyKind(policy));
 
 // Urgency band for an upcoming renewal, escalating as the date nears. Drives the
 // colour priority on the landing renewals report. Returns null when the renewal
@@ -232,7 +237,7 @@ export function annualPremium(policy) {
 // source when present, else the legacy text, else "—".
 export function formatPremium(policy) {
   if (policy && policy.premiumAmount != null && Number.isFinite(policy.premiumAmount)) {
-    return `$${Math.round(policy.premiumAmount).toLocaleString("en-US")} / ${policy.premiumPeriod || "yr"}`;
+    return `${wholeUsd(policy.premiumAmount)} / ${policy.premiumPeriod || "yr"}`;
   }
   return (policy && policy.premium) || "—";
 }
@@ -256,7 +261,7 @@ export function renewalCounts(policies) {
   const out = { active: 0, attention: 0, undated: 0, unclear: 0, pending: 0, lapsed: 0 };
   for (const p of policies || []) {
     const k = policyKind(p);
-    if (k === "ok" || k === "warn") out.active += 1;
+    if (renews(p)) out.active += 1;
     if (k === "exp" || k === "warn" || k === "ended") out.attention += 1;
     if (k === null) out.undated += 1;
     if (k === "nostatus" || k === "unknown") out.unclear += 1;

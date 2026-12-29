@@ -2,14 +2,14 @@
 // event, move the size of the loss, and see who pays. The working out is
 // logic/what-if.js; nothing here is saved or sent.
 
-import { el, mount } from "../../dom.js";
+import { el, labelled, mount } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
 import { getAllAssets, viewing } from "../../supabase.js";
 import { awaitingRenewal } from "../logic/analysis.js";
+import { wholeUsd } from "../logic/format.js";
 import { eventsFor, lossRange, whatIf } from "../logic/what-if.js";
 import { backLink, endDate, page } from "./shell.js";
 
-const usd = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
 const ROUTE = "#/keep/what-if";
 
 export const canAskWhatIf = (asset) => eventsFor(asset).length > 0;
@@ -45,7 +45,7 @@ export function renderKeepWhatIf(params) {
   const result = el("div", { class: "k-wi__result" });
   // Read out once a choice is made, not at every step of a drag.
   const said = el("p", { class: "visually-hidden", attrs: { role: "status" } });
-  const say = () => { said.textContent = `${usd(loss)}: ${result.querySelector("h2").textContent}`; };
+  const say = () => { said.textContent = `${wholeUsd(loss)}: ${result.querySelector("h2").textContent}`; };
 
   function drawEvents() {
     events.replaceChildren(...eventsFor(row.asset).map((e) => {
@@ -66,8 +66,8 @@ export function renderKeepWhatIf(params) {
   }
   function draw() {
     loss = Number(slider.value);
-    amount.textContent = usd(loss);
-    slider.setAttribute("aria-valuetext", usd(loss));
+    amount.textContent = wholeUsd(loss);
+    slider.setAttribute("aria-valuetext", wholeUsd(loss));
     result.replaceChildren(...outcome({ ...row, event, loss }));
   }
   pick.addEventListener("change", () => {
@@ -87,7 +87,7 @@ export function renderKeepWhatIf(params) {
     el("p", { class: "k-sub", text: "Pick something that could go wrong and see what your policies would pay, from the limits and deductibles on file." }),
     el("div", { class: "k-wi" }, [
       el("section", { class: "k-wi__panel", attrs: { "aria-label": "What happens" } }, [
-        el("div", { class: "field" }, [el("label", { class: "label", attrs: { for: "wi-asset" }, text: "What it happens to" }), pick]),
+        labelled("What it happens to", pick),
         el("fieldset", { class: "k-wi__set" }, [el("legend", { class: "label", text: "What happens" }), events]),
         el("div", { class: "field" }, [
           el("div", { class: "k-wi__cost" }, [el("label", { class: "label", attrs: { for: "wi-loss" }, text: "What it costs" }), amount]),
@@ -105,7 +105,7 @@ function outcome({ asset, entity, event, loss }) {
   const link = (p) => el("a", { class: "k-ilink", attrs: { href: `#/keep/policy/${p.id}` }, text: [p.line, p.carrier].filter(Boolean).join(", ") });
 
   const ask = `What if: ${event.label.toLowerCase()} (${asset.name}). `
-    + (r.you == null ? "Can you tell me what my policy would pay for this?" : `On a ${usd(loss)} loss I could be left paying ${usd(r.you)}. What would close that?`);
+    + (r.you == null ? "Can you tell me what my policy would pay for this?" : `On a ${wholeUsd(loss)} loss I could be left paying ${wholeUsd(r.you)}. What would close that?`);
   // The result is redrawn after page() has taken out a viewer's closed links.
   const askLink = viewing() ? null : el("a", { class: "btn btn-primary", text: "Ask your broker about this",
     attrs: { href: r.policy ? `#/keep/request/${r.policy.id}?${new URLSearchParams({ message: ask })}` : `#/keep/request?${new URLSearchParams({ asset: asset.id, message: ask })}` } });
@@ -128,8 +128,8 @@ function outcome({ asset, entity, event, loss }) {
   const onlyDeductible = r.pays > 0 && r.deductible && r.you === r.deductible.amount;
   const headline = !r.policy ? "Nothing on file would pay for this"
     : r.you === 0 ? (r.deductible || event.liability || event.statutory ? "Your policies would pay all of it" : "Your policies would pay it, less any deductible")
-      : onlyDeductible ? `You would pay the ${usd(r.you)} deductible`
-        : `You would be left paying ${usd(r.you)}`;
+      : onlyDeductible ? `You would pay the ${wholeUsd(r.you)} deductible`
+        : `You would be left paying ${wholeUsd(r.you)}`;
   const facts = [];
   if (r.policy) {
     facts.push(["Policy", link(r.policy)]);
@@ -145,10 +145,10 @@ function outcome({ asset, entity, event, loss }) {
       return seg;
     })),
     el("table", { class: "k-wi__split" }, [
-      el("caption", { class: "visually-hidden", text: `Who pays a ${usd(loss)} loss` }),
+      el("caption", { class: "visually-hidden", text: `Who pays a ${wholeUsd(loss)} loss` }),
       el("tbody", {}, parts.map(([key, label, n]) => el("tr", {}, [
         el("th", { attrs: { scope: "row" } }, [el("span", { class: `k-wi__dot k-wi__seg--${key}`, attrs: { "aria-hidden": "true" } }), el("span", { text: label })]),
-        el("td", { text: usd(n) }), el("td", { text: `${Math.round(share(n))}%` }),
+        el("td", { text: wholeUsd(n) }), el("td", { text: `${Math.round(share(n))}%` }),
       ]))),
     ]),
     facts.length ? el("dl", { class: "k-wi__facts" }, facts.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", {}, [typeof v === "string" ? el("span", { text: v }) : v])])) : null,

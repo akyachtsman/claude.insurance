@@ -1,9 +1,9 @@
 // logic/renewals.js — pure: a year of renewals by month, and the same dates as a
 // calendar file. `today` is passed in, so both are testable.
 
-import { annualPremium, isRenewed, policyKind } from "./policies.js";
+import { MONTHS } from "./format.js";
+import { annualPremium, isRenewed, renews } from "./policies.js";
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const pad = (n) => String(n).padStart(2, "0");
 
 // The policy's renewal date, plus `later` days. The date on file wins over the count
@@ -15,9 +15,6 @@ export function renewalDate(policy, today, later = 0) {
   return new Date(y, m - 1, d + later, 12);
 }
 export const monthKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-
-// A policy that is in force and has a renewal date still to come.
-export const renews = (policy) => ["ok", "warn"].includes(policyKind(policy));
 
 // Twelve months starting with this one: [{ key, name, short, year, rows, premium }].
 // `unpriced` counts renewals with no premium on file, which `premium` leaves out.
