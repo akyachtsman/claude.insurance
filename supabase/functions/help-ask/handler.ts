@@ -584,24 +584,26 @@ export function toldApart<T extends Pick<PolicyRow, "line" | "number" | "asset_i
 
 // The app's own description of each cover the question names, best match first, then those
 // the question before it named ("and what does that mean?"). Picked from the served list by
-// the words typed, so nothing a client writes becomes part of one. One word shared with a
-// longer name is not naming it: "my home policy" is not "Home business". A name of one word is
-// matched by that word alone, so "sign in" can bring "Outdoor signs": the prompt has the desk
-// use a description only to explain a word, so one it has no use for costs a line.
+// the words typed, so nothing a client writes becomes part of one. A question names a cover
+// when it has every word of one of its names ("UM", "no fault", "deductible"), or two telling
+// words that are at least half of one ("employee theft" for "Theft by employees"). So "my home
+// policy" is not "Home business"; "sign in" can still bring "Outdoor signs", and a description
+// the desk has no use for costs a line.
 const WORDS_MAX = 8;
 const COMMON = ["and", "the", "for", "your", "you", "own", "with", "not", "other", "cover", "coverage", "insurance", "policy", "limit",
-  "what", "when", "where", "which", "who", "why", "how", "does", "did", "are", "was", "has", "have", "can", "will", "any", "is", "do", "am", "my", "me", "we", "it", "a", "an", "i", "of", "to", "on", "in"];
-const wordsIn = (v: string) => v.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !COMMON.includes(w))
-  // "Workers comp", and "comp and collision".
-  .map((w) => w === "comp" ? (/\bworker/i.test(v) ? "compensation" : "comprehensive") : w.length > 3 ? w.replace(/([^s])s$/, "$1") : w);
+  "what", "when", "where", "which", "who", "why", "how", "does", "did", "are", "was", "has", "have", "can", "will", "any"];
+const telling = (w: string) => w.length > 2 && !COMMON.includes(w);
+// Told in the singular. "Comp" is the workers' kind beside that word, and the car's without it.
+const wordsIn = (v: string) => [...new Set(v.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) =>
+  w === "comp" ? (/\bworker/i.test(v) ? "compensation" : "comprehensive")
+    : w.length < 4 || COMMON.includes(w) ? w : w.replace(/ies$/, "y").replace(/([^s])s$/, "$1")))];
 export function wordsFor(question: string, names: CoverName[], before = ""): CoverWord[] {
   const seen = new Set<string>();
   const named = (text: string) => {
     const asked = new Set(wordsIn(text));
     const share = (label: string) => {
-      const all = [...new Set(wordsIn(coverWords(label)))], long = all.filter((w) => w.length > 2), own = long.length ? long : all, hits = own.filter((w) => asked.has(w)).length;
-      // "no fault" is named by both its words, not by "fault".
-      return hits > 1 || all.every((w) => asked.has(w)) ? hits / (own.length || Infinity) : 0;
+      const all = wordsIn(coverWords(label)), main = all.filter(telling), hits = main.filter((w) => asked.has(w)).length;
+      return all.length && all.every((w) => asked.has(w)) ? 1 : hits > 1 ? hits / main.length : 0;
     };
     // "My auto deductible" brings the car's row before the home's.
     const about = (n: CoverName) => Number([n.key.split(".")[0], ...(n.key.startsWith("auto.") ? ["car"] : n.key.startsWith("home.") ? ["house", "condo"] : [])].some((w) => asked.has(w)));

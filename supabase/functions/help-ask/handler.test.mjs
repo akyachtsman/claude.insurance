@@ -813,6 +813,9 @@ test("a word in the question brings the app's own description of it, and nothing
   const rows = [{ key: "business.sir", name: "Umbrella: what you pay first", pays: "x" }, { key: "auto.settle", name: "How a repair is paid", pays: "y" }];
   assert.deepEqual(["What do I pay each year?", "How is my policy paid?"].flatMap((q) => wordsFor(q, rows)), [], "the words of a question name no cover");
   assert.deepEqual(wordsFor("what's my car deductible", names).map((w) => w.of), ["auto"]);
+  const auto = [{ key: "fleet.symbols", name: "Which vehicles count", labels: ["any auto"], pays: "x" }, { key: "boat.pi", name: "Protection", labels: ["p and i"], pays: "y" }];
+  assert.deepEqual(["When does my auto policy renew?", "Can I call at 5 p.m.?", "what is P and I"].map((q) => wordsFor(q, auto).length), [0, 0, 1]);
+  assert.equal(wordsFor("What are bodily injuries?", [{ key: "auto.bi", name: "Bodily injury liability", pays: "x" }]).length, 1);
   const both = ["home", "business"].map((t) => ({ key: `${t}.flood`, name: "Flood", pays: "Rising water." }));
   assert.deepEqual(wordsFor("what is flood cover for my business?", both).map((w) => w.of), ["business"]);
   const comp = [{ key: "auto.comp", name: "Comprehensive", pays: "x" }, { key: "business.wc", name: "Workers' compensation", pays: "y" }];
