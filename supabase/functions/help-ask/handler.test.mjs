@@ -692,10 +692,11 @@ const MAY_CROSS = ["SENT-entity-name", "SENT-kind", "SENT-asset-name", "SENT-typ
                    "SENT-status"];
 
 test("a renewal whose cover nobody has checked is said to be carried over", async () => {
-  for (const [renews, checked, want] of [["p0", null, true], ["p0", "2026-12-01", false], [null, null, false]]) {
+  for (const [renews, checked, want, type] of [["p0", null, true], ["p0", "2026-12-01", false], [null, null, false], ["p0", null, false, "other"]]) {
     let sent = "";
     const tables = structuredClone(SENTINEL_TABLES);
     Object.assign(tables.policies[0], { renews, terms_checked_at: checked });
+    if (type) tables.assets[0].type = type;
     await ask(deps({ tables, anthropic: { messages: { create: async (a) => { sent = JSON.stringify(a); return { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }; } } } }).d);
     assert.equal(sent.includes("carried over from the last term"), want);
   }

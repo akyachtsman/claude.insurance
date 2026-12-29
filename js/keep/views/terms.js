@@ -41,18 +41,20 @@ function premiumRow({ premium }) {
 }
 
 // "Compared with the term before", for a policy that has one.
-export function comparisonGroup(policy, compare) {
+export function comparisonGroup(policy, compare, listed) {
   const was = policy.previous;
   if (!was) return null;
   const c = compare && compare(was, policy);
-  const same = c && !c.covers.length && !c.denied.length;
+  const same = c && !c.covers.length && !c.denied.length && !c.first.length;
+  const names = (text, list) => (c && list.length ? el("p", { class: "k-note", text: `${text}: ${list.join(", ")}.` }) : null);
   return detailGroup("clipboard", "Compared with the term before", [
     el("p", { class: "k-note" }, [ilink(`#/keep/policy/${was.id}`, datesOf(was))]),
     c ? el("ul", { class: "k-terms" }, [premiumRow(c), ...c.facts.map(changeRow), ...c.covers.map(changeRow)])
       : el("p", { text: "The comparison couldn't be loaded. Reload the page to try again." }),
-    c && c.denied.length ? el("p", { class: "k-note", text: `Not covered in this term, and not mentioned in the one before: ${c.denied.join(", ")}.` }) : null,
+    names("Not covered in this term, and not mentioned in the one before", c ? c.denied : []),
+    names("On file for this term, and not known for the one before", c ? c.first : []),
     same ? el("p", { class: "k-note", text: policy.termsCheckedAt ? "The limits, covers and deductibles on file are the same."
-      : "No difference in limits, covers or deductibles is on file. Your broker has not confirmed this term's cover yet." }) : null,
+      : `No difference in limits, covers or deductibles is on file.${listed ? " Your broker has not confirmed this term's cover yet." : ""}` }) : null,
   ].filter(Boolean));
 }
 

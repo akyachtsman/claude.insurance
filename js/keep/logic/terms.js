@@ -132,6 +132,9 @@ function apart(before, after) {
   return [before, after].map((list) => list.map((s) => (split.has(s.key) ? { ...s, key: own(s), name: s.main.name } : s)));
 }
 
+// A cover written down for this term, where nobody had checked the last one's, may not be new.
+const isFirst = (was, a, b) => !a && b.carries && b.recordedOnly && !was.termsCheckedAt;
+
 // What differs in the cover: [{ name, was, now, kind }]. `less` is worse for the client: a
 // lower limit or a higher deductible. A cover the other term is silent about is "Not listed",
 // which is not "Not covered".
@@ -143,7 +146,7 @@ export function coverChanges(was, now, type, defs = [], shown = null) {
   // Where the total of a list is only the sum of its items, they are compared one by one.
   const itemsTell = (a, b) => [a, b].some((s) => s && s.summed) && !(a && b && a.carries && b.carries && !(a.summed && b.summed));
   for (const [a, b] of pairs) {
-    if (itemsTell(a, b)) continue;
+    if (itemsTell(a, b) || isFirst(was, a, b)) continue;
     if (hidden(a, b)) continue;
     const { name, fact, deductible } = b || a;
     const had = Boolean(a && a.carries), has = Boolean(b && b.carries);
@@ -171,6 +174,12 @@ export function newlyDenied(was, now, type, defs = [], shown = null) {
 
 // `shown` holds the keys of the rows the brokerage shows its clients, for a page of theirs:
 // a hidden one is left out unless the policy's own text names it. Without it, every row.
+// → names of the covers recorded for the first time (isFirst)
+export function firstRecorded(was, now, type, defs = [], shown = null) {
+  const before = new Set(policySays(was, type, defs).map((s) => s.key));
+  return policySays(now, type, defs).filter((s) => !before.has(s.key) && isFirst(was, null, s) && (!shown || shown.has(s.key))).map((s) => s.name);
+}
+
 export function compareTerms(was, now, type, defs, shown = null) {
   const said = (label, key) => (plain(was[key]) !== plain(now[key]) ? [{ name: label, was: was[key] || "Not on file", now: now[key] || "Not on file", kind: "changed" }] : []);
   return {
@@ -178,6 +187,7 @@ export function compareTerms(was, now, type, defs, shown = null) {
     facts: [...said("Insurer", "carrier"), ...said("Policy form", "form"), ...said("Named insured", "namedInsured")],
     covers: coverChanges(was, now, type, defs, shown),
     denied: newlyDenied(was, now, type, defs, shown),
+    first: firstRecorded(was, now, type, defs, shown),
   };
 }
 

@@ -3,7 +3,7 @@
 import { ASSET_GROUPS } from "../../keep/logic/asset-kinds.js";
 import { attrsInState } from "../../keep/logic/coverage-details.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../../keep/logic/entity-types.js";
-import { statusIsStopped, statusText } from "../../keep/logic/policies.js";
+import { statusIsEnded, statusIsStopped, statusText } from "../../keep/logic/policies.js";
 import { outOfOrder } from "../../keep/logic/terms.js";
 import { NAME_MAX, parseMoney } from "../../keep/logic/record-edit.js";
 import { US_STATES } from "../../keep/logic/underwriting.js";
@@ -140,9 +140,9 @@ export function yearAfter(day) {
   const next = `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
   return isDay(next) && new Date(`${next}T12:00Z`).toISOString().startsWith(next) ? next : `${next.slice(0, 8)}28`;
 }
-// A cancelled renewal may have run for a while or never begun, which the records don't say,
-// so the form asks first. The new term then follows it, or takes its place after the one before.
-export const mayNotHaveRun = (policy) => Boolean(statusIsStopped(policy.status) && policy.previous);
+// A renewal that was cancelled, or not taken up, may have run for a while or never begun,
+// which the records don't say, so the form asks first. One that expired ran its course. The new term then follows it, or takes its place after the one before.
+export const mayNotHaveRun = (policy) => Boolean(statusIsEnded(policy.status) && !/^\s*expired\s*$/i.test(policy.status) && policy.previous);
 export const termBefore = (policy, ran) => (!mayNotHaveRun(policy) || ran === "yes" ? policy : ran === "no" ? policy.previous : null);
 // The next term, before anything is typed: it starts the day this one ends, or, when this
 // one was cancelled, on a day only the broker knows. The premium is left blank, since last

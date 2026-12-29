@@ -713,8 +713,9 @@ async function ownRecords(db: Db, owner: string, loadCoverNames: Deps["loadCover
     // every entry costs prompt tokens on every question the client asks.
     // They go last: the prompt has a total bound, and a long list of covers on one policy
     // must not push out another policy's dates.
-    // A renewal starts with the last term's cover, until the broker has read its papers.
-    if (p.renews && !p.terms_checked_at) {
+    // A renewal starts with the last term's cover, until the broker has read its papers. For
+    // an asset of type "other" there may be no list to record it on.
+    if (p.renews && !p.terms_checked_at && !assets.some((a) => a.id === p.asset_id && a.type === "other")) {
       facts.push({ kind: "policy", name: p.name, label: "limits and covers", value: "carried over from the last term, and not yet confirmed by the broker for this one" });
     }
     const recorded = recordedOn(p, names);

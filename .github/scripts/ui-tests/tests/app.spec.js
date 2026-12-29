@@ -9922,7 +9922,7 @@ test('S131b: the dates of a later term typed on Record cover are filed as the ne
   await page.reload();
   await page.getByRole('link', { name: /^Renew / }).click();
   // The form follows the term it renews, so it waits for the answer.
-  const ran = page.getByLabel('Did the cancelled term ever start?'), starts = page.getByLabel('Start date', { exact: true });
+  const ran = page.getByLabel('Did this term ever start?'), starts = page.getByLabel('Start date', { exact: true });
   await expect(ran).toBeVisible({ timeout: 15_000 });
   await expect(form).toHaveCount(0);
   await ran.selectOption('yes');

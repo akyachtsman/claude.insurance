@@ -5,7 +5,7 @@ import { el, labelled } from "../../dom.js";
 import { mayAddClients, readPolicyPdf } from "../../supabase.js";
 import { formatPremium, statusIsStopped } from "../../keep/logic/policies.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
-import { termOnFile } from "../logic/policy-form.js";
+import { mayNotHaveRun, termOnFile } from "../logic/policy-form.js";
 import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, isLaterTerm, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
 import { dateOf, section } from "./shell.js";
 
@@ -115,7 +115,7 @@ export async function mayReplaceTerm(effective, policy, opener) {
 }
 // What a save on Record cover should do with these dates.
 // → "save" over the term on file, "renew" beside it, "taken" when the next one is already
-// on file, "stopped" when this one was cancelled, so that only Renew can file what follows
+// on file, "stopped" when this one was cancelled or not taken up, so that only Renew can file what follows
 // it, "unsure" when who may file one couldn't be checked, or null when the broker said no
 export async function termChoice(effective, facts, policy, opener) {
   if (!isLaterTerm({ effective }, policy)) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
@@ -123,7 +123,7 @@ export async function termChoice(effective, facts, policy, opener) {
   const access = await mayAddClients();
   if (!access.ok) return "unsure";
   if (!access.may) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
-  if (statusIsStopped(policy.status)) return "stopped";
+  if (statusIsStopped(policy.status) || mayNotHaveRun(policy)) return "stopped";
   const { premium_amount: premiumAmount, premium_period: premiumPeriod } = termOnFile(policy, facts), premium = formatPremium({ premiumAmount, premiumPeriod });
   const said = premiumAmount == null ? "" : premium === formatPremium(policy) ? ` The premium is unchanged at ${premium}.` : ` Its premium is ${premium}.`;
   return (await window.House.confirm({

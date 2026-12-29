@@ -90,6 +90,7 @@ test("a term filed in place of a cancelled renewal follows the term before it", 
   assert.deepEqual(["no", "yes"].map((ran) => termBefore(off, ran).id), ["a", "b"]);
   assert.deepEqual([termBefore(off, ""), termBefore(first, "").id], [null, "a"], "not known until it is answered");
   assert.equal(termBefore({ ...off, status: "active" }, "no").id, "b");
+  assert.equal(termBefore({ ...off, status: "Non-renewed" }, "no").id, "a", "declined before it began");
   assert.equal(termBefore({ ...off, status: "Expired" }, "no").id, "b", "it ran its course");
   assert.equal(prefillRenewal(new URLSearchParams(""), { ...off, status: "Expired" }).effective, "2028-03-01");
   assert.equal(termBefore({ ...off, previous: null }, "no").id, "b");

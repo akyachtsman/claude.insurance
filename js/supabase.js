@@ -715,7 +715,9 @@ export async function renewPolicy({ policy, id, row, terms = null }) {
   const { data, error } = await supabase.rpc("renew_policy", { p_policy: policy.id, p_id: id, p_new: row, p_terms: terms, p_seen: seen });
   if (error && error.code !== "23505") { console.warn("renewPolicy failed —", error.message); expire(); return notSaved(error); }
   invalidate();
-  return error ? { ok: true, again: true } : data ? { ok: true } : { ok: false, taken: true };
+  // The same id again is this form, filed by an earlier try; a second renewal of the term is not.
+  if (error) return /policies_renews_once/.test(error.message) ? { ok: false, taken: true } : { ok: true, again: true };
+  return data ? { ok: true } : { ok: false, taken: true };
 }
 
 // Take an underwriter off the list, and their company with the last of its people.

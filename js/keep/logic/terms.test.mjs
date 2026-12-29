@@ -320,7 +320,7 @@ test("a recorded cover is held against the last term's once, under whatever titl
   assert.deepEqual([kinds(at("$20,000"), at("$20,000")), kinds(null, at(""))], [[], []]);
   // The home's own wind cover is still there when a separate wind policy is recorded.
   const wind = (terms) => withRecorded(term("x", -5, 360, { coverages: [{ label: "Windstorm", limit: "$10,000" }], terms }), DEFS.home);
-  assert.deepEqual(coverChanges(wind({}), wind({ "home.windstorm_policy": at("") }), "home", DEFS.home).map((c) => c.kind), ["added"]);
+  assert.deepEqual(coverChanges({ ...wind({}), termsCheckedAt: "2025-01-01" }, wind({ "home.windstorm_policy": at("") }), "home", DEFS.home).map((c) => c.kind), ["added"]);
   // A list's recorded total is compared; one that only adds up its items is not.
   const listed = (value, ring = "$22,000") => withRecorded(term("x", -5, 360, { line: "Scheduled personal property", coverages: [{ label: "Diamond ring", limit: ring }, { label: "Watch", limit: "$10,000" }], terms: value ? { "valuables.scheduled": at(value) } : {} }), DEFS.valuables);
   const totals = (a, b) => coverChanges(a, b, "valuables", DEFS.valuables).map((c) => [c.was, c.now, c.kind]);
@@ -341,6 +341,13 @@ test("each line of a cover that states several is compared", () => {
   assert.deepEqual(kinds(flood(building, contents), flood(contents, building)), []);
   const work = (total) => of("Professional liability", "business", ["Each claim", "$1,000,000"], ["Aggregate", total]);
   assert.deepEqual(kinds(work("$3,000,000"), work("$1,000,000"), "business").map((c) => c[3]), ["less"]);
+});
+
+test("a cover written down for the first time is not called added", () => {
+  const D = DEFS.home, of = (terms, over) => withRecorded(term("x", -5, 360, { coverages: [{ label: "Dwelling", limit: "$500,000" }], terms, ...over }), D);
+  const read = of({ "home.other_structures": { has: true, value: "$50,000" } });
+  const said = (was, ...rest) => { const c = compareTerms(was, read, "home", D, ...rest); return [c.covers.map((x) => x.kind), c.first.length]; };
+  assert.deepEqual([said(of({})), said(of({}, { termsCheckedAt: "2025-01-01" })), said(of({}), new Set(["home.dwelling"]))], [[[], 1], [["added"], 0], [[], 0]]);
 });
 
 test("a client's page leaves out a row the brokerage hides, unless the policy names it", () => {

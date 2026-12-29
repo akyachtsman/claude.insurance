@@ -8,7 +8,7 @@ import { icon } from "../../icons.js";
 import { ASSET_META } from "../logic/asset-meta.js";
 import { isCarriedOver, isPastTerm, policyKind, policyStatusLabel, formatPremium, renews } from "../logic/policies.js";
 import { awaitingRenewal, entityPolicies } from "../logic/analysis.js";
-import { askAbout, coverageDetails } from "../logic/coverage-details.js";
+import { askAbout, coverageDetails, isListed } from "../logic/coverage-details.js";
 import { requestFor, reviewEntities } from "../logic/standards.js";
 import { isNextTerm } from "../logic/terms.js";
 import { MESSAGE_MAX, SUBJECT_MAX, validateRequest, defaultSubject, stageInfo } from "../logic/requests.js";
@@ -83,9 +83,9 @@ export async function renderKeepPolicy(id) {
       ]))));
   }
 
-  const main = [comparisonGroup(policy, compare)].filter(Boolean);
+  const main = [comparisonGroup(policy, compare, isListed(asset))].filter(Boolean);
   const covInner = el("div", {}, [
-    isCarriedOver(policy) && !past ? el("p", { class: "k-note", text: "Carried over from the last term. Your broker has not confirmed it for this one yet." }) : null, covt,
+    isCarriedOver(policy) && !past && isListed(asset) ? el("p", { class: "k-note", text: "Carried over from the last term. Your broker has not confirmed it for this one yet." }) : null, covt,
   ]);
   if (policy.endorsements && policy.endorsements.length) covInner.append(subhead("spark", "Endorsements / riders"), chips(policy.endorsements));
   main.push(grp("shield", "Coverages & limits", covInner));
@@ -96,7 +96,7 @@ export async function renderKeepPolicy(id) {
     el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
     el("div", { class: "k-headacts" }, [
       // The Help desk reads the term in force, not this one.
-      past ? null : el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
+      past || isNextTerm(policy) ? null : el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
       renews(policy) && !past ? calendarButton(found) : null,
     ]),
   ])));

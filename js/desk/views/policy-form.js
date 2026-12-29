@@ -244,7 +244,7 @@ export async function renderRenewPolicy(policyId, params, alive) {
   // Everything on the form follows the term it renews, so it is drawn once that is known.
   const id = crypto.randomUUID(), body = el("div");
   const show = (before) => body.replaceChildren(...(before ? renewForm({ before, id, d, params, asset, home, alive }) : []));
-  const ran = mayNotHaveRun(policy) ? choiceField("Did the cancelled term ever start?", [["", "Choose one"], ["no", "No, it was cancelled before its first day"], ["yes", "Yes, and it was stopped later"]], "", (v) => show(termBefore(policy, v))) : null;
+  const ran = mayNotHaveRun(policy) ? choiceField("Did this term ever start?", [["", "Choose one"], ["no", "No, it was called off before its first day"], ["yes", "Yes, and it was stopped later"]], "", (v) => show(termBefore(policy, v))) : null;
   show(termBefore(policy, ""));
   page([
     ran ? section(`The term from ${policy.effectiveDate ? dayText(policy.effectiveInDays) : "an unknown date"} is ${policyStatusLabel(policy).toLowerCase()}`, ran.node, { sub: "The new term is compared with the last one that ran." }) : null,
