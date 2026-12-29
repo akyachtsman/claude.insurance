@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dayBefore, EVENTS, isReservedAddress, overLimit, REQUEST_EMAILS, stepEmail } from "./emails.ts";
+import { brokerAddresses, dayBefore, EVENTS, isReservedAddress, overLimit, REQUEST_EMAILS, sendEach, stepEmail } from "./emails.ts";
 import { REQUEST_KINDS } from "../../../js/keep/logic/requests.js";
 
 test("every step of every kind of request has an email", () => {
@@ -47,4 +47,21 @@ test("only so many of one client's requests send an email", () => {
   // The function asks before it claims, so a held request is not marked as announced.
   const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
   assert.match(source, /if \(overLimit\([\s\S]*?reason: "too_many"[\s\S]*?claimNotification\(requestId, "requested"\)/);
+});
+
+test("the broker's copy goes to that brokerage's brokers, and the shared mailbox is the demo's alone", () => {
+  assert.deepEqual(brokerAddresses({ demo: false, emails: ["a@one.test", "b@one.test"] }, "shared@x.test"), ["a@one.test", "b@one.test"]);
+  assert.deepEqual(brokerAddresses({ demo: true, emails: [] }, "shared@x.test"), ["shared@x.test"]);
+  // Nobody to tell is nobody, never the shared mailbox.
+  for (const found of [{ demo: false, emails: [] }, { emails: [" "] }, {}, null]) assert.deepEqual(brokerAddresses(found, "shared@x.test"), []);
+  assert.deepEqual(brokerAddresses({ demo: true }, ""), []);
+});
+
+test("each broker gets their own email, and one that failed is reported", async () => {
+  const sent = [];
+  const send = async (to) => { sent.push(to); return to === "bad@x.test" ? { sent: false, reason: "provider_550" } : { sent: true }; };
+  assert.deepEqual(await sendEach(["a@x.test", "b@x.test"], send), { sent: true });
+  assert.deepEqual(await sendEach(["bad@x.test", "c@x.test"], send), { sent: false, reason: "provider_550" });
+  assert.deepEqual(sent, ["a@x.test", "b@x.test", "bad@x.test", "c@x.test"]);
+  assert.deepEqual(await sendEach([], send), { sent: false, reason: "no_recipient" });
 });

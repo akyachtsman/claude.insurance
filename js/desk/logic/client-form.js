@@ -15,7 +15,7 @@ export function clientRow({ name = "", email = "" }) {
 }
 
 const REFUSED = {
-  taken: "This address already belongs to a client or to someone on your team. Use another one.",
+  taken: "This address already has a login, so it can't be added as a new client. Use another one.",
   joined: "This client has signed in, so only they can change how they sign in.",
   not_allowed: "Your login cannot add or invite clients.",
   not_yours: "This client is not on your list any more. Reload the page.",

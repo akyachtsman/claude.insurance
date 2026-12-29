@@ -23,15 +23,17 @@ test("every cover the questionnaire can name is named, and nothing else is", () 
 const run = async (over = {}) => {
   const did = [];
   const step = (name, value) => async () => { did.push(name); return value; };
-  const deps = { waiting: step("waiting", true), mailboxReady: step("mailbox", true), claim: step("claim", [lead]), send: step("send", { sent: true }), ...over };
+  const deps = { waiting: step("waiting", true), recipients: step("recipients", ["b@x.test"]), mailboxReady: step("mailbox", true), claim: step("claim", [lead]), send: step("send", { sent: true }), ...over };
   return { result: await announceLeads(deps), did };
 };
 
 test("nothing is claimed before the mailbox has answered, and it is not opened for nothing", async () => {
-  assert.deepEqual(await run(), { result: { leads: 1 }, did: ["waiting", "mailbox", "claim", "send"] });
+  assert.deepEqual(await run(), { result: { leads: 1 }, did: ["waiting", "recipients", "mailbox", "claim", "send"] });
   assert.deepEqual((await run({ waiting: async () => false })).did, []);
-  assert.deepEqual((await run({ mailboxReady: async () => false })), { result: { leads: 0, reason: "mailbox" }, did: ["waiting"] });
+  assert.deepEqual((await run({ mailboxReady: async () => false })), { result: { leads: 0, reason: "mailbox" }, did: ["waiting", "recipients"] });
   // Another call took them first.
-  assert.deepEqual((await run({ claim: async () => [] })).did, ["waiting", "mailbox"]);
+  assert.deepEqual((await run({ claim: async () => [] })).did, ["waiting", "recipients", "mailbox"]);
+  // Nobody to tell: the lead waits, unclaimed.
+  assert.deepEqual(await run({ recipients: async () => [] }), { result: { leads: 0, reason: "no_recipient" }, did: ["waiting"] });
   assert.deepEqual((await run({ send: async () => ({ sent: false, reason: "provider_550" }) })).result, { leads: 0, reason: "provider_550" });
 });

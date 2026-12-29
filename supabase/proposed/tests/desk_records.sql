@@ -6,6 +6,8 @@ insert into auth.users (id, email, last_sign_in_at) values
   ('00000000-0000-0000-0000-00000000000e', 'elsewhere@test.invalid', null), ('00000000-0000-0000-0000-00000000000f', 'new@test.invalid', null),
   ('00000000-0000-0000-0000-000000000009', 'locked@test.invalid', null), ('00000000-0000-0000-0000-000000000008', 'demo@example.com', null),
   ('00000000-0000-0000-0000-000000000007', 'democlient@example.com', null);
+-- "f" is a login that "c" added and that is no client yet.
+update auth.users set raw_app_meta_data = '{"added_by": "00000000-0000-0000-0000-00000000000c"}' where id = '00000000-0000-0000-0000-00000000000f';
 insert into public.brokerages (id, name, demo) values
   ('20000000-0000-0000-0000-000000000001', 'Ours', false), ('20000000-0000-0000-0000-000000000002', 'Elsewhere', false),
   ('20000000-0000-0000-0000-000000000003', 'Published', true);

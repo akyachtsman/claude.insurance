@@ -7,7 +7,7 @@
 // ⚠️ THE ALLOWED IDS EXIST IN THREE PLACES AND THAT IS DELIBERATE, NOT SLOPPY.
 // This file (what a broker can pick), `HELP_MODELS` in
 // `supabase/functions/help-ask/handler.ts` (what may reach the provider), and a
-// CHECK constraint on `help_settings` (what may be stored at all; the last
+// CHECK constraint on `brokerages.help_model` (what may be stored at all; the last
 // migration that touches it wins). None of the three can import from the others —
 // one is browser ES modules, one is Deno, one is SQL — so the copies are a fact
 // of the deployment rather than a choice.

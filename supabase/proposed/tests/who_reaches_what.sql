@@ -271,6 +271,7 @@ insert into may_change values
   ('enhancement_requests', 'approved_at status: broker 3, broker 2 3, underwriter 1, underwriter G 1'),
   ('entities', 'DELETE: client A 2, client B 1, client G 1, client M 1 / created_at id industry kind label meta name owner subtype: client A 2, client B 1, client G 1, client M 1'),
   ('entity_relationships', 'DELETE: client A 1 / created_at from_entity id owner role stake to_entity: client A 1'),
+  ('brokerages', 'help_model: broker 1, broker 2 1, broker G 1'),
   ('help_settings', 'model: broker 1, broker 2 1, broker G 1'),
   ('outreach_messages', 'read_at: client A 1, client G 1'),
   ('profiles', 'outreach_offers outreach_reviews outreach_updates reminder_email reminder_schedule: broker 1, broker 2 1, broker G 1, client A 1, client B 1, client G 1, client M 1, underwriter 1, underwriter G 1');
@@ -440,4 +441,57 @@ insert into tries (who, label, q, want) values
   ('0', 'visitor uploads a policy file', pg_temp.ins('storage.objects','bucket_id,name',$$'policy-files','50000000-0000-0000-0000-00000000000a/2.pdf'$$), 'E42501');
 \endif
 select pg_temp.verdict(label, pg_temp.try_as(who, 'aal1', q), want) from tries order by n;
+
+-- ── From one brokerage to another: every function a signed-in person may call ───────────────
+-- A function this list does not name fails the run. Say what stops it, then add it.
+--   'caller'   it takes no id, or answers only about the person who calls
+--   'inside'   the function of the same name in `public`, or a view, is what the app calls
+--   'tried'    it takes the id of somebody's record: tried below
+create temp table callable (fn text, how text);
+insert into callable values
+  ('public.may_add_clients', 'caller'), ('public.second_step_done', 'caller'), ('public.save_coverage_checklist', 'caller'), ('private.save_coverage_checklist', 'inside'),
+  ('private.adding_brokerage', 'caller'), ('private.desk_brokerage', 'caller'), ('private.reads_leads', 'caller'),
+  ('private.may_send_file', 'inside'),  -- a limit on the caller's own files; who may add one is the bucket's policy
+  ('private.desk_client_logins', 'inside'), ('private.desk_client_rows', 'inside'), ('private.desk_policy_rows', 'inside'), ('private.desk_policy_terms', 'inside'),
+  ('private.client_quote_rows', 'inside'), ('private.policy_links', 'inside'), ('private.shared_asset_rows', 'inside'), ('private.shared_checklist_rows', 'inside'),
+  ('private.shared_entity_rows', 'inside'), ('private.shared_owner_rows', 'inside'), ('private.shared_policy_rows', 'inside'), ('private.shared_relationship_rows', 'inside'),
+  ('private.broker_for', 'tried'), ('private.underwriter_for', 'tried'), ('private.asset_of', 'tried'), ('private.outreach_allowed', 'tried'),
+  ('public.note_shared_open', 'tried'), ('private.note_shared_open', 'inside'), ('public.lead_invited', 'tried'),
+  ('public.add_client_record', 'tried'), ('private.add_client_record', 'inside'), ('public.change_policy', 'tried'), ('private.change_policy', 'inside'),
+  ('public.rename_client', 'tried'), ('private.rename_client', 'inside'), ('public.renew_policy', 'tried'), ('private.renew_policy', 'inside'),
+  ('public.save_policy_cover', 'tried'), ('private.save_policy_cover', 'inside'), ('public.save_policy_record', 'tried'), ('private.save_policy_record', 'inside'),
+  ('public.save_policy_terms', 'tried'), ('private.save_policy_terms', 'inside'), ('public.choose_quote', 'tried'), ('private.choose_quote', 'inside');
+select pg_temp.verdict('named: ' || coalesce(f.name, c.fn), case when f.name is null then 'gone' else 'here' end, case when c.fn is null then null else 'here' end)
+  from (select distinct n.nspname || '.' || p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname in ('public', 'private') and p.prorettype <> 'trigger'::regtype and has_function_privilege('authenticated', p.oid, 'EXECUTE')) f
+  full join callable c on c.fn = f.name;
+
+update public.brokerages set takes_leads = true where id = '20000000-0000-0000-0000-000000000001';
+-- On client A's records: the broker of "Elsewhere" is refused, and A's own broker is not, so the refusal is not for some other reason.
+create temp table crossing (fn text, args text, want text);
+insert into crossing values
+  ('private.broker_for', '$A', 'false'),
+  ('private.asset_of', '$H, $A', 'false'),
+  ('private.outreach_allowed', '$A, ''t_review''', 'false'),
+  ('public.lead_invited', '(select id from public.leads where contact_name = ''Lead Person''), $A', 'false'),
+  ('public.rename_client', '$A, ''X''', 'E42501'),
+  ('public.add_client_record', '$A, gen_random_uuid(), ''{"kind": "business", "name": "X"}'', ''{"type": "home", "name": "X"}'', null', 'E42501'),
+  ('public.change_policy', '$P, ''{"carrier": {"was": null, "now": "X"}}''', 'E42501'),
+  ('public.renew_policy', '$P, gen_random_uuid(), ''{}'', ''{}'', ''{}''', 'E42501'),
+  ('public.save_policy_cover', '$P, null, ''{}'', ''{}''', 'E42501'),
+  ('public.save_policy_record', '$P, null, ''{}'', null, null, null, null', 'E42501'),
+  ('public.save_policy_terms', '$P, null, ''{}''', 'E42501');
+create temp table crossed as
+  select c.*, pg_temp.try_as('e', 'aal1', q) as theirs, pg_temp.try_as('c', 'aal1', q) as ours
+    from crossing c cross join lateral (select 'select ' || fn || '(' || replace(replace(replace(args, '$A', '''00000000-0000-0000-0000-00000000000a'''),
+      '$H', '''40000000-0000-0000-0000-00000000000a'''), '$P', '''50000000-0000-0000-0000-00000000000a''') || ')::text' as q) x;
+select pg_temp.verdict('another brokerage''s broker: ' || fn, theirs, want) from crossed;
+select pg_temp.verdict('while their own is let in: ' || fn, case when ours = want then ours else 'in' end, 'in') from crossed;
+insert into crossing (fn) values ('private.underwriter_for'), ('public.note_shared_open'), ('public.choose_quote');  -- below, and above for the last
+select pg_temp.verdict('tried: ' || c.fn, (select 'tried' from crossing x where x.fn = c.fn limit 1), 'tried') from callable c where c.how = 'tried';
+select pg_temp.verdict('underwriter ' || w, pg_temp.try_as(w, 'aal1', 'select private.underwriter_for(''00000000-0000-0000-0000-00000000000a'')'), want) from (values ('5', 'false'), ('d', 'true')) v (w, want);
+create function pg_temp.say_opened() returns trigger language plpgsql as $$ begin raise exception 'noted' using errcode = 'P0998'; end $$;
+create trigger say_opened before update on public.access_grants for each row execute function pg_temp.say_opened();
+select pg_temp.verdict('opening shared records is noted for ' || w, pg_temp.try_as(w, 'aal1', 'select public.note_shared_open(''00000000-0000-0000-0000-00000000000a'')'), want)
+  from (values ('e', 'null'), ('5', 'null'), ('7', 'null'), ('f', 'EP0998')) v (w, want);
 rollback;

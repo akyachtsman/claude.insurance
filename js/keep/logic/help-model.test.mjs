@@ -3,7 +3,7 @@
 //
 //   1. js/keep/logic/help-model.js                       what a broker may pick
 //   2. supabase/functions/help-ask/handler.ts            what may reach Anthropic
-//   3. the help_settings migrations, last statement wins  what may be stored
+//   3. the brokerages.help_model migrations, last wins    what may be stored
 //
 // ⚠️ EVERY SOURCE IS COMMENT-STRIPPED AND THEN SCOPED TO THE DECLARATION THAT
 // OWNS THE PROPERTY, and both halves of that are load-bearing. CLAUDE.md records
@@ -72,7 +72,6 @@ function stripIn(text, markers, what) {
 const QUOTED = /['"]([a-z0-9.\-]+)['"]/gi;
 const idsIn = (text) => [...text.matchAll(QUOTED)].map((m) => m[1]);
 
-const MIGRATION = "../../../supabase/migrations/20261014001500_help_settings.sql";
 const HANDLER = "../../../supabase/functions/help-ask/handler.ts";
 
 // ── 1. the browser list ───────────────────────────────────────────────────────
@@ -92,41 +91,19 @@ function handlerIds() {
 }
 
 // ── 3. the column CHECK and default, as the migrations leave them ─────────────
-// The table is created by MIGRATION and changed by later files, so the LAST
-// statement wins: `migrations/` (applied, in version order), then `proposed/`
-// (not applied yet, so it runs after all of them).
-//
-// In the create-table file `id boolean … check (id)` is a different constraint on
-// the same table, so the region is the create-table body and the match is
-// anchored on `model in`. Later files are read only through the two ALTER
-// statements that can move the value, with whole-line comments removed first:
-// their headers spell out the inverse, which names the ids being replaced.
-function migrationTable() {
-  return stripIn(region(read(MIGRATION), "create table if not exists public.help_settings", "(", "\n);", "migration"),
-    ["--"], "migration");
+// The LAST statement wins: `migrations/` (applied, in version order), then `proposed/`
+// (not applied yet, so it runs after all of them). Whole-line comments are removed first:
+// a header may spell out the inverse, which names the ids being replaced.
+function lastOf(re, what) {
+  const files = (d) => readdirSync(new URL(d, import.meta.url)).filter((f) => f.endsWith(".sql")).sort().map((f) => d + f);
+  const sql = [...files("../../../supabase/migrations/"), ...files("../../../supabase/proposed/")]
+    .map((f) => read(f).replace(/^[ \t]*--.*$/gm, ""));
+  const found = sql.flatMap((text) => [...text.matchAll(re)].map((m) => m[1])).at(-1);
+  assert.ok(found, `${what} was not found in any migration`);
+  return found;
 }
-function laterMigrations() {
-  const dir = (d) => readdirSync(new URL(d, import.meta.url)).filter((f) => f.endsWith(".sql")).sort().map((f) => d + f);
-  const files = [...dir("../../../supabase/migrations/"), ...dir("../../../supabase/proposed/")];
-  const at = files.indexOf(MIGRATION);
-  assert.notEqual(at, -1, "the migration that creates help_settings is gone");
-  return files.slice(at + 1).map((f) => read(f).replace(/^[ \t]*--.*$/gm, ""));
-}
-/** The last match of `re`'s first group across the later files, else `created`. */
-function lastOf(re, created) {
-  return laterMigrations().flatMap((sql) => [...sql.matchAll(re)].map((m) => m[1])).at(-1) ?? created;
-}
-function migrationIds() {
-  const m = /check\s*\(\s*model\s+in\s*\(([^)]*)\)/i.exec(migrationTable());
-  assert.ok(m, "the model CHECK constraint was not found in the create-table body");
-  return idsIn(lastOf(
-    /alter\s+table\s+public\.help_settings\s+add\s+constraint\s+\w+\s+check\s*\(\s*model\s+in\s*\(([^)]*)\)/gi, m[1]));
-}
-function migrationDefault() {
-  const m = /model\s+text\s+not\s+null\s+default\s+'([^']+)'/i.exec(migrationTable());
-  assert.ok(m, "the model column default was not found in the create-table body");
-  return lastOf(/alter\s+table\s+public\.help_settings\s+alter\s+column\s+model\s+set\s+default\s+'([^']+)'/gi, m[1]);
-}
+const migrationIds = () => idsIn(lastOf(/check\s*\(\s*help_model\s+in\s*\(([^)]*)\)/gi, "the help_model CHECK"));
+const migrationDefault = () => lastOf(/\bcolumn\s+help_model\s+(?:text\s+not\s+null|set)\s+default\s+'([^']+)'/gi, "the help_model default");
 
 test("all three sources allow exactly the same ids, in the same order", () => {
   const client = clientIds();

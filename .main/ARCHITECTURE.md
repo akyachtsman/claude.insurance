@@ -228,7 +228,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   `outreach_campaigns`, `outreach_messages`, `outreach_decisions` (broker messages and settled gaps);
   `placements`, `placement_lines` (what was sent to underwriters, and their quotes), `quote_choices` (what a client chose;
   clients read quotes from the view `client_quotes`);
-  `help_settings` (singleton model tier); `enhancement_notifications` and `renewal_reminders` (server-only claim tables).
+  `brokerages` (its Help desk model too); `enhancement_notifications` and `renewal_reminders` (server-only claim tables).
   RLS on every table, default-deny. Grants and policies: [SECURITY.md](SECURITY.md).
 - `supabase/proposed/` — migrations written, not applied, awaiting owner approval (see its README).
 - `supabase/seed/` — the demo seed in run order: `base_demo.sql` → `entity_relationships_demo.sql`
