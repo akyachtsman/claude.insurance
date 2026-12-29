@@ -6,10 +6,14 @@
 //   { address, state, lat, lng, zones: ["forecast/FLZ173", …], flood: { zone, risk } | null, at: "2026-12-28" }
 // Only a looked-up address is kept: a typed one has no point to check.
 
+import { US_STATES } from "./underwriting.js";
+
 export const PLACE_TYPES = ["home", "commercial-space", "business", "watercraft", "other"];
 export const takesAddress = (asset) => PLACE_TYPES.includes(asset.type);
 
 const ZONE = /^(forecast|county|fire)\/[A-Z]{2}[CZ]\d{3}$/;
+// One state the Weather Service does not know fails the question for every client in it.
+const STATES = new Set([...US_STATES.map(([code]) => code), "PR", "VI", "GU", "AS", "MP"]);
 const RISKS = ["high", "near", "moderate", "low", "unknown", "unmapped"];
 
 // The asset's place, or null for none or one that does not read as one.
@@ -18,7 +22,7 @@ export function placeOf(asset) {
   if (!p || typeof p !== "object" || typeof p.address !== "string" || !p.address || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return null;
   const flood = p.flood && RISKS.includes(p.flood.risk) ? { zone: String(p.flood.zone || ""), risk: p.flood.risk } : null;
   return {
-    address: p.address, state: /^[A-Z]{2}$/.test(p.state) ? p.state : "", lat: p.lat, lng: p.lng,
+    address: p.address, state: STATES.has(p.state) ? p.state : "", lat: p.lat, lng: p.lng,
     zones: (Array.isArray(p.zones) ? p.zones : []).filter((z) => ZONE.test(z)), flood, at: String(p.at || ""),
   };
 }

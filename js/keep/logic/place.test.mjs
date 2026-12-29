@@ -12,7 +12,7 @@ test("a place is read back only when it has an address and a point", () => {
   assert.deepEqual(placeOf({ attrs: { uw: { place: PLACE } } }), PLACE);
   for (const place of [null, "1 Test Way", { ...PLACE, address: "" }, { ...PLACE, lat: "26" }]) assert.equal(placeOf({ attrs: { uw: { place } } }), null);
   assert.equal(placeOf({}), null);
-  const odd = placeOf({ attrs: { uw: { place: { ...PLACE, state: "Florida", zones: ["forecast/FLZ069", "x", 4], flood: { zone: "AE", risk: "dire" } } } } });
+  const odd = placeOf({ attrs: { uw: { place: { ...PLACE, state: "ZZ", zones: ["forecast/FLZ069", "x", 4], flood: { zone: "AE", risk: "dire" } } } } });
   assert.deepEqual([odd.state, odd.zones, odd.flood], ["", ["forecast/FLZ069"], null]);
 });
 
