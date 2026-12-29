@@ -306,9 +306,21 @@ export async function ensureData(user) {
   // Not cached if the login changed or something was saved while this was read: the cache
   // would hold another person's records, or old ones.
   if (cacheGen !== gen) return tree;
-  cache = tree;
-  cachedAt = Date.now();
+  store(tree);
   return cache;
+}
+// Where the documents alone could not be read, the ones already here stay, and the next
+// page asks again.
+function store(tree) {
+  const kept = tree.documents === "failed" && cache?.documents === "ok";
+  if (kept) {
+    const policies = (t) => t.entities.flatMap((e) => e.assets.flatMap((a) => a.policies));
+    const had = new Map(policies(cache).map((p) => [p.id, p.documents]));
+    for (const p of policies(tree)) p.documents = had.get(p.id) || [];
+    tree.documents = "ok";
+  }
+  cache = tree;
+  cachedAt = kept ? 0 : Date.now();
 }
 
 // Load the tree again once it is older than `maxAge`: the desk watches its clients'
@@ -320,10 +332,8 @@ export async function refreshData(maxAge = 60_000) {
   const gen = cacheGen;
   let tree;
   try { tree = await loadTree(); } catch { return { ok: false }; }
-  if (cache && cache.documents === "ok" && tree.documents === "failed") return { ok: false };
   if (tree.failed || cacheGen !== gen) return { ok: !tree.failed };
-  cache = tree;
-  cachedAt = Date.now();
+  store(tree);
   return { ok: true };
 }
 
@@ -1129,7 +1139,8 @@ export function documentsState() { return cache ? cache.documents : "failed"; }
 
 // The row comes first because the database picks where the file goes, and the client
 // sees neither until the last step says the file is there. A failure on the way takes
-// back what was started. `epoch` as in sendMessage.
+// back what was started. `epoch` as in sendMessage. An upload can outlast its page, so the
+// records are marked old, not emptied under whatever page is open by then.
 export async function addDocument({ policyId, kind, name, type, file, epoch }) {
   const changed = async () => loginChanged((await supabase.auth.getUser()).data.user, epoch);
   if (await changed()) return { ok: false, error: LOGIN_CHANGED };
@@ -1142,11 +1153,10 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
   const doc = adaptDocument(row);
   const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank
   const filed = up.error ? up : await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single();
-  if (!filed.error) { invalidate(); return { ok: true }; }
+  if (!filed.error) { expire(); return { ok: true }; }
   console.warn("addDocument upload failed —", filed.error.message);
-  // Taken back, nothing changed: the page behind the form keeps its records.
   if ((await takeBack(doc)).ok) return { ok: false, error: "That file could not be sent. Please try again." };
-  invalidate();
+  expire();
   return { ok: false, unsure: true, error: "The connection dropped, so this file may have been saved. Close this and check the list before you try again." };
 }
 
@@ -1155,7 +1165,7 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
 // already removed.
 export async function removeDocument(doc) {
   const res = await takeBack(doc);
-  if (res.ok || res.stale) invalidate(); else expire(); // it may have gone through
+  expire(); // even with no answer it may have gone through
   return res;
 }
 async function takeBack(doc) {

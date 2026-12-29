@@ -1,7 +1,7 @@
 // desk/views/documents.js — the files kept under an asset's policies, on the asset's desk
 // page: add one, download it, remove it. The client sees each on their Documents page.
 import { el } from "../../dom.js";
-import { addDocument, authEpoch, clearRemoved, documentsState, ensureData, getUser, removeDocument } from "../../supabase.js";
+import { addDocument, authEpoch, clearRemoved, documentsState, getUser, removeDocument } from "../../supabase.js";
 import { DOC_KINDS, DOC_NAME_MAX, DOC_TYPES, documentProblem, kindLabel, typeOfFile } from "../../keep/logic/docfile.js";
 import { isDemoAddress } from "../../keep/logic/auth-link.js";
 import { inForce } from "../../keep/logic/analysis.js";
@@ -20,17 +20,19 @@ function policyName(p, asset) {
   return [p.line, p.number, p.renewalInDays == null ? "" : `to ${dayText(p.renewalInDays)}`, policyStatusLabel(p)].filter(Boolean).join(" · ");
 }
 
-// null where there is nowhere to keep a document yet. `redraw` draws the page again.
+// null where there is nowhere to keep a document yet. `redraw` draws the page again, from
+// what is stored by then.
 export function documentsSection(asset, redraw) {
   const state = documentsState();
   if (state === "off" || !asset.policies.length) return null;
   if (state === "failed") return section("Documents", el("p", { text: "The documents couldn't be loaded. Reload the page to try again." }));
   clearRemoved(asset.policies.map((p) => p.id)); // nobody waits for it
-  const demo = isDemoAddress(getUser().email); // read now: a save that fails empties the cache
+  const demo = isDemoAddress(getUser().email);
   const add = el("button", { class: "btn", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add a document" })]);
   add.addEventListener("click", async () => {
     const { added, unsure } = await addDialog(asset, add, demo);
-    if ((added || unsure) && await after(redraw, added) && added) window.House.toast("Added. The client can download it now.");
+    if (added || unsure) await redraw();
+    if (added) window.House.toast("Added. The client can download it now.");
   });
   const rows = asset.policies.flatMap((policy) => policy.documents.map((doc) => ({ doc, on: policyName(policy, asset) })));
   return section("Documents", [
@@ -44,15 +46,6 @@ export function documentsSection(asset, redraw) {
 }
 
 const about = ({ doc, on }) => [on, doc.name === kindLabel(doc.kind) ? "" : kindLabel(doc.kind), `Added ${dateOf(doc.at)}`].filter(Boolean).join(" · ");
-// Draws what is stored now. True when it did.
-async function after(redraw, saved = true) {
-  try { await ensureData(); await redraw(); return true; } catch (e) {
-    console.warn("documents: reload failed —", e && e.message);
-    window.House.notice(saved ? { title: "Saved, but this page couldn't refresh", body: "Reload it to see the change. There is no need to do it again." }
-      : { title: "This page couldn't refresh", body: "Reload it to see which documents are there now." });
-    return false;
-  }
-}
 
 function removeButton({ doc, on }, redraw) {
   const b = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": `Remove ${doc.name}`, title: `Remove ${doc.name}` } }, [window.House.icon("trash")]);
@@ -60,11 +53,9 @@ function removeButton({ doc, on }, redraw) {
     const yes = await window.House.confirm({ title: `Delete ${doc.name}?`, body: `The client loses it from ${on} at once, and the file is deleted. This cannot be undone.`, confirm: "Delete permanently", kind: "delete", opener: b });
     if (!yes) return;
     const res = await removeDocument(doc);
-    if (!res.ok && !res.stale) {
-      if (await after(redraw, false)) window.House.notice({ title: `${doc.name} may not have been removed`, body: "No clear answer came back. If it is still in the list, try again." });
-      return;
-    }
-    if (await after(redraw) && res.stale) window.House.toast(`${doc.name} was already removed.`);
+    await redraw();
+    if (res.stale) window.House.toast(`${doc.name} was already removed.`);
+    else if (!res.ok) window.House.notice({ title: `${doc.name} may not have been removed`, body: "No clear answer came back. If it is still in the list, try again." });
   });
   return b;
 }
@@ -97,6 +88,11 @@ function addDialog(asset, opener, demo) {
       const res = await addDocument({ policyId: policy.value, kind: kind.value, name: name.value.trim(), type, file, epoch });
       pick.hold(false);
       unsure ||= Boolean(res.unsure);
+      // Back closes the form, but not an upload on its way: its result is still said.
+      if (!pick.node.isConnected) {
+        if (res.ok) window.House.toast(`${name.value.trim()} was added. The client can download it now.`);
+        else window.House.notice({ title: `${name.value.trim()} was not added`, body: res.error });
+      }
       return res.ok ? "" : res.error;
     },
   }).then((added) => ({ added, unsure }));

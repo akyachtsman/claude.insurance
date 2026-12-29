@@ -9070,6 +9070,7 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
     if (path.startsWith('list/')) { const { prefix } = req.postDataJSON(); return answer(route, [...files].filter((f) => f.startsWith(`${prefix}/`)).map((f) => ({ name: f.slice(prefix.length + 1), id: f }))); }
     if (req.method() === 'DELETE') { const { prefixes } = req.postDataJSON(); log.push({ deleted: prefixes }); prefixes.forEach((f) => files.delete(f)); return answer(route, []); }
     log.push({ uploaded: path, type: (req.postDataBuffer().toString('latin1').match(/^Content-Type: *(.*?)\r?$/im) || [])[1] });
+    await refuse.wait;
     if (refuse.upload) return answer(route, { statusCode: '500', error: 'down', message: 'down' }, 500);
     files.add(path.replace('policy-files/', ''));
     return answer(route, { Key: path, Id: 'i' });
@@ -9217,13 +9218,25 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(card.locator('li', { hasText: 'Upload not finished' })).toHaveCount(2);
 
-  // Saved, but the records can't be read again: said, not left looking undone.
-  const noProfile = (route) => route.fulfill({ status: 500, headers: CORS, body: '{}' });
-  await page.route(/\/rest\/v1\/profiles/, noProfile);
-  await line('ID card, Pat').getByRole('button', { name: 'Remove ID card, Pat' }).click();
-  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
-  await expect(dialog).toContainText("Saved, but this page couldn't refresh");
-  await page.unroute(/\/rest\/v1\/profiles/, noProfile);
+  // Leaving during an upload: the next page keeps its records, and the result is still said.
+  let sent;
+  refuse.wait = new Promise((done) => { sent = done; });
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  await name.fill('Sent late');
+  await add.click();
+  await expect.poll(() => Object.keys(log.at(-1))[0]).toBe('uploaded');
+  await page.goto('./#/desk');
+  await expect(dialog).toHaveCount(0);
+  sent();
+  await expect(page.getByText('Sent late was added.')).toBeVisible();
+  expect(await page.evaluate(async () => (await import(new URL('js/supabase.js', document.baseURI).href)).getEntities().length)).toBeGreaterThan(0);
+
+  // One failed reading of the documents alone does not take the desk down, or the list away.
+  refuse.table = { message: 'down' };
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61_000; });
+  await page.goto('./#/desk/asset/home1');
+  await expect(line('ID card, Pat')).toHaveCount(1);
 
   // A database with nowhere to keep them yet: the page has no such part.
   refuse.table = { code: 'PGRST205', message: 'Could not find the table' };
