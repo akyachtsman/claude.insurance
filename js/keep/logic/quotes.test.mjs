@@ -22,16 +22,17 @@ test("where a set stands, and which of its quotes can be chosen", () => {
     past: one(row("A", { valid_until: "2026-12-28" })),
     chosen: one(row("A", { chosen_at: "2026-12-29T01:00:00Z" }), row("B")),
     changed: one(row("A", { chosen_at: "2026-12-29T01:00:00Z", chosen_changed: true }), row("B")),
+    lapsed: one(row("A", { chosen_at: "2026-12-01T01:00:00Z", valid_until: "2026-12-28" }), row("B")),
     bound: one(row("A", { stage: "bound" }), row("B", { chosen_at: "2026-12-29T01:00:00Z" })),
     issued: one(row("A", { stage: "issued" })),
   };
   for (const [want, set] of Object.entries(states)) assert.equal(set.state, want);
   const open = (s) => states[s].quotes.filter((q) => canChoose(states[s], q)).map((q) => q.company);
-  assert.deepEqual(Object.keys(states).map(open), [["A"], [], ["B"], ["A", "B"], [], []]);
+  assert.deepEqual(Object.keys(states).map(open), [["A"], [], ["B"], ["A", "B"], ["B"], [], []]);
   assert.equal(one(row("A", { chosen_at: "2026-12-20T01:00:00Z", chosen_changed: true, valid_until: "2026-12-28" })).state, "past", "nothing left to choose again");
   assert.equal(one(row("A", { valid_until: "2026-12-29" })).state, "open", "good on its last day");
   assert.equal(states.bound.pick.company, "A", "the bound one, not the one chosen before");
-  assert.deepEqual(toChoose(Object.values(states)).map((s) => s.state), ["open", "changed"]);
+  assert.deepEqual(toChoose(Object.values(states)).map((s) => s.state), ["open", "changed", "lapsed"]);
 });
 
 test("the lowest price is marked only when there is one", () => {
@@ -43,36 +44,38 @@ test("the lowest price is marked only when there is one", () => {
 });
 
 test("typed limits split into named amounts, and nothing is lost", () => {
-  assert.deepEqual(parts("Dwelling: $1,850,000\nLiability: $500K", "Limits"), [["Dwelling", "$1,850,000"], ["Liability", "$500K"]]);
-  assert.deepEqual(parts("$1,850,000 dwelling, $500,000 liability", "Limits"), [["dwelling", "$1,850,000"], ["liability", "$500,000"]]);
-  assert.deepEqual(parts("$1.5M dwelling; loss of use included", "Limits"), [["dwelling", "$1.5M"], ["Limits", "loss of use included"]]);
-  assert.deepEqual(parts("2% hurricane, $5,000 all other", "Deductible"), [["hurricane", "2%"], ["all other", "$5,000"]]);
-  assert.deepEqual(parts("2% of dwelling", "Deductible"), [["Deductible", "2% of dwelling"]]);
-  assert.deepEqual(parts("$5,000", "Deductible"), [["Deductible", "$5,000"]]);
-  assert.deepEqual(parts("250/500/100", "Limits"), [["Limits", "250/500/100"]]);
-  assert.deepEqual(parts("", "Limits"), []);
-  assert.deepEqual(parts("Dwelling: $1,850,000, Liability: $500,000", "Limits"), [["Dwelling", "$1,850,000"], ["Liability", "$500,000"]]);
-  assert.deepEqual(parts("Dwelling: $1,850,000, $500,000 liability", "Limits"), [["Dwelling", "$1,850,000"], ["liability", "$500,000"]]);
-  assert.deepEqual(parts("$1,000,000 per occurrence / $2,000,000 aggregate", "Limits"), [["per occurrence", "$1,000,000"], ["aggregate", "$2,000,000"]]);
-  assert.deepEqual(parts("2% hurricane / $5,000 all other", "Deductible"), [["hurricane", "2%"], ["all other", "$5,000"]]);
-  assert.deepEqual(parts("Injury: $250,000 / $500,000", "Limits"), [["Injury", "$250,000 / $500,000"]]);
-  for (const odd of ["$500,000 / $1,000,000 liability", "$1,850,000 dwelling and $500,000 liability", "Dwelling $1M, Liability $500K", "Dwelling: $1M Liability: $500K", "2% hurricane, $5,000", "$1M dwelling, loss of use included"]) {
-    assert.deepEqual(parts(odd, "Limits"), [["Limits", odd]], odd);
-  }
+  const split = (text) => parts(text).map((p) => (p.label ? [p.label, p.amount] : p.text));
+  for (const [text, want] of [
+    ["Dwelling: $1,850,000\nLiability: $500K", [["Dwelling", "$1,850,000"], ["Liability", "$500K"]]],
+    ["$1,850,000 dwelling, $500,000 liability", [["dwelling", "$1,850,000"], ["liability", "$500,000"]]],
+    ["$1.5M dwelling; loss of use included", [["dwelling", "$1.5M"], "loss of use included"]],
+    ["2% hurricane, $5,000 all other", [["hurricane", "2%"], ["all other", "$5,000"]]],
+    ["Dwelling: $1,850,000, Liability: $500,000", [["Dwelling", "$1,850,000"], ["Liability", "$500,000"]]],
+    ["Dwelling: $1,850,000, $500,000 liability", [["Dwelling", "$1,850,000"], ["liability", "$500,000"]]],
+    ["$1,000,000 per occurrence / $2,000,000 aggregate", [["per occurrence", "$1,000,000"], ["aggregate", "$2,000,000"]]],
+    ["2% hurricane / $5,000 all other", [["hurricane", "2%"], ["all other", "$5,000"]]],
+    ["Injury: $250,000 / $500,000", [["Injury", "$250,000 / $500,000"]]],
+    ["", []],
+  ]) assert.deepEqual(split(text), want, text);
+  for (const odd of ["2% of dwelling", "$5,000", "250/500/100", "$500,000 / $1,000,000 liability", "$1,850,000 dwelling and $500,000 liability", "Dwelling $1M, Liability $500K",
+    "Dwelling: $1M Liability: $500K", "2% hurricane, $5,000", "$1M dwelling, loss of use included"]) assert.deepEqual(split(odd), [odd]);
 });
 
-test("the comparison lines up what two quotes name the same way", () => {
+test("an amount has its own row only when every quote names it, and none is said to be missing", () => {
   const { quotes } = one(
     row("A", { limits: "Dwelling: $1,850,000\nLiability: $500,000", deductible: "2% hurricane, $5,000 all other", leaves_out: "Flood" }),
-    row("B", { premium: "5000", limits: "$1,900,000 dwelling", deductible: "$10,000" }));
+    row("B", { premium: "5000", limits: "$1,900,000 dwelling", deductible: "$10,000" }),
+    row("C", { premium: "6000" }));
   assert.deepEqual(compareRows(quotes), [
-    { label: "Dwelling", values: ["$1,850,000", "$1,900,000"] },
-    { label: "Liability", values: ["$500,000", null] },
-    { label: "Hurricane deductible", values: ["2%", null] },
-    { label: "All other deductible", values: ["$5,000", null] },
-    { label: "Deductible", values: [null, "$10,000"] },
-    { label: "What it leaves out", values: ["Flood", null] },
+    { label: "Dwelling", values: ["$1,850,000", "$1,900,000", null] },
+    { label: "Other limits", values: ["Liability: $500,000", "Nothing else listed", null] },
+    { label: "Deductible", values: ["2% hurricane\n$5,000 all other", "$10,000", null] },
+    { label: "What it leaves out", values: ["Flood", null, null] },
   ]);
+  const rows = (a, b) => compareRows(one(row("A", a), row("B", { premium: "5000", ...b })).quotes).slice(0, -1);
+  assert.deepEqual(rows({ limits: "Dwelling: $1,850,000" }, { limits: "$1,850,000 dwelling and $500,000 liability" })[0], { label: "Limits", values: ["Dwelling: $1,850,000", "$1,850,000 dwelling and $500,000 liability"] });
+  assert.deepEqual(rows({ deductible: "2% hurricane; $5,000 all other" }, { deductible: "Hurricane: 5%\nAll other: $2,500" }).slice(1), [
+    { label: "Hurricane deductible", values: ["2%", "5%"] }, { label: "All other deductible", values: ["$5,000", "$2,500"] }]);
   assert.deepEqual(compareRows(one(row("A")).quotes).map((r) => r.label), ["Limits", "Deductible", "What it leaves out"]);
   assert.deepEqual(compareRows(one(row("A", { limits: "Water: $5,000; water: $9,000" })).quotes)[0].values, ["$5,000, $9,000"], "said twice, both kept");
 });
@@ -82,4 +85,5 @@ test("the home page's line", () => {
   assert.deepEqual(setNotice(one(row("A"), row("B", { premium: "9000" }))), { title: "2 quotes to compare for Lake house", text: "Homeowners, from $4,200 / yr." });
   assert.equal(setNotice(one(row("A", { valid_until: "2026-12-01" }), row("B", { premium: "9000" }))).text, "Homeowners, $9,000 / yr.", "one past its date is not offered");
   assert.match(setNotice(one(row("A", { chosen_at: "2026-12-29T01:00:00Z", chosen_changed: true }))).title, /A changed its quote/);
+  assert.match(setNotice(one(row("A", { chosen_at: "2026-12-01T01:00:00Z", valid_until: "2026-12-28" }), row("B"))).title, /you chose for Lake house has ended/);
 });

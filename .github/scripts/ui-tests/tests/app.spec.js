@@ -9980,13 +9980,13 @@ test('S120: a client compares the quotes shown to them and chooses one', async (
   await expect(line).toContainText('Homeowners, from $390 / mo.');
   await line.click();
 
-  // Side by side, lowest first and the one past its date last, each named limit on its own row.
+  // Side by side, lowest first and the one past its date last. A limit both name has its own row.
   await expect(page.locator('.k-h1')).toHaveText('Homeowners quotes', { timeout: 15_000 });
   await expect(table.locator('thead th')).toHaveText([/Birch Specialty\s*Surplus lines/, 'Alder Mutual', 'Cedar Home']);
   await expect(cells('Premium')).toHaveText([/\$390 \/ mo\s*\$4,680 for a year\s*Lowest premium/, '$5,400 / yr', '$4,100 / yr']);
   await expect(cells('Dwelling')).toHaveText(['$1,700,000', '$1,850,000', 'Not stated']);
-  await expect(cells('Liability')).toHaveText(['Not stated', '$500,000', 'Not stated']);
-  await expect(cells('Hurricane deductible')).toHaveText(['Not stated', '2%', 'Not stated']);
+  await expect(cells('Other limits')).toHaveText(['Nothing else listed', 'Liability: $500,000', 'Not stated']);
+  await expect(cells('Deductible')).toHaveText(['$10,000', /2% hurricane\s*\$5,000 all other/, 'Not stated']);
   await expect(cells('What it leaves out')).toHaveText(['Not stated', 'Flood', 'Not stated']);
   await expect(cells('Good until').last()).toContainText('Ended');
   await expect(choose('Cedar Home'), 'one past its date cannot be chosen').toHaveCount(0);
@@ -10060,6 +10060,12 @@ test('S120: a client compares the quotes shown to them and chooses one', async (
   await dialog.getByRole('button', { name: 'Choose this quote' }).click();
   await expect(page.locator('.toast')).toContainText('has changed or is no longer offered');
   await expect(cells('Premium').nth(1)).toContainText('$6,400', { timeout: 15_000 });
+
+  // The one chosen has ended and another has not: asked for again.
+  Object.assign(tables.client_quotes[0], { chosen_changed: false, valid_until: dayOffset(-1) });
+  await page.reload();
+  await expect(page.locator('.k-notice')).toContainText("Alder Mutual's quote is past its date", { timeout: 15_000 });
+  await expect(choose('Birch Specialty')).toBeVisible();
 
   // Bound: no more choosing.
   Object.assign(tables.client_quotes[0], { stage: 'bound', chosen_changed: false });
@@ -10150,6 +10156,13 @@ test('S121: a broker shows quotes to the client and sees which one they chose', 
   tables.placement_lines[1].premium = 5600;
   await page.goto('./#/desk/placement/pl1');
   await expect(line('Bo')).toContainText('at $5,000 / yr. The terms have changed since', { timeout: 15_000 });
+  await expect(line('Bo')).toContainText('asked to choose again');
   await expect(page.locator('.d-stageline')).toContainText('With client');
+  // Bound on other terms: the client is asked nothing more, and there is nothing more to show them.
+  tables.placement_lines.find((l) => l.id === 'bo').stage = 'bound';
+  tables.placement_lines.find((l) => l.id === 'una').stage = 'quoted';
+  await page.reload();
+  await expect(line('Bo')).toContainText('The terms have changed since.', { timeout: 15_000 });
+  await expect(show).toHaveCount(0);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

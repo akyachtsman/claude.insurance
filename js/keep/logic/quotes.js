@@ -10,7 +10,8 @@ export const premiumOf = (q) => `${dollars(q.premium)} / ${q.period}`;
 export const yearlyNote = (q) => (q.period === "mo" ? `${dollars(yearly(q))} for a year` : "");
 
 // Lowest premium first, and those past their date last. `state`: bound (a policy is on its way), issued, chosen, changed
-// (the broker altered the terms of the one chosen), open, or past (every date has gone by).
+// (the broker altered the terms of the one chosen), lapsed (the one chosen is past its date and
+// another is not), open, or past (every date has gone by).
 export function quoteSets(rows, now = new Date()) {
   const sets = new Map();
   for (const r of rows) {
@@ -26,12 +27,12 @@ export function quoteSets(rows, now = new Date()) {
     s.quotes.sort((a, b) => a.past - b.past || yearly(a) - yearly(b) || a.company.localeCompare(b.company));
     const bound = s.quotes.find((q) => q.stage === "bound" || q.stage === "issued");
     const chosen = s.quotes.find((q) => q.chosenAt);
-    const state = bound ? bound.stage : chosen && !chosen.changed ? "chosen" : s.quotes.every((q) => q.past) ? "past" : chosen ? "changed" : "open";
+    const state = bound ? bound.stage : s.quotes.every((q) => q.past) ? "past" : !chosen ? "open" : chosen.past ? "lapsed" : chosen.changed ? "changed" : "chosen";
     return { ...s, state, pick: bound || chosen || null };
   });
 }
 // The sets that wait for the client.
-export const toChoose = (sets) => sets.filter((s) => s.state === "open" || s.state === "changed");
+export const toChoose = (sets) => sets.filter((s) => ["open", "changed", "lapsed"].includes(s.state));
 export const canChoose = (set, q) => q.stage === "offered" && !q.past && !["bound", "issued"].includes(set.state) && !(q.chosenAt && !q.changed);
 // Only a price that is lower than every other one still open, and only where there are two.
 export function lowestOf(quotes) {
@@ -39,10 +40,9 @@ export function lowestOf(quotes) {
   return b && yearly(a) < yearly(b) ? a : null;
 }
 
-// What a broker typed as limits or a deductible → [[label, amount]]. A line, or part after
-// ";", holds "Dwelling: $1,850,000" or "$1,850,000 dwelling", and more of them after a comma
-// or a slash. One that does not come apart into such pairs keeps its own words under
-// `whole`, so no amount is hidden behind another's name.
+// What a broker typed as limits or a deductible → [{ label, amount, text }]. A line, or part
+// after ";", holds "Dwelling: $1,850,000" or "$1,850,000 dwelling", and more of them after a
+// comma or a slash. One that does not come apart into such pairs is only its own `text`.
 const AMOUNT = "(?:\\$\\d[\\d,]*(?:\\.\\d+)?\\s?(?:[KkMm]\\b)?|\\d+(?:\\.\\d+)?%)";
 const STARTS = `(?=${AMOUNT}|[^:$%,;/]{1,60}:)`;
 const APART = [/$^/, new RegExp(`,\\s+${STARTS}`), new RegExp(`,\\s+${STARTS}|\\s+/\\s+${STARTS}`)];
@@ -50,35 +50,40 @@ const LEADING = new RegExp(`^(${AMOUNT})\\s+(?!of\\b)([A-Za-z].*)$`);
 const TWO = new RegExp(`:|,\\s+${AMOUNT}`), MORE = new RegExp(`[:,]|${AMOUNT}`);
 function pair(text) {
   const named = text.match(/^([^:$%]{1,60}):\s*(\S.*)$/);
-  if (named) return TWO.test(named[2]) ? null : [named[1].trim(), named[2]];
+  if (named) return TWO.test(named[2]) ? null : { label: named[1].trim(), amount: named[2], text };
   const first = text.match(LEADING);
-  return first && !MORE.test(first[2]) ? [first[2], first[1].trim()] : null;
+  return first && !MORE.test(first[2]) ? { label: first[2], amount: first[1].trim(), text } : null;
 }
-export function parts(text, whole) {
+export function parts(text) {
   return text.split(/\n|;/).map((t) => t.trim()).filter(Boolean).flatMap((line) => {
     for (const apart of APART) {
       const pairs = line.split(apart).map((t) => pair(t.trim()));
       if (pairs.every(Boolean)) return pairs;
     }
-    return [[whole, line]];
+    return [{ label: "", amount: "", text: line }];
   });
 }
 
 // → [{ label, values: [string | null] }], a value for each quote; null where it says nothing.
+// An amount has its own row only when every quote that says anything names it the same way.
+// The rest stand together in the broker's words, so a quote that puts it another way is
+// never shown as not stating it.
 export function compareRows(quotes) {
-  const split = (get, whole, kind = "") => {
-    const rows = new Map();
-    quotes.forEach((q, i) => parts(get(q), whole).forEach(([label, value]) => {
-      const text = !kind || label.toLowerCase().includes(kind) ? label : `${label} ${kind}`, key = text.toLowerCase();
-      if (!rows.has(key)) rows.set(key, { label: text[0].toUpperCase() + text.slice(1), values: quotes.map(() => null) });
-      const { values } = rows.get(key);
-      values[i] = values[i] ? `${values[i]}, ${value}` : value;
-    }));
-    return rows.size ? [...rows.values()] : [{ label: whole, values: quotes.map(() => null) }];
+  const group = (get, whole, rest, kind = "") => {
+    const said = quotes.map((q) => parts(get(q))), stating = said.filter((p) => p.length);
+    const key = (p) => p.label.toLowerCase();
+    const shared = [...new Set((stating[0] || []).map(key))].filter((k) => k && stating.every((ps) => ps.some((p) => key(p) === k)));
+    const rows = shared.map((k) => {
+      const text = kind && !k.includes(kind) ? `${k} ${kind}` : k;
+      return { label: text[0].toUpperCase() + text.slice(1), values: said.map((ps) => ps.filter((p) => key(p) === k).map((p) => p.amount).join(", ") || null) };
+    });
+    const others = said.map((ps) => ps.filter((p) => !shared.includes(key(p))).map((p) => p.text).join("\n"));
+    if (!rows.length || others.some(Boolean)) rows.push({ label: rows.length ? rest : whole, values: others.map((t, i) => t || (said[i].length ? "Nothing else listed" : null)) });
+    return rows;
   };
   return [
-    ...split((q) => q.limits, "Limits"),
-    ...split((q) => q.deductible, "Deductible", "deductible"),
+    ...group((q) => q.limits, "Limits", "Other limits"),
+    ...group((q) => q.deductible, "Deductible", "Other deductibles", "deductible"),
     { label: "What it leaves out", values: quotes.map((q) => q.leavesOut || null) },
   ];
 }
@@ -87,6 +92,7 @@ export function compareRows(quotes) {
 export function setNotice(set) {
   const live = set.quotes.filter((q) => !q.past), n = live.length;
   if (set.state === "changed") return { title: `${set.pick.company} changed its quote for ${set.assetName}`, text: `${set.cover}. Look at the new terms and choose again.` };
+  if (set.state === "lapsed") return { title: `The quote you chose for ${set.assetName} has ended`, text: `${set.cover}. Choose another, or ask for a new one.` };
   return {
     title: n === 1 ? `A quote for ${set.assetName}` : `${n} quotes to compare for ${set.assetName}`,
     text: `${set.cover}, ${n === 1 ? "" : "from "}${premiumOf(live[0])}.`,

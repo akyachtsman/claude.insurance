@@ -27,6 +27,7 @@ function standing(set) {
     issued: ["ok", `${who} issued the policy`, `Find it with ${set.assetName}.`],
     chosen: ["ok", `You chose ${who}`, `${BROKER_NAME} arranges it next. You are not covered by it until ${BROKER_NAME} confirms it is bound. You can still choose another.`],
     changed: ["gap", `${who} changed its quote after you chose it`, "The new terms are below. Choose again if you still want it."],
+    lapsed: ["gap", `${who}'s quote is past its date`, `You chose it, and it was not bound in time. Choose another, or ask ${BROKER_NAME} for a new one.`],
     past: ["gap", "These quotes are past their date", `Ask ${BROKER_NAME} for new ones.`],
   }[set.state];
   return say ? noticePanel(...say) : null;
@@ -117,7 +118,7 @@ export function quotesToChoose(sets) {
   });
 }
 
-const STANDS = { open: "Waiting for your choice", changed: "Terms changed, choose again", past: "Past their date" };
+const STANDS = { open: "Waiting for your choice", changed: "Terms changed, choose again", lapsed: "The one you chose has ended", past: "Past their date" };
 // On the asset's own page and on the request they answer.
 export function quoteLinks(sets) {
   return sets.length ? el("div", { class: "k-quotelinks" }, sets.map((set) => el("a", { class: "k-att", attrs: { href: hrefOf(set) } }, [
