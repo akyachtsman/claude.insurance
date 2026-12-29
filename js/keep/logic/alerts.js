@@ -100,7 +100,8 @@ function hurricaneLine(asset, entity) {
 
 function coverLine(id, label, asset, entity, none) {
   const event = eventsFor(asset).find((e) => e.id === id);
-  const { policy, ended, limitText, deductible } = whatIf({ asset, entity, event, loss: 1 });
+  // No loss yet, so a deductible that is a share of the loss keeps its own words.
+  const { policy, ended, limitText, deductible } = whatIf({ asset, entity, event, loss: null });
   if (!policy) return line(label, ended ? `The ${ended.line} policy is no longer in force.` : none, false);
   const d = deductible ? `, ${deductibleText(deductible)} deductible` : "";
   return line(label, `${limitText || "Amount not on file"}${d}`);

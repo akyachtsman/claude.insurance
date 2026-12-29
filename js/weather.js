@@ -63,19 +63,20 @@ async function alertsIn(states) {
 // visit only: a broker can't save them on a client's asset.
 const STALE = 180 * 86400000, AT_ONCE = 5;
 const reread = new Map();
-async function withZones(place) {
-  if (place.zones.length && Date.now() - Date.parse(place.at) < STALE) return place;
+async function zonesFor(place) {
+  if (place.zones.length && Date.now() - Date.parse(place.at) < STALE) return { zones: place.zones, known: true };
   const key = `${place.lat},${place.lng}`;
   if (!reread.has(key)) {
     const zones = await zonesAt(place);
     if (zones.length) reread.set(key, zones);
   }
-  return { ...place, zones: reread.get(key) || place.zones };
+  // Old zones are still worth matching, but a miss against them proves nothing.
+  return { zones: reread.get(key) || place.zones, known: reread.has(key) };
 }
 
 // → { ok, hits: Map(asset id → its alerts), unchecked }. `ok` is false when the warnings
 // could not be read, which is never the same as there being none. `unchecked` counts the
-// addresses whose zones are not known, where only a drawn area can be matched.
+// addresses whose zones are missing or too old, so that no hit there is not an all clear.
 export async function stormWatch(assets) {
   const placed = assets.map((asset) => ({ asset, place: placeOf(asset) })).filter((x) => x.place && x.place.state);
   const hits = new Map();
@@ -85,9 +86,9 @@ export async function stormWatch(assets) {
   let unchecked = 0;
   for (let i = 0; i < placed.length; i += AT_ONCE) {
     await Promise.all(placed.slice(i, i + AT_ONCE).map(async ({ asset, place }) => {
-      const now = await withZones(place);
-      if (!now.zones.length) unchecked += 1;
-      const found = alertsAt(alerts, now);
+      const { zones, known } = await zonesFor(place);
+      if (!known) unchecked += 1;
+      const found = alertsAt(alerts, { ...place, zones });
       if (found.length) hits.set(asset.id, found);
     }));
   }

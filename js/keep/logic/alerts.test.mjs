@@ -63,6 +63,7 @@ test("a home in a hurricane warning sees its deductible, and what is missing", (
   const home = [{ ...asset.policies[0], endorsements: [] }];
   assert.deepEqual(lines({ policies: home })[0], { label: "Hurricane deductible", text: "Not on file.", ok: false });
   assert.match(lines({ policies: home })[1].text, /^No flood policy on file/);
+  assert.equal(lines({ policies: set("flood-marina", { deductibles: [["Flood", "10% of loss"]] }) })[1].text, "$250,000, 10% of loss deductible");
   assert.deepEqual(lines({ policies: [] }).map((l) => l.ok), [false, false]);
   assert.deepEqual(lines({}, "fire"), [{ label: "Fire cover", text: "$920,000, $5,000 deductible", ok: true }]);
   assert.deepEqual(lines({}, ["hurricane", "flood"]).map((l) => l.label), ["Wind cover", "Flood cover"], "a flood watch adds no second line");
