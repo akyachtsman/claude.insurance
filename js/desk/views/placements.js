@@ -242,14 +242,17 @@ function linesTable(p, asset, redraw) {
         if (res.ok) redraw("#d-add"); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
       });
     }
-    const file = asset && isBound(l) ? el("a", { class: "btn", attrs: { href: policyHref(p, l, asset.type) }, text: "File the policy" }) : null;
-    const filed = file ? policiesFrom(l, asset.policies) : [];
-    return el("div", {}, [el("div", { class: "row-actions" }, [btn, file, drop]), sub(filed.length ? `On file from them: ${filed.map((x) => [x.line, x.effectiveDate && `from ${dayOf(x.effectiveDate)}`].filter(Boolean).join(", ")).join("; ")}` : "")]);
+    const file = asset && isBound(l) ? el("a", { class: "btn d-file", attrs: { href: policyHref(p, l, asset.type), "aria-label": `File policy, ${l.name}` }, text: "File policy" }) : null;
+    return el("div", { class: "row-actions" }, [btn, file, drop]);
+  };
+  const onFile = (l) => {
+    const filed = asset && isBound(l) ? policiesFrom(l, asset.policies) : [];
+    return sub(filed.length ? `On file from them: ${filed.map((x) => [x.line, x.effectiveDate && `from ${dayOf(x.effectiveDate)}`].filter(Boolean).join(", ")).join("; ")}` : "");
   };
   const name = (l) => (l.underwriterId ? rowLink(`#/desk/underwriter/${l.underwriterId}`, l.name) : el("b", { text: l.name }));
   return dataTable([
     { label: "Underwriter", sort: (l) => l.name, cell: (l) => el("div", {}, [name(l), sub(l.company === l.name ? "" : l.company), l.surplus ? el("span", { class: "tag", text: "Surplus lines" }) : null, sub(l.note, "d-typed")]) },
-    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt))]) },
+    { label: "Stage", sort: (l) => stageRank(l.stage), cell: (l) => el("div", {}, [pill(stageOf(l.stage).label, stageOf(l.stage).pill), !isLive(l) && l.reason ? sub(l.reason, "d-typed") : sub(agoText(l.stageAt)), onFile(l)]) },
     { label: "", cell: act },
     { label: "Premium", sort: yearlyPremium, cell: (l) => el("div", { class: "d-nowrap" }, [el("div", { text: premiumText(l) }), sub(l.validUntil && ["quoted", "offered"].includes(l.stage) ? `${isExpired(l, today()) ? "Expired" : "Until"} ${dayOf(l.validUntil)}` : "")]) },
     { label: "Limits", cell: (l) => typed(l.limits) },
