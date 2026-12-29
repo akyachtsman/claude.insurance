@@ -10846,6 +10846,33 @@ test('S89: requests that cannot be read are never shown as none, and an owner th
   await expect(told.getByRole('button', { name: 'Cancel' })).toBeVisible();
   await told.getByRole('button', { name: 'Cancel' }).click();
 
+  // Nor does one that fails go unsaid: the shopping form's answers, then its request.
+  down = false;
+  for (const [table, method, button, said] of [
+    ['assets', 'PATCH', 'Save without sending', /^Your details for .+ were not saved/],
+    ['enhancement_requests', 'POST', 'Send to my broker', /^Your request about .+ was not sent/],
+  ]) {
+    let fail;
+    const failing = new Promise((resolve) => { fail = resolve; });
+    const at = new RegExp(`rest/v1/${table}`);
+    const refuse = async (route) => {
+      if (route.request().method() !== method) return route.fallback();
+      await failing;
+      return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
+    };
+    await page.route(at, refuse);
+    await page.goto('./#/keep/shop/a1');
+    const tried = page.waitForRequest((r) => at.test(r.url()) && r.method() === method);
+    await page.getByRole('button', { name: button }).click();
+    await tried;
+    await page.evaluate(() => { location.hash = '#/keep/account'; });
+    await expect(page.locator('h1')).toHaveText('Account');
+    fail();
+    await expect(page.getByText(said)).toBeVisible();
+    await page.unroute(at, refuse);
+  }
+  down = true;
+
   // Records that can't be read: no page says there are none, or that one is gone.
   let lost = true;
   await page.route(/\/rest\/v1\/policies/, (route) => (lost ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) }) : route.fallback()));

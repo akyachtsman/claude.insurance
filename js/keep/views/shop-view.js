@@ -8,7 +8,7 @@ import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhanc
 import { CONTEXT_MAX } from "../logic/requests.js";
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
 import { placeOf } from "../logic/place.js";
-import { backLink, cic, page, renderGuard } from "./shell.js";
+import { backLink, cic, page, renderGuard, tellIfLeft } from "./shell.js";
 
 // One tab of this browser at a time runs `fn`, so two tabs sent together cannot
 // both find no open request and both send one.
@@ -77,6 +77,7 @@ export async function renderKeepShop(id) {
     });
     if (saved.ok) { before = answers; return { ...asset, attrs: saved.attrs }; }
     window.House.message(save, "That was not saved. Check your connection and try again.", { after: buttons });
+    tellIfLeft(current, epoch, `Your details for ${asset.name} were not saved. Please try again.`);
     return null;
   }
 
@@ -113,6 +114,7 @@ export async function renderKeepShop(id) {
     if (!res.ok) {
       done();
       window.House.message(send, "Your details are saved, but the request was not sent. Try again.", { after: buttons });
+      tellIfLeft(current, epoch, `Your request about ${asset.name} was not sent. Please try again.`);
       return;
     }
     await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
