@@ -132,8 +132,11 @@ function composer(requestId, done) {
   const clear = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Remove the file", title: "Remove the file", hidden: "" } }, [window.House.icon("x")]);
   const error = formError();
   const send = el("button", { class: "btn btn-primary", attrs: { type: "submit" } }, [el("span", { text: "Send" })]);
+  // Held here while it is chosen: a browser may answer `picker.files` with a new object the
+  // next time, and sendMessage knows a file it has already uploaded by its object.
+  let file = null;
   const showFile = () => {
-    const file = picker.files[0];
+    file = picker.files[0] || null;
     chosen.textContent = file ? file.name : "";
     clear.hidden = !file;
   };
@@ -157,7 +160,6 @@ function composer(requestId, done) {
     e.preventDefault();
     if (send.disabled) return;
     error.textContent = "";
-    const file = picker.files[0] || null;
     if (!text.value.trim() && !file) { error.textContent = "Write a message or attach a file."; text.focus(); return; }
     const ready = setButtonBusy(send, "Sending…");
     // What is being sent can't be changed until it has gone, or has failed.

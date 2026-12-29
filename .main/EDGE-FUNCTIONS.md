@@ -84,6 +84,9 @@ and checks its caller itself.
   `emails.test.mjs` fails when a stage in `js/keep/logic/requests.js` has none. A `message` email never
   carries the message.
 - Addresses at `example.com`, `.net` and `.org` (the demo logins) are never sent to (`demo_address`).
+- A client's `requested` emails stop at 5 an hour and 20 a day (`REQUEST_EMAILS` in `emails.ts`); a request past that is
+  filed as usual and waits on the desk (`too_many`). The demo client gets 3 and 5, the broker's email carries nothing the demo
+  client typed, and a demo request's approval is not emailed.
 - Its API keys resolve through `resolveSupabaseKey`, imported from `../help-ask/handler.ts`: new key
   set first, legacy as the fallback ([HELP-DESK.md](HELP-DESK.md)). A missing key fails at boot.
 - One service-key use remains, not a table: `auth.admin.getUserById` when staff are the caller
@@ -196,7 +199,7 @@ and checks its caller itself.
 ## client-invite
 - `{ name, email, invite }` adds a client: a login (Auth admin API), then `add_client` (their profile and "Me" entity), then the
   invitation when asked for. `{ clientId, email? }` sends the invitation again, to a corrected address when given, only until the
-  client has signed in.
+  client has signed in. An address whose emailed link was opened is not changed: shared access trusts a confirmed address.
 - Who may: a caller to whom `may_add_clients()` says yes. The brokerage whose login is published is refused, or anyone could email
   any address through it. Whose client it is comes from `desk_client_logins`, read as the caller.
 - `service_role` reaches the Auth admin API and `add_client` only, no table. Logs hold a cause, never a name or an address.

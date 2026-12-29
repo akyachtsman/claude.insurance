@@ -109,6 +109,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       const next = address(body.email);
       if (!next) return refuse("invalid");
       if (next !== email.toLowerCase()) {
+        // Somebody opened the emailed link: the login is proven to be the old address's, and
+        // moving it would carry that proof to an address nobody has shown is theirs.
+        const now = await admin.auth.admin.getUserById(clientId);
+        if (now.error || !now.data?.user) { log("login", now.error); return refuse("unavailable"); }
+        if (now.data.user.email_confirmed_at) return refuse("joined");
         const moved = await admin.auth.admin.updateUserById(clientId, { email: next });
         if (moved.error) {
           if (taken(moved.error)) return refuse("taken");
