@@ -13,7 +13,7 @@ const KEEP = {
   shared: "Shared with you", account: "Account", security: "Security",
 };
 const DESK = {
-  "": "Coverage", asset: "Asset", cover: "Record cover", pipeline: "Pipeline", request: "Request",
+  "": "Coverage", asset: "Asset", cover: "Record cover", pipeline: "Pipeline", request: "Request", leads: "Leads", lead: "Lead",
   underwriters: "Underwriters", underwriter: "Underwriter", finder: "Market finder", clients: "Clients", client: "Client",
   outreach: "Outreach", settings: "Settings", "client-list": "What clients see",
 };
