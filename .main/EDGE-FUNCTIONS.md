@@ -1,7 +1,7 @@
 # Edge Functions and deploys — claude.insurance
 
-Four functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
-(enhancement-request emails), `notify-renewal` (renewal reminders) and `policy-read` (reads a policy
+Five functions: `help-ask` (the Help desk, [HELP-DESK.md](HELP-DESK.md)), `notify-enhancement`
+(enhancement-request emails), `notify-renewal` (renewal reminders), `notify-lead` (a new lead, to the broker) and `policy-read` (reads a policy
 PDF for a broker). All deploy with `verify_jwt` ON except `notify-renewal`, which deploys with it OFF
 and checks its caller itself.
 
@@ -96,6 +96,14 @@ and checks its caller itself.
 
 - The mailbox is in `mail.ts` and the frame of an email in `frame.ts`; `notify-renewal` uses both. The frame is
   plain, with a text version: Gmail put the earlier coloured one in spam.
+
+## notify-lead
+- `submitLead` calls it with the publishable key after a lead is saved. The caller is anyone, so the body is never read
+  and the answer is always `{ok:true}`; why nothing was sent is in the function's log (`where: "notify_lead"`).
+- `new_leads_waiting()` is asked first, then the mailbox, then `claim_new_leads()` takes up to 20 leads for one email to
+  `BROKER_EMAIL`. A claim is never undone. At most 6 emails an hour and 30 a day; past that a lead waits for a later
+  visitor's call, and is on the Leads page meanwhile. Samples are never sent.
+- The email carries the name, email, phone and cover names, because the broker needs them to call back.
 
 ## notify-renewal
 - Once a day, `.github/workflows/renewal-reminders.yml` calls it at 8:17 AM Pacific. GitHub can start
