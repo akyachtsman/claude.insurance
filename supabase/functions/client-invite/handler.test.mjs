@@ -15,7 +15,7 @@ function setup({ may = true, login, mine = null, added = { id: CLIENT }, fail = 
     userClient: async (authz) => ({ data: { user: authz === "Bearer broker" ? { id: STAFF } : null } }),
     userDb: (authz) => ({
       rpc: async (fn) => { assert.deepEqual([authz, fn], ["Bearer broker", "may_add_clients"]); return { data: may, error: fail.may || null }; },
-      from: (view) => { assert.equal(view, "desk_client_logins"); return { select: () => ({ eq: (c, id) => { assert.deepEqual([c, id], c === "email" ? ["email", "dana@example.com"] : ["id", CLIENT]); return { maybeSingle: async () => ({ data: (c === "email" ? mine : login) ?? null, error: null }) }; } }) }; },
+      from: (view) => { assert.equal(view, "desk_client_logins"); return { select: () => ({ eq: (c, id) => { assert.deepEqual([c, id], c === "email" ? ["email", "dana@example.com"] : ["id", CLIENT]); return { maybeSingle: async () => ({ data: (c === "email" ? mine : login) ?? null, error: (c === "email" && fail.mine) || null }) }; } }) }; },
     }),
     admin: {
       rpc: async (fn, args) => { calls.push([fn, args]); return { data: added, error: fail.add_client || null }; },
@@ -66,6 +66,7 @@ test("an address with a login is added when it is free, and refused when it is s
   assert.deepEqual(names(theirs.calls), ["create", "add_client"], "no email to someone else's address");
   // Sent twice because the first answer was lost: the client it made is named.
   const again = await run({ fail: { create: EXISTS }, added: null, mine: { id: CLIENT } }, dana);
+  assert.equal((await run({ fail: { create: EXISTS, mine: { status: 500 } }, added: null }, dana)).out.reason, "unavailable", "a read that failed is not somebody's");
   assert.deepEqual([again.out, names(again.calls)], [{ ok: false, reason: "already", clientId: CLIENT }, ["create", "add_client"]]);
 });
 
@@ -91,6 +92,7 @@ test("the invitation goes again, to a corrected address, only until they have si
   assert.deepEqual((await run({ login }, { clientId: CLIENT, email: "dana.e@example.com" })).calls, [["move", CLIENT, { email: "dana.e@example.com" }], ["invite", "dana.e@example.com", { redirectTo: RETURN }]]);
   const clash = await run({ login, fail: { move: EXISTS } }, { clientId: CLIENT, email: "lee@example.com" });
   assert.deepEqual([clash.out.reason, names(clash.calls)], ["taken", ["move"]]);
+  assert.equal((await run({ login, fail: { move: { status: 500, code: "unexpected_failure" } } }, { clientId: CLIENT, email: "lee@example.com" })).out.reason, "not_moved");
   const joined = await run({ login: { ...login, joined: true } }, { clientId: CLIENT, email: "mallory@example.com" });
   assert.deepEqual([joined.out.reason, joined.calls], ["joined", []]);
   const other = await run({}, { clientId: CLIENT });
@@ -102,7 +104,7 @@ test("the form and the function agree, and every answer has words", () => {
   assert.deepEqual(clientRow(dana).row, { name: "Dana Example", email: "dana@example.com" });
   for (const email of ["", "dana", "dana@example", "a b@example.com", "Dana <dana@example.com>"]) assert.equal(clientRow({ name: "Dana", email }).ok || ADDRESS.test(email), false, email);
   assert.deepEqual(Object.keys(clientRow({}).errors), ["name", "email"]);
-  for (const reason of ["taken", "joined", "not_allowed", "not_yours", "invalid"]) assert.notEqual(refusalText(reason), refusalText("unavailable"), reason);
+  for (const reason of ["taken", "joined", "not_allowed", "not_yours", "invalid", "not_moved"]) assert.notEqual(refusalText(reason), refusalText("unavailable"), reason);
   assert.match(sentText({ invited: true, unsent: "" }), /spam/);
   for (const unsent of ["has_login", "too_many", "not_asked"]) assert.notEqual(sentText({ unsent }), sentText({ unsent: "not_sent" }), unsent);
   assert.equal(refusalText("constructor"), refusalText("unavailable"));
