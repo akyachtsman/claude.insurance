@@ -5885,29 +5885,36 @@ test('S181: signing out leaves nothing on the device, with the session run out a
   await expect(page.locator('.k-authcard')).toBeVisible();
 });
 
+// A tab with the fixtures' answers and nobody signed in, whose log-in card works for any
+// fixture person. `as` changes what the sign-in answers with.
+async function loggedOutTab(page, as = (session) => session) {
+  await seedKeepSession(page, 'c');
+  const key = `sb-${SB_REF}-auth-token`;
+  await page.addInitScript((k) => localStorage.removeItem(k), key);
+  await page.route(AUTH_RE, async (route) => {
+    const req = route.request(), headers = { ...CORS, 'access-control-allow-methods': '*', 'content-type': 'application/json' };
+    if (req.method() === 'OPTIONS' || /\/logout/.test(req.url())) return route.fulfill({ status: 204, headers });
+    if (!/\/token/.test(req.url())) return route.fallback();
+    const { email } = JSON.parse(req.postData()), u = Object.values(KEEP_USERS).find((x) => x.email === email);
+    return route.fulfill({ status: 200, headers, body: JSON.stringify(as(sessionFor(u), u)) });
+  });
+  const card = page.locator('.k-authcard');
+  return { key, async logIn(who) {
+    await card.getByLabel('Username').fill(KEEP_USERS[who].email);
+    await card.getByLabel('Password').fill('pw');
+    await card.getByRole('button', { name: 'Log in' }).click();
+  } };
+}
+
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S182)
 // arash, 2026-12-29: a client's login typed on the broker's card "should block it".
 test('S182: the broker card turns a client\'s login away, and lets a broker in', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  await seedKeepSession(page, 'c');
-  const key = `sb-${SB_REF}-auth-token`;
-  await page.addInitScript((k) => localStorage.removeItem(k), key); // the fixture's answers, nobody signed in
-  await page.route(AUTH_RE, async (route) => {
-    const req = route.request(), headers = { ...CORS, 'access-control-allow-methods': '*', 'content-type': 'application/json' };
-    if (req.method() === 'OPTIONS' || /\/logout/.test(req.url())) return route.fulfill({ status: 204, headers });
-    if (!/\/token/.test(req.url())) return route.fallback();
-    const { email } = JSON.parse(req.postData());
-    return route.fulfill({ status: 200, headers, body: JSON.stringify(sessionFor(Object.values(KEEP_USERS).find((u) => u.email === email))) });
-  });
+  const { key, logIn } = await loggedOutTab(page);
   const card = page.locator('.k-authcard'), h1 = page.getByRole('heading', { level: 1 });
   const stored = () => page.evaluate((k) => localStorage.getItem(k), key);
-  const logIn = async (who) => {
-    await card.getByLabel('Username').fill(KEEP_USERS[who].email);
-    await card.getByLabel('Password').fill('pw');
-    await card.getByRole('button', { name: 'Log in' }).click();
-  };
 
   await page.goto('./#/keep/login/broker');
   // Twice: the second try starts from the card the refusal drew.
@@ -5935,6 +5942,26 @@ test('S182: the broker card turns a client\'s login away, and lets a broker in',
   await expect(page).toHaveURL(/#\/desk$/);
   await expect(deskH1(page)).toHaveText('Coverage');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S182b: a broker-card try given up at the code leaves the same client\'s next login alone', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  let aal = 'aal1';
+  const twoStep = (s, u) => ({ ...s, access_token: fakeJwt(u.uid, { aal }), user: { ...s.user, factors: [{ id: 'f1', factor_type: 'totp', status: 'verified' }] } });
+  const { logIn } = await loggedOutTab(page, twoStep);
+  await page.goto('./#/keep/login/broker');
+  await logIn('c');
+  await page.getByRole('button', { name: 'Use a different login' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Broker login');
+
+  // The same person, as a client, in another tab. This one, still on the desk's address, follows.
+  aal = 'aal2';
+  const other = await context.newPage();
+  const client = await loggedOutTab(other, twoStep);
+  await other.goto('./#/keep/login');
+  await client.logIn('c');
+  for (const tab of [other, page]) await expect(tab.getByRole('heading', { level: 1 })).toContainText('Welcome back, Real');
+  await expect(page).toHaveURL(/#\/keep$/);
 });
 
 // WebKit calls a request that a reload cuts off a page error. This reload waits until no

@@ -8,7 +8,7 @@ import { icon } from "../../icons.js";
 import {
   fetchRules, getUser, getEntities, signIn, addEntity,
   rereadData, DEMO_CREDENTIAL, addRelationship, loadQuotes, loadRequestMessages, loadRequests,
-  documentsState, recordsFailed, viewing, authEpoch,
+  documentsState, recordsFailed, viewing, authEpoch, onAuthChange,
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
 import { shortDay } from "../logic/format.js";
@@ -51,8 +51,9 @@ const LOGIN_AS = {
 };
 
 // Whose last sign-in here was on the broker's card. The id, not a flag: a client who signs
-// in from another tab must not be signed out by this one.
+// in from another tab must not be signed out by this one. It ends with the login it was for.
 let askedAsBroker = null;
+onAuthChange((login) => { if (!login) askedAsBroker = null; });
 // The address where the card turned that login away. Signing out draws the page twice, so
 // the reason stays while the person is there, until they try again.
 let refusedAt = null;
