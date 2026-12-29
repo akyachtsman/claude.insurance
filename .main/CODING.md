@@ -51,8 +51,10 @@ owner-scoping cannot fence them apart.
   parse); `dispatchKeep` checks it after every await, `route()`'s `catch` checks it, and so do
   `setActiveNav`/`focusMain`. One counter per layer; an auth change supersedes by calling `route()`.
 - `ensureData()` stamps each fill with `cacheGen`, which every `invalidate()` moves, and refuses to
-  store a fill whose stamp changed; it still returns the tree, and all three callers
-  (`dispatchKeep`, `renderKeepAddEntity`, the add-asset submit) discard it.
+  store a fill whose stamp changed. After a save it reads again; after a login change it returns
+  the tree, which no caller uses.
+- `invalidate()` (after a save) keeps the rows until they are read again, so a page being drawn at
+  that moment still has them. Only `forget()` (a login change, or other records opened) empties the cache.
 - The generation check after `getSession()` is kept for an expired session, which goes to the network.
 - Every client write path clears or refreshes the cache: `addEntity`, `addRelationship`, `addAsset`
   call `invalidate()`; `savePrefs` updates `cache.prefs`. The cache otherwise lives for the login:

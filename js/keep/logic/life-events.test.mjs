@@ -167,6 +167,9 @@ test("telling it again after it was cut off leaves out what was saved, and asks 
   assert.deepEqual(two.writes.map((w) => w.do), ["asset"]);
   const three = again("company", raw, (ctx) => { ctx.entities.push({ ...firm, assets: [asset("b1", "business", "New LLC")] }); ctx.relationships.push(link); });
   assert.deepEqual([three.writes, three.request.assetId, three.request.entityId], [[], "b1", "new"]);
+  // Somebody else owning it already does not leave the person's share out.
+  const shared = again("company", raw, (ctx) => { ctx.entities.push({ ...firm }); ctx.relationships.push({ from: "sam", to: "new" }); });
+  assert.deepEqual(shared.writes[0], { do: "owner", from: "me", to: "new", stake: "60%" });
 });
 
 test("a bad amount and a missing name are refused", () => {

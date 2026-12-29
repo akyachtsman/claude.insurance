@@ -263,7 +263,7 @@ const company = {
     const there = chosen(sameFirms, ctx, v);
     const firm = there && (there.assets || []).find((a) => a.type === "business");
     const run = works(v), share = v.share ? `${v.share}%` : null, by = share ? ` (${share})` : "";
-    const owned = !me || Boolean(there && ctx.relationships.some((r) => r.to === there.id));
+    const owned = !me || Boolean(there && ctx.relationships.some((r) => r.from === me.id && r.to === there.id));
     const attrs = { ...(typeof v.employees === "number" ? { employees: v.employees } : {}), ...(typeof v.revenue === "number" ? { revenue: v.revenue } : {}), ...(v.state ? { uw: { state: v.state } } : {}) };
     return {
       says: `I formed ${v.name}.`,

@@ -130,7 +130,7 @@ function announceLogin(key) {
   loginKey = key;
   if (key) seenLogin = true;
   loginEpoch += 1;
-  invalidate();
+  forget();
   for (const fn of authListeners) {
     // One listener throwing must not stop the others, or a view's cleanup is
     // skipped by whatever ran before it.
@@ -281,7 +281,7 @@ export function getShared() { return cache ? cache.shared : []; }
 // Whose insurance the open records are, by name.
 export function getHolder() { return viewing()?.name || getUser()?.name || ""; }
 // `owner` is a client's id, or OWN (logic/sharing.js) for the person's own records.
-export function openRecords(owner) { viewChoice.set(owner); invalidate(); }
+export function openRecords(owner) { viewChoice.set(owner); forget(); }
 
 // ── Keep data: load once, assemble the nested shape the views expect ─────────
 let cache = null;
@@ -289,7 +289,11 @@ let cachedAt = 0;
 // Moves on every invalidation, a login change included; `ensureData` compares it so that a
 // load started before a write or a sign-out is not stored over what came after.
 let cacheGen = 0;
-export function invalidate() { cache = null; cacheGen += 1; }
+// After a save: the next `ensureData` reads again. Until then the rows stay, because a page
+// that is being drawn at that moment reads them.
+export function invalidate() { cachedAt = 0; cacheGen += 1; }
+// After a change of login, or of whose records are open: those rows are never shown again.
+function forget() { cache = null; invalidate(); }
 // A save went without an answer, or was refused as stale: the rows stay on screen, and the
 // next page reads them again.
 function expire() { cachedAt = 0; }
@@ -303,8 +307,7 @@ export async function ensureData(user) {
   const gen = cacheGen, epoch = loginEpoch;
   const tree = await loadTree(user);
   // Not cached if the login changed or something was saved while this was read: the cache
-  // would hold another person's records, or old ones. After a save it is read again, since
-  // a page drawn with nothing in the cache fails.
+  // would hold another person's records, or old ones. After a save it is read again.
   if (cacheGen !== gen) return loginEpoch === epoch ? ensureData(user) : tree;
   cache = tree;
   cachedAt = Date.now();
@@ -865,10 +868,11 @@ export function getOwners(entityId) {
   return cache ? cache.relationships.filter((r) => r.to === entityId) : [];
 }
 export function ownersKnown() { return Boolean(cache && !cache.linksFailed); }
-// Are the ownership links on hand, reading them again when the last read failed?
+// Are the ownership links on hand, reading them again when the last read failed or a save
+// came after it?
 export async function loadOwners() {
-  if (!ownersKnown()) await ensureData().catch(() => null);
-  return ownersKnown();
+  if (!ownersKnown() || !cachedAt) await ensureData().catch(() => null);
+  return ownersKnown() && cachedAt > 0;
 }
 export function getRelationships() { return cache ? cache.relationships : []; }
 

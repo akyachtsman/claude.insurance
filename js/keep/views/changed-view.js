@@ -168,7 +168,7 @@ function renderEvent(event, params, about, again = null) {
     return null;
   }
 
-  // The records this form's last try started from.
+  // The records this form's first try started from.
   let tried = null;
   const resumed = () => (tried ? resume(event, tried, ctx, typed()) : typed());
   let saves = Boolean(again && again.saves);
@@ -186,14 +186,14 @@ function renderEvent(event, params, about, again = null) {
     const problem = await oneTab("keep.changed", async () => {
       const now = authEpoch() === epoch && await readRecords(event);
       if (authEpoch() !== epoch) return "";
-      if (!now) return "Nothing was saved. Check your connection and press the button again.";
+      if (!now) return saves ? CUT_OFF : "Nothing was saved. Check your connection and press the button again.";
       Object.assign(ctx, now);
       const { ok, values } = missingFor(event, ctx) ? { ok: false } : readAnswers(event, ctx, resumed());
       wrong = !ok;
       if (!ok) return "Your records have changed. Look at the answers again.";
       const plan = planFor(event, ctx, values);
       saves = saves || plan.writes.length > 0;
-      tried = { ...ctx };
+      tried = tried || { ...ctx };
       return carryOut(plan, epoch);
     }).catch((err) => { console.warn("Something changed stopped —", err && err.message); return CUT_OFF; });
     if (authEpoch() !== epoch) return;
