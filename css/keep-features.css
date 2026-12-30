@@ -378,3 +378,10 @@ button.k-inv__thumb { cursor: pointer; }
 .k-quotes__past { color: var(--color-danger); }
 .k-quotelinks { display: grid; gap: var(--space-2); margin-bottom: var(--space-5); }
 .k-quotelinks .k-att { background: var(--color-surface); box-shadow: var(--shadow-sm); }
+/* ── Owned with a spouse (views/co-owner.js) */
+.k-joint { padding-block: var(--space-4); margin-bottom: var(--space-5); font: 400 var(--font-sm)/1.45 var(--font-sans); }
+.k-joint h2 { margin: 0; font: 700 var(--font-base)/1.3 var(--font-display); }
+.k-joint > p { padding: 0; margin-top: var(--space-2); }
+.k-joint .k-headacts { margin-top: var(--space-3); }
+.k-joint__h { margin-top: var(--space-5); }
+.k-joint .k-error:empty { display: none; }

@@ -4,7 +4,9 @@
 
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
-import { rereadData, getEntities, getOwners, loadOwners, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
+import { rereadData, getEntities, getOwners, loadOwners, saveAssetAttrs, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
+import { withCoOwner } from "../logic/co-owner.js";
+import { coOwnerField } from "./co-owner.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
 import { NAME_MAX, assetPatch, entityPatch, assetDeletion, entityDeletion } from "../logic/record-edit.js";
 
@@ -72,16 +74,24 @@ async function editAsset(asset, entity, opener) {
   const value = el("input", { attrs: { type: "text", inputmode: "decimal", value: asset.value == null ? "" : String(asset.value) } });
   const owner = el("select", {}, getEntities().map((e) => el("option", { attrs: { value: e.id }, text: e.name })));
   owner.value = entity ? entity.id : "";
+  const before = asset.attrs.coOwner || "";
+  const owned = coOwnerField(asset.type, dialogField, before);
+  const sync = () => owned.sync(getEntities().find((e) => e.id === owner.value));
+  owner.addEventListener("change", sync);
+  sync();
   const saved = await formDialog({
     title: "Edit asset", submit: "Save", opener,
-    body: [dialogField("Name", name, { required: true }), dialogField("Estimated value ($)", value), dialogField("Belongs to", owner, { required: true })],
+    body: [dialogField("Name", name, { required: true }), dialogField("Estimated value ($)", value), dialogField("Belongs to", owner, { required: true }), ...owned.nodes],
     save: async () => {
       const v = assetPatch({ name: name.value, value: value.value, entityId: owner.value });
       if (!v.ok) { ({ name, value, entity: owner })[v.field].focus(); return v.error; }
-      return (await updateAsset(asset.id, v.patch)).ok ? "" : OFFLINE;
+      const joint = await owned.answer();
+      if (!joint.ok) return joint.error || OFFLINE;
+      const res = joint.value === before ? await updateAsset(asset.id, v.patch) : await saveAssetAttrs(asset.id, (attrs) => withCoOwner(attrs, joint.value), v.patch);
+      return res.ok ? "" : OFFLINE;
     },
   });
-  if (saved) await refresh();
+  if (saved || owned.tried()) await refresh();
 }
 
 async function editEntity(entity, opener) {
@@ -145,9 +155,12 @@ export function assetActions(asset, entity) {
   }));
 }
 
+// The assets under somebody else that this person owns too.
+export const ownedWith = (id) => getEntities().flatMap((e) => e.assets).filter((a) => a.coOwner && a.coOwner.id === id);
+
 export function entityActions(entity) {
   return actions("entity", (b) => editEntity(entity, b), (b) => remove({
-    what: "entity", name: entity.name, can: entityDeletion(entity), opener: b,
+    what: "entity", name: entity.name, can: entityDeletion(entity, ownedWith(entity.id).length), opener: b,
     run: () => deleteEntity(entity.id), then: "#/keep/list",
   }));
 }

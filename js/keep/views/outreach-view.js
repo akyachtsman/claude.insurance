@@ -147,7 +147,7 @@ export async function renderKeepReview() {
         el("td", { text: assetMeta(r.type).label }), el("td", { text: r.carries }), el("td", { text: r.limits }),
       ]))),
     ])]),
-    el("p", { class: "k-note", text: "We also check that each policy is in force, that it renews, and that an umbrella has enough cover under it. We can't yet check how old an appraisal or boat survey is, or whether you need life insurance, because your records don't hold that." }),
+    el("p", { class: "k-note", text: "We also check that each policy is in force, that it renews, that an umbrella has enough cover under it, and that a policy on something you own with your spouse names you both. We can't yet check how old an appraisal or boat survey is, or whether you need life insurance, because your records don't hold that." }),
   ]);
 
   mount(page("review", [

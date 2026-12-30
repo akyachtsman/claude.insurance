@@ -13666,3 +13666,149 @@ test('S185b: a public page without the portal fetches the question on the press,
   await ask.getByRole('button', { name: 'Reload' }).click();
   await expect.poll(() => loads).toBe(2);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S190)
+// arash, 2026-12-29, about a spouse: "Mostly for community property things."
+// ─────────────────────────────────────────────────────────────────────────────
+const coupleTables = (owner) => ({
+  entities: [{ id: 'e1', owner, kind: 'personal', name: 'Jordan Mercer', created_at: '2026-01-01T00:00:00Z' }],
+  assets: [
+    { id: 'a1', entity_id: 'e1', type: 'home', name: '12 Main St', meta: 'Single-family home · San Diego, CA', value: 700000, held: [], attrs: { uw: { state: 'CA', year: '1990' } }, created_at: '2026-01-01T00:00:00Z' },
+    { id: 'a2', entity_id: 'e1', type: 'auto', name: 'Blue sedan', value: 20000, held: [], attrs: { uw: { state: 'CA' } }, created_at: '2026-01-02T00:00:00Z' },
+    { id: 'a3', entity_id: 'e1', type: 'auto', name: 'Florida truck', value: 20000, held: [], attrs: { uw: { state: 'FL' } }, created_at: '2026-01-03T00:00:00Z' },
+  ],
+  policies: [{ id: 'p1', asset_id: 'a1', line: 'Homeowners', status: 'active', effective_date: dayOffset(-100), renewal_date: dayOffset(200), named_insured: 'Jordan Mercer' }],
+});
+
+test('S190: a client says what they own with their spouse, and is told when a policy leaves one of them out', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = coupleTables(u.uid);
+  const writes = await routeTables(page, tables);
+  const dialog = page.locator('dialog.dialog[open]'), h1 = page.locator('.k-ahero h1');
+  const owners = page.locator('.k-ahero .k-facts').first(), asks = page.locator('.k-joint');
+
+  // Nobody is on file as a spouse: nothing is asked, and the form can add one.
+  await page.goto('./#/keep/asset/a1');
+  await expect(h1).toHaveText('12 Main St');
+  await expect(asks).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit asset' }).click();
+  const pick = dialog.getByLabel('Owned with spouse'), name = dialog.getByLabel("Spouse's full name");
+  await expect(name).toHaveCount(0);
+  await pick.selectOption({ label: "Yes, and I'll add my spouse" });
+  expect(await fitProblems(dialog)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.k-error')).toHaveText("Enter your spouse's full name.");
+  expect(writes).toHaveLength(0);
+  await name.fill('Alex Mercer');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(owners).toContainText('Owned by Jordan Mercer and Alex Mercer');
+  const alex = tables.entities.at(-1);
+  expect(alex).toMatchObject({ kind: 'person', subtype: 'Spouse', name: 'Alex Mercer' });
+  expect(writes.map((w) => `${w.method} ${w.table}`)).toEqual(['POST entities', 'PATCH assets']);
+  // What was on the asset before is still there.
+  expect(tables.assets[0].attrs).toEqual({ uw: { state: 'CA', year: '1990' }, coOwner: alex.id });
+
+  // The policy names one of the two: said on the asset, and on the Coverage review.
+  await expect(page.locator('.k-notice')).toContainText('A policy may not name both owners');
+  await expect(page.locator('.k-notice')).toContainText('names “Jordan Mercer”, so we don\'t see Alex Mercer on it');
+  await page.goto('./#/keep/review');
+  await expect(page.locator('.k-rev[data-asset="a1"]')).toContainText('A policy may not name both owners');
+
+  // Now a spouse is on file: the California car is asked about, the Florida truck is not.
+  await page.goto('./#/keep/asset/a3');
+  await expect(h1).toHaveText('Florida truck');
+  await expect(asks).toHaveCount(0);
+  await page.goto('./#/keep/asset/a2');
+  await expect(h1).toHaveText('Blue sedan');
+  await expect(asks.getByRole('heading')).toHaveText('Do you and Alex Mercer own this together?');
+  await asks.getByRole('button', { name: 'No, one owner' }).click();
+  await expect(asks).toHaveCount(0);
+  expect(tables.assets[1].attrs).toEqual({ uw: { state: 'CA' }, coOwner: 'none' });
+  await expect(owners).not.toContainText('Alex');
+
+  // The spouse's own page lists the home, and deleting them says what changes.
+  await page.goto(`./#/keep/entity/${alex.id}`);
+  await expect(page.locator('.k-eband h1')).toHaveText('Alex Mercer');
+  await expect(page.locator('.k-eassetframe')).toContainText('Owned together');
+  await expect(page.locator('.k-eassetframe')).toContainText('Listed under Jordan Mercer');
+  await page.getByRole('button', { name: 'Delete entity' }).click();
+  await expect(dialog).toContainText('1 asset owned with Alex Mercer will show one owner.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  // Once the broker adds the name, the warning goes.
+  tables.policies[0].named_insured = 'Jordan & Alex Mercer';
+  await quietReload(page)();
+  await page.goto('./#/keep/asset/a1');
+  await expect(owners).toContainText('Jordan Mercer and Alex Mercer');
+  await expect(page.locator('.k-notice')).not.toContainText('both owners');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S190b: a spouse is added once when the asset fails to save, and a new asset takes the answer', async ({ page, renderWitness }) => {
+  renderWitness();
+  const u = await seedKeepSession(page, 'a');
+  const tables = coupleTables(u.uid);
+  const writes = await routeTables(page, tables);
+  let down = true;
+  await page.route(/\/rest\/v1\/assets/, (route) => (down && ['PATCH', 'POST'].includes(route.request().method())
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  // The first answer about the spouse is lost after the row was stored; the database then refuses the same id.
+  let lost = 0;
+  await page.route(/\/rest\/v1\/entities/, async (route) => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
+    const { id } = JSON.parse(req.postData());
+    if (tables.entities.some((e) => e.id === id)) return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"23505","message":"duplicate key"}' });
+    tables.entities.push({ created_at: '2026-12-01T00:00:00Z', ...JSON.parse(req.postData()) });
+    lost += 1;
+    return route.abort();
+  });
+  await page.goto('./#/keep/add-asset');
+  await page.getByRole('button', { name: /Car, truck or SUV|Vehicle/ }).first().click();
+  await page.getByLabel('Name', { exact: true }).fill('Red coupe');
+  await page.getByLabel('Owned with spouse').selectOption({ label: "Yes, and I'll add my spouse" });
+  const spouse = page.getByLabel("Spouse's full name"), error = page.locator('.k-error');
+  await spouse.fill('Alex Merser');
+  const add = page.locator('form button[type="submit"]');
+  await add.click();
+  await expect(error).not.toHaveText('');
+  expect(lost).toBe(1);
+  // Sent again with the name put right, the spouse is there and corrected; now the asset fails.
+  await spouse.fill('Alex Mercer');
+  await add.click();
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(add).toBeEnabled();
+  down = false;
+  await add.click();
+  await expect(page.locator('.k-ahero h1')).toHaveText('Red coupe');
+  await expect(page.locator('.k-ahero')).toContainText('Jordan Mercer and Alex Mercer');
+  expect(tables.entities.map((e) => e.name)).toEqual(['Jordan Mercer', 'Alex Mercer']);
+  expect(tables.assets.at(-1)).toMatchObject({ name: 'Red coupe', attrs: { coOwner: tables.entities.at(-1).id } });
+});
+
+test('S190c: the broker sees a policy that names one of two owners, and whom to ask in California', async ({ page, renderWitness }) => {
+  renderWitness();
+  const owner = KEEP_USERS.a.uid, tables = { ...deskTables(), ...coupleTables(owner) };
+  tables.entities.push({ id: 'e2', owner, kind: 'person', subtype: 'Spouse', name: 'Alex Mercer' });
+  tables.assets[0].attrs.coOwner = 'e2';
+  await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk');
+  await expect(page.getByRole('row', { name: /12 Main St/ })).toContainText('May not name both owners');
+  await expect(page.getByRole('row', { name: /Blue sedan/ })).not.toContainText('both owners');
+  const note = page.getByRole('note').filter({ hasText: 'own this together' });
+  await page.goto('./#/desk/asset/a1');
+  await expect(deskH1(page)).toHaveText('12 Main St');
+  await expect(note).toContainText('The Homeowners policy names “Jordan Mercer”, so we don\'t see Alex Mercer on it.');
+  await expect(page.locator('.d-facts').first()).toContainText('Jordan Mercer and Alex Mercer');
+  await page.goto('./#/desk/asset/a2');
+  await expect(deskH1(page)).toHaveText('Blue sedan');
+  await expect(note).toContainText('Ask whether Jordan Mercer and Alex Mercer own this together.');
+  await page.goto('./#/desk/asset/a3');
+  await expect(deskH1(page)).toHaveText('Florida truck');
+  await expect(note).toHaveCount(0);
+});
