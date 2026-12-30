@@ -10,8 +10,7 @@ and checks its caller itself.
 - Deploy only through `.github/workflows/functions-deploy.yml`, which runs
   `supabase functions deploy` from the runner's checkout, so the deployed files are the repo's.
   Do not deploy by retyping source into `mcp__Supabase__deploy_edge_function`: it works from a
-  session, but it takes content inline and a hand copy diverges silently. Prefer the path that
-  uploads the file; the tool stays behind `ask` in `.claude/settings.json`.
+  session, but it takes content inline and a hand copy diverges silently.
 - It deploys a **named matrix** (one row per function), never a bare
   `supabase functions deploy`, which would push every directory under `supabase/functions/`.
 - `help-ask` is three modules (`index.ts`, `handler.ts`, `prompt.ts`) and they deploy together.

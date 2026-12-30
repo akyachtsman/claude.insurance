@@ -11,10 +11,8 @@
   the Keep portal. Hosted on GitHub Pages, branch-source. `js/supabase.js` runs the real
   `@supabase/supabase-js` client (vendored): public path anonymous, the Keep authenticated.
 - **Supabase project:** `insurance`, ref `bdsegmjcgfmgzuxwiplj`, URL
-  `https://bdsegmjcgfmgzuxwiplj.supabase.co` (us-west-1). Touch no other project
-  ([RULINGS.md](RULINGS.md)).
+  `https://bdsegmjcgfmgzuxwiplj.supabase.co` (us-west-1).
 - **Build:** none
-- **Branch policy:** Develop on a `claude/<name>` feature branch; PRs target `main`; squash merge.
 - **Release gate:** merge to `main` (Pages, and `functions-deploy.yml` when a function's source moves).
 - **Visibility:** the repository is **public**, and branch-source Pages also serves every
   committed file (`.main/` included) at the live URL. Nothing private goes in a commit.
@@ -53,8 +51,6 @@ This project's own level-2 list (claude.directives `.main/TOKEN_OPTIMIZATION.md`
 that starts on level 2 here besides `investigate`, `design` and `negotiate`.
 - `security`: security audits
 - `database`: database access rules
-
-Everything else (refresh PRs, UI moves, docs, config, PR upkeep) starts on level 1.
 
 ## Accepted security residuals
 Details and revisit triggers in [SECURITY.md](SECURITY.md).

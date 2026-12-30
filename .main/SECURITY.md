@@ -4,7 +4,7 @@ Supabase project `insurance` (`bdsegmjcgfmgzuxwiplj`). Edge Functions and deploy
 [EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md); the Help desk boundary: [HELP-DESK.md](HELP-DESK.md).
 
 ## Before touching the database
-Measure what this session's credential reaches, every session, before any database call:
+The measurement claude.directives `.main/GUARDRAILS.md` section 5 requires, for this project:
 ```
 mcp__Supabase__execute_sql(bdsegmjcgfmgzuxwiplj):
   select current_user, session_user,
@@ -16,7 +16,6 @@ mcp__Supabase__list_projects
 Expected: `postgres` / `postgres`, superuser false, BYPASSRLS **true**, `app_name` `mgmt-api`, and
 four projects (`trading dashboard`, `insurance`, `property dashboard`, `apfp`). Record anything
 narrower; report anything wider (superuser, a fifth project, another `app_name`) before working.
-Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → single-project scope).
 
 ## Model
 - **Auth:** Supabase Auth, broker invite + password. RLS keys on `auth.uid()`. The password form opens
@@ -36,9 +35,8 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
 - **Write model:** clients have full CRUD on their own entities and assets; `policies` are
   read-only to clients (broker-written, the system of record). Deleting an asset or entity cascades to
   its policies, so the app refuses while any is on file, and so does the database (`keep_asset_with_policy`).
-- **Keys:** the publishable key ships in the browser (RLS is the guard). The `service_role` key is
-  the `DB_SERVICE_KEY` GitHub secret, server-side only; `DB_URL` = the project URL. Never ship a
-  service-role key. `ANTHROPIC_API_KEY` and the email provider key are Edge Function secrets only.
+- **Keys** (beside `data.md` → *Keys*): `ANTHROPIC_API_KEY` and the email provider key are Edge
+  Function secrets only.
 - **Roles:** `client`, `broker`, `underwriter` in `profiles.role`. Request lifecycle: requested →
   broker_review → underwriting → approved (+ declined); the broker reviews and sends to
   underwriting, the underwriter decides, and the broker may record that answer for them
@@ -177,10 +175,7 @@ Knowing the reach is not permission to use it ([RULINGS.md](RULINGS.md) → sing
   `privilege.test.mjs` treats a REVOKE-only `ALTER DEFAULT PRIVILEGES` as benign and fails
   closed on any that grants. Residual:
   `supabase_admin`'s own defaults (it owns no table in `public`; every migration runs as `postgres`).
-  `pg_net`, `pg_cron`, `pg_graphql` are not installed; if `pg_net` is ever enabled, record
-  `net.http_request_queue`'s PUBLIC grant here with the three rules: never expose `net`,
-  `extensions`, `cron` or `vault` through the Data API; never enable `pg_graphql` without re-running
-  this audit; never write a function in an exposed schema that reads `net.*`. The 2026-10-29
+  `pg_net`, `pg_cron`, `pg_graphql` are not installed. The 2026-10-29
   revoke was applied through the Supabase connector on the owner's authorization for that
   migration, not the SQL Editor `data.md` → *MCP Configuration* names. The advisor's only
   remaining notes are INFO `rls_enabled_no_policy` on `enhancement_notifications`,
@@ -236,17 +231,11 @@ A broker adds and invites their own clients on the desk: New client, through the
   `insurance`, `property dashboard` (`yucnxlimmrgzbqtdizle`), `apfp` (`qnjrwbgxywkdfbfuzwas`).
   Accepted for now (same owner). Before production, split into per-project accounts/orgs. A
   Supabase PAT can be scoped to one project and one capability; copy that shape.
+- `--project-ref=bdsegmjcgfmgzuxwiplj` in the Supabase MCP config limits a session to this project.
 
 ## Working on the database from a session
 - `supabase/migrations/` means live and matching `list_migrations`; `supabase/proposed/` holds
   the rest. Destructive commands, data resets, migrations and deploys need the owner's explicit approval.
-- Through the Supabase MCP, `DROP POLICY`, `DROP TABLE`, `DELETE` and a top-level `UPDATE` with no
-  `WHERE` hang 60s and apply nothing (not Postgres). Write `ALTER POLICY` instead of DROP+CREATE;
-  give a probe UPDATE a `WHERE` or wrap it in a CTE. Never route a DROP through a `DO $$ … $$`
-  block to get past the classifier.
-- When `apply_migration` cannot run a file, apply it with `execute_sql` and write the
-  `supabase_migrations.schema_migrations` row by hand (version, name, statements) so versions match
-  the filenames.
 - After applying SQL typed into a tool call, read the catalog back; do not trust the call.
 - `set local role authenticated` + `set local "request.jwt.claims"` enforces RLS and column
   privileges. Check the probe uid's role first (`select id, role from profiles`):

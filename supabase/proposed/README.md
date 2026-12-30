@@ -4,15 +4,13 @@
 versions match `list_migrations`). Anything in this directory is a migration that
 has been **written but deliberately not applied**: destructive commands, data resets,
 migrations and deploys need the owner's explicit approval (`.main/SECURITY.md`,
-*Working on the database from a session*, which also says how to apply one).
+*Working on the database from a session*). How to apply one: claude.directives
+`directives/data.md`, *MCP Configuration*.
 
 Move a file to `migrations/` only in the same change that applies it: run the probe in
 its footer **as a client session** (service-role bypasses RLS and would report a false
 pass), and take its row out of the table below. A file the deployed functions depend on
 says so in its row, and that it blocks the deploy.
-
-No DROP in any of them: the Supabase connector hangs on it and applies nothing. Write
-`ALTER POLICY` instead.
 
 `tests/` holds the checks for migrations already applied as well as waiting ones, run on
 a local copy of the schema.
