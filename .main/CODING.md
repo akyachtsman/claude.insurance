@@ -1,16 +1,14 @@
 # Coding — claude.insurance
 
 ## Standards (every new feature or button)
-- **Collapsible reveals.** Any control that expands extra content (a panel button, an inline
-  expander, an accordion) gives an obvious way to collapse it: a toggle with a rotating chevron or
-  back arrow and `aria-expanded`. Dropdowns and menus also close on click-outside and Escape.
+- A control that expands content carries a rotating chevron or back arrow, and `aria-expanded`.
+  Dropdowns and menus also close on click-outside and Escape.
 - **Origin-aware back.** Any back, return or cancel control returns to the page the user actually
   came from (the router's previous route), falling back to the hierarchical parent only when there
   is no prior in-app page (deep link, fresh load). Never assume a fixed parent.
-- **One canonical label, one shared module.** Every label derives from one canonical record field
-  through one shared module (`js/keep/logic/entity-display.js` for entities; `ASSET_META`, `money`,
-  `formatPremium` and `js/keep/logic/format.js` for the rest; reference: `docs/data-model.md`). Never re-synthesize
-  a label per view.
+- **Where labels and formats live:** `js/keep/logic/entity-display.js` for entities; `ASSET_META`,
+  `money`, `formatPremium` and `js/keep/logic/format.js` for the rest. Each derives from one
+  canonical record field (`docs/data-model.md`).
 - **Edge labels on their own lane** in a diagram, beside the shared connector rule (claude.directives
   `.main/design/LOOK_AND_COLOURS.md`).
 - No third-party code on the render path: dependencies are vendored ([SECURITY.md](SECURITY.md)).

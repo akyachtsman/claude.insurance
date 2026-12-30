@@ -2737,7 +2737,7 @@ test('S10: the Help desk labels its answers, refuses a blank question, and never
 //   · The help corpus is fetched RELATIVELY (`fetch("content/help-guide.json")`,
 //     js/supabase.js), so the local static server serves the real 15-topic file.
 //     Credited-topic titles therefore resolve through the real corpus, not a
-//     fixture — which is the path CLAUDE.md's "one canonical label" rule governs.
+//     fixture — which is the path the one-label rule governs (claude.directives CODE_REUSE.md).
 // So only `/rest/v1/*` and `/functions/v1/help-ask` need intercepting.
 //
 // ⚠️ THIS IS NOT THE COMMITTED `supabase.js` OVERLAY CLAUDE.md FORBIDS. That
@@ -2842,7 +2842,7 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
 }
 
 // The smallest a button or field may be on this screen: 30px where a mouse or trackpad
-// points, 44px where a finger does (.main/GLOBAL_INDEX.md, Exceptions).
+// points, 44px where a finger does (claude.directives design.md).
 const minTarget = (page) => page.evaluate(() => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 30 : 44));
 
 async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null, outreach = {} } = {}) {
@@ -3041,7 +3041,7 @@ async function gateOwner(page, re, uid) {
 
 // A payload shaped exactly as handler.ts sends one on the success path:
 // `usedTopics` are corpus IDS (titles are read back from the real corpus by
-// creditedTopics, per CLAUDE.md's "one canonical label" rule — a model's own
+// creditedTopics, per the one-label rule in claude.directives CODE_REUSE.md — a model's own
 // wording for a screen is not a label), `usedRecords` are display LINES.
 const ANSWER_PAYLOAD = {
   answer: 'Your policies are listed on the Policies screen, and each one opens to its own detail page.',
@@ -4864,7 +4864,7 @@ test('S29: the Keep nav is reachable at every width and the bar never overflows'
   await expect(page.locator('.k-pop--nav'), 'both navs showed at 1130px').toBeHidden();
   expect(await overflow(), 'the Keep overflows horizontally at 1130px').toBeLessThanOrEqual(0);
 
-  // ── ESCAPE CLOSES IT. This project's "Collapsible reveals (always)" standard
+  // ── ESCAPE CLOSES IT. This project's standard for menus (.main/CODING.md)
   // requires outside-click and Escape, and the control gets both by being built
   // on the shared `popover()`. Asserted so a future rewrite that hand-rolls the
   // open/close loses the standard loudly instead of quietly.

@@ -438,7 +438,7 @@ test("creditedTopics: resolves ids to the corpus entry, in the order credited", 
 });
 
 test("creditedTopics: the title comes from the corpus, not from the payload", () => {
-  // CLAUDE.md: one canonical label, one shared module. A model-supplied title
+  // One label, from one place (claude.directives CODE_REUSE.md). A model-supplied title
   // would be a second source for the same label.
   const g = guideOf(goodTopic());
   const s = answerShape(ok({ usedTopics: [{ id: "add-entity", title: "the entity adding screen" }] }));
