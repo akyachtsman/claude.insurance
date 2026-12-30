@@ -13505,6 +13505,13 @@ test('S184b: filing the policy of a bound quote moves its placement to Policy is
 // SCENARIO 185 — A page left open is told about a newer version (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S185)
 // ─────────────────────────────────────────────────────────────────────────────
+// Coming back to the tab, some minutes later.
+const comeBack = (page, minutes) => page.evaluate((m) => {
+  const now = Date.now;
+  Date.now = () => now() + m * 60_000;
+  document.dispatchEvent(new Event('visibilitychange'));
+}, minutes);
+
 test('S185: a page left open offers a newer version, and never reloads unasked', async ({ page, context, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
@@ -13520,12 +13527,7 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   });
   await seedKeepSession(page, 'a');
   const bar = page.locator('.update-bar');
-  // Coming back to the tab, some minutes later.
-  const back = (minutes) => page.evaluate((m) => {
-    const now = Date.now;
-    Date.now = () => now() + m * 60_000;
-    document.dispatchEvent(new Event('visibilitychange'));
-  }, minutes);
+  const back = (minutes) => comeBack(page, minutes);
   const heading = page.locator('#app h1');
   await page.goto('./#/keep/help');
   await expect(page.locator('.k-help__input')).toBeVisible({ timeout: 15_000 });
@@ -13621,27 +13623,6 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   await expect(page).toHaveURL(/#\/keep\/assets$/);
   await expect(bar).toHaveCount(0);
 
-  // The same on the public site, also where the portal's files never arrived.
-  await page.route(/js\/portal\.js/, (route) => route.abort());
-  await page.goto('about:blank');
-  await page.goto('./#/qualify');
-  await expect(heading).toBeVisible({ timeout: 15_000 });
-  loads = 0;
-  deploy = day(4);
-  await back(6);
-  let broken = true, fetched = 0;
-  await page.route(/styles\/components\.js/, (route) => { fetched += 1; return broken ? route.abort() : route.fallback(); });
-  await expect(bar).toBeVisible();
-  expect(await page.evaluate(() => !!window.House), 'the page loaded the dialog before it was asked for').toBe(false);
-  await reload.click();
-  await expect(bar).toContainText("can't be reached");
-  broken = false;
-  await reload.click();
-  await expect(ask).toContainText(question);
-  expect(fetched).toBeGreaterThan(1);
-  await yes.click();
-  await expect.poll(() => loads).toBe(1);
-
   // The first check of a page answered too late to reload it unasked: it is offered instead.
   const slow = await context.newPage();
   let opened = 0;
@@ -13656,4 +13637,32 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   expect(opened).toBe(1);
   await slow.close();
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// Apart from S185: WebKit answers from its own memory for a file an earlier page loaded.
+test('S185b: a public page without the portal fetches the question on the press, and again after a failure', async ({ page, renderWitness }) => {
+  renderWitness();
+  let loads = 0, fetched = 0, broken = true;
+  const deploy = new Date(Date.now() + 86_400_000).toUTCString();
+  page.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
+  await page.route((url) => url.pathname.endsWith('/') && !REST_RE.test(url.pathname), (route) => (
+    route.request().method() === 'HEAD' ? route.fulfill({ status: 200, headers: { 'last-modified': deploy } }) : route.fallback()));
+  await page.route(/js\/portal\.js/, (route) => route.abort());
+  await page.route(/styles\/components\.js/, (route) => { fetched += 1; return broken ? route.abort() : route.fallback(); });
+  await page.goto('./#/qualify');
+  await expect(page.locator('#app h1')).toBeVisible({ timeout: 15_000 });
+  await comeBack(page, 6);
+  const bar = page.locator('.update-bar');
+  const reload = bar.getByRole('button', { name: 'Reload', exact: true });
+  await expect(bar).toBeVisible();
+  expect(fetched, 'the dialog was fetched before it was asked for').toBe(0);
+  await reload.click();
+  await expect(bar.getByRole('alert')).toContainText("can't be reached");
+  broken = false;
+  await reload.click();
+  const ask = page.locator('dialog[open]');
+  await expect(ask).toContainText("you haven't saved or sent yet will be lost");
+  expect(fetched).toBeGreaterThan(1);
+  await ask.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(() => loads).toBe(2);
 });
