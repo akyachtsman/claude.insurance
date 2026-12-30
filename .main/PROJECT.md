@@ -11,7 +11,8 @@
   the Keep portal. Hosted on GitHub Pages, branch-source. `js/supabase.js` runs the real
   `@supabase/supabase-js` client (vendored): public path anonymous, the Keep authenticated.
 - **Supabase project:** `insurance`, ref `bdsegmjcgfmgzuxwiplj`, URL
-  `https://bdsegmjcgfmgzuxwiplj.supabase.co` (us-west-1).
+  `https://bdsegmjcgfmgzuxwiplj.supabase.co` (us-west-1). `pg_net`, `pg_cron` and
+  `pg_graphql` are not installed.
 - **Build:** none
 - **Release gate:** merge to `main` (Pages, and `functions-deploy.yml` when a function's source moves).
 - **Visibility:** the repository is **public**, and branch-source Pages also serves every
@@ -31,7 +32,6 @@ Full map: [ARCHITECTURE.md](ARCHITECTURE.md).
 ## Required Commands
 | Purpose | Command |
 |---|---|
-| Validate HTML | `npm_config_legacy_peer_deps=true npx html-validate index.html` |
 | Validate workflow YAML | `python3 -c "import yaml, sys; yaml.safe_load(open('.github/workflows/qa.yml'))"` |
 | Unit tests | `node --test $(find js supabase/functions -name '*.test.mjs')` |
 | Database checks | `supabase/proposed/tests/local/run.sh` |
@@ -40,17 +40,8 @@ Full map: [ARCHITECTURE.md](ARCHITECTURE.md).
 | Undefined-call guard | `node .github/scripts/check-undefined-calls.js` |
 | Keep back-route classification | `node .github/scripts/check-keep-back-routes.mjs` |
 
-- The html-validate env var is load-bearing on a **cold** npm cache: npm 10 crashes in
-  `#loadPeerSet` resolving html-validate's optional peers (vitest ≥ 5.0.5). A warm cache passes
-  without it, so a green local run proves nothing; `qa.yml` sets it too.
 - After installing or changing anything in `.github/scripts/`, run `node --check` on its `.js`
   files: `.github/scripts/package.json` declares `"type": "commonjs"`, so an ESM file there must be `.mjs`.
-
-## Opus-Start List (owner ruling, 2026-11-16)
-This project's own level-2 list (claude.directives `.main/TOKEN_OPTIMIZATION.md` section 3): work
-that starts on level 2 here besides `investigate`, `design` and `negotiate`.
-- `security`: security audits
-- `database`: database access rules
 
 ## Accepted security residuals
 Details and revisit triggers in [SECURITY.md](SECURITY.md).
@@ -58,8 +49,6 @@ Details and revisit triggers in [SECURITY.md](SECURITY.md).
   SELECT-only on `rule_settings`; a honeypot field; revisit a CAPTCHA if abused.
 - `policies.interests` (loan number) and `policies.number` are guarded by the row policy alone, no
   column grant (claude.directives `.main/SUPABASE_AUDIT.md`, *Secret Columns* check 3, not applied).
-- `supabase_admin`'s own default privileges in `public` still grant both client roles everything
-  on tables it creates; `postgres` cannot revoke them; it owns no table in `public`.
 - One Supabase account reaches four projects through the session's Management API grant; split
   per project before production.
 - `help-ask` CORS stays `Access-Control-Allow-Origin: *` (credentials ride in a header, no cookies).

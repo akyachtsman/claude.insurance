@@ -861,6 +861,14 @@ export async function addPlacementLine(placementId, underwriterId) {
   return saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
 }
 export const savePlacementLine = (row, line) => saveListed("placement_lines", row, line);
+// Its policy has been filed. `ok` is false when the line is neither Bound nor Policy issued.
+export async function markIssued(lineId) {
+  const { data, error } = await supabase.from("placement_lines").update({ stage: "issued" }).eq("id", lineId).eq("stage", "bound").select("id");
+  if (error) console.warn("markIssued failed —", error.message);
+  if (error || data.length) return { ok: !error };
+  const now = await supabase.from("placement_lines").select("stage").eq("id", lineId).maybeSingle();
+  return { ok: now.data?.stage === "issued" };
+}
 // Once one is bound, the `lines` still waiting are not taken. Only as they were read: one
 // that was added or changed since is left alone, and `ok` is false.
 export async function endWaitingLines(lines) {

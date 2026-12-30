@@ -6,7 +6,7 @@ import { icon } from "../../icons.js";
 import { authEpoch, chooseQuote, loadQuotes } from "../../supabase.js";
 import { daysFromToday, isoDay } from "../logic/days.js";
 import { quotedPremium } from "../logic/format.js";
-import { canChoose, compareRows, lowestOf, setNotice, toChoose, yearlyNote } from "../logic/quotes.js";
+import { canChoose, compareRows, lowestOf, quoteFor, setNotice, underWay, yearlyNote } from "../logic/quotes.js";
 import { backLink, brokerName, dateFromDays, failedBox, ilink, noticePanel, page, renderGuard, saved } from "./shell.js";
 
 const hrefOf = (set) => `#/keep/quotes/${encodeURIComponent(set.id)}`;
@@ -115,12 +115,18 @@ export async function renderKeepQuotes(id) {
   ]));
 }
 
-// Above the home page's lists, one line for each set that waits for a choice.
-export function quotesToChoose(sets) {
-  return toChoose(sets).map((set) => {
+// Above the home page's lists, one line for each set that is under way.
+export function quotesUnderWay(sets) {
+  return underWay(sets).map((set) => {
     const { title, text } = setNotice(set);
     return el("a", { class: "k-newmsg", attrs: { href: hrefOf(set) } }, [icon("clipboard", { size: 20 }), el("span", {}, [el("b", { text: title }), el("span", { text })])]);
   });
+}
+
+// Beside a cover the asset lacks, in place of the button that asks for it. Null when it has no quote.
+export function quotedCover(sets, assetId, title) {
+  const quoted = quoteFor(sets, assetId, title);
+  return quoted && el("a", { class: "btn", attrs: { href: hrefOf(quoted.set), "aria-label": `${quoted.text}: ${title}, ${quoted.set.assetName}` } }, [icon("clipboard", { size: 16 }), el("span", { text: quoted.text })]);
 }
 
 const STANDS = { open: "Waiting for your choice", changed: "Terms changed, choose again", lapsed: "The one you chose has ended", withdrawn: "The one you chose is no longer available", past: "Past their date" };
@@ -132,6 +138,6 @@ export function quoteLinks(sets) {
       el("span", { class: "k-att__t", text: `${set.cover}${set.quotes.length ? `: ${set.quotes.length === 1 ? "1 quote" : `${set.quotes.length} quotes`}` : ""}` }),
       el("span", { class: "k-att__s", text: STANDS[set.state] || `${set.pick.company}, ${{ chosen: "chosen", bound: "bound", issued: "policy issued" }[set.state]}` }),
     ]),
-    el("span", { class: "k-report__count", text: set.quotes.length ? "Compare" : "Open" }),
+    el("span", { class: "k-report__count", text: set.quotes.length > 1 ? "Compare" : "Open" }),
   ]))) : null;
 }

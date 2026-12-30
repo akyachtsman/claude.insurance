@@ -255,7 +255,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
 - `evals/` — made-up questions and policy PDFs, the runners and the graders for `evals.yml` (its README).
 - `.github/scripts/` — project guards (`check-asset-manifest.js`, `check-undefined-calls.js`,
   `check-keep-back-routes.mjs`), `check-contrast.js`, `browser-ladder.js`, `package.json`, `ui-tests/`.
-- `docs/data-model.md` — the canonical label/field reference behind "one canonical label".
+- `docs/data-model.md` — the canonical label/field reference ([CODING.md](CODING.md), Where labels and formats live).
 - `specs/` — frozen SDD records (001, 003-help-desk), not current architecture; `specs/README.md`
   lists known divergences.
 - `DESIGN-GAPS.md` — screens not yet moved to the house style.

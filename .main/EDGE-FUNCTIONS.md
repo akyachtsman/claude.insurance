@@ -8,9 +8,8 @@ and checks its caller itself.
 
 ## Deploying
 - Deploy only through `.github/workflows/functions-deploy.yml`, which runs
-  `supabase functions deploy` from the runner's checkout, so the deployed files are the repo's.
-  Do not deploy by retyping source into `mcp__Supabase__deploy_edge_function`: it works from a
-  session, but it takes content inline and a hand copy diverges silently.
+  `supabase functions deploy` from the runner's checkout. Never through
+  `mcp__Supabase__deploy_edge_function`.
 - It deploys a **named matrix** (one row per function), never a bare
   `supabase functions deploy`, which would push every directory under `supabase/functions/`.
 - `help-ask` is three modules (`index.ts`, `handler.ts`, `prompt.ts`) and they deploy together.
@@ -34,8 +33,6 @@ and checks its caller itself.
   `notify-renewal` is the other way round (`refused_by: function`): its 401 must be its own.
 - Verify a deploy by `get_edge_function`: version moved, `verify_jwt` as pinned, `entrypoint_path`
   under `/home/runner/work/…`, and each module's sha256 equal to the repo's. Not by the green tick.
-- `verify_jwt` is not user authentication: the publishable key is a valid project JWT and passes
-  the gateway. It stops keyless traffic and malformed bearers only; the user gate is in each handler.
 - A session cannot delete an Edge Function (no MCP delete, no PAT, egress blocked); the owner does
   it in the Dashboard. `desk-ask` was such a retired stub, deleted 2026-10-14; it is cited in
   comments and is **not** an older name for `help-ask`. It was the only local gateway control, so
@@ -176,9 +173,8 @@ and checks its caller itself.
   reported on purpose; if a legitimate job-queue table appears, model it, never loosen the check.
 
 ## Reading the logs from a session
-- `mcp__Supabase__query_logs` takes ClickHouse SQL over one table, `logs`, filtered by `source`;
-  the window defaults to and is capped at the last 24 hours (`iso_timestamp_start`/`_end` to narrow).
-  `select distinct source from logs` lists sources: `edge_logs`, `function_logs`,
+- How `query_logs` works: claude.directives `.main/CLOUD_FACTS.md`. `iso_timestamp_start`/`_end` narrow
+  the window. `select distinct source from logs` lists sources: `edge_logs`, `function_logs`,
   `function_edge_logs`, `postgres_logs`, `postgrest_logs`, `auth_logs`, `auth_audit_logs`,
   `pgbouncer_logs`, `storage_logs`, `realtime_logs`.
 - `function_edge_logs` holds inbound function invocations; `edge_logs` holds PostgREST traffic,

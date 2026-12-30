@@ -185,12 +185,13 @@ export function suggestCover({ missing = [], asset, open = [] }) {
 // named freely, but the kind of policy decides which gaps it closes: it is filled in only
 // when the cover is a kind on offer for this asset, and otherwise left for the broker. So is
 // the insurer, unless `companies` (the brokerage's list) says the line's company is one: a
-// wholesaler or a managing agent quotes on an insurer's behalf.
+// wholesaler or a managing agent quotes on an insurer's behalf. `quote` is the line, which
+// moves to Policy issued once the policy is filed.
 const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
 export function policyHref(placement, line, type, companies) {
   const kind = lineOptions(type).map(([value]) => value).find((k) => k && k !== OTHER && same(k, placement.cover));
   const insurer = (companies || []).some((c) => c.kind === "insurer" && same(c.name, line.company));
-  const about = { asset: placement.assetId, ...(kind ? { line: kind } : {}), ...(insurer ? { carrier: line.company } : {}), ...(line.premium == null ? {} : { premium: String(line.premium), period: line.period }) };
+  const about = { asset: placement.assetId, quote: line.id, ...(kind ? { line: kind } : {}), ...(insurer ? { carrier: line.company } : {}), ...(line.premium == null ? {} : { premium: String(line.premium), period: line.period }) };
   return `#/desk/policy/new?${new URLSearchParams(about)}`;
 }
 
