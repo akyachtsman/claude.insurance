@@ -25,7 +25,7 @@ export { renderKeepAssets, renderKeepAsset, renderKeepAddAsset } from "./assets.
 export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./policies-view.js";
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
-import { quotesToChoose } from "./quotes-view.js";
+import { quotesUnderWay } from "./quotes-view.js";
 import { brokerName, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
@@ -267,7 +267,7 @@ export async function renderKeepLanding() {
     ]),
     homeStorms(),
     newMessages(),
-    ...quotesToChoose(sets),
+    ...quotesUnderWay(sets),
     theirs ? attentionReport(entities, settings) : el("div", { class: "k-home-cols" }, [
       attentionReport(entities, settings),
       pendingRequestsReport(asked),

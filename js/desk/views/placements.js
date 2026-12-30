@@ -315,7 +315,7 @@ function linesTable({ p, asset, directory, redraw }) {
         if (res.ok) redraw("#d-add"); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
       });
     }
-    const file = asset && isBound(l) ? el("a", { class: "btn d-file", attrs: { href: policyHref(p, l, asset.type, directory.companies), "aria-label": `File policy, ${l.name}` }, text: "File policy" }) : null;
+    const file = asset && l.stage === "bound" ? el("a", { class: "btn d-file", attrs: { href: policyHref(p, l, asset.type, directory.companies), "aria-label": `File policy, ${l.name}` }, text: "File policy" }) : null;
     const packet = asset && !p.closedAt && l.underwriterId && TO_SEND.includes(l.stage)
       ? el("a", { class: "btn", attrs: { href: packetHref(asset, l.underwriterId, p.cover), "aria-label": `Submission packet for ${l.name}` }, text: "Packet" }) : null;
     return el("div", { class: "row-actions" }, [btn, packet, file, drop]);

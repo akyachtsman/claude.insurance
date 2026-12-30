@@ -22,7 +22,7 @@ import { canAskWhatIf } from "./what-if-view.js";
 import { placeLine } from "./place.js";
 import { assetStorms } from "./storm-view.js";
 import { brokerName, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, saved, tellIfLeft } from "./shell.js";
-import { quoteLinks } from "./quotes-view.js";
+import { quotedCover, quoteLinks } from "./quotes-view.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
 function assetBrowser(columns, rows, params) {
@@ -148,9 +148,9 @@ export async function renderKeepAsset(id) {
     const cover = covers.find((c) => c.id === f.id);
     const label = f.group === "missing" && f.basis !== "pending" ? "Request this cover" : "Ask my broker";
     return coverRow(cover ? cover.icon : "alert", f.title, cover ? `${cover.tier}. ${f.why}` : f.why,
-      askedAbout(review, f.id, open)
+      quotedCover(sets, asset.id, f.title) || (askedAbout(review, f.id, open)
         ? el("a", { class: "btn", attrs: { href: "#/keep/requests" } }, [icon("check", { size: 16 }), el("span", { text: "Asked · see request" })])
-        : el("a", { class: "btn", attrs: { href: `#/keep/request?asset=${encodeURIComponent(asset.id)}&cover=${encodeURIComponent(f.id)}`, "aria-label": `${label}: ${f.title}` }, text: label }));
+        : el("a", { class: "btn", attrs: { href: `#/keep/request?asset=${encodeURIComponent(asset.id)}&cover=${encodeURIComponent(f.id)}`, "aria-label": `${label}: ${f.title}` }, text: label })));
   };
   const missing = review.findings.filter((f) => f.group === "missing");
   const fixes = review.findings.filter((f) => f.group === "fix");

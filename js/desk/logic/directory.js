@@ -43,16 +43,7 @@ export function linkParts(note) {
   return parts;
 }
 
-export function readStates(typed) {
-  const parts = String(typed || "").split(/[,;\n]+/).map((s) => line(s)).filter(Boolean);
-  const states = [], unknown = [];
-  for (const p of parts) {
-    const hit = US_STATES.find(([code, name]) => code === p.toUpperCase() || name.toLowerCase() === p.toLowerCase());
-    if (!hit) unknown.push(p);
-    else if (!states.includes(hit[0])) states.push(hit[0]);
-  }
-  return { states, unknown };
-}
+const listed = (states) => US_STATES.map(([code]) => code).filter((code) => (states || []).includes(code));
 
 export function money(typed) {
   const digits = String(typed || "").replace(/[$,\s]/g, "");
@@ -66,11 +57,11 @@ function finish(row, errors) {
   return Object.keys(wrong).length ? { ok: false, errors: wrong } : { ok: true, row };
 }
 
-// Where approval is asked, for the states typed: once for each panel ("CA"), and
+// Where approval is asked, for the states chosen: once for each panel ("CA"), and
 // once in general ("") for the rest. Only in general when the database holds one
 // answer for all of them.
-export function approvalScopes(typedStates, perState) {
-  const { states } = readStates(typedStates);
+export function approvalScopes(chosen, perState) {
+  const states = listed(chosen);
   if (!perState) return [""];
   return [...TERRITORY.map((t) => t.code).filter((c) => states.includes(c)), ...(states.some((s) => !panelOf(s)) ? [""] : [])];
 }
@@ -90,13 +81,14 @@ function approval(form, code) {
 // True when saving the row would change nothing about the company.
 export function sameCompany(row, company) {
   const flat = (all) => JSON.stringify(Object.keys(all || {}).sort().map((k) => [k, all[k].network, all[k].since || "", all[k].partner || ""]));
-  return Boolean(company) && Object.entries(row).every(([k, v]) => (k === "by_state" ? flat(v) === flat(company.byState) : String(v) === String(company[k])));
+  const same = { by_state: (v) => flat(v) === flat(company.byState), states: (v) => String(v) === String(listed(company.states)) };
+  return Boolean(company) && Object.entries(row).every(([k, v]) => (same[k] ? same[k](v) : String(v) === String(company[k])));
 }
 
 // { ok, row } or { ok: false, errors: { field: message } }. `others` are the
 // companies already on the list, without the one being edited.
 export function companyRow(form, others = [], perState = false) {
-  const { states, unknown } = readStates(form.states);
+  const states = listed(form.states);
   const name = line(form.name);
   const asked = approvalScopes(form.states, perState).map((code) => ({ code, ...approval(form, code) }));
   const general = asked.find((a) => !a.code) || { row: { network: "none", since: "", partner: "" } };
@@ -109,7 +101,7 @@ export function companyRow(form, others = [], perState = false) {
       || (others.some((c) => line(c.name).toLowerCase() === name.toLowerCase()) ? "This company is already on the list. Choose it above." : ""),
     kind: Object.hasOwn(COMPANY_KINDS, form.kind) ? "" : "Choose a type.", market: Object.hasOwn(MARKET_NAMES, form.market) ? "" : "Choose a market.",
     strength: tooLong(line(form.strength), 20),
-    states: unknown.length ? `Not a US state: ${unknown.join(", ")}. Use codes such as CA, NV.` : states.length ? "" : "Enter at least one state. The finder needs it.",
+    states: states.length ? "" : "Choose at least one state. The finder needs it.",
   });
 }
 
