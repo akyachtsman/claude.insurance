@@ -208,9 +208,10 @@ export async function renderNewPolicy(params, alive) {
     }
     const there = tried.size && (findPolicy(id) || findAsset(id));
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
+    const settled = res.ok ? settleQuote(quote) : ""; // even if they have left the page since
     if (!alive()) return;
     if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried.add(JSON.stringify(record)); return; }
-    const [unmoved] = await Promise.all([settleQuote(quote), rereadData()]);
+    const [unmoved] = await Promise.all([settled, rereadData()]);
     if (!alive()) return;
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
@@ -278,9 +279,10 @@ function renewForm({ before, id, d, params, asset, home, alive }) {
     if (!clean([[form.f, res]])) return;
     const done = window.House.busy(save, "Saving…");
     const saved = await renewPolicy({ policy: before, id, row: res.row });
+    const settled = saved.ok ? settleQuote(params.get("quote")) : "";
     if (!alive()) return;
     if (!saved.ok) { done(); say(saved.taken ? "Someone has changed this policy or filed its next term since you opened the page. Nothing was saved. Reload to see it." : problem(saved)); return; }
-    const [unmoved] = await Promise.all([settleQuote(params.get("quote")), rereadData()]);
+    const [unmoved] = await Promise.all([settled, rereadData()]);
     if (!alive()) return;
     window.House.toast((saved.again ? "An earlier try was saved, perhaps without your last changes. Check it here."
       : isListed(asset) ? "The next term is on file. Now check what it covers." : "The next term is on file.") + unmoved, { error: Boolean(unmoved) });

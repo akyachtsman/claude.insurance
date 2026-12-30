@@ -13409,7 +13409,7 @@ test('S184: a missing cover that has been quoted leads to its quote, not to aski
   const [, now] = termRows();
   await seedKeepSession(page, 'a', { policies: [{ ...now, renews: null, coverages: [{ label: 'Dwelling', limit: '$650,000' }] }] });
   const tables = { client_quotes: [quoteRow('Alder Mutual', { cover: 'Personal liability' }), quoteRow('Birch Specialty', { cover: 'Personal liability', premium: 5000 })] };
-  await routeTables(page, tables);
+  await routeTables(page, tables, { outreach_decisions: { decided_at: new Date().toISOString() } });
   const onAsset = (name) => page.locator('.k-notice .k-crow', { has: page.getByRole('heading', { name, exact: true }) }).getByRole('link');
   const onReview = (name) => page.locator('.k-find', { has: page.getByRole('heading', { name, exact: true }) });
   await page.goto('./#/keep/asset/a1');
@@ -13418,6 +13418,13 @@ test('S184: a missing cover that has been quoted leads to its quote, not to aski
   await page.goto('./#/keep/review');
   await expect(onReview('Personal liability').getByRole('link')).toHaveText('Compare quotes', { timeout: 15_000 });
   await expect(onReview('Personal liability').getByRole('button')).toHaveCount(0);
+
+  // What they decided before the quote came still stands, and can be undone.
+  tables.outreach_decisions = [{ id: 'd1', owner: KEEP_USERS.a.uid, asset_id: 'a1', asset_name: 'Harbour House', finding: 'missing/home-liability', title: 'Personal liability', decision: 'declined', reason: null, decided_at: `${dayOffset(-1)}T12:00:00Z` }];
+  await page.reload();
+  await expect(onReview('Personal liability')).toContainText('Keeping as it is', { timeout: 15_000 });
+  await onReview('Personal liability').getByRole('button', { name: /Look at this again/ }).click();
+  await expect(onReview('Personal liability').getByRole('link')).toHaveText('Compare quotes');
 
   Object.assign(tables.client_quotes[0], { stage: 'bound', chosen_at: `${dayOffset(-1)}T12:00:00Z` });
   tables.client_quotes.length = 1;
@@ -13467,6 +13474,21 @@ test('S184b: filing the policy of a bound quote moves its placement to Policy is
   tables.placement_lines[0].stage = 'issued';
   await add.click();
   await expect(page.locator('.toast:not(.err)')).toContainText('Policy added', { timeout: 15_000 });
+
+  // They left the page while it was saving: the placement still moves on.
+  tables.placement_lines[0].stage = 'bound';
+  await page.goto('./#/desk/placement/pl1');
+  await page.reload();
+  await open();
+  let saving;
+  await page.route(/\/rpc\/add_client_record/, async (route) => {
+    if (route.request().method() === 'POST') { saving = true; await new Promise((ok) => setTimeout(ok, 1000)); }
+    return route.fallback();
+  });
+  await add.click();
+  await expect.poll(() => saving).toBe(true);
+  await page.goto('./#/desk/clients');
+  await expect.poll(() => tables.placement_lines[0].stage).toBe('issued');
 
   // Filed as the next term of a policy already there, by the link the form offers.
   tables.placement_lines[0].stage = 'bound';

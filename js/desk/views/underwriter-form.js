@@ -27,12 +27,16 @@ function statesField() {
   const summary = el("summary", { class: "input", attrs: { "aria-labelledby": "d-states-label d-states-chosen" } }, [said]);
   const drop = el("details", { class: "d-states" }, [summary, el("div", { class: "d-states__list", attrs: { role: "group", "aria-labelledby": "d-states-label" } }, boxes.map((b) => b.node))]);
   drop.addEventListener("change", () => { window.House.message(summary, ""); say(); });
-  drop.addEventListener("keydown", (e) => { if (e.key === "Escape" && drop.open) { drop.open = false; summary.focus(); } });
   // Leaving it closes it, as it would a <select>. A click on a state's name first moves the
   // focus to the page around it, which is not leaving.
   const leave = (e) => { if (!drop.contains(e.target)) drop.open = false; };
+  const escape = (e) => { if (e.key === "Escape") { drop.open = false; summary.focus(); } };
   drop.addEventListener("focusout", (e) => { const to = e.relatedTarget; if (to && !drop.contains(to) && !to.contains(drop)) drop.open = false; });
-  drop.addEventListener("toggle", () => document[drop.open ? "addEventListener" : "removeEventListener"]("pointerdown", leave));
+  drop.addEventListener("toggle", () => {
+    const listen = drop.open ? "addEventListener" : "removeEventListener";
+    document[listen]("pointerdown", leave);
+    document[listen]("keydown", escape);
+  });
   say();
   return {
     node: el("div", { class: "field" }, [title, drop]), input: summary, after: drop,

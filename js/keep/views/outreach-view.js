@@ -43,7 +43,7 @@ function disclosure(label, panel) {
 // still not there.
 function findingRow(item, f, { open, sets, decisions, decide }) {
   const quoted = quotedCover(sets, item.asset.id, f.title);
-  const asked = quoted || askedAbout(item, f.id, open);
+  const asked = askedAbout(item, f.id, open);
   const settled = decisions && !asked ? decisionOn(item, f, decisions) : null;
   const status = el("p", { class: "k-find__why", attrs: { role: "status" } });
   const choice = (label, decision, about) => {
@@ -80,7 +80,7 @@ function findingRow(item, f, { open, sets, decisions, decide }) {
           "aria-label": `Ask my broker about ${f.title}, ${item.asset.name}`,
         },
       }, [el("span", { text: "Ask my broker" })])),
-    asked || !decisions ? null : choice("Keep as it is", "declined", about),
+    asked || quoted || !decisions ? null : choice("Keep as it is", "declined", about),
   ]);
 }
 
