@@ -5,19 +5,19 @@
 // later, a send under way) can't be told from here.
 
 import { el, focusContent } from "./dom.js";
-import "../styles/components.js"; // window.House, for the question; public pages have no portal yet
 
 const EVERY = 15 * 60_000;
 const GAP = 5 * 60_000; // coming back to the tab again and again asks once
 const WAIT = 10_000;
 const TEXT = "A new version is ready.";
+const ASK = "Reload now? Anything you haven't saved or sent yet will be lost.";
 const CUT_OFF = "The new version can't be reached. Check your connection and try again.";
 
 const host = document.getElementById("update");
 let asked = Date.now();
 let told = 0; // the newest version the person has been told of, also after "Later"
 
-// When the published version went out, or 0 with no answer.
+// When the published version went out: 0 when the answer doesn't say, null with no answer.
 async function published() {
   try {
     const res = await Promise.race([
@@ -25,27 +25,37 @@ async function published() {
       new Promise((_, fail) => { setTimeout(fail, WAIT); }),
     ]);
     return (res.ok && Date.parse(res.headers.get("last-modified"))) || 0;
-  } catch { return 0; }
+  } catch { return null; }
 }
 
 async function check() {
   if (document.hidden || Date.now() - asked < GAP) return;
   asked = Date.now();
   const live = await published();
-  if (!live) asked = 0; // no answer: ask again as soon as there is a connection
+  if (live === null) asked = 0; // no answer: ask again as soon as there is a connection
   // Two of GitHub's servers can date one deploy a second apart.
   if (live - Math.max(window.HARBORLINE_MADE, told) > 1e4) show(live);
 }
 
+// The bar asks its question itself: the house dialog comes with the portal, which a public
+// page may not have.
 function show(live) {
   told = live;
   if (host.firstChild) return;
-  const text = el("span", { text: TEXT });
-  const reload = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Reload" });
-  const later = el("button", { class: "btn", attrs: { type: "button" }, text: "Later" });
+  const text = el("span");
+  const reload = el("button", { class: "btn btn-primary", attrs: { type: "button" } });
+  const later = el("button", { class: "btn", attrs: { type: "button" } });
+  let asking = false;
   let going = false; // not `disabled`, which would drop the focus
-  reload.addEventListener("click", async () => {
-    if (going) return;
+  const say = (words, ask = false) => {
+    asking = ask;
+    text.textContent = words;
+    reload.textContent = ask ? "Reload now" : "Reload";
+    later.textContent = ask ? "Not yet" : "Later";
+  };
+  reload.addEventListener("click", async (e) => {
+    if (going || e.detail > 1) return; // a double click is one press, not a yes
+    if (asking) { location.reload(); return; }
     going = true;
     text.textContent = "Checking the connection…";
     // With no connection a reload would swap the page for the browser's error. Checked
@@ -53,14 +63,17 @@ function show(live) {
     const ready = await published();
     going = false;
     if (!reload.isConnected) return; // "Later" was pressed meanwhile
-    text.textContent = ready ? TEXT : CUT_OFF;
-    // It may open while someone types: "danger" puts the focus on "Not yet".
-    if (ready && await window.House.confirm({
-      title: "Reload now?", body: "Anything you haven't saved or sent yet will be lost.",
-      confirm: "Reload", kind: "danger", cancel: "Not yet", opener: reload,
-    })) location.reload();
+    if (!ready) { say(CUT_OFF); return; }
+    say(ASK, true);
+    // A second Enter must not be the yes; someone typing elsewhere keeps their place.
+    if (document.activeElement === reload) later.focus();
   });
-  later.addEventListener("click", () => { host.replaceChildren(); focusContent(false); });
+  later.addEventListener("click", () => {
+    if (asking) { say(TEXT); return; }
+    host.replaceChildren();
+    focusContent(false);
+  });
+  say(TEXT);
   host.append(el("div", { class: "banner update-bar" }, [text, reload, later]));
 }
 

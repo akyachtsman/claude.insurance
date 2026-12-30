@@ -13438,9 +13438,10 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   await expect(bar).toBeVisible();
 
   // Later calls off a Reload that is still waiting for an answer.
-  const reload = bar.getByRole('button', { name: 'Reload' });
-  const ask = page.locator('dialog[open]');
-  const yes = ask.getByRole('button', { name: 'Reload' });
+  const reload = bar.getByRole('button', { name: 'Reload', exact: true });
+  const question = "you haven't saved or sent yet will be lost";
+  const yes = bar.getByRole('button', { name: 'Reload now' });
+  const notYet = bar.getByRole('button', { name: 'Not yet' });
   let go;
   hold = new Promise((ok) => { go = ok; });
   await reload.click();
@@ -13452,7 +13453,7 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   go();
   await (await answered).finished();
   await page.evaluate(() => new Promise((ok) => setTimeout(ok, 100)));
-  await expect(ask, 'asked after "Later"').toHaveCount(0);
+  await expect(bar, 'asked after "Later"').toHaveCount(0);
   expect(loads).toBe(1);
   hold = null;
   deploy = day(3);
@@ -13469,11 +13470,22 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   // Reload asks first, and "Not yet" keeps what was typed.
   await page.locator('.k-help__input').fill('Is my roof covered?');
   await reload.click();
-  await expect(ask).toContainText("you haven't saved or sent yet will be lost");
-  await expect(ask.getByRole('button', { name: 'Not yet' }), 'Enter must not reload').toBeFocused();
-  await ask.getByRole('button', { name: 'Not yet' }).click();
-  await expect(ask).toHaveCount(0);
-  await expect(reload).toBeFocused();
+  await expect(bar).toContainText(question);
+  await expect(notYet, 'a second Enter must not reload').toBeFocused();
+  await notYet.click();
+  await expect(bar).toContainText('A new version is ready.');
+  await reload.dblclick();
+  await expect(bar, 'a double click is not a yes').toContainText(question);
+  await notYet.click();
+  // Someone who goes on typing during the check keeps their place.
+  hold = new Promise((ok) => { go = ok; });
+  await reload.click();
+  await page.locator('.k-help__input').focus();
+  go();
+  await expect(bar).toContainText(question);
+  await expect(page.locator('.k-help__input')).toBeFocused();
+  hold = null;
+  await notYet.click();
   await expect(page.locator('.k-help__input')).toHaveValue('Is my roof covered?');
   expect(loads).toBe(1);
 
