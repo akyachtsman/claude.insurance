@@ -5,6 +5,7 @@
 // later, a send under way) can't be told from here.
 
 import { el, focusContent } from "./dom.js";
+import "../styles/components.js"; // window.House, for the question; public pages have no portal yet
 
 const EVERY = 15 * 60_000;
 const GAP = 5 * 60_000; // coming back to the tab again and again asks once
@@ -39,24 +40,25 @@ async function check() {
 function show(live) {
   told = live;
   if (host.firstChild) return;
-  // The dialog comes with the portal, which a public page downloads behind itself.
-  if (!window.House) { setTimeout(() => show(told), 5000); return; }
   const text = el("span", { text: TEXT });
   const reload = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Reload" });
   const later = el("button", { class: "btn", attrs: { type: "button" }, text: "Later" });
   let going = false; // not `disabled`, which would drop the focus
   reload.addEventListener("click", async () => {
-    if (going || !(await window.House.confirm({
-      title: "Reload now?", body: "Anything you haven't saved or sent yet will be lost.",
-      confirm: "Reload", kind: "danger", cancel: "Not yet", opener: reload,
-    }))) return;
+    if (going) return;
     going = true;
-    text.textContent = "Reloading…";
-    // With no connection a reload would swap the page for the browser's error.
+    text.textContent = "Checking the connection…";
+    // With no connection a reload would swap the page for the browser's error. Checked
+    // before the question: nothing done after the yes can then be lost.
     const ready = await published();
     going = false;
     if (!reload.isConnected) return; // "Later" was pressed meanwhile
-    if (ready) location.reload(); else text.textContent = CUT_OFF;
+    text.textContent = ready ? TEXT : CUT_OFF;
+    // It may open while someone types: "danger" puts the focus on "Not yet".
+    if (ready && await window.House.confirm({
+      title: "Reload now?", body: "Anything you haven't saved or sent yet will be lost.",
+      confirm: "Reload", kind: "danger", cancel: "Not yet", opener: reload,
+    })) location.reload();
   });
   later.addEventListener("click", () => { host.replaceChildren(); focusContent(false); });
   host.append(el("div", { class: "banner update-bar" }, [text, reload, later]));

@@ -250,7 +250,7 @@
           document.head.appendChild(im);
           // Ask for every file this address needs at once, instead of finding each through
           // the one that imports it. On a public address the portal's own files come after the page.
-          var portal = document.body.className !== "", own = /^(js\/(keep(?!\/card-store)|desk|vendor)\/|js\/(portal|supabase|weather)\.js|styles\/)/;
+          var portal = document.body.className !== "", own = /^(js\/(keep(?!\/card-store)|desk|vendor)\/|js\/(portal|supabase|weather)\.js)/;
           MODULES.forEach(function (m) {
             if (!portal && own.test(m)) return;
             var l = document.createElement("link");

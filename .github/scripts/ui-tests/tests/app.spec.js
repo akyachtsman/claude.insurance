@@ -13444,16 +13444,16 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   let go;
   hold = new Promise((ok) => { go = ok; });
   await reload.click();
-  await yes.click();
   await expect.poll(() => asks).toBe(5);
-  await expect(bar).toContainText('Reloading…');
+  await expect(bar).toContainText('Checking the connection…');
   await expect(reload, 'the wait must not drop the focus').toBeFocused();
   await bar.getByRole('button', { name: 'Later' }).click();
   const answered = page.waitForResponse((r) => r.request().method() === 'HEAD');
   go();
   await (await answered).finished();
   await page.evaluate(() => new Promise((ok) => setTimeout(ok, 100)));
-  expect(loads, 'the page reloaded after "Later"').toBe(1);
+  await expect(ask, 'asked after "Later"').toHaveCount(0);
+  expect(loads).toBe(1);
   hold = null;
   deploy = day(3);
   await back(6);
@@ -13462,7 +13462,6 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   // With no connection the page stays.
   offline = true;
   await reload.click();
-  await yes.click();
   await expect(bar).toContainText("can't be reached");
   await expect(reload).toBeFocused();
   offline = false;
@@ -13490,14 +13489,17 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   await expect(page).toHaveURL(/#\/keep\/assets$/);
   await expect(bar).toHaveCount(0);
 
-  // The same on the public site.
+  // The same on the public site, also where the portal's files never arrived.
+  await page.route(/js\/portal\.js/, (route) => route.abort());
+  await page.goto('about:blank');
   await page.goto('./#/qualify');
   await expect(heading).toBeVisible({ timeout: 15_000 });
+  loads = 0;
   deploy = day(4);
   await back(6);
   await reload.click();
   await yes.click();
-  await expect.poll(() => loads).toBe(3);
+  await expect.poll(() => loads).toBe(1);
 
   // The first check of a page answered too late to reload it unasked: it is offered instead.
   const slow = await context.newPage();
