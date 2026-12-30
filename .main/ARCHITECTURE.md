@@ -64,6 +64,8 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
   - `browse.js` — filters above the Policies and Assets tables (choices live in the address, through
     `replaceRoute`) and the 12-month renewals chart. `schedule.js` — the summary of insurance (print, CSV).
   - `owners.js` — the ownership editor (Add entity, and the "Edit owners" dialog on an entity and the map).
+  - `co-owner.js` — "Owned with spouse" on the two asset forms, and the question a married client in California is asked on an
+    asset's page (`logic/co-owner`).
   - `what-if-view.js` — "What if this happened?" (`logic/what-if`): who pays for a loss, from the limits on file.
   - `inventory.js` — the home inventory (`logic/inventory`): things by room with photos and receipts, their total against the
     policy's contents and special limits, and a print page and spreadsheet for a claim. `photo.js` redraws a picked photo as a
@@ -97,7 +99,8 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
   `rule_settings.settings.standards`), `briefings` (which updates concern a client), `depreciation` (per-asset-type straight-line ACV to a per-type salvage floor;
   property/land/valuables do not depreciate; shown as an Assets-table column and a "Value &
   depreciation" schedule on asset detail), `ownership`, `policies` (presentation facts),
-  `analysis`'s `markReplaced` runs as records load, so "in force" is one answer; `days` (calendar days on the reader's own calendar: a timestamp is UTC, never slice its date out), `format` (dollars and days as text), `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
+  `analysis`'s `markReplaced` runs as records load, so "in force" is one answer; `co-owner` (`attrs.coOwner`: who owns an asset with the client, linked as
+  records load, and which policies in force name only one of them; a finding on the Coverage review, a note on the desk, never an outreach line); `days` (calendar days on the reader's own calendar: a timestamp is UTC, never slice its date out), `format` (dollars and days as text), `requests` (lifecycle), `entity-display`, `entity-types`, `relmap` (layout math), `search`,
   `docfile` (the kinds of policy document, which files may be added, the name one is saved under), `underwriting` (questions per asset type and the client's answers; the Broker desk's finder reads both),
   `life-events` (what each event asks, what it changes in the records, the request it sends),
   `help` (question validation, suggestion chips, answer shaping), `help-model` (model

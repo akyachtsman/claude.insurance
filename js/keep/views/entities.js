@@ -11,7 +11,7 @@ import { parsePct } from "../logic/ownership.js";
 import { entityCategory, entitySubtype, entityIndustry, isIndividual } from "../logic/entity-display.js";
 import { relationshipMap, relToolbar } from "./relmap-view.js";
 import { fetchRules, getEntities, getEntity, getMapData, getOwners, ownersKnown, viewing } from "../../supabase.js";
-import { entityActions } from "./dialogs.js";
+import { entityActions, ownedWith } from "./dialogs.js";
 import { canHaveOwners, editOwners } from "./owners.js";
 import {
   renderGuard,
@@ -398,6 +398,8 @@ export async function renderKeepEntity(id) {
       icon(st.icon, { size: 14 }), el("span", { text: st.label }),
     ]),
   ]);
+  // Listed under their partner, and counted there only.
+  const joint = ownedWith(entity.id);
   const assetsFrame = el("section", { class: "k-ecol k-eassetframe" }, [
     el("div", { class: "k-ecol__h" }, [
       el("div", { class: "k-ecol__ht" }, [el("h2", { class: "k-lbl", text: "Assets in this entity" }), entity.assets.length ? el("span", { class: "k-ecol__cnt", text: String(entity.assets.length) }) : null]),
@@ -405,8 +407,16 @@ export async function renderKeepEntity(id) {
     ]),
     entity.assets.length
       ? el("div", { class: "k-report__list" }, assets.map(assetRow))
-      : el("p", { class: "k-setnote", text: viewing() ? "No assets yet." : "No assets yet. Add a home, vehicle or valuable to check its cover." }),
+      : joint.length ? null : el("p", { class: "k-setnote", text: viewing() ? "No assets yet." : "No assets yet. Add a home, vehicle or valuable to check its cover." }),
   ]);
+
+  if (joint.length) assetsFrame.append(
+    el("div", { class: "k-ecol__h k-joint__h" }, [el("div", { class: "k-ecol__ht" }, [el("h2", { class: "k-lbl", text: "Owned together" }), el("span", { class: "k-ecol__cnt", text: String(joint.length) })])]),
+    el("div", { class: "k-report__list" }, joint.map((a) => el("a", { class: "k-att", attrs: { href: `#/keep/asset/${a.id}` } }, [
+      el("span", { class: "k-att__ic" }, [icon(assetMeta(a.type).icon, { size: 20 })]),
+      el("span", { class: "k-att__main" }, [el("span", { class: "k-att__t", text: a.name }), el("span", { class: "k-att__s", text: `Listed under ${getEntity(a._entityId).name}` })]),
+    ]))),
+  );
 
   const view = page("list", [
     el("div", { class: "k-rechead" }, [backLink("#/keep/list", "entities"), entityActions(entity)]),

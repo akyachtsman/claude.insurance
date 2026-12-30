@@ -9,6 +9,7 @@
 // command, sha256 and when to revisit: js/vendor/README.md.
 import { createClient } from "./vendor/supabase-js.js";
 import { markReplaced } from "./keep/logic/analysis.js";
+import { linkCoOwners } from "./keep/logic/co-owner.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
@@ -481,7 +482,7 @@ async function loadTree(knownUser) {
   const polByAsset = groupBy(policies, (p) => p._assetId);
   const allAssets = assetRows.map((a) => adaptAsset(a, polByAsset[a.id] || []));
   const assetsByEntity = groupBy(allAssets, (a) => a._entityId);
-  const entities = markReplaced(entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed))));
+  const entities = linkCoOwners(markReplaced(entityRows.map((e) => adaptEntity(e, assetsByEntity[e.id] || [], Boolean(viewed)))));
 
   const entityById = new Map(entities.map((e) => [e.id, e]));
   const relationships = relRows.map((r) => ({
@@ -1155,8 +1156,9 @@ export async function deleteEntity(id) {
 // column is written, so building on an old copy would undo what was saved since.
 // The update also names the value it was built from: when another tab saved in
 // between it matches no row, and the change is built again on the newer one.
-// Still no match after three tries is a failure, not a save.
-export async function saveAssetAttrs(assetId, change) {
+// Still no match after three tries is a failure, not a save. `patch` holds other columns
+// to save with it.
+export async function saveAssetAttrs(assetId, change, patch = {}) {
   for (let tries = 0; tries < 3; tries += 1) {
     const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
     if (read.error || !read.data) {
@@ -1164,7 +1166,7 @@ export async function saveAssetAttrs(assetId, change) {
       return { ok: false };
     }
     const attrs = change(read.data.attrs);
-    const { data, error } = await supabase.from("assets").update({ attrs })
+    const { data, error } = await supabase.from("assets").update({ ...patch, attrs })
       .eq("id", assetId).eq("attrs", JSON.stringify(read.data.attrs)).select("id");
     if (error) { console.warn("saveAssetAttrs failed —", error.message); return { ok: false }; }
     if ((data || []).length) { invalidate(); return { ok: true, attrs }; }

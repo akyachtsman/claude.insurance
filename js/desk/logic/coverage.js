@@ -2,6 +2,7 @@
 // covers it, what is missing, when it renews and where it is in underwriting.
 // Pure (coverage.test.mjs).
 import { analyzeAsset, assetStatus, entityPolicies, hasEnded, inForce } from "../../keep/logic/analysis.js";
+import { coOwnerCheck } from "../../keep/logic/co-owner.js";
 import { lastTerm, policyKind, renews } from "../../keep/logic/policies.js";
 import { REQUEST_STAGES, isPending } from "../../keep/logic/requests.js";
 import { isChange, stageTitle } from "./pipeline.js";
@@ -63,7 +64,7 @@ export function coverageRow({ asset, entity, client, requests = [], placements =
   const row = {
     asset, entity: entity || null, client: client || null,
     status, missing: [...mustHave, ...recommended].filter((c) => c.status === "gap").map((c) => c.title),
-    insurers, renewsInDays: days, ended,
+    insurers, renewsInDays: days, ended, joint: coOwnerCheck(asset, entity),
     work, placement, ...stageShown(work && !out ? work : null, placement),
   };
   row.urgency = urgency(row);

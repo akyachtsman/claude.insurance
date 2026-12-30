@@ -4,7 +4,7 @@
 import { followsEntity } from "../../keep/logic/analysis.js";
 import { daysToNext, nextTermText } from "../../keep/logic/policies.js";
 import { decisionOn, decisionRow } from "../../keep/logic/decisions.js";
-import { askedAbout, reviewEntities } from "../../keep/logic/standards.js";
+import { CO_OWNER, askedAbout, reviewEntities } from "../../keep/logic/standards.js";
 import { isPending } from "../../keep/logic/requests.js";
 import { SUBJECT_MAX, fill, firstName } from "./messages.js";
 
@@ -62,7 +62,10 @@ export function outreachJobs({ entities = [], clients = [], requests = [], decis
   const asking = requests.filter((r) => isPending(r.status));
   const { items } = reviewEntities(entities.filter((e) => byId.has(e.owner)), settings);
   const jobs = new Map();
-  for (const item of items) {
+  for (const { findings, ...rest } of items) {
+    // Whose names a policy carries is the broker's to check, on the asset's page: the
+    // library has no message about it.
+    const item = { ...rest, findings: findings.filter((f) => f.id !== CO_OWNER) };
     const settled = new Map(item.findings.map((f) => [f, decisionOn(item, f, decisions, now)]));
     for (const done of [false, true]) {
       for (const { scope, ...job } of jobsOn(item, item.findings.filter((f) => Boolean(settled.get(f)) === done), asking)) {
