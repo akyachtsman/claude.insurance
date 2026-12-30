@@ -6,6 +6,7 @@ import { icon } from "../../icons.js";
 import { getEntities, getEntity, getOwners, getRelationships, loadOwners, saveOwners } from "../../supabase.js";
 import { OWNERSHIP_ROLES, totalStake, validateOwnership, ownershipChanges, ownedBelow } from "../logic/ownership.js";
 import { dialogField, formDialog, refresh } from "./dialogs.js";
+import { whileBusy } from "./shell.js";
 
 let uid = 0;
 
@@ -64,7 +65,7 @@ const UNREAD = "The owners couldn't be loaded, so they can't be changed. Check y
 
 // `entityId` fixed on an entity's page; on the map the dialog asks which one.
 export async function editOwners({ entityId = "", opener }) {
-  if (!(await loadOwners())) return window.House.notice({ title: "Owners can't be edited right now", body: UNREAD, opener });
+  if (!(await whileBusy(opener, "Loading…", loadOwners))) return window.House.notice({ title: "Owners can't be edited right now", body: UNREAD, opener });
   const targets = getEntities().filter(canHaveOwners);
   const which = el("select", {}, targets.map((e) => el("option", { attrs: { value: e.id }, text: e.name })));
   which.value = targets.some((e) => e.id === entityId) ? entityId : targets[0].id;
@@ -104,5 +105,5 @@ export async function editOwners({ entityId = "", opener }) {
     },
   });
   // Cancelled after a save that failed, which may have stored part: once that can be read.
-  if (saved || (failed && await loadOwners())) await refresh(from, from);
+  if (saved || (failed && await loadOwners())) await refresh(opener, from, from);
 }

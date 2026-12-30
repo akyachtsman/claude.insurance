@@ -104,6 +104,7 @@ export async function renderKeepHelp(params) {
   const chipButtons = [];
   function setBusy(busy) {
     submit.disabled = busy;
+    submit.setAttribute("aria-busy", String(busy));
     input.disabled = busy;
     startOver.disabled = busy;
     for (const b of chipButtons) b.disabled = busy;

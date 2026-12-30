@@ -9,6 +9,7 @@ import { icon } from "../../icons.js";
 import { authEpoch, getUser, signOut } from "../../supabase.js";
 import { linkParts } from "../logic/directory.js";
 import { shortDay } from "../../keep/logic/format.js";
+import { setButtonBusy, whileBusy } from "../../keep/views/shell.js";
 import { RENEWAL_WINDOW } from "../logic/coverage.js";
 import { TERRITORY, deskState, setDeskState, withState } from "../logic/territory.js";
 import "../../../styles/components.js"; // sets window.House
@@ -58,7 +59,8 @@ function navLinks(role, active, cls) {
   }, [icon(n.icon, { size: 20 }), el("span", { text: n.label })]));
 }
 
-async function leave() {
+async function leave(btn) {
+  setButtonBusy(btn, "Signing out…");
   await signOut();
   go("#/keep/login/broker");
 }
@@ -70,14 +72,15 @@ async function leave() {
 export function deskPage({ active, title, sub, back, actions = [], states }, children) {
   const byState = states ? statePanels(states) : null;
   const user = getUser() || { name: "", role: "" };
-  const signOutBtn = (cls) => el("button", { class: cls, attrs: { type: "button" }, on: { click: leave } }, [el("span", { text: "Sign out" })]);
+  // The phone menu closes on a press, so its own button shows the wait.
+  const signOutBtn = (cls, shows) => el("button", { class: cls, attrs: { type: "button" }, on: { click: (e) => leave(shows || e.currentTarget) } }, [el("span", { text: "Sign out" })]);
 
   const menuId = "desk-menu";
   const menuBtn = el("button", {
     class: "btn menu-btn", attrs: { type: "button", "aria-controls": menuId, "aria-expanded": "false" },
   }, [icon("menu", { size: 18 }), el("span", { text: "Menu" })]);
   const menuPop = el("div", { class: "menu-pop", attrs: { id: menuId, hidden: "hidden" } }, [
-    ...navLinks(user.role, active, "menu-item d-menuitem"), signOutBtn("menu-item"),
+    ...navLinks(user.role, active, "menu-item d-menuitem"), signOutBtn("menu-item", menuBtn),
   ]);
 
   const node = el("div", { class: "d-frame" }, [
@@ -200,9 +203,10 @@ export async function copyText(text, field) {
   try { await navigator.clipboard.writeText(text); return true; } catch { if (field) { field.focus(); field.select(); } return false; }
 }
 
-export function emptyState(opts) {
+// An action that reads records again returns its promise, and its button is busy until then.
+export function emptyState({ action, ...opts }) {
   const host = el("div", {});
-  window.House.empty(host, opts);
+  window.House.empty(host, { ...opts, action: action && { ...action, onClick: (e) => whileBusy(e.currentTarget, "Loading…", action.onClick) } });
   return host;
 }
 
@@ -265,7 +269,7 @@ export function savingParts(label, home) {
   return { save, acts, say: (words) => window.House.message(save, words, { after: acts }) };
 }
 // Leave a finished form for `href`: Back skips the form, whatever page it was opened from.
-export const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href); go(href); } };
+export const leaveTo = (href) => { if ((previousRoute() || "").split("?")[0] === href) history.back(); else { replaceRoute(href, { leaving: true }); go(href); } };
 // Why this login cannot add or change a client's records, said before anything is typed;
 // null when it can. `access`: mayAddClients().
 export function lockedNote(access, save) {

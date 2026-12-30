@@ -12,6 +12,7 @@ import { standardRows } from "../../keep/logic/standards.js";
 import { EXAMPLE, MESSAGE_KINDS, SUBJECT_MAX, blanksIn, fill, messagesByKind } from "../logic/messages.js";
 import { JOB_FILTERS, draftFor, filterJobs, outreachJobs, ownSubject, settleRows } from "../logic/outreach.js";
 import { renderWrite } from "./outreach-write.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { copyText, dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, noClients, pill, rowLink, section, selectField, viewState } from "./shell.js";
 
 const HOME = "#/desk/outreach";
@@ -84,7 +85,7 @@ async function renderJobs(alive) {
       { label: "Why", cell: jobPill },
       { label: "Message", sort: (j) => d.messages.get(j.messageId)?.name, cell: (j) => d.messages.get(j.messageId)?.name || "" },
     ], shown, "Clients to contact") : d.jobs.length
-      ? emptyState({ title: "Nothing matches.", text: "Try a different filter or client.", action: { label: "Clear filters", onClick: () => { Object.assign(st, { filter: "", clientId: "" }); renderJobs(alive); } } })
+      ? emptyState({ title: "Nothing matches.", text: "Try a different filter or client.", action: { label: "Clear filters", onClick: () => { Object.assign(st, { filter: "", clientId: "" }); return renderJobs(alive); } } })
       : emptyState({ title: "No one needs a message.", text: "Every client asset meets the minimum standard." }));
   }
   draw();
@@ -143,23 +144,23 @@ async function renderDraft(params, alive) {
     if (!(await window.House.confirm({
       title: `Send this to ${job.client.name}?`, body: "They will see it the next time they sign in. It cannot be taken back.", confirm: "Send", kind: "primary", opener: send,
     }))) return;
-    send.disabled = true;
-    status.textContent = "Sending…";
+    const done = setButtonBusy(send, "Sending…");
+    status.textContent = "";
     const res = await sendToClient({ clientId: job.client.id, asset: job.asset, campaign: message.id, ...words, epoch });
     if (!alive()) return;
     if (res.ok) return renderDraft(params, alive);
-    send.disabled = false;
+    done();
     status.textContent = res.refused ? `Not sent. ${job.client.name} has chosen not to get this kind of message.` : res.error;
   });
 
   // Settling a line records it for good; raising it again adds to the record.
   const settleStatus = el("p", { class: "card-sub", attrs: { role: "status", "aria-live": "polite" } });
   const settle = async (btn, decision, reason) => {
-    btn.disabled = true;
+    const done = setButtonBusy(btn, "Saving…");
     const res = await saveDecisions(settleRows(job, decision, reason), epoch);
     if (!alive()) return;
     if (res.ok) return renderDraft(params, alive);
-    btn.disabled = false;
+    done();
     settleStatus.textContent = res.error;
   };
   const reason = el("input", { class: "input", attrs: { id: "d-reason", type: "text", maxlength: "1000" } });

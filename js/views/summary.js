@@ -140,6 +140,7 @@ function shareCard(profile, needs, contact) {
     if (error.textContent) return;
     const label = btn.querySelector("span");
     btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
     label.textContent = "Sending…";
     try {
       const { submitLead } = await import("../supabase.js");
@@ -150,6 +151,7 @@ function shareCard(profile, needs, contact) {
       console.error("submitLead failed:", err);
       error.textContent = "We couldn't send your list just now. Nothing you typed is lost, so please try again.";
       btn.disabled = false;
+      btn.removeAttribute("aria-busy");
       label.textContent = "Try again";
     }
   });

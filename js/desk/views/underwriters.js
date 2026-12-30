@@ -67,7 +67,7 @@ export async function renderUnderwriters(alive) {
       const groups = byApproval(shown).filter((g) => g.rows.length || (g.key === "in" && !st.network));
       const none = () => emptyState(filtered ? {
         title: `No underwriters in ${state} match.`, text: "Try a different name, network or asset type.",
-        action: { label: "Clear filters", onClick: () => { Object.assign(st, { query: "", network: "", type: "" }); renderUnderwriters(alive); } },
+        action: { label: "Clear filters", onClick: () => { Object.assign(st, { query: "", network: "", type: "" }); return renderUnderwriters(alive); } },
       } : { title: `No underwriters in ${state} yet.`, text: `A company appears here when its states include ${state}.` });
       results.replaceChildren(...(shown.length ? groups.map((g) => el("section", { class: "d-group", attrs: { "data-group": g.key } }, [
         el("h2", { text: `${g.title} (${g.rows.length})` }), g.rows.length ? table(g.rows, g.title) : noneApproved(filtered),

@@ -9,7 +9,7 @@ import { inForce } from "../../keep/logic/analysis.js";
 import { isPastTerm, policyKind, policyStatusLabel, termsOf } from "../../keep/logic/policies.js";
 import { isNextTerm } from "../../keep/logic/terms.js";
 import { dialogField, formDialog } from "../../keep/views/dialogs.js";
-import { documentButton } from "../../keep/views/shell.js";
+import { documentButton, setButtonBusy } from "../../keep/views/shell.js";
 import { fileBox } from "./file-box.js";
 import { dateOf, dayText, pill, section } from "./shell.js";
 
@@ -36,7 +36,7 @@ export function documentsSection(asset, redraw) {
   const add = el("button", { class: "btn", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add a document" })]);
   add.addEventListener("click", async () => {
     const { added, unsure } = await addDialog(asset, add);
-    if (added || unsure) await redraw();
+    if (added || unsure) { setButtonBusy(add, "Updating…"); await redraw(); }
     if (added) window.House.toast("Added. The client can download it now.");
   });
   const rows = allTerms(asset).flatMap((policy) => policy.documents.map((doc) => ({ doc, on: policyName(policy, asset) })));
@@ -57,6 +57,7 @@ function removeButton({ doc, on }, redraw) {
   b.addEventListener("click", async () => {
     const yes = await window.House.confirm({ title: `Delete ${doc.name}?`, body: `The client loses it from ${on} at once, and the file is deleted. This cannot be undone.`, confirm: "Delete permanently", kind: "delete", opener: b });
     if (!yes) return;
+    setButtonBusy(b, "Removing…");
     const res = await removeDocument(doc);
     await redraw();
     if (res.stale) window.House.toast(`${doc.name} was already removed.`);

@@ -112,15 +112,18 @@ export function savedCardsRow() {
   const btn = el("button", { class: "k-switch", attrs: { type: "button", role: "switch", "aria-checked": "false", "aria-label": "Keep ID cards on this device" } }, [el("span", { class: "k-switch__track" }), label]);
   const says = el("div", { class: "k-setrow__s", attrs: { role: "status" } });
   const row = el("div", { class: "k-setrow k-savedcards", attrs: { hidden: "" } }, [el("div", {}, [el("div", { class: "k-setrow__t", text: "ID cards on this device" }), says]), btn]);
+  const move = (on) => {
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-checked", String(on));
+    label.textContent = on ? "On" : "Off";
+  };
   const show = async (note) => {
     const { owner, cards } = await readCards();
     const on = owner === getUser()?.id;
     const { fetch, drop } = changesTo(cards), missing = on ? fetch.length : 0;
     row.hidden = !on && !fetch.length;
     if (row.hidden) return false;
-    btn.classList.toggle("on", on);
-    btn.setAttribute("aria-checked", String(on));
-    label.textContent = on ? "On" : "Off";
+    move(on);
     const text = note || (on && missing && !cards.length ? "None saved yet. Check your connection, then reload this page. "
       : on && !cards.length ? "On. An ID card your broker adds is saved here. "
       : on ? `${cards.length} saved. ${cards.length === 1 ? "It opens" : "They open"} with no connection, for anyone who can unlock this device, until you sign out. ${missing ? `${missing} more not saved yet: check your connection, then reload this page. ` : ""}`
@@ -129,8 +132,9 @@ export function savedCardsRow() {
     return on && fetch.length + drop.length > 0;
   };
   btn.addEventListener("click", async () => {
-    btn.disabled = true;
     const was = btn.getAttribute("aria-checked") === "true";
+    move(!was); // at once: what is really kept is shown again below
+    btn.disabled = true;
     says.textContent = was ? "Removing…" : "Saving…";
     const { ok } = was ? await turnOff() : await turnOn();
     btn.disabled = false;

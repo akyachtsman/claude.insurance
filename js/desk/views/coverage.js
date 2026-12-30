@@ -75,7 +75,7 @@ export async function renderCoverage(params, alive) {
     btn.addEventListener("click", () => { st.filter = st.filter === f.key ? "" : f.key; draw(); });
     return { key: f.key, btn };
   });
-  const clear = () => { Object.assign(st, { query: "", filter: "", clientId: "" }); renderCoverage(params, alive); };
+  const clear = () => { Object.assign(st, { query: "", filter: "", clientId: "" }); return renderCoverage(params, alive); };
 
   function draw() {
     for (const t of tiles) t.btn.setAttribute("aria-pressed", String(st.filter === t.key));
@@ -239,7 +239,7 @@ export async function renderClients(alive) {
       { label: "Missing cover", sort: (c) => c.missing, cell: (c) => (c.missing ? pill(`${c.missing} asset${c.missing === 1 ? "" : "s"}`, "pill-danger") : pill("None", "pill-success")) },
       { label: "In underwriting", sort: (c) => c.working, cell: (c) => String(c.working) },
       { label: "Next renewal", sort: (c) => c.renewsInDays, cell: (c) => renewText(c.renewsInDays) || "No date" },
-    ], shown, "Clients") : emptyState({ title: "No clients match your search.", action: { label: "Clear search", onClick: () => { st.query = ""; renderClients(alive); } } }));
+    ], shown, "Clients") : emptyState({ title: "No clients match your search.", action: { label: "Clear search", onClick: () => { st.query = ""; return renderClients(alive); } } }));
   };
   draw();
   deskPage({ active: "clients", title: "Clients", sub, actions: [newClient()] }, [

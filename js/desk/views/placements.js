@@ -19,6 +19,7 @@ import {
   LIMITS, WAITING, agoText, answerDay, asks, candidates, coverError, hasAnswer, isBound, isDone, isExpired, isLive, leadingQuote, lineRow, placementStage, policyHref, premiumText, stageChoices, stageOf, stageRank,
   suggestCover, tallyText, yearlyPremium,
 } from "../logic/placements.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { dataTable, dateOf, deskPage, emptyState, leaveTo, loadFailed, pill, rowLink, searchField, section, viewState } from "./shell.js";
 
 const LIST = "#/desk/placements";
@@ -75,7 +76,7 @@ export async function renderPlacements(alive) {
     const open = shown.filter((p) => !p.closedAt), closed = shown.filter((p) => p.closedAt);
     results.replaceChildren(...[
       open.length ? placementTable(open, names, "Open placements")
-        : emptyState(q ? { title: "No open placements match.", action: { label: "Clear search", onClick: () => { st.query = ""; renderPlacements(alive); } } }
+        : emptyState(q ? { title: "No open placements match.", action: { label: "Clear search", onClick: () => { st.query = ""; return renderPlacements(alive); } } }
           : { title: "Nothing is out with an underwriter.", text: "Open an asset on the Coverage page and choose Start a placement." }),
       closed.length ? el("details", { class: "d-ruled" }, [el("summary", { text: `Closed (${closed.length})` }), placementTable(closed, names, "Closed placements")]) : null,
     ].filter(Boolean));
@@ -305,12 +306,12 @@ const TO_SEND = ["ready", "sent", "details"];
 function linesTable({ p, asset, directory, redraw }) {
   const act = (l) => {
     const btn = el("button", { class: "btn", attrs: { type: "button", "aria-label": `Update ${l.name}`, "data-line": l.id }, text: "Update" });
-    btn.addEventListener("click", async () => { if (await updateLine({ line: l, placement: p, opener: btn })) redraw(`[data-line="${l.id}"]`); });
+    btn.addEventListener("click", async () => { if (await updateLine({ line: l, placement: p, opener: btn })) { setButtonBusy(btn, "Updating…"); redraw(`[data-line="${l.id}"]`); } });
     const drop = l.sentOn ? null : el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": `Remove ${l.name}`, title: "Remove" } }, [window.House.icon("x")]);
     if (drop) {
       drop.addEventListener("click", async () => {
         if (l.note && !(await window.House.confirm({ title: `Remove ${l.name}?`, body: "Your note about them goes too. This cannot be undone.", confirm: "Remove", kind: "danger", opener: drop }))) return;
-        const done = window.House.busy(drop, "…");
+        const done = setButtonBusy(drop, "Removing…");
         const res = await removePlaced("placement_lines", l.id);
         if (res.ok) redraw("#d-add"); else { done(); window.House.toast("That was not removed. Reload the page and try again.", { error: true }); }
       });
@@ -430,7 +431,7 @@ export async function renderPlacement(id, alive) {
 
   const quoted = res.canShow && canStillChoose(p) ? p.lines.filter((l) => l.stage === "quoted" && !isExpired(l, today())) : [];
   const showBtn = quoted.length ? el("button", { class: "btn btn-primary", attrs: { type: "button", id: "d-show" }, text: "Show quotes to client" }) : null;
-  if (showBtn) showBtn.addEventListener("click", async () => { if (await showToClient({ p, quoted, opener: showBtn })) redraw("#d-show"); });
+  if (showBtn) showBtn.addEventListener("click", async () => { if (await showToClient({ p, quoted, opener: showBtn })) { setButtonBusy(showBtn, "Updating…"); redraw("#d-show"); } });
 
   deskPage({
     ...frame, title: p.cover, sub: [p.assetName, client && client.name, `opened ${dateOf(p.openedAt)}`].filter(Boolean).join(" · "),

@@ -18,7 +18,7 @@ import {
 } from "../logic/inventory.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { readyToSend } from "./photo.js";
-import { brokerName, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, statTile, tellIfLeft } from "./shell.js";
+import { brokerName, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, statTile, tellIfLeft, whileBusy } from "./shell.js";
 
 // How long the addresses of files are used for. They last an hour.
 const LINKS_FOR = 45 * 60_000;
@@ -76,7 +76,8 @@ function listPage(asset, items, cover, current) {
     finder.hidden = print.hidden = !items.length;
     count.textContent = search.value.trim() ? `${things(shown.length)} found` : "";
     // A redraw keeps a keyboard where it was, or on Add once that thing is gone.
-    const at = body.contains(document.activeElement) ? document.activeElement.dataset.at || "" : null;
+    const from = body.contains(document.activeElement) ? document.activeElement : body.querySelector('[aria-busy="true"]');
+    const at = from ? from.dataset.at || "" : null;
     body.replaceChildren(...(!items.length ? [empty()] : !shown.length ? [el("div", { class: "k-empty", text: "Nothing on your list matches that." })] : byRoom(shown).map(roomEl)));
     if (at != null) ([...body.querySelectorAll("[data-at]")].find((b) => b.dataset.at === at) || add).focus({ preventScroll: true });
   }
@@ -104,16 +105,19 @@ function listPage(asset, items, cover, current) {
       if (!current()) return;
       if (done.id) ids.push(done.id);
       if (done.id && !opening) search.value = ""; // what was just added is never hidden by a search
-      if (done.wrote) { lastRoom = done.room; await reload(); if (!current()) return; }
+      if (done.wrote) { lastRoom = done.room; await whileBusy(opener, "Updating…", reload); if (!current()) return; }
       if (!done.again) return;
     }
   }
   async function remove(item, opener) {
     const yes = await window.House.confirm({ title: `Delete ${item.name}?`, body: `${item.files.length ? "Its photos and receipts go with it. " : ""}This cannot be undone.`, confirm: "Delete permanently", kind: "delete", opener });
     if (!yes) return;
-    const res = await deleteInventoryItem(item);
-    if (!res.ok) await window.House.notice({ title: `${item.name} is still on your list`, body: `${res.emptied ? "Its photos and receipts are gone, but the rest was not deleted. " : "It was not deleted. "}Check your connection and try again.`, opener });
-    if (current()) await reload();
+    // Busy until the list is read again without it.
+    await whileBusy(opener, "Deleting…", async () => {
+      const res = await deleteInventoryItem(item);
+      if (!res.ok) await window.House.notice({ title: `${item.name} is still on your list`, body: `${res.emptied ? "Its photos and receipts are gone, but the rest was not deleted. " : "It was not deleted. "}Check your connection and try again.` });
+      if (current()) await reload();
+    });
   }
 
   const empty = () => el("div", { class: "k-empty" }, [

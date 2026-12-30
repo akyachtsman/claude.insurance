@@ -91,7 +91,8 @@ export async function renderWrite(params, alive) {
   }
   function drawPicked(rows) {
     const chosen = rows.filter((r) => st.picked.has(r.client.id));
-    label.textContent = `Send to ${chosen.length} client${chosen.length === 1 ? "" : "s"}`;
+    label.textContent = st.busy ? "Sending…" : `Send to ${chosen.length} client${chosen.length === 1 ? "" : "s"}`;
+    send.setAttribute("aria-busy", String(Boolean(st.busy)));
     send.disabled = st.busy || !chosen.length;
     const first = chosen[0] || rows.find((r) => !r.nameless);
     const words = first && wordsFor(first);
@@ -113,7 +114,7 @@ export async function renderWrite(params, alive) {
     if (!(await window.House.confirm({
       title: `Send this to ${count}?`, body: "Each will see it the next time they sign in. It cannot be taken back.", confirm: "Send", kind: "primary", opener: send,
     }))) return;
-    st.busy = true; send.disabled = true;
+    st.busy = true; drawPicked(who());
     // The words are fixed now: typing while it runs must not change what the rest get.
     const campaign = st.message.id;
     const letters = chosen.map((r) => ({ r, words: wordsFor(r) }));

@@ -9,7 +9,7 @@ import { addGrant, authEpoch, endGrant, getShared, getUser, loadGrants, openReco
 import { shortDay } from "../logic/format.js";
 import { OWN, RELATIONS, grantRow, relationLabel } from "../logic/sharing.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { brokerName, detailGroup, originBackRow, page } from "./shell.js";
+import { brokerName, detailGroup, originBackRow, page, setButtonBusy } from "./shell.js";
 
 // ── The client's side ───────────────────────────────────────────────────────
 // Draws itself once the list is read, so the Account page never waits for it.
@@ -24,7 +24,7 @@ export function peopleSection() {
     if (!available) return body.replaceChildren(el("p", { class: "k-setnote", text: "Sharing isn't available yet." }));
     const open = grants.filter((g) => !g.ended), past = grants.filter((g) => g.ended).reverse();
     const add = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [icon("plus", { size: 18 }), el("span", { text: "Add a person" })]);
-    add.addEventListener("click", async () => { if (await addPerson({ me: email, open, epoch, opener: add })) draw(); });
+    add.addEventListener("click", async () => { if (await addPerson({ me: email, open, epoch, opener: add })) { setButtonBusy(add, "Updating…"); draw(); } });
     body.replaceChildren(...[
       open.length ? el("ul", { class: "k-people__list" }, open.map((g) => personRow(g, draw))) : null,
       add,
@@ -50,8 +50,12 @@ function personRow(g, redraw) {
   remove.addEventListener("click", async () => {
     const yes = await window.House.confirm({ title: `Remove ${g.name}?`, body: "They stop seeing your records at once. You can add them again later.", confirm: "Remove", kind: "delete", opener: remove });
     if (!yes) return;
+    const done = setButtonBusy(remove, "Removing…");
     const { ok } = await endGrant(g.id);
-    if (!ok) return window.House.notice({ title: `${g.name} can still view`, body: "That wasn't saved. Check your connection and try again.", opener: remove });
+    if (!ok) {
+      done();
+      return window.House.notice({ title: `${g.name} can still view`, body: "That wasn't saved. Check your connection and try again.", opener: remove });
+    }
     redraw();
   });
   return el("li", {}, [who(g, g.opened ? `Last opened ${shortDay(g.opened)}` : `Added ${shortDay(g.since)}. Not opened yet.`), remove]);

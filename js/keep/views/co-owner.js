@@ -5,6 +5,7 @@ import { addEntity, authEpoch, getEntities, saveAssetAttrs, updateEntity, viewin
 import { NOBODY, mayShare, partnersOf, withCoOwner } from "../logic/co-owner.js";
 import { assetState } from "../logic/coverage-details.js";
 import { NAME_MAX } from "../logic/record-edit.js";
+import { setButtonBusy } from "./shell.js";
 
 const NEW = "new"; // yes, with someone not on file yet
 const FAILED = "That wasn't saved. Check your connection and try again.";
@@ -63,12 +64,14 @@ export function jointQuestion(asset, entity, refresh) {
   const spouse = asset.askJoint;
   if (!spouse || viewing() || assetState(asset) !== "CA") return null;
   const status = el("p", { class: "k-error", attrs: { role: "alert" } });
-  const button = (text, value) => el("button", { class: "btn", attrs: { type: "button" }, text, on: { click: async () => {
-    buttons.forEach((b) => { b.disabled = true; });
+  const button = (text, value) => el("button", { class: "btn", attrs: { type: "button" }, text, on: { click: async (e) => {
+    const done = setButtonBusy(e.currentTarget, "Saving…"), others = buttons.filter((b) => !b.disabled);
+    others.forEach((b) => { b.disabled = true; });
     status.textContent = "";
     const res = await saveAssetAttrs(asset.id, (attrs) => withCoOwner(attrs, value));
     if (res.ok) return refresh();
-    buttons.forEach((b) => { b.disabled = false; });
+    others.forEach((b) => { b.disabled = false; });
+    done();
     status.textContent = FAILED;
   } } });
   const buttons = [button("Yes, we both own it", spouse.id), button("No, one owner", NOBODY)];

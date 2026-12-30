@@ -33,7 +33,7 @@ export async function renderLeads(alive) {
       { label: "For", sort: leadFor, cell: leadFor },
       { label: "Cover", sort: (l) => essentials(l), cell: (l) => `${essentials(l)} essential` },
       { label: "Reach them", cell: (l) => l.email || l.phone },
-    ], shown, "Leads") : emptyState({ title: "No leads match.", action: { label: "Clear filters", onClick: () => { Object.assign(st, { query: "", status: "" }); renderLeads(alive); } } }));
+    ], shown, "Leads") : emptyState({ title: "No leads match.", action: { label: "Clear filters", onClick: () => { Object.assign(st, { query: "", status: "" }); return renderLeads(alive); } } }));
   };
   const set = (k) => (v) => { st[k] = v; draw(); };
   draw();

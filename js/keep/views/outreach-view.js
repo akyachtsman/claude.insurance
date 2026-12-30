@@ -13,7 +13,7 @@ import { longDay } from "../logic/format.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities, standardRows } from "../logic/standards.js";
 import { quotedCover } from "./quotes-view.js";
-import { brokerName, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, statTile } from "./shell.js";
+import { brokerName, assetTypeLabel, cic, ilink, originBackRow, page, renderGuard, reportCard, setButtonBusy, statTile } from "./shell.js";
 
 const GROUPS = {
   missing: { pill: "pill-danger", label: "Missing cover" },
@@ -123,7 +123,7 @@ export async function renderKeepReview() {
   const open = requests.filter((r) => isPending(r.status));
   // Redrawn from the database, so what the page shows is what was recorded.
   const decide = async (btn, row, status) => {
-    btn.disabled = true;
+    const done = setButtonBusy(btn, "Saving…");
     const res = await saveDecisions([row], epoch);
     if (!current()) return;
     if (res.ok) {
@@ -132,7 +132,7 @@ export async function renderKeepReview() {
       if (location.hash === here) window.scrollTo(0, at);
       return;
     }
-    btn.disabled = false;
+    done();
     status.textContent = res.error;
   };
   const state = { open, sets, decisions: settled.ok ? settled.decisions : null, decide };

@@ -56,14 +56,17 @@ function show(live) {
   const reload = el("button", { class: "btn", attrs: { type: "button" }, text: "Reload" });
   const later = el("button", { class: "btn", attrs: { type: "button" }, text: "Later" });
   let going = false; // not `disabled`, which would drop the focus
+  const checking = (on) => { reload.textContent = on ? "Checking…" : "Reload"; reload.setAttribute("aria-busy", String(on)); };
   reload.addEventListener("click", async () => {
     if (going) return;
     going = true;
+    checking(true);
     say("Checking the connection…");
     // With no connection a reload would swap the page for the browser's error. Checked
     // before the question: a wait after the yes would lose what is typed meanwhile.
     const [ready, dialog] = await Promise.all([published(), soon(house()).catch(() => null)]);
     if (!reload.isConnected) return; // "Later" was pressed meanwhile
+    checking(false);
     say(ready && dialog ? TEXT : CUT_OFF);
     // It may open while someone types: "danger" puts the focus on "Not yet".
     if (ready && dialog && await dialog.confirm({
