@@ -7,6 +7,7 @@
 //   fix       cover exists, but it has ended, ends soon, or is below the standard
 //   consider  worth asking about; not a shortfall
 import { LABELS, analyzeAsset, awaitingRenewal, entityPolicies, hasEnded, inForce, isReplaced, isUmbrella, mustHaveFor } from "./analysis.js";
+import { blankText, coOwnerCheck, unnamedText } from "./co-owner.js";
 import { wholeUsd } from "./format.js";
 import { daysToNext, firstTerm, isRenewed, nextTermText, policyPresentation, termsOf } from "./policies.js";
 import { CONTEXT_MAX, SUBJECT_MAX } from "./requests.js";
@@ -302,7 +303,7 @@ export function reviewEntities(entities, settings) {
     const around = entityPolicies(entity);
     for (const asset of entity.assets || []) {
       const review = reviewAsset(asset, settings, around);
-      review.findings.push(...householdFindings(entity, asset, around, review.findings, settings));
+      review.findings.push(...householdFindings(entity, asset, around, review.findings, settings), ...coOwnerFindings(entity, asset));
       const met = review.analyzed && !review.findings.some((f) => f.group !== "consider");
       items.push({ entity, asset, ...review, met });
       totals.assets += 1;
@@ -326,6 +327,23 @@ function householdFindings(entity, asset, around, findings, settings) {
   if (homeAsks || findings.some((f) => f.id === "umbrella")) return [];
   return [finding("consider", "umbrella", "Umbrella insurance",
     `${autos.length} vehicles raise the chance of a claim larger than one policy pays. An umbrella adds liability cover above all of them.`)];
+}
+
+// Something a couple owns together, on a policy that names only one of them. It is about
+// who the policy protects, not what it covers, so it says "may": many forms take in a
+// spouse who lives there without naming them.
+export const CO_OWNER = "co-owner";
+function coOwnerFindings(entity, asset) {
+  const check = coOwnerCheck(asset, entity);
+  if (!check) return [];
+  const one = (policies) => (policies.length === 1 ? policies[0] : null);
+  if (check.unnamed.length) {
+    return [finding("fix", CO_OWNER, "A policy may not name both owners",
+      `${check.owners.join(" and ")} own this together. ${unnamedText(check)} Some policies also cover a spouse who lives with you, so ask whether yours does or whether the name should be added.`, one(check.unnamed.map((u) => u.policy)))];
+  }
+  if (!check.blank.length) return [];
+  return [finding("consider", CO_OWNER, "Check that the policy names both owners",
+    `${check.owners.join(" and ")} own this together. ${blankText(check)}`, one(check.blank))];
 }
 
 // The request a client sends about one finding, looked up again by its id so the

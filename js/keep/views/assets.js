@@ -8,13 +8,15 @@ import { icon } from "../../icons.js";
 import { assetMeta } from "../logic/asset-meta.js";
 import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { analyzeAsset, entityPolicies, insured } from "../logic/analysis.js";
+import { withCoOwner } from "../logic/co-owner.js";
 import { inForceNote, renewalCounts } from "../logic/policies.js";
 import { isPending } from "../logic/requests.js";
 import { askedAbout, reviewEntities } from "../logic/standards.js";
 import { depreciationFor, depreciationMilestones } from "../logic/depreciation.js";
 import { authEpoch, fetchRules, findAsset, addAsset, rereadData, getAllAssets, getEntities, loadQuotes, loadRequests, viewing } from "../../supabase.js";
 import { assetFilters } from "../logic/filters.js";
-import { assetActions } from "./dialogs.js";
+import { coOwnerField, jointQuestion } from "./co-owner.js";
+import { assetActions, refresh } from "./dialogs.js";
 import { filteredTable } from "./browse.js";
 import { coverageDropdown, loadCoverageList } from "./coverage-details.js";
 import { ASKED_UNKNOWN } from "./outreach-view.js";
@@ -39,9 +41,10 @@ export function renderKeepAssets(params) {
   const rows = getAllAssets();          // [{ asset, entity|null }]
   const orphanCount = rows.filter((r) => !r.entity).length;
 
-  function entityCell(entity) {
+  function entityCell({ entity, asset }) {
     if (!entity) return el("span", { class: "k-orphanbadge", text: "Orphan · no entity" });
-    return ilink(`#/keep/entity/${entity.id}`, entity.name);
+    const link = ilink(`#/keep/entity/${entity.id}`, entity.name);
+    return asset.coOwner ? el("span", {}, [link, el("span", { text: ` and ${asset.coOwner.name}` })]) : link;
   }
 
   const columns = [
@@ -49,7 +52,7 @@ export function renderKeepAssets(params) {
     { label: "", name: "Picture", cell: (r) => assetTypeIcon(r.asset) },
     { label: "Asset", get: (r) => r.asset.name, cell: (r) => ilink(`#/keep/asset/${r.asset.id}`, r.asset.name) },
     { label: "Type", get: (r) => assetTypeLabel(r.asset), cell: (r) => el("span", { text: assetTypeLabel(r.asset) }) },
-    { label: "Entity", get: (r) => (r.entity ? r.entity.name : "￿"), cell: (r) => entityCell(r.entity) },
+    { label: "Entity", get: (r) => (r.entity ? r.entity.name : "￿"), cell: entityCell },
     { label: "Value", get: (r) => r.asset.value || 0, cell: (r) => el("span", { text: r.asset.value ? money(r.asset.value) : "—" }) },
     // Summary of the type's actual-cash-value depreciation (full schedule lives
     // on the asset detail page). Non-depreciating types read "Holds value".
@@ -165,7 +168,8 @@ export async function renderKeepAsset(id) {
           el("div", {}, [
             el("h1", { text: asset.name }),
             el("div", { class: "k-facts" }, [
-              entity ? el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name)]) : null,
+              entity ? el("span", {}, [el("span", { text: "Owned by " }), ilink(`#/keep/entity/${entity.id}`, entity.name),
+                ...(asset.coOwner ? [el("span", { text: " and " }), ilink(`#/keep/entity/${asset.coOwner.id}`, asset.coOwner.name)] : [])]) : null,
               ...asset.facts.map((f) => el("span", { text: f })),
               asset.value ? el("span", {}, [el("span", { text: "Est. " }), el("b", { text: money(asset.value) })]) : null,
             ]),
@@ -195,6 +199,7 @@ export async function renderKeepAsset(id) {
     sections.push(noticePanel("ok", "No gaps found", "Every cover this asset should carry is in place."));
   }
 
+  sections.push(jointQuestion(asset, entity, refresh));
   sections.push(quoteLinks(sets.filter((s) => s.assetId === asset.id)));
   sections.push(el("div", { class: "k-two" }, [
     el("div", {}, [
@@ -358,6 +363,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
       ...entities.map((e) => el("option", { attrs: { value: e.id }, text: e.name })),
     ].filter(Boolean));
     if (preselect) entSelect.value = preselect;
+    const owned = coOwnerField(state.type, field);
     const error = formError();
     const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: `Add ${lower}` }), icon("arrow-right", { size: 20 })]);
 
@@ -368,10 +374,11 @@ export async function renderKeepAddAsset(preselectEntityId) {
       const guard = renderGuard(), epoch = authEpoch();
       const here = () => guard() && submit.isConnected; // or they stepped back to the types
       const done = setButtonBusy(submit, "Adding…");
-      const res = await addAsset({
+      const joint = await owned.answer();
+      const res = joint.ok ? await addAsset({
         entityId: entSelect.value, type: state.type, name,
-        meta: state.label, value: valueInput.value ? Number(valueInput.value) : null,
-      });
+        meta: state.label, value: valueInput.value ? Number(valueInput.value) : null, attrs: withCoOwner({}, joint.value),
+      }) : joint;
       if (!res.ok) {
         error.textContent = res.error || "Could not add the asset. Please try again.";
         tellIfLeft(here, epoch, `${name} was not added. ${res.error || "Please try again."}`);
@@ -388,11 +395,13 @@ export async function renderKeepAddAsset(preselectEntityId) {
       field("Name", nameInput),
       field("Estimated value", valueInput),
       entities.length > 1 ? field("Belongs to", entSelect) : null,
+      ...owned.nodes,
       submit, error,
     ]);
     form.addEventListener("submit", (e) => { e.preventDefault(); create(); });
     const preview = coverPreview(state.type, settings);
-    const update = () => preview.update(Number(valueInput.value) || 0, entities.find((e) => e.id === entSelect.value));
+    const holder = () => entities.find((e) => e.id === entSelect.value);
+    const update = () => { preview.update(Number(valueInput.value) || 0, holder()); owned.sync(holder()); };
     valueInput.addEventListener("input", update);
     entSelect.addEventListener("change", update);
     update();

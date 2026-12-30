@@ -53,7 +53,7 @@
       "title": "An asset's detail",
       "route": "#/keep/assets",
       "nav": "Assets \u2192 open one",
-      "body": "Everything about one asset. Coverage possibilities, in the box with its name, drops down to everything it can be insured for and what you carry. Below that is any cover that is missing, each with a button to request it, then the policies on file, a check of the cover in place, and the value and depreciation schedule. The pencil and bin at the top edit or remove it, and What if shows who would pay for a loss. Add address, under the name, looks up its FEMA flood zone and watches for National Weather Service warnings: when one covers it, this page says what to do and what your policies say about it. Warnings show when you open the Keep; they are not emailed.",
+      "body": "Everything about one asset. Coverage possibilities, in the box with its name, drops down to everything it can be insured for and what you carry. Below that is any cover that is missing, each with a button to request it, then the policies on file, a check of the cover in place, and the value and depreciation schedule. The pencil and bin at the top edit or remove it. The pencil also sets whether you own it with your spouse; the page then says when a policy may not name you both. What if shows who would pay for a loss. Add address, under the name, looks up its FEMA flood zone and watches for National Weather Service warnings: when one covers it, this page says what to do and what your policies say about it. Warnings show when you open the Keep; they are not emailed.",
       "ask": "How do I check one asset?"
     },
     {
@@ -117,7 +117,7 @@
       "title": "Coverage review",
       "route": "#/keep/review",
       "nav": "The Keep \u2192 account menu \u2192 Coverage review",
-      "body": "Each of your assets checked against the minimum cover it should carry, using the policies on file. It lists missing cover, policies that have ended or end soon, limits that are too low, and optional cover worth considering. Each one has an Ask my broker button that starts a request for you. If you would rather leave something as it is, press Keep as it is; you can change your mind later.",
+      "body": "Each of your assets checked against the minimum cover it should carry, using the policies on file. It lists missing cover, policies that have ended or end soon, limits that are too low, a policy that may not name both owners of something you own with your spouse, and optional cover worth considering. Each one has an Ask my broker button that starts a request for you. If you would rather leave something as it is, press Keep as it is; you can change your mind later.",
       "ask": "Where can I see gaps in my coverage?"
     },
     {

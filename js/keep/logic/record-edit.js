@@ -44,12 +44,14 @@ export function assetDeletion(asset) {
     : { ok: true, ...(asset.type === "home" && { also: "Its home inventory, if you made one, goes with it. " }) };
 }
 
-export function entityDeletion(entity) {
+// `shared`: how many assets of someone else in the account it is a co-owner of.
+export function entityDeletion(entity, shared = 0) {
   if (entity.kind === "personal") return { ok: false, why: "This is your own entity, so your account needs it." };
   const n = entity.assets.reduce((t, a) => t + (a.policies || []).length, 0);
   if (n) return { ok: false, why: `${entity.name} holds assets with ${count(n, "policy", "policies")} on file, and deleting it would delete ${n === 1 ? "that record" : "those records"} too. Ask your broker to remove the ${n === 1 ? "policy" : "policies"} first.` };
   const a = entity.assets.length;
-  return { ok: true, also: a ? `Its ${count(a, "asset", "assets")} and its ownership links go with it${entity.assets.some((x) => x.type === "home") ? ", and so does any home inventory" : ""}. ` : "Its ownership links go with it. " };
+  const alone = shared ? `${count(shared, "asset", "assets")} owned with ${entity.name} will show one owner. ` : "";
+  return { ok: true, also: alone + (a ? `Its ${count(a, "asset", "assets")} and its ownership links go with it${entity.assets.some((x) => x.type === "home") ? ", and so does any home inventory" : ""}. ` : "Its ownership links go with it. ") };
 }
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;

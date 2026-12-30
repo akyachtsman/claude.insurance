@@ -6,7 +6,8 @@ import { el } from "../../dom.js";
 import { fetchRules, getEntities, getUser, inviteClient, loadClientLogin, loadClients, loadGrants, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { analyzeAsset, entityPolicies } from "../../keep/logic/analysis.js";
-import { coverageDetails, isListed } from "../../keep/logic/coverage-details.js";
+import { blankText, unnamedText } from "../../keep/logic/co-owner.js";
+import { assetState, coverageDetails, isListed } from "../../keep/logic/coverage-details.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { answerRows } from "../../keep/logic/underwriting.js";
 import { floodText, placeOf } from "../../keep/logic/place.js";
@@ -101,12 +102,22 @@ function boardTable(rows, { withClient = true } = {}) {
   return dataTable([
     { label: "Asset", sort: (r) => r.asset.name, cell: (r) => el("div", {}, [rowLink(`#/desk/asset/${r.asset.id}`, r.asset.name), el("div", { class: "card-sub", text: assetMeta(r.asset.type).label })]) },
     ...(withClient ? [{ label: "Client", sort: (r) => (r.client ? r.client.name : ""), cell: (r) => el("div", {}, [el("div", { text: r.client ? r.client.name : "" }), ownName(r) ? el("div", { class: "card-sub", text: ownName(r) }) : null]) }] : []),
-    { label: "Cover", sort: (r) => r.urgency, cell: (r) => el("div", {}, [coverPill(r), r.missing.length ? el("div", { class: "card-sub", text: r.missing.join(", ") }) : null]) },
+    { label: "Cover", sort: (r) => r.urgency, cell: (r) => el("div", {}, [coverPill(r), r.missing.length ? el("div", { class: "card-sub", text: r.missing.join(", ") }) : null,
+      r.joint && r.joint.unnamed.length ? el("div", { class: "card-sub", text: "May not name both owners" }) : null]) },
     { label: "Insurer", sort: (r) => r.insurers.join(", "), cell: (r) => r.insurers.join(", ") || "None" },
     { label: "Renews", sort: (r) => r.renewsInDays, cell: (r) => el("div", {}, [el("div", { text: renewText(r.renewsInDays) || "No date" }), r.ended ? pill(`${r.ended} ended`, "pill-expired") : null]) },
     { label: "Underwriting", sort: (r) => r.stage, cell: (r) => (r.stage ? pill(r.stage, r.stagePill) : "None open") },
     { label: "Insured value", sort: (r) => r.asset.value, cell: (r) => dollars(r.asset.value) },
   ], rows, "Client assets");
+}
+
+// What a broker should know about a couple and this asset: a policy that names one of two
+// owners, or, in California, that nobody has said whether both own it.
+function jointNote({ asset, entity, joint }) {
+  const said = joint && (joint.unnamed.length ? `${unnamedText(joint)} Check whether it also covers a spouse who lives there, or add the name.` : joint.blank.length ? blankText(joint) : "");
+  if (said) return el("div", { class: "banner d-banner", attrs: { role: "note" }, text: `${joint.owners.join(" and ")} own this together. ${said}` });
+  if (!asset.askJoint || assetState(asset) !== "CA") return null;
+  return el("div", { class: "banner d-banner", attrs: { role: "note" }, text: `Ask whether ${entity.name} and ${asset.askJoint.name} own this together. They are on file as married, only ${entity.name} is listed as owner, and in California what either one buys with money earned while married usually belongs to both. The client answers on their own page for this asset.` });
 }
 
 let drawingAsset = 0; // two quick moves on its requests: only the later read lands
@@ -140,12 +151,13 @@ export async function renderAssetFile(id, alive) {
       el("a", { class: "btn btn-primary", attrs: { href: `#/desk/finder?asset=${asset.id}` } }, [el("span", { text: "Find an underwriter" })]),
     ],
   }, [
+    jointNote(row),
     el("div", { class: "grid d-two" }, [
       section("Cover", covers.length ? el("ul", { class: "d-list" }, covers.map((c) => el("li", {}, [
         el("div", {}, [el("b", { text: c.title }), el("span", { class: "card-sub", text: c.why })]), pill(...STATE[c.status]),
       ]))) : el("p", { text: "There is no cover checklist for this kind of asset." })),
       section("Details", [
-        facts([["Insured value", dollars(asset.value)], ["Kind", asset.meta], ...placeRows(asset), ...answerRows(asset)]),
+        facts([["Insured value", dollars(asset.value)], ["Kind", asset.meta], ["Owned by", asset.coOwner && entity ? `${entity.name} and ${asset.coOwner.name}` : ""], ...placeRows(asset), ...answerRows(asset)]),
         (asset.facts || []).length ? el("ul", { class: "d-bullets" }, asset.facts.map((f) => el("li", { text: String(f) }))) : null,
       ]),
     ]),
