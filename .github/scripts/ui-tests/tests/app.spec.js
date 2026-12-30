@@ -8446,7 +8446,7 @@ test('S78: each step and each broker message asks for an email to the client, an
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S79: renewal reminder choices show only what was saved', async ({ page, renderWitness }) => {
+test('S79: a renewal reminder choice moves at once, is saved, and goes back when it was not', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -8462,10 +8462,10 @@ test('S79: renewal reminder choices show only what was saved', async ({ page, re
   await expect(sw).toBeChecked();
   await day('60 days').click();
   await expect(day('60 days')).toHaveAttribute('aria-pressed', 'false');
-  expect(saved()).toEqual([true, [30, 14, 7, 1]]);
+  await expect.poll(saved).toEqual([true, [30, 14, 7, 1]]);
   await sw.click();
   await expect(sw).not.toBeChecked();
-  expect(saved()).toEqual([false, [30, 14, 7, 1]]);
+  await expect.poll(saved).toEqual([false, [30, 14, 7, 1]]);
   await expect(day('30 days')).toBeDisabled();
   await page.reload();
   await expect(sw).not.toBeChecked();
@@ -8473,7 +8473,7 @@ test('S79: renewal reminder choices show only what was saved', async ({ page, re
   await sw.click();
   for (const d of ['30 days', '14 days', '7 days', '1 day']) await day(d).click();
   await expect(group.getByRole('status')).toHaveText('Choose at least one day, or no reminders are sent.');
-  expect(saved()).toEqual([true, []]);
+  await expect.poll(saved).toEqual([true, []]);
 
   // The server refuses: the page keeps the choice that is on file.
   await page.route(/\/rest\/v1\/profiles/, (route) => (route.request().method() === 'PATCH'
@@ -8481,7 +8481,7 @@ test('S79: renewal reminder choices show only what was saved', async ({ page, re
   await sw.click();
   await expect(group.getByRole('status')).toHaveText("This wasn't saved. Please try again.");
   await expect(sw).toBeChecked();
-  expect(saved()).toEqual([true, []]);
+  await expect.poll(saved).toEqual([true, []]);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -9354,7 +9354,7 @@ test('S72: a client reads a message, replies, turns a kind off, and keeps a gap 
   await expect(offers).toHaveAttribute('aria-checked', 'true', { timeout: 15_000 });
   await offers.click();
   await expect(offers).toHaveAttribute('aria-checked', 'false');
-  expect(outreach.sent.at(-1).body).toEqual({ outreach_offers: false });
+  await expect.poll(() => outreach.sent.at(-1).body).toEqual({ outreach_offers: false });
   outreach.refuse = true;
   await page.getByRole('switch', { name: 'Insurance updates' }).click();
   await expect(page.getByText("This wasn't saved. Please try again.")).toBeVisible();
@@ -13668,7 +13668,7 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   await reload.click();
   await expect.poll(() => asks).toBe(5);
   await expect(bar).toContainText('Checking the connection…');
-  await expect(reload, 'the wait must not drop the focus').toBeFocused();
+  await expect(bar.getByRole('button', { name: 'Checking…' }), 'the wait must not drop the focus').toBeFocused();
   await bar.getByRole('button', { name: 'Later' }).click();
   const answered = page.waitForResponse((r) => r.request().method() === 'HEAD');
   go();
@@ -13906,4 +13906,212 @@ test('S190c: the broker sees a policy that names one of two owners, and whom to 
   await page.goto('./#/desk/asset/a3');
   await expect(deskH1(page)).toHaveText('Florida truck');
   await expect(note).toHaveCount(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 191 — Every press answers at once, before anything it waits for (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S191)
+// ─────────────────────────────────────────────────────────────────────────────
+// Holds every request that `picks(request)` chooses until `answer(how)`: 'on' lets them
+// through, 'fail' answers 500. `asked()` counts them. Route it last, so it is asked first.
+async function holdRequests(page, picks) {
+  let waiting = [], count = 0, open = null;
+  const finish = (route, how) => (how === 'fail'
+    ? route.fulfill({ status: 500, headers: { ...CORS, 'access-control-allow-headers': '*', 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback());
+  await page.route((url) => /\/(rest|storage)\/v1\/|\/content\//.test(url.pathname), (route) => {
+    if (route.request().method() === 'OPTIONS' || open || !picks(route.request())) return route.fallback();
+    count += 1;
+    return new Promise((done) => { waiting.push(async (how) => { await finish(route, how); done(); }); });
+  });
+  return {
+    asked: () => count,
+    answer: async (how = 'on') => { const all = waiting; waiting = []; await Promise.all(all.map((f) => f(how))); },
+    stop: () => { open = true; },
+  };
+}
+// Presses, and reads the button back before any answer could have come.
+const pressAndRead = (button) => button.evaluate((b) => { b.click(); return { off: b.disabled, busy: b.getAttribute('aria-busy'), says: b.textContent, name: b.getAttribute('aria-label') }; });
+const pressAgain = (button) => button.evaluate((b) => b.click());
+
+test('S191: a client sees each press answered while its request is still open', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), profiles: [{ id: u.uid, full_name: u.name, role: 'client', reminder_email: true, reminder_schedule: [30] }] };
+  await routeTables(page, tables);
+  await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page')]);
+  let hold = null;
+  const holding = async (picks) => { hold?.stop(); hold = await holdRequests(page, picks); return hold; };
+  const loading = page.locator('.k-wrap').getByRole('status').filter({ hasText: 'Loading…' });
+
+  // A link whose page has to wait: the menu it was in goes, and the content gives way.
+  await page.goto('./#/keep/account');
+  await expect(page.locator('h1')).toHaveText('Account');
+  await holding((r) => r.url().includes('/enhancement_requests'));
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.locator('.k-menu').getByRole('link', { name: 'My requests' }).click();
+  await expect(loading.getByText('Loading…')).toHaveCSS('opacity', '1');
+  await expect(page.locator('h1')).toHaveCount(0);
+  await expect(page.locator('.k-bar')).toBeVisible();
+  await expect(page.locator('.k-pop.is-open')).toHaveCount(0);
+  await hold.answer();
+  hold.stop();
+  await expect(page.locator('h1')).toHaveText('My requests');
+  await expect(loading).toHaveCount(0);
+
+  // A download: an icon alone has no room for the words, so its name says them.
+  await page.goto('./#/keep/documents');
+  await expect(page.locator('.k-doctable tbody tr')).toHaveCount(1);
+  const get = page.locator('.k-doctable tbody button');
+  await holding((r) => r.method() === 'POST' && r.url().includes('/object/sign/'));
+  expect(await pressAndRead(get)).toEqual({ off: true, busy: 'true', says: '…', name: 'Getting the file…' });
+  await expect.poll(hold.asked).toBe(1);
+  await pressAgain(get);
+  expect(hold.asked(), 'a second press asked again').toBe(1);
+  await hold.answer('fail');
+  await expect(page.getByRole('dialog')).toContainText("The file couldn't be opened");
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
+  await expect(get).toBeEnabled();
+  await expect(get).toHaveAccessibleName('Download Declarations page');
+
+  // A switch moves with the press, and back when the change could not be saved.
+  await page.goto('./#/keep/account');
+  const sw = page.getByRole('switch', { name: 'Email reminders' });
+  const said = page.locator('.k-grp', { has: sw }).getByRole('status');
+  await expect(sw).toBeChecked();
+  await holding((r) => r.method() === 'PATCH' && r.url().includes('/profiles'));
+  await sw.click();
+  await expect(sw).not.toBeChecked();
+  await expect(said).toHaveText('Saving…');
+  await expect.poll(hold.asked).toBe(1);
+  await hold.answer('fail');
+  await expect(sw).toBeChecked();
+  await expect(said).toHaveText("This wasn't saved. Please try again.");
+
+  // Deleting: busy after the yes, back with the reason when it fails.
+  const asset = tables.assets.find((a) => a.id === 'a3'); // no policy on file, so it can go
+  await page.goto(`./#/keep/asset/${asset.id}`);
+  await expect(page.locator('h1')).toHaveText(asset.name);
+  await holding((r) => r.method() === 'DELETE' && r.url().includes('/assets'));
+  const drop = page.locator('.k-recactions button').nth(1);
+  await expect(drop).toHaveAccessibleName('Delete asset');
+  await drop.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(drop).toHaveAccessibleName('Deleting…');
+  await expect(drop).toBeDisabled();
+  await expect.poll(hold.asked).toBe(1);
+  await hold.answer('fail');
+  await expect(page.getByRole('dialog')).toContainText(`${asset.name} was not deleted`);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
+  await expect(drop).toBeEnabled();
+  await expect(drop).toHaveAccessibleName('Delete asset');
+
+  // An edit that is saved: the button it began with is busy until the page shows it.
+  const edit = page.locator('.k-recactions button').first();
+  await edit.click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Renamed here');
+  await holding((r) => r.method() === 'GET' && r.url().includes('/entities'));
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toHaveAccessibleName('Updating…');
+  await hold.answer();
+  hold.stop();
+  await expect(page.locator('h1')).toHaveText('Renamed here');
+  await expect(edit).toBeEnabled();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S191b: a broker sees each press answered while its request is still open', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const sent = await seedDesk(page, 'k', { tables: { ...deskTables(), enhancement_requests: [] } });
+  await page.goto('./#/desk/settings');
+  await expect(deskH1(page)).toHaveText('Settings');
+  const loading = page.locator('.d-page').getByRole('status').filter({ hasText: 'Loading…' });
+
+  // From the menu, whichever this width shows. The frame stays; the content gives way.
+  let hold = await holdRequests(page, (r) => r.url().includes('/desk_clients'));
+  const phone = page.locator('.menu-btn');
+  if (await phone.isVisible()) { await phone.click(); await page.locator('.menu-pop').getByRole('link', { name: 'Clients' }).click(); }
+  else await page.locator('.d-nav').getByRole('link', { name: 'Clients' }).click();
+  await expect(loading.getByText('Loading…')).toHaveCSS('opacity', '1');
+  await expect(deskH1(page)).toHaveCount(0);
+  await expect.poll(hold.asked).toBe(1);
+  await hold.answer('fail');
+
+  // Try again is busy while it tries, and tries once.
+  const again = page.getByRole('button', { name: 'Try again' });
+  await expect(again).toBeVisible();
+  const asked = hold.asked();
+  const button = page.locator('.empty-act');
+  expect(await pressAndRead(button)).toMatchObject({ off: true, busy: 'true', says: 'Loading…' });
+  await pressAgain(button);
+  await expect.poll(hold.asked).toBe(asked + 1);
+  await hold.answer();
+  hold.stop();
+  await expect(page.getByRole('row', { name: /Avery Harlow/ })).toBeVisible();
+
+  // Settling a line, refused and then taken.
+  await page.goto('./#/desk/outreach/draft?asset=van1&about=ended-p2');
+  await page.getByLabel('Reason').fill('The van was sold.');
+  const settle = page.locator('.d-section').filter({ hasText: 'Not needed for this client?' });
+  hold = await holdRequests(page, (r) => r.method() === 'POST' && r.url().includes('/outreach_decisions'));
+  expect(await pressAndRead(settle.getByRole('button'))).toMatchObject({ off: true, busy: 'true', says: 'Saving…' });
+  await pressAgain(settle.getByRole('button'));
+  await expect.poll(hold.asked).toBe(1);
+  await hold.answer('fail');
+  await expect(settle.getByRole('button')).toBeEnabled();
+  await expect(settle.getByRole('button')).toHaveText('Not needed');
+  await expect(settle.getByRole('status')).not.toBeEmpty();
+  expect(sent).toEqual([]);
+
+  // Sending: off after the yes, and no second letter.
+  const letter = page.locator('.d-section').filter({ hasText: 'Copy message' }).locator('.btn-primary');
+  hold.stop();
+  hold = await holdRequests(page, (r) => r.method() === 'POST' && r.url().includes('/outreach_messages'));
+  await letter.click();
+  await confirmSend(page);
+  await expect(letter).toHaveText('Sending…');
+  await expect(letter).toBeDisabled();
+  await expect.poll(hold.asked).toBe(1);
+  await hold.answer();
+  hold.stop();
+  await expect(page.locator('.banner')).toContainText('The client has not read it yet.');
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(1);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S191c: a visitor sees each press answered while its request is still open', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const leads = await captureLeads(page);
+  await page.goto('./#/');
+  const loading = page.locator('#app').getByRole('status').filter({ hasText: 'Loading…' });
+  await expect(page.locator('h1')).toBeVisible();
+  let hold = await holdRequests(page, (r) => r.url().includes('/content/'));
+  await page.getByRole('button', { name: /find what coverage i need/i }).click();
+  await expect(loading.getByText('Loading…')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.site-header, header').first()).toBeVisible();
+  hold.stop();
+  await hold.answer();
+  await page.getByRole('button', { name: /for my household/i }).click();
+  await answerToSummary(page);
+  await page.locator('#contact-name').fill('Test Person');
+  await page.locator('#contact-email').fill('test@example.com');
+  hold = await holdRequests(page, (r) => r.method() === 'POST' && r.url().includes('/leads'));
+  const send = page.locator('.share button[type="submit"]');
+  expect(await pressAndRead(send)).toMatchObject({ off: true, busy: 'true', says: 'Sending…' });
+  await pressAgain(send);
+  await expect.poll(hold.asked).toBe(1);
+  await hold.answer('fail');
+  await expect(send).toBeEnabled();
+  await expect(send).toHaveText('Try again');
+  await expect(page.locator('.share [role="alert"]')).toContainText("couldn't send");
+  hold.stop();
+  await send.click();
+  await expect(page.locator('.submit-ok')).toBeVisible();
+  expect(leads).toHaveLength(1);
 });

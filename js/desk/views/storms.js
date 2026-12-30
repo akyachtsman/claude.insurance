@@ -8,6 +8,7 @@ import { getEntities, loadClients, refreshData } from "../../supabase.js";
 import { stormWatch } from "../../weather.js";
 import { KIND_ICON, byEvent, costLines, endOrder, stormMessage, untilText } from "../../keep/logic/alerts.js";
 import { floodText, placeOf, takesAddress } from "../../keep/logic/place.js";
+import { whileBusy } from "../../keep/views/shell.js";
 import { dataTable, deskPage, emptyState, loadFailed, rowLink, section, viewState } from "./shell.js";
 
 const people = (n) => `${n} client${n === 1 ? "" : "s"}`;
@@ -55,7 +56,7 @@ function eventSection(group, retry) {
   const count = clientsIn(group.rows).length;
   const write = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: `Write to ${people(count)}` });
   write.addEventListener("click", () => {
-    if (isOld(group)) { retry(); return; }
+    if (isOld(group)) { whileBusy(write, "Checking again…", retry); return; }
     const only = new Map();
     for (const r of group.rows) only.set(r.client.id, [...(only.get(r.client.id) || []), r.asset.name]);
     viewState("storm-letter", {}).letter = { ...stormMessage(group), event: group.event, only, at: group.at, rows: group.rows };

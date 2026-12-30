@@ -7,7 +7,7 @@ import { getUser, secondStepFactor, enterCode, startSecondStep, cancelSecondStep
 import { isDemoAddress } from "../logic/auth-link.js";
 import { formDialog, dialogField } from "./dialogs.js";
 import { authPage, submitButton } from "./access.js";
-import { field, formError, renderGuard, setButtonBusy } from "./shell.js";
+import { field, formError, renderGuard, setButtonBusy, whileBusy } from "./shell.js";
 
 const codeInput = () => el("input", { class: "k-code", attrs: { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", pattern: "[0-9 ]*" } });
 const digits = (input) => input.value.replace(/\D/g, "");
@@ -19,7 +19,7 @@ export function renderKeepSecondStep(factorId, onDone) {
   const code = codeInput();
   const error = formError();
   const submit = submitButton("Continue");
-  const leave = el("button", { class: "btn btn-secondary k-codeleave", attrs: { type: "button" }, text: "Use a different login", on: { click: () => signOut() } });
+  const leave = el("button", { class: "btn btn-secondary k-codeleave", attrs: { type: "button" }, text: "Use a different login", on: { click: (e) => { setButtonBusy(e.currentTarget, "Signing out…"); signOut(); } } });
   const form = el("form", { attrs: { novalidate: "novalidate" } }, [
     field("6-digit code", code), submit, error, leave,
     el("p", { class: "k-ameta", text: "Lost your phone? Your broker can turn this off after checking who you are." }),
@@ -56,11 +56,11 @@ export function secondStepCard() {
       ? "On. Each log in asks for your password and a code from your authenticator app."
       : "Off. Turn it on to ask for a code from your phone after your password.";
     action.replaceChildren(factorId
-      ? button("Turn off", "btn-secondary", async (b) => { if (await turnOff(factorId, b)) changed(); })
-      : button("Turn on", "btn-primary", async (b) => { if (await turnOn(b)) changed(); }));
+      ? button("Turn off", "btn-secondary", async (b) => { if (await turnOff(factorId, b)) changed(b); })
+      : button("Turn on", "btn-primary", async (b) => { if (await turnOn(b)) changed(b); }));
   }
   // Records a client with a second step shares open, or close, with this person's own.
-  const changed = () => { refreshData(0); return draw(); };
+  const changed = (b) => { setButtonBusy(b, "Checking…"); refreshData(0); return draw(); };
   draw();
   return el("div", { class: "twofa" }, [
     el("span", { class: "k-cic" }, [icon("lock", { size: 26 })]),
@@ -75,9 +75,7 @@ async function turnOn(opener) {
     return false;
   }
   const current = renderGuard();
-  opener.disabled = true;
-  const setup = await startSecondStep();
-  opener.disabled = false;
+  const setup = await whileBusy(opener, "Getting your code…", startSecondStep);
   // Another page or another login by now: its secret is never shown there.
   if (!current()) {
     if (setup.ok) await cancelSecondStep(setup.factorId);

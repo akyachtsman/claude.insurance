@@ -51,8 +51,8 @@ function reminderNote() {
   ]);
 }
 
-// The Account page's renewal reminders. A choice shows only once it is saved, because
-// notify-renewal sends by what is on the profile.
+// The Account page's renewal reminders. A choice shows at once and goes back if it could
+// not be saved: notify-renewal sends by what is on the profile.
 function buildReminderSettings() {
   const epoch = authEpoch();
   let prefs = getPrefs();
@@ -85,9 +85,12 @@ function buildReminderSettings() {
       : "Changes save to your profile automatically.");
   };
   async function change(control, next) {
+    const was = prefs;
+    prefs = next;
+    show("Saving…");
     [sw, ...chips].forEach((c) => { c.disabled = true; });
     const { ok } = await savePrefs(next, epoch);
-    if (ok) prefs = next;
+    if (!ok) prefs = was;
     show(ok ? "" : "This wasn't saved. Please try again.");
     control.focus();
   }
@@ -108,16 +111,23 @@ function buildReminderSettings() {
 }
 
 // ── small helpers ────────────────────────────────────────────────────────────
-// Put a submit or action button into its busy state ("Adding…", "Saving…") and
-// return a function that puts it back. The label is the button's first <span>,
-// and the idle text is read from it, so a caller cannot restore a different
-// label from the one it started with.
-function setButtonBusy(btn, busyLabel) {
-  const label = btn.querySelector("span");
-  const idle = label.textContent;
-  btn.setAttribute("disabled", "disabled");
-  label.textContent = busyLabel;
-  return () => { btn.removeAttribute("disabled"); label.textContent = idle; };
+// A button at work, from the press itself: the house busy look, with the busy words also in
+// place of a name or tooltip it has. One that only shows an icon has no room for them, so it
+// shows "…". → puts the button back, and the focus that turning it off took away
+export function setButtonBusy(btn, words) {
+  const held = document.activeElement === btn, named = ["aria-label", "title"].filter((n) => btn.hasAttribute(n)).map((n) => [n, btn.getAttribute(n)]);
+  const done = window.House.busy(btn, btn.textContent.trim() ? words : "…");
+  for (const [n] of named) btn.setAttribute(n, words);
+  return () => {
+    done();
+    for (const [n, was] of named) btn.setAttribute(n, was);
+    if (held && document.activeElement === document.body) btn.focus({ preventScroll: true });
+  };
+}
+// The same around the whole of an act that needs nothing more said.
+export async function whileBusy(btn, words, act) {
+  const done = setButtonBusy(btn, words);
+  try { return await act(); } finally { done(); }
 }
 
 // An inline text link in a table cell or a credit line.
@@ -198,9 +208,7 @@ function money(v) {
 // Download a stored file through a link that works for a minute.
 async function openFile({ filePath, fileName, bucket }, opener) {
   const epoch = authEpoch();
-  opener.disabled = true;
-  const url = await fileLink(filePath, fileName, bucket);
-  opener.disabled = false;
+  const url = await whileBusy(opener, "Getting the file…", () => fileLink(filePath, fileName, bucket));
   if (authEpoch() !== epoch) return;   // the link is the last login's, and would work for anyone
   if (url) location.assign(url);   // a download, so the page stays where it is
   else window.House.notice({ title: "The file couldn't be opened", body: "Check your connection and try again.", opener });
@@ -480,6 +488,8 @@ function popover(trigger, panel) {
       boundMenu(panel);
     }
   });
+  // The page it leads to may take a moment; the menu goes with the press.
+  panel.addEventListener("click", (e) => { if (e.target.closest("a")) closeKeepMenus(); });
   wrap.appendChild(trigger);
   wrap.appendChild(panel);
   return wrap;
@@ -538,7 +548,7 @@ function accountMenu() {
 // Sign out of Supabase Auth, clear the cache, return to login.
 function signOutButton(cls) {
   const btn = el("button", { class: cls, attrs: { type: "button" } }, [icon("lock", { size: 18 }), el("span", { text: "Sign out" })]);
-  btn.addEventListener("click", async () => { await signOut(); go("#/keep/login"); });
+  btn.addEventListener("click", async () => { setButtonBusy(btn, "Signing out…"); await signOut(); go("#/keep/login"); });
   return btn;
 }
 
@@ -654,9 +664,10 @@ export function redrawList(epoch) {
 }
 
 // In place of a list that could not be read, which is never shown as an empty one.
+// `retry` → a promise of the page being drawn again
 export const failedBox = (what, retry) => el("div", { class: "k-empty" }, [
   el("p", { text: `${what} couldn't be loaded. Check your connection and try again.` }),
-  el("button", { class: "btn", attrs: { type: "button" }, on: { click: retry }, text: "Try again" }),
+  el("button", { class: "btn", attrs: { type: "button" }, on: { click: (e) => whileBusy(e.currentTarget, "Loading…", retry) }, text: "Try again" }),
 ]);
 
 // Friendly labels for the Keep's static routes (dynamic entity/asset routes
@@ -1066,5 +1077,5 @@ export {
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, ranTo, startDate, expiryBadge, policiesSection, primaryEntity,
   entityAvatar, signOutButton, sortableTable, statTile, valueTile, reportCard, requestStepper,
-  setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection, noticePanel,
+  ilink, detailGroup, defList, field, formError, detailSection, noticePanel,
 };

@@ -41,7 +41,9 @@ export function mount(node, { house = false } = {}) {
   const app = document.getElementById("app");
   // Focus on what is about to go (the content, or the answer just pressed) would fall back
   // to the top of the document. It goes to the new content instead.
-  const held = app.contains(document.activeElement);
+  // A button at work is off, and has lost the focus it was pressed with.
+  const at = document.activeElement;
+  const held = at === document.body ? Boolean(app.querySelector('[aria-busy="true"]')) : app.contains(at);
   clear(app);
   app.appendChild(node);
   if (held) focusContent(false);

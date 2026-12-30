@@ -8,6 +8,11 @@
 - **Where labels and formats live:** `js/keep/logic/entity-display.js` for entities; `ASSET_META`,
   `money`, `formatPremium` and `js/keep/logic/format.js` for the rest. Each derives from one
   canonical record field (`docs/data-model.md`).
+- **Every press answers at once** (claude.directives `design.md` section 4). The handler's first step, before anything it
+  waits for, is `setButtonBusy(btn, "Saving…")` or `whileBusy(btn, words, act)` (`js/keep/views/shell.js`, the desk's too);
+  after a save that is followed by a redraw it stays busy until the redraw. `emptyState` and `failedBox` do it for their own
+  button: `onClick` returns its promise. A switch moves first, and back with the reason. A page needs nothing: the router
+  shows "Loading…" after 80 ms (below). S191.
 - **Edge labels on their own lane** in a diagram, beside the shared connector rule (claude.directives
   `.main/design/LOOK_AND_COLOURS.md`).
 - No third-party code on the render path: dependencies are vendored ([SECURITY.md](SECURITY.md)).
@@ -44,6 +49,9 @@ owner-scoping cannot fence them apart.
 - A double bump (same tab plus the broadcast) is normal: only inequality is read.
 
 ## Router and data cache
+- `route()` shows "Loading…" when a new address has drawn nothing after 80 ms: in `.k-wrap` or `.d-page` where that
+  frame stays, else as the page. Never for the address on screen drawn again (`shown`): the pressed button is still
+  busy. `replaceRoute(hash, { leaving: true })` when the page on screen is about to go.
 - `route()` bumps `dispatchGen` immediately before its `try` (after `nav.track` and the hash
   parse); `dispatchKeep` checks it after every await, `route()`'s `catch` checks it, and so do
   `setActiveNav`/`arrive`. One counter per layer; an auth change supersedes by calling `route()`.

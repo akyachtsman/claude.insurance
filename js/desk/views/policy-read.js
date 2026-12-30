@@ -8,6 +8,7 @@ import { helpModelLabel } from "../../keep/logic/help-model.js";
 import { mayNotHaveRun, termOnFile } from "../logic/policy-form.js";
 import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, isLaterTerm, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
 import { fileBox } from "./file-box.js";
+import { whileBusy } from "../../keep/views/shell.js";
 import { dateOf, section } from "./shell.js";
 
 const dayText = (day) => dateOf(Date.parse(`${day}T12:00`));
@@ -123,7 +124,7 @@ export async function mayReplaceTerm(effective, policy, opener) {
 export async function termChoice(effective, facts, policy, opener) {
   if (!isLaterTerm({ effective }, policy)) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
   if (policy.current !== policy || policy.next) return "taken";
-  const access = await mayAddClients();
+  const access = await whileBusy(opener, "Checking…", mayAddClients);
   if (!access.ok) return "unsure";
   if (!access.may) return (await mayReplaceTerm(effective, policy, opener)) ? "save" : null;
   if (statusIsStopped(policy.status) || mayNotHaveRun(policy)) return "stopped";

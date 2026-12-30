@@ -7,6 +7,7 @@ import { go } from "../../main.js";
 import { rereadData, getEntities, getOwners, loadOwners, saveAssetAttrs, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
 import { withCoOwner } from "../logic/co-owner.js";
 import { coOwnerField } from "./co-owner.js";
+import { setButtonBusy } from "./shell.js";
 import { ENTITY_TYPE_GROUPS, kindForType } from "../logic/entity-types.js";
 import { NAME_MAX, assetPatch, entityPatch, assetDeletion, entityDeletion } from "../logic/record-edit.js";
 
@@ -47,14 +48,12 @@ export function formDialog({ title, intro, body, submit, busy = "Saving…", sav
     e.preventDefault();
     if (act.disabled) return;
     error.textContent = "";
-    act.disabled = true;
-    act.textContent = busy;
+    const done = setButtonBusy(act, busy);
     window.House.dialog.setBusy(box, true);
     const problem = await save();
     window.House.dialog.setBusy(box, false);
     if (!problem) return window.House.dialog.close(box, true);
-    act.disabled = false;
-    act.textContent = submit;
+    done();
     error.textContent = problem === true ? "" : problem;
   });
   document.body.append(box);
@@ -64,8 +63,10 @@ export function formDialog({ title, intro, body, submit, busy = "Saving…", sav
 const OFFLINE = "That wasn't saved. Check your connection and try again.";
 
 // Redraw the page the person is on with what is now stored, or go to `hash`, unless they
-// have left `from`, the page they saved on, by the time it is read.
-export async function refresh(hash = location.hash, from = location.hash) {
+// have left `from`, the page they saved on, by the time it is read. `opener`, the button the
+// change began with, is busy until then.
+export async function refresh(opener, hash = location.hash, from = location.hash) {
+  if (opener && !opener.disabled) setButtonBusy(opener, "Updating…");
   if (location.hash === from) await rereadData();
   if (location.hash === from) go(hash);
 }
@@ -92,7 +93,7 @@ async function editAsset(asset, entity, opener) {
       return res.ok ? "" : OFFLINE;
     },
   });
-  if (saved || owned.tried()) await refresh();
+  if (saved || owned.tried()) await refresh(opener);
 }
 
 async function editEntity(entity, opener) {
@@ -122,7 +123,7 @@ async function editEntity(entity, opener) {
       return (await updateEntity(entity.id, v.patch)).ok ? "" : OFFLINE;
     },
   });
-  if (saved) await refresh();
+  if (saved) await refresh(opener);
 }
 
 // Shared by both records: say why not, or ask, delete, and leave the page that
@@ -132,11 +133,13 @@ async function remove({ what, name, can, run, then, opener }) {
   const yes = await window.House.confirm({ title: `Delete ${name}?`, body: `${can.also || ""}This cannot be undone.`, confirm: "Delete permanently", kind: "delete", opener });
   if (!yes) return;
   const from = location.hash;
+  const done = setButtonBusy(opener, "Deleting…");
   const res = await run();
   if (!res.ok) {
+    done();
     return window.House.notice({ title: `${name} was not deleted`, body: res.hasPolicies ? "Your broker has just added a policy to it. Reload the page to see it." : "Check your connection and try again.", opener });
   }
-  await refresh(then, from);
+  await refresh(opener, then, from);
 }
 
 function actions(what, onEdit, onDelete) {

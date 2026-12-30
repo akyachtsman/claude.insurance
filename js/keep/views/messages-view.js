@@ -74,11 +74,14 @@ function prefSwitch([kind, title, text], prefs, epoch) {
   };
   btn.addEventListener("click", async () => {
     const want = !prefs[kind];
+    prefs[kind] = want; // it moves at once, and back if it could not be saved
+    show();
     btn.disabled = true;
-    note.textContent = "";
+    note.textContent = "Saving…";
     const { ok } = await saveOutreachPref(kind, want, epoch);
     btn.disabled = false;
-    if (ok) prefs[kind] = want; else note.textContent = "This wasn't saved. Please try again.";
+    if (!ok) prefs[kind] = !want;
+    note.textContent = ok ? "" : "This wasn't saved. Please try again.";
     show();
     btn.focus();
   });

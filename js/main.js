@@ -15,9 +15,10 @@ import { cardsInstead, savedCardsLink } from "./offline-cards.js";
 import "./update-notice.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
+// → when it re-renders, a promise of the page being drawn
 export function go(hash) {
-  if (location.hash === hash) route();
-  else location.hash = hash;
+  if (location.hash === hash) return route();
+  location.hash = hash;
 }
 
 // Send the visitor on from an address that shows no page. Neither the browser's Back nor
@@ -35,10 +36,13 @@ const nav = createNavStack();
 const navSignal = createHistorySignal(window.history);
 export function previousRoute() { return nav.previous(); }
 // Record what the page now shows in the address of the entry we are on, without
-// dispatching: a filtered list can be linked to, and Back returns to it.
-export function replaceRoute(hash) {
+// dispatching: a filtered list can be linked to, and Back returns to it. `leaving` when the
+// page on screen is about to go instead.
+export function replaceRoute(hash, { leaving = false } = {}) {
+  const stays = !leaving && shown === location.hash;
   try { history.replaceState(history.state, "", hash); } catch { return; } // a sandboxed page keeps its address
   nav.replaceTop(hash);
+  if (stays) shown = hash;
 }
 
 // The client portal and the Broker desk, with the database client they need, are most of the
@@ -63,6 +67,23 @@ window.addEventListener("appinstalled", () => { window.HARBORLINE_INSTALL = null
 // placeholder or steal focus.
 let dispatchGen = 0;
 
+// Every press answers at once (design.md §4). When the page a link leads to has to wait for
+// something, "Loading…" takes the place of the content until it is here: inside the
+// signed-in frame where that stays, else as the page. Not for the address already on screen
+// (`shown`), drawn again after a save: there the button that was pressed is still busy.
+const SOON = 80; // ms: a page ready by then just appears
+let shown = null;
+const loadingLine = (cls) => el("div", { class: `boot ${cls}`, attrs: { role: "status" } }, [el("span", { text: "Loading…" })]);
+const CONTENT = { keep: "#app .k-wrap", desk: "#app .d-page" };
+function showLoading(top) {
+  const place = CONTENT[top] && document.querySelector(CONTENT[top]);
+  if (!place) return mount(loadingLine("boot--now"));
+  const held = place.contains(document.activeElement);
+  place.replaceChildren(loadingLine("boot--now boot--in"));
+  if (held) focusContent(false);
+  window.scrollTo(0, 0);
+}
+
 export async function route() {
   const fullHash = location.hash || "#/";
   nav.track(fullHash, navSignal());
@@ -80,6 +101,10 @@ export async function route() {
   document.body.classList.toggle("in-desk", parts[0] === "desk");
 
   const gen = ++dispatchGen;
+  const app = document.getElementById("app"), was = app.firstChild;
+  const waiting = setTimeout(() => {
+    if (gen === dispatchGen && app.firstChild === was && shown !== fullHash && !app.querySelector(".boot")) showLoading(parts[0]);
+  }, SOON);
   try {
     // A dialog hangs off <body>, so drawing a page does not remove it. It belongs
     // to the page, and the login, that opened it.
@@ -89,7 +114,7 @@ export async function route() {
     console.error("route error:", err);
     if (gen !== dispatchGen) return;
     mountFailure();
-  }
+  } finally { clearTimeout(waiting); }
   if (gen !== dispatchGen) return;
   setActiveNav(parts[0] ? `/${parts[0]}` : "/");
   arrive(parts);
@@ -124,7 +149,7 @@ async function dispatch(parts, params, gen) {
       if (top === "keep" && await cardsInstead()) return;
       if (!alive()) return;
       if (!portal && !document.querySelector(".boot")) {
-        const boot = el("div", { class: "boot" }, [el("span", { text: "Loading…" })]);
+        const boot = loadingLine("boot--now");
         mount(boot);
         // On a signal too weak for the portal, the ID cards on this device still open.
         setTimeout(() => { if (boot.isConnected && !boot.querySelector("a")) boot.append(savedCardsLink()); }, 8000);
@@ -156,6 +181,7 @@ function arrive(parts) {
   const app = document.getElementById("app");
   // An address that only sends on to another has drawn nothing: the next one arrives.
   if (app.querySelector(".boot")) return;
+  shown = location.hash || "#/";
   document.title = pageTitle(parts, {
     heading: app.querySelector("h1")?.textContent.trim(), signIn: Boolean(app.querySelector(".k-authcard")), home: HOME_TITLE,
   });
@@ -194,7 +220,7 @@ document.addEventListener("click", (e) => {
 // has to come before the first route is read. When that download fails they stay in the
 // address, for the reload the page asks for; read as a route, they are the public home.
 const start = () => (window.HARBORLINE_EMAILED
-  ? loadPortal().then(route, (err) => { console.error("portal download:", err); if (!dispatchGen) mountFailure(); })
+  ? loadPortal().then(() => route(), (err) => { console.error("portal download:", err); if (!dispatchGen) mountFailure(); })
   : route().then(() => { setTimeout(() => loadPortal().catch((err) => console.warn("portal download:", err)), 500); }));
 // Such a link opened in a tab that already holds the app only changes the hash: load again.
 window.addEventListener("hashchange", () => (window.HARBORLINE_LINK.test(location.hash) ? location.reload() : route()));

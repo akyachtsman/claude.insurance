@@ -71,7 +71,7 @@ async function editPlace(asset, opener) {
   });
   if (!saved) return;
   if (kept) window.House.toast(kept.flood ? `${floodText(kept.flood)}.` : "Saved. FEMA couldn't be reached, so its flood zone isn't known yet.");
-  await refresh();
+  await refresh(opener);
 }
 
 // The address line under an asset's name. A viewer is not shown one: their copy of the
