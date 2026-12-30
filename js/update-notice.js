@@ -50,6 +50,7 @@ function show(live) {
     text.textContent = TEXT;
     // With no connection a reload would swap the page for the browser's error.
     const ready = await published() && (window.House || await import("../styles/components.js").catch(() => null));
+    if (!reload.isConnected) return; // "Later" was pressed meanwhile
     reload.disabled = false; // before the dialog, which gives the focus back to it
     if (!ready) { text.textContent = CUT_OFF; reload.focus(); return; }
     if (atRisk() && !(await window.House.confirm({

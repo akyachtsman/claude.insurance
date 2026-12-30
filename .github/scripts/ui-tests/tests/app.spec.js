@@ -9577,6 +9577,13 @@ test('S77: a broker records what a policy covers and picks the rows clients see'
   const saveList = page.getByRole('button', { name: 'Save the Florida list' });
   await expect(saveList).toBeDisabled();
   await expect(page.locator('.d-section').first()).toContainText('21 of 31 shown to clients');
+  // Ticks set by a button are lost in a reload like the others (S184).
+  await page.getByRole('button', { name: /^Untick all: .*Most popular$/ }).first().click();
+  await expect(saveList).toBeEnabled();
+  await reloadAsks(page);
+  await expect(saveList).toBeEnabled();
+  await page.getByRole('button', { name: /^Tick all: .*Most popular$/ }).first().click();
+  await expect(saveList).toBeDisabled();
   await expect(row('auto.um_stacking')).toContainText('Official name: Stacked or Non-Stacked Uninsured Motorist');
   await expect(row('auto.new_car')).toContainText('Commonly called: New Car Replacement');
   await narrow();
@@ -10205,11 +10212,7 @@ test('S151: a PDF fills in a new policy, and then what it covers, from one readi
   expect(reads, 'the file was read twice').toHaveLength(1);
   expect(sent.map((s) => s.fn)).toEqual(['add_client_record']);
   // Nothing was typed on this page, and the answers are still the broker's to lose (S184).
-  await page.route((url) => url.pathname.endsWith('/'), (route) => (route.request().method() === 'HEAD'
-    ? route.fulfill({ status: 200, headers: { 'last-modified': new Date(Date.now() + 86_400_000).toUTCString() } }) : route.fallback()));
-  await backAfter(page, 6);
-  await page.locator('.update-bar').getByRole('button', { name: 'Reload' }).click();
-  await page.locator('dialog[open]').getByRole('button', { name: 'Not yet' }).click();
+  await reloadAsks(page);
   await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toHaveValue('$700,000');
 
   // Handed over once: opened again, the form shows only what is on file.
@@ -13395,15 +13398,25 @@ const backAfter = (page, minutes) => page.evaluate((m) => {
   Date.now = () => now() + m * 60_000;
   document.dispatchEvent(new Event('visibilitychange'));
 }, minutes);
+// A newer version is out; Reload asks about what this page holds, and "Not yet" keeps it.
+async function reloadAsks(page) {
+  await page.route((url) => url.pathname.endsWith('/'), (route) => (route.request().method() === 'HEAD'
+    ? route.fulfill({ status: 200, headers: { 'last-modified': new Date(Date.now() + 86_400_000).toUTCString() } }) : route.fallback()));
+  await backAfter(page, 6);
+  await page.locator('.update-bar').getByRole('button', { name: 'Reload' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Not yet' }).click();
+  await page.locator('.update-bar').getByRole('button', { name: 'Later' }).click();
+}
 test('S184: a page left open offers a newer version, and reloading never drops typing unasked', async ({ page, context, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  let loads = 0, asks = 0, deploy = null, offline = false;
+  let loads = 0, asks = 0, deploy = null, offline = false, hold = null;
   page.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
-  await page.route((url) => url.pathname.endsWith('/') && !REST_RE.test(url.pathname), (route) => {
+  await page.route((url) => url.pathname.endsWith('/') && !REST_RE.test(url.pathname), async (route) => {
     if (route.request().method() !== 'HEAD') return route.fallback();
     asks += 1;
+    await hold;
     if (offline) return route.abort();
     return deploy ? route.fulfill({ status: 200, headers: { 'last-modified': deploy } }) : route.fallback();
   });
@@ -13445,8 +13458,24 @@ test('S184: a page left open offers a newer version, and reloading never drops t
   await back(6);
   await expect(bar).toBeVisible();
 
-  // With no connection the page stays.
+  // Later calls off a Reload that is still waiting for an answer.
   const reload = bar.getByRole('button', { name: 'Reload' });
+  let go;
+  hold = new Promise((ok) => { go = ok; });
+  await reload.click();
+  await expect.poll(() => asks).toBe(5);
+  await bar.getByRole('button', { name: 'Later' }).click();
+  const answered = page.waitForResponse((r) => r.request().method() === 'HEAD');
+  go();
+  await (await answered).finished();
+  await page.evaluate(() => new Promise((ok) => setTimeout(ok, 100)));
+  expect(loads, 'the page reloaded after "Later"').toBe(1);
+  hold = null;
+  deploy = day(3);
+  await back(6);
+  await expect(bar).toBeVisible();
+
+  // With no connection the page stays.
   offline = true;
   await reload.click();
   await expect(bar).toContainText("can't be reached");
@@ -13487,7 +13516,7 @@ test('S184: a page left open offers a newer version, and reloading never drops t
   // The questionnaire's answers live in the page only, so it asks too.
   await page.goto('./#/qualify');
   await expect(heading).toBeVisible({ timeout: 15_000 });
-  deploy = day(3);
+  deploy = day(4);
   await back(6);
   await reload.click();
   await expect(ask).toBeVisible();
@@ -13501,7 +13530,7 @@ test('S184: a page left open offers a newer version, and reloading never drops t
   await slow.route((url) => url.pathname.endsWith('/'), async (route) => {
     if (route.request().isNavigationRequest()) return route.fallback();
     await new Promise((ok) => setTimeout(ok, 3500));
-    return route.fulfill({ status: 200, headers: { 'last-modified': day(4) }, body: '' });
+    return route.fulfill({ status: 200, headers: { 'last-modified': day(5) }, body: '' });
   });
   await slow.goto('./');
   await expect(slow.locator('.update-bar')).toBeVisible({ timeout: 15_000 });

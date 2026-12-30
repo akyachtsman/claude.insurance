@@ -45,7 +45,7 @@ export const supabase = createClient(CONFIG.url, CONFIG.anonKey, { auth: { detec
 // Public client — never carries a session, so the anonymous lead-capture path
 // always runs as the `anon` role even if a Keep user is signed in elsewhere.
 const publicClient = createClient(CONFIG.url, CONFIG.anonKey, {
-  auth: { storageKey: "keep-public", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  auth: { storageKey: "keep-public", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: tracked },
 });
 
 // Demo logins (RLS still scopes every read/write). Two roles for testing:
