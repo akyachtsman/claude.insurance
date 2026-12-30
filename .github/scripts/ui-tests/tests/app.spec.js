@@ -13575,8 +13575,8 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   await bar.getByRole('button', { name: 'Later' }).click();
   const answered = page.waitForResponse((r) => r.request().method() === 'HEAD');
   go();
-  await (await answered).finished();
-  await page.evaluate(() => new Promise((ok) => setTimeout(ok, 100)));
+  await answered; // not .finished(): it never settles for a faked HEAD on CI
+  await page.waitForTimeout(500);
   await expect(ask, 'asked after "Later"').toHaveCount(0);
   expect(loads).toBe(1);
   hold = null;

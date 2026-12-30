@@ -61,7 +61,7 @@ function show(live) {
     going = true;
     say("Checking the connection…");
     // With no connection a reload would swap the page for the browser's error. Checked
-    // before the question: nothing done after the yes can then be lost.
+    // before the question: a wait after the yes would lose what is typed meanwhile.
     const [ready, dialog] = await Promise.all([published(), soon(house()).catch(() => null)]);
     if (!reload.isConnected) return; // "Later" was pressed meanwhile
     say(ready && dialog ? TEXT : CUT_OFF);
