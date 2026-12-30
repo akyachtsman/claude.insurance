@@ -7,6 +7,7 @@ import { DOC_KINDS, DOC_NAME_MAX, DOC_TYPES, documentProblem, kindLabel, typeOfF
 import { isDemoAddress } from "../../keep/logic/auth-link.js";
 import { inForce } from "../../keep/logic/analysis.js";
 import { isPastTerm, policyKind, policyStatusLabel, termsOf } from "../../keep/logic/policies.js";
+import { isNextTerm } from "../../keep/logic/terms.js";
 import { dialogField, formDialog } from "../../keep/views/dialogs.js";
 import { documentButton } from "../../keep/views/shell.js";
 import { fileBox } from "./file-box.js";
@@ -19,7 +20,8 @@ const headOf = async (file) => new Uint8Array(await file.slice(0, 12).arrayBuffe
 const allTerms = (asset) => asset.policies.flatMap(termsOf);
 function policyName(p, asset) {
   if (allTerms(asset).filter((q) => q.line === p.line).length < 2) return p.line;
-  return [p.line, p.number, p.renewalInDays == null ? "" : `to ${dayText(p.renewalInDays)}`, policyStatusLabel(p)].filter(Boolean).join(" · ");
+  const from = p.effectiveInDays == null ? "" : `${dayText(p.effectiveInDays)} `;
+  return [p.line, p.number, p.renewalInDays == null ? "" : `${from}to ${dayText(p.renewalInDays)}`, isNextTerm(p) ? "Next term" : policyStatusLabel(p)].filter(Boolean).join(" · ");
 }
 
 // null where there is nowhere to keep a document yet. `redraw` draws the page again, from
@@ -68,7 +70,10 @@ function addDialog(asset, opener) {
   const terms = allTerms(asset);
   const policy = el("select", {}, terms.map((p) => el("option", { attrs: { value: p.id }, text: policyName(p, asset) })));
   const rank = (p) => (isPastTerm(p) ? 3 : inForce(p) ? 0 : ["ended", "exp"].includes(policyKind(p)) ? 2 : 1); // the one in force first, one that is over last
-  policy.value = [...terms].sort((a, b) => rank(a) - rank(b))[0].id;
+  const [first] = [...terms].sort((a, b) => rank(a) - rank(b));
+  // With a renewal on file too, a document is as likely to be the renewal's: nothing is chosen for the broker.
+  if (first.next) policy.prepend(el("option", { attrs: { value: "" }, text: "Choose this term or the next one" }));
+  policy.value = first.next ? "" : first.id;
   let unsure = false;
   const kind = el("select", {}, Object.entries(DOC_KINDS).map(([k, text]) => el("option", { attrs: { value: k }, text })));
   const name = el("input", { attrs: { type: "text", maxlength: String(DOC_NAME_MAX), autocomplete: "off", value: kindLabel(kind.value) } });
@@ -82,10 +87,11 @@ function addDialog(asset, opener) {
   });
   return formDialog({
     title: "Add a document", submit: "Add", busy: "Uploading…", opener,
-    body: [pick.node, terms.length > 1 ? dialogField("Policy", policy) : null, dialogField("What it is", kind), dialogField("Name the client sees", name, { required: true })].filter(Boolean),
+    body: [pick.node, terms.length > 1 ? dialogField("Policy", policy, { required: Boolean(first.next) }) : null, dialogField("What it is", kind), dialogField("Name the client sees", name, { required: true })].filter(Boolean),
     save: async () => {
       const file = pick.file();
       if (!file) return "Choose a file.";
+      if (!policy.value) { policy.focus(); return "Choose which policy it belongs to."; }
       if (!name.value.trim()) { name.focus(); return "Give the document a name."; }
       pick.hold(true);
       const res = await addDocument({ policyId: policy.value, kind: kind.value, name: name.value.trim(), type, file, epoch });

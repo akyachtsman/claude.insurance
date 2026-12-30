@@ -94,7 +94,7 @@ export async function renderKeepPolicy(id) {
   main.push(grp("doc", "Documents & history", el("div", {}, [
     viewing() ? null : policy.documents.length ? el("div", { class: "k-headacts k-doclist" }, policy.documents.map((d) => documentButton(d, { named: true })))
       : el("p", { class: "k-note", text: documentsState() === "failed" ? "The documents couldn't be loaded. Reload the page to try again." : "No documents on file yet. Your broker adds them here." }),
-    el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None" })]),
+    el("p", { class: "k-note" }, [el("b", { text: "Claims history: " }), el("span", { text: policy.claims || "None on file" })]),
     el("div", { class: "k-headacts" }, [
       // The Help desk reads the term in force, not this one.
       past || isNextTerm(policy) ? null : el("a", { class: "btn btn-secondary", attrs: { href: `#/keep/help?${new URLSearchParams({ ask: explainPolicyQuestion(policy) })}` }, text: "Explain this policy" }),
@@ -103,7 +103,7 @@ export async function renderKeepPolicy(id) {
   ])));
 
   const facts = [grp("clipboard", "Policy", pg([
-    ["Policy number", policy.number], ["Policy form", policy.form], ["Status", statusLabel],
+    ["Policy number", policy.number || "Not on file"], ["Policy form", policy.form], ["Status", statusLabel],
     ["Effective", startDate(policy)], ["Expires / renews", endDate(policy)], ["Auto-renew", policy.autoRenew ? "On" : "Off"],
     ["Named insured", policy.namedInsured], ["Agent of record", policy.agent], ["Agent contact", policy.agentContact],
   ]))];
@@ -136,7 +136,7 @@ export async function renderKeepPolicy(id) {
     past || isNextTerm(policy) ? null : el("div", { class: "k-headacts k-reqacts" }, claimAndProofButtons(policy.id)),
     ...notices,
     el("div", { class: "k-two" }, [el("div", {}, main), el("div", {}, facts)]),
-    el("p", { class: "k-maint" }, [icon("lock", { size: 16 }), el("span", { text: `Maintained by your broker (${policy.agent}) · encrypted & private` })]),
+    el("p", { class: "k-maint" }, [icon("lock", { size: 16 }), el("span", { text: `Maintained by your broker${policy.agent ? ` (${policy.agent})` : ""} · encrypted & private` })]),
   ]));
 }
 

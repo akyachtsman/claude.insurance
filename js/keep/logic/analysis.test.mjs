@@ -194,6 +194,17 @@ test("a policy that has not started outweighs the held list, unless another may 
   assert.equal(statusOf(car(next, live("Personal auto", { status: null })), "auto-physical").basis, "marked");
 });
 
+test("a cover that only the renewal on file adds is still a gap, and says when it starts", () => {
+  const liability = { coverages: [{ label: "Personal liability", limit: "$300,000" }] };
+  const home = (next) => ({ type: "home", value: 1, held: [], policies: [live("Homeowners (HO-3)", { id: "now", coverages: [{ label: "Dwelling", limit: "$500,000" }], next })] });
+  const next = live("Homeowners (HO-3)", { id: "next", effectiveInDays: 3, ...liability });
+  const got = statusOf(home(next), "home-liability");
+  assert.deepEqual([got.status, got.basis, got.policy.id], ["gap", "pending", "next"]);
+  assert.equal(statusOf(home(next), "home-contents").basis, "missing", "the renewal does not carry it either");
+  assert.equal(statusOf(home({ ...next, status: "cancelled" }), "home-liability").basis, "missing");
+  assert.equal(statusOf(home(null), "home-liability").basis, "missing");
+});
+
 test("a policy that says it does not carry a cover never proves it, held list or not", () => {
   const row = (label, limit) => ({ label, limit });
   const car = (held, ...coverages) => ({ type: "auto", held, policies: [live("Personal auto", { coverages: [row("Collision", "ACV"), ...coverages] })] });

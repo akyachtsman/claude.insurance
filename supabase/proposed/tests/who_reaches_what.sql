@@ -262,13 +262,15 @@ begin
   perform set_config('request.jwt.claims', '', true);
   return got;
 end $$;
+-- Which rows, not which steps: request_stages.sql tries every step. Enabled again once this is measured.
+alter table public.enhancement_requests disable trigger keep_request_order;
 create temp table may_change (rel text, want text);
 insert into may_change values
   ('access_grants', 'ended_at: client A 1, client G 1'),
   ('assets', 'DELETE: client A 1, client B 1, client G 1, client M 1 / attrs created_at entity_id facts held id meta name type value: client A 1, client B 1, client G 1, client M 1'),
   ('desk_companies', 'DELETE: broker 1, broker 2 1, broker G 1 / by_state kind market name network partner since states strength: broker 1, broker 2 1, broker G 1'),
   ('desk_underwriters', 'DELETE: broker 1, broker 2 1, broker G 1 / about company_id days declines email max_value min_value name needs phone submit title welcomes writes: broker 1, broker 2 1, broker G 1'),
-  ('enhancement_requests', 'approved_at status: broker 3, broker 2 3, underwriter 1, underwriter G 1'),
+  ('enhancement_requests', 'approved_at status: broker 4, broker 2 4, broker G 1, underwriter 1, underwriter G 1'),
   ('entities', 'DELETE: client A 2, client B 1, client G 1, client M 1 / created_at id industry kind label meta name owner subtype: client A 2, client B 1, client G 1, client M 1'),
   ('entity_relationships', 'DELETE: client A 1 / created_at from_entity id owner role stake to_entity: client A 1'),
   ('brokerages', 'help_model: broker 1, broker 2 1, broker G 1'),
@@ -311,6 +313,7 @@ do $$ declare t text; begin
     execute format('drop trigger "!reach" on %s', t);
   end loop;
 end $$;
+alter table public.enhancement_requests enable trigger keep_request_order;
 
 -- ── Adding: the columns a browser may send, visitor and signed in ────────────────────────
 -- Whose row it may be is not swept: every insert rule needs its own rows in `tries` below or in its table's own file.

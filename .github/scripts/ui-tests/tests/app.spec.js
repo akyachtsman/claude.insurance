@@ -5233,16 +5233,12 @@ test('S32: the app bar search\'s type-ahead list fits the screen and scrolls by 
 // zoom the page while a mouse wheel still could. Asserted on the computed value
 // of the map AND every ancestor, since `touch-action` is the intersection of
 // the whole chain: an ancestor's `none` would block a finger just the same.
-test('S33: the Relationships map lets a finger scroll and zoom the page', async ({ page, renderWitness, browserName }) => {
+test('S33: the Relationships map lets a finger scroll and zoom the page', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(e.message));
-  // ⚠️ PRE-EXISTING, and allowed by EXACT string on WebKit only: the map's
-  // ResizeObserver raises this on every load in WebKit (tablet and iphone),
-  // measured with the ORIGINAL `touch-action: none` CSS too, so it is not this
-  // scenario's subject. Recorded as an open finding in the PR rather than
-  // fixed here. Any other error, or this one on Chromium, still fails.
-  const RO_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
+  // Chromium raises "ResizeObserver loop…" on the window only, where `pageerror` never sees it.
+  await page.addInitScript(() => { window.loops = []; window.addEventListener('error', (e) => window.loops.push(e.message)); });
   const u = await seedKeepSession(page, 'a');
   await routeTables(page, { ...browseTables(u.uid), entity_relationships: [] });
   await page.goto('./#/keep/entities');
@@ -5265,8 +5261,15 @@ test('S33: the Relationships map lets a finger scroll and zoom the page', async 
     : route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) })));
   await page.reload();
   await expect(page.locator('#app')).toContainText("The owners couldn't be loaded, so no lines are drawn.", { timeout: 15_000 });
-  const errors = browserName === 'webkit' ? pageErrors.filter((m) => m !== RO_LOOP) : pageErrors;
-  expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
+  await page.setViewportSize({ width: 380, height: 700 });
+  // Fitted again to the narrower box: its first entity is inside it.
+  await expect.poll(() => map.evaluate((e) => {
+    const [box, node] = [e, e.querySelector('.k-relnode')].map((n) => n.getBoundingClientRect());
+    return node.width > 0 && node.left >= box.left && node.right <= box.right;
+  })).toBe(true);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => window.loops)).toEqual([]);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -6235,12 +6238,10 @@ test('S95: files are kept until a deploy, a newer deploy is picked up once, and 
 // SCENARIO 96 — Getting around with a keyboard and a screen reader (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S96)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness, browserName }) => {
+test('S96: the skip link stays on the page, each page names its tab, and the focused control is outlined', async ({ page, context, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
-  // The map's ResizeObserver raises this on every load in WebKit, before this scenario (see S33).
-  const known = (m) => browserName === 'webkit' && m === 'ResizeObserver loop completed with undelivered notifications.';
-  const watch = (p) => p.on('pageerror', (e) => { if (!known(e.message)) pageErrors.push(e.message); });
+  const watch = (p) => p.on('pageerror', (e) => pageErrors.push(e.message));
   const focused = (p) => p.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : e.id || e.className; });
   // "Skip to content" moves to the page's own content, past the menu, and nowhere else.
   const skips = async (p, hash, heading, content) => {
@@ -6564,7 +6565,7 @@ test('S59: the summary of insurance lists every policy, for one entity or all, o
 test('S60: owners are edited from an entity or the map, and the map marks coverage gaps and renewals', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
-  page.on('pageerror', (e) => { if (!/^ResizeObserver loop/.test(e.message)) pageErrors.push(e.message); });
+  page.on('pageerror', (e) => pageErrors.push(e.message));
   const u = await seedKeepSession(page, 'a');
   const tables = browseTables(u.uid);
   const rel = (id, from_entity, to_entity, role, stake) => ({ id, owner: u.uid, from_entity, to_entity, role, stake, created_at: '2026-01-01T00:00:00Z' });
@@ -6993,7 +6994,7 @@ test('S142: a document is found by the entity it belongs to, and downloading one
 // SCENARIO 143 — Moving around the Relationships map (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S143)
 // ─────────────────────────────────────────────────────────────────────────────
-test('S143: the Relationships map zooms, drags and focuses, and a drag does not open an entity', async ({ page, renderWitness, browserName }) => {
+test('S143: the Relationships map zooms, drags and focuses, and a drag does not open an entity', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -7087,9 +7088,7 @@ test('S143: the Relationships map zooms, drags and focuses, and a drag does not 
   await node('Family Trust').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.k-eband h1')).toHaveText('Family Trust');
-  // WebKit raises this on every load of the map (S33).
-  const errors = pageErrors.filter((m) => browserName !== 'webkit' || m !== 'ResizeObserver loop completed with undelivered notifications.');
-  expect(errors, `JS errors: ${errors.join('; ')}`).toHaveLength(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -8253,8 +8252,17 @@ test('S43: a broker moves a request through underwriting, and a refused move is 
   await expect(col('New').locator('.d-req')).toHaveCount(0);
   // Exactly the one column the live grant lets a broker write.
   expect(sent).toEqual([{ id: 'r-new', from: 'requested', body: { status: 'broker_review' } }]);
-  // The underwriter's step is not the broker's to take.
-  await expect(col('With underwriters').getByRole('button')).toHaveCount(0);
+  // The underwriter's answer, which the broker records: asked about first, and No sends nothing.
+  await expect(col('With underwriters').getByRole('button')).toHaveText(['Mark approved', 'Mark declined']);
+  const answered = await col('With underwriters').locator('.d-req').getAttribute('data-request');
+  await col('With underwriters').getByRole('button', { name: 'Mark approved' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Did the underwriter approve it?');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  expect(sent).toHaveLength(1);
+  await col('With underwriters').getByRole('button', { name: 'Mark approved' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Mark approved' }).click();
+  await expect(col('With underwriters').locator('.d-req')).toHaveCount(0);
+  expect(sent.pop()).toEqual({ id: answered, from: 'underwriting', body: { status: 'approved', approved_at: expect.any(String) } });
 
   // Someone else has approved it since this page was drawn: the late click must
   // not pull it back, and the page catches up.
@@ -10268,6 +10276,33 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
 }
 const PDF_FILE = { name: 'scan 001.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') };
 
+test('S110c: with a renewal on file, a document goes on the term the broker chooses, never on one chosen for them', async ({ page, renderWitness }) => {
+  renderWitness();
+  const tables = deskTables();
+  const now = Object.assign(tables.policies.find((p) => p.id === 'p1'), { line: 'Homeowners', status: 'active', renews: null, effective_date: dayOffset(-362), renewal_date: dayOffset(3) });
+  tables.policies.push({ ...now, id: 'next', renews: 'p1', effective_date: dayOffset(3), renewal_date: dayOffset(368) });
+  await seedDesk(page, 'r', { tables });
+  const rows = [];
+  await routeDocuments(page, rows, new Set());
+  await page.goto('./#/desk/asset/home1');
+  const card = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Documents', exact: true }) });
+  await card.getByRole('button', { name: 'Add a document' }).click({ timeout: 15_000 });
+  const dialog = page.locator('dialog.dialog[open]'), policy = dialog.getByLabel('Policy');
+  expect(await fitProblems(dialog)).toEqual([]);
+  await expect(policy).toHaveValue('');
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  const add = dialog.getByRole('button', { name: 'Add', exact: true });
+  await add.click();
+  await expect(dialog.locator('.k-error')).toHaveText('Choose which policy it belongs to.');
+  await expect(policy).toBeFocused();
+  expect(rows).toHaveLength(0);
+  await expect(policy.locator('option[value="next"]')).toHaveText(/^Homeowners · .*\w+ \d+, \d{4} to \w+ \d+, \d{4} · Next term$/);
+  await policy.selectOption('next');
+  await add.click();
+  await expect(card.locator('li')).toContainText('Next term');
+  expect(rows.map((r) => r.policy_id)).toEqual(['next']);
+});
+
 test('S110: a broker adds a document to a policy, and removes one', async ({ page, renderWitness }) => {
   renderWitness();
   test.setTimeout(60_000);
@@ -10820,12 +10855,10 @@ test('S85: a client names someone who can view, sees when they last opened it, a
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S86: someone a client named reads every record and can change nothing', async ({ page, renderWitness, browserName }) => {
+test('S86: someone a client named reads every record and can change nothing', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
-  // One of the pages is the Relationships map: S33 says why WebKit alone may raise this.
-  const RO_LOOP = 'ResizeObserver loop completed with undelivered notifications.';
-  page.on('pageerror', (e) => { if (browserName !== 'webkit' || e.message !== RO_LOOP) pageErrors.push(e.message); });
+  page.on('pageerror', (e) => pageErrors.push(e.message));
   // A login made only for this: no profile, nothing of its own.
   await seedKeepSession(page, 'c');
   const tables = { ...sharedTables(), ...NONE_OF_THEIR_OWN, profiles: [] };
@@ -13294,4 +13327,53 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   expect(store.gone).toHaveLength(2);
   expect(tables.assets.some((a) => a.id === 'a1')).toBe(false);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 183 — A client with little on file (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S183)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S183: facts that are not on file are left out or said, never shown as null or an empty heading', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  // What a broker's form writes when only the needed boxes are filled in.
+  const bare = { number: null, form: null, agent: null, agent_contact: null, named_insured: null, payment_plan: null, billing_status: null, claims: null, naic: null, status: 'active', auto_renew: false, premium_period: 'yr', premium_amount: 2400, coverages: [], endorsements: [], deductibles: [] };
+  const assets = ['home', 'auto'].map((type, i) => ({ id: `a${i + 1}`, entity_id: 'e1', type, name: `Test ${type}`, value: null, location: null, detail: null, created_at: '2026-01-01T00:00:00Z' }));
+  const policies = assets.map((a, i) => ({ ...bare, id: `p${i + 1}`, asset_id: a.id, line: i ? 'Personal auto' : 'Homeowners (HO-3)', carrier: i ? null : 'Example Mutual', renews: null, effective_date: dayOffset(-100), renewal_date: dayOffset(265) }));
+  await seedKeepSession(page, 'a', { policies, assets });
+
+  await page.goto('./#/keep/policy/p1');
+  await expect(page.locator('.k-pg').first()).toContainText('Not on file', { timeout: 15_000 });
+  await expect(page.locator('.k-maint')).toHaveText('Maintained by your broker · encrypted & private');
+  await expect(page.getByText('Named insured')).toHaveCount(0);
+
+  for (const path of ['', '/insurance', '/policy/p1', '/policy/p2', '/assets', '/asset/a1', '/asset/a2', '/entity/e1', '/entities', '/list', '/documents', '/summary', '/what-if', '/review', '/request/p1', '/account']) {
+    await page.goto(`./#/keep${path}`);
+    const main = page.locator('#app');
+    await expect(main.locator('h1').first(), path).toBeVisible({ timeout: 15_000 });
+    await expect(main, path).not.toContainText(/\b(null|undefined|NaN)\b/);
+    expect(await main.locator('dd').evaluateAll((all) => all.filter((d) => !d.textContent.trim()).length), `an empty fact on ${path}`).toBe(0);
+  }
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-stat', { hasText: 'Total asset value' })).toContainText('no values on file');
+  // A value recorded as zero is a value.
+  assets[0].value = 0;
+  await page.reload();
+  await expect(page.locator('.k-stat', { hasText: 'Total asset value' })).toHaveText(/^\$0/, { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S183b: a cover the renewal on file adds is named with its start, not asked for as if nobody had arranged it', async ({ page, renderWitness }) => {
+  renderWitness();
+  const [, now, next] = termRows();
+  now.coverages = [{ label: 'Dwelling', limit: '$650,000' }];
+  next.coverages = [...now.coverages, { label: 'Personal liability', limit: '$300,000' }];
+  await seedKeepSession(page, 'a', { policies: [{ ...now, renews: null }, next] });
+  await page.goto('./#/keep/asset/a1');
+  const row = page.locator('.k-notice .k-crow', { has: page.getByRole('heading', { name: 'Personal liability', exact: true }) });
+  await expect(row).toContainText('policy that covers this starts in 20 days', { timeout: 15_000 });
+  await expect(page.locator('.k-notice .k-crow', { hasText: 'Personal property' }).getByRole('link')).toHaveText('Request this cover');
+  await row.getByRole('link', { name: /^Ask my broker/ }).click();
+  await expect(page.locator('textarea')).toHaveValue(/starts in 20 days[\s\S]*Can I be covered until then\?/);
 });

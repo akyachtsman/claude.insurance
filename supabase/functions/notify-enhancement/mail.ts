@@ -7,7 +7,7 @@ import type { Body } from "./frame.ts";
 const SMTP_HOST = Deno.env.get("SMTP_HOST") || "smtp.gmail.com";
 const SMTP_USER = Deno.env.get("SMTP_USER") || "";
 const SMTP_PASS = Deno.env.get("SMTP_PASS") || "";
-const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || `The Keep <${SMTP_USER}>`;
+const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || `Harborline <${SMTP_USER}>`;
 // Port 465 is fixed: Edge Functions cannot connect out on 25 or 587.
 export const mailer = SMTP_USER && SMTP_PASS
   ? nodemailer.createTransport({

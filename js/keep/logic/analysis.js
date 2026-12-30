@@ -134,7 +134,10 @@ function coverBasis(id, asset, around) {
   if (pending) return { basis: "pending", policy: pending };
   const unclear = showing.find((p) => !hasEnded(p));
   if (unclear && !ended) return { basis: "unclear", policy: unclear };
-  return ended ? { basis: "ended", policy: ended } : { basis: "missing" };
+  if (ended) return { basis: "ended", policy: ended };
+  // Not on the term in force, but on the renewal already filed.
+  const renewal = pool.find((p) => daysToNext(p) > 0 && rule.keys.includes(policyPresentation(p.next).key) && shows(p.next, rule));
+  return renewal ? { basis: "pending", policy: renewal.next } : { basis: "missing" };
 }
 
 // Has something taken over from this ended policy? One line name can hold quite

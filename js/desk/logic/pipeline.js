@@ -50,6 +50,8 @@ export function stageActions(role, status, kind) {
   }
   if (role === "broker" && status === "requested") return [{ to: "broker_review", label: "Start work" }, { to: "declined", label: "Decline" }];
   if (role === "broker" && status === "broker_review") return [{ to: "underwriting", label: "Send to underwriters" }, { to: "declined", label: "Decline" }];
+  // The underwriter answers by phone or email more often than with a login here.
+  if (role === "broker" && status === "underwriting") return [{ to: "approved", label: "Mark approved" }, { to: "declined", label: "Mark declined" }];
   if (role === "underwriter" && status === "underwriting") return [{ to: "approved", label: "Approve" }, { to: "declined", label: "Decline" }];
   return [];
 }

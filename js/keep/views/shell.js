@@ -177,9 +177,9 @@ function reportCard(iconName, title, count, rows) {
   ]);
 }
 
-// A list of [label, value] pairs.
+// A list of [label, value] pairs. A pair with nothing on file is left out.
 function defList(rows) {
-  return el("dl", { class: "k-pg" }, rows.map(([dt, dd]) =>
+  return el("dl", { class: "k-pg" }, rows.filter(([, dd]) => dd != null && dd !== "").map(([dt, dd]) =>
     el("div", {}, [el("dt", { text: dt }), el("dd", { text: dd })])));
 }
 

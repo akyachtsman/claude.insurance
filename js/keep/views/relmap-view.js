@@ -273,11 +273,16 @@ function setupRelViewport(wrap, svg, W, H, bounds) {
     clampPan(vw, vh); applyT(); fitted = true;
   };
   if (typeof ResizeObserver !== "undefined") {
+    // fit() sets the height of the box being watched, so it runs in the next frame: inside
+    // the observer's own callback the browser reports a loop as an error.
+    let queued = 0;
+    const refit = () => { queued = queued || requestAnimationFrame(() => { queued = 0; if (wrap.isConnected) fit(); }); };
     const ro = new ResizeObserver(() => {
       if (!wrap.isConnected) { if (fitted) ro.disconnect(); return; }
-      fit();                                              // recompute fit scale + re-centre on every resize
+      refit();
     });
     ro.observe(wrap);
+    refit();                                              // the first fit, ahead of the first paint
   }
   // Webfonts can finish loading after the first fit — re-run the clamps then so
   // late-widening glyphs can't spill (avatar initials out of their circle, or a
