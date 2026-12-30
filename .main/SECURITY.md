@@ -140,8 +140,8 @@ Supabase project `insurance` (`bdsegmjcgfmgzuxwiplj`). Edge Functions and deploy
 - Narrow a `select` when its last consumer disappears.
 - After any new table, view or access rule, run `supabase/proposed/tests/who_reaches_what.sql` on a local copy: it tries
   every kind of person against every table, view and stored file, and fails on a table it does not name. A new insert rule also needs its own tries there: only its columns are swept.
-- A name, like a role (`data.md`), never comes from `user_metadata`; `profiles` is the source of both.
-  `notify-renewal` still greets a client by it, in an email only that client gets.
+- A person's name and role come from `profiles`. `notify-renewal` still greets a client by the name in
+  `user_metadata`, in an email only that client gets.
 
 ## Audits on record
 - **Secret columns** (claude.directives `.main/SUPABASE_AUDIT.md`): `policies.interests` holds a mortgagee loan
