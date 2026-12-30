@@ -8661,6 +8661,13 @@ test('S73: California and Florida are separate panels on the list and in the fin
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+// The States drop-down on the underwriter's page: opened, ticked, left open.
+async function chooseStates(page, names) {
+  const drop = page.locator('.d-states');
+  await drop.locator('summary').click();
+  for (const name of names) await drop.getByLabel(name, { exact: true }).check();
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SCENARIO 74 — A company can be approved in one state and not the other (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S74)
@@ -8674,9 +8681,9 @@ test('S74: a company approved in California is not shown as approved in Florida'
   await page.goto('./#/desk/underwriter/new');
   const field = (name) => page.getByLabel(name, { exact: true });
   await field('Company name').fill('Alder Mutual', { timeout: 15_000 });
-  // Each state asks as soon as it is typed, and no other.
+  // Each state asks as soon as it is chosen, and no other.
   await expect(page.getByLabel(/^In network/).locator('visible=true')).toHaveCount(0);
-  await field('States').fill('CA, FL');
+  await chooseStates(page, ['California', 'Florida']);
   await expect(field('In network in California?')).toBeVisible();
   await expect(field('In network in Florida?')).toBeVisible();
   await expect(field('In network in other states?')).toBeHidden();
@@ -9048,7 +9055,7 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   // Mistakes are named beside their fields, and nothing is sent.
   await save.click();
   await expect(field('Company name')).toBeFocused();
-  await expect(page.locator('.d-editform')).toContainText('Enter at least one state');
+  await expect(page.locator('.d-editform')).toContainText('Choose at least one state');
   await expect(page.locator('.d-editform')).toContainText('Choose at least one kind of asset');
   await expect(field('In network?'), 'the network status is answered, never assumed').toHaveAttribute('aria-invalid', 'true');
   expect(sent).toHaveLength(0);
@@ -9056,7 +9063,18 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await field('Company name').fill('Alder Mutual');
   await field('In network?').selectOption('partner');
   await field('Partner you submit through').fill('Birch Wholesale');
-  await field('States').fill('ca, Nevada');
+  const states = page.locator('.d-states');
+  await chooseStates(page, ['Nevada', 'California']);
+  await expect(page.locator('.d-editform')).not.toContainText('Choose at least one state');
+  await expect(states.locator('summary')).toHaveText('California, Nevada');
+  await expect(states.locator('.d-check').first(), 'the brokerage\'s own states come first').toHaveText('California');
+  await states.getByRole('checkbox', { name: 'Nevada' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(states).not.toHaveAttribute('open');
+  await expect(states.locator('summary')).toBeFocused();
+  await states.locator('summary').click();
+  await page.getByRole('heading', { name: 'Add an underwriter' }).click();
+  await expect(states).not.toHaveAttribute('open');
   await field('Name').fill('Una Reed');
   await field('Email').fill('una.reed@example.com');
   await page.getByLabel('Home', { exact: true }).check();
@@ -9111,7 +9129,7 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await page.getByRole('link', { name: 'Add an underwriter' }).click();
   await field('Company').selectOption({ label: 'Alder Mutual' });
   await expect(page.locator('.d-editform')).toContainText('also applies to Una Reed');
-  await expect(field('States')).toHaveValue('CA, NV');
+  await expect(page.locator('.d-states summary')).toHaveText('California, Nevada');
   await field('Name').fill('Bo Lark');
   await page.getByLabel('Vehicle', { exact: true }).check();
   sent.length = 0;

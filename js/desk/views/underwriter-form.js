@@ -7,12 +7,39 @@ import { loadDirectory, removeUnderwriter, saveCompany, saveUnderwriter } from "
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { TRAIT_ASKS } from "../../keep/logic/underwriting.js";
 import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES } from "../logic/markets.js";
+import { STATE_OPTIONS } from "../logic/policy-form.js";
 import { approvalScopes, companyFrom, companyRow, sameCompany, scoped, traitChoices, traitsForTypes, underwriterRow } from "../logic/directory.js";
 import { TERRITORY, approvalIn, panelName } from "../logic/territory.js";
 import { cancelLink, choiceField, deskPage, emptyState, leaveTo, loadFailed, section, selectField, textField } from "./shell.js";
 
 const LIST = "#/desk/underwriters";
 const labels = (map) => Object.entries(map).map(([k, v]) => [k, v.label || v]);
+// A drop-down that takes several states, ours first: a native <select> takes one, or a
+// box that needs Ctrl held. `input` is where a mistake is shown, `focus` where to go for it.
+function statesField() {
+  const title = el("span", { class: "label", attrs: { id: "d-states-label" }, text: "States" });
+  const said = el("span", { attrs: { id: "d-states-chosen" } });
+  const boxes = STATE_OPTIONS.slice(1).map(([code, name]) => {
+    const box = el("input", { class: "checkbox", attrs: { type: "checkbox", value: code } });
+    return { box, name, node: el("label", { class: "d-check" }, [box, el("span", { text: name })]) };
+  });
+  const say = () => { said.textContent = boxes.filter((b) => b.box.checked).map((b) => b.name).join(", ") || "Choose the states"; };
+  const summary = el("summary", { class: "input", attrs: { "aria-labelledby": "d-states-label d-states-chosen" } }, [said]);
+  const drop = el("details", { class: "d-states" }, [summary, el("div", { class: "d-states__list", attrs: { role: "group", "aria-labelledby": "d-states-label" } }, boxes.map((b) => b.node))]);
+  drop.addEventListener("change", () => { window.House.message(drop, ""); say(); });
+  drop.addEventListener("keydown", (e) => { if (e.key === "Escape" && drop.open) { drop.open = false; summary.focus(); } });
+  // Leaving it closes it, as it would a <select>.
+  const leave = (e) => { if (!drop.contains(e.target)) drop.open = false; };
+  drop.addEventListener("focusout", (e) => { if (e.relatedTarget && !drop.contains(e.relatedTarget)) drop.open = false; });
+  drop.addEventListener("toggle", () => document[drop.open ? "addEventListener" : "removeEventListener"]("pointerdown", leave));
+  say();
+  return {
+    node: el("div", { class: "field" }, [title, drop]), input: drop, focus: summary,
+    get value() { return boxes.filter((b) => b.box.checked).map((b) => b.box.value); },
+    set value(codes) { for (const { box } of boxes) box.checked = codes.includes(box.value); say(); },
+  };
+}
+const valueOf = (f) => ("value" in f ? f.value : f.input.value);
 const thousands = (n) => (n == null ? "" : Number(n).toLocaleString("en-US"));
 
 export async function renderUnderwriterForm(id, alive) {
@@ -32,7 +59,7 @@ export async function renderUnderwriterForm(id, alive) {
     name: textField("Company name", "", { max: 120 }),
     kind: choiceField("Company type", labels(COMPANY_KINDS), "insurer"),
     market: choiceField("Market", labels(MARKET_NAMES), "standard"),
-    states: textField("States", "", { hint: "Codes or names, with commas: CA, NV, Arizona." }),
+    states: statesField(),
     strength: textField("Financial strength", "", { max: 20, hint: "The rating as published, such as A or A-." }),
   };
   // The approval, asked for each state with its own panel and once for the rest.
@@ -50,19 +77,19 @@ export async function renderUnderwriterForm(id, alive) {
   const routeFields = Object.fromEntries(routes.flatMap(({ code, f }) => Object.entries(f).map(([k, x]) => [scoped(k, code), x])));
   const others = el("p", { class: "card-sub" });
   const showRoute = () => {
-    const asked = approvalScopes(c.states.input.value, perState);
+    const asked = approvalScopes(c.states.value, perState);
     for (const { code, f, node } of routes) {
       node.hidden = !asked.includes(code);
       f.partner.node.hidden = f.network.input.value !== "partner";
       f.since.node.hidden = !["in", "partner"].includes(f.network.input.value);
     }
   };
-  c.states.input.addEventListener("input", showRoute);
+  c.states.input.addEventListener("change", showRoute);
   const showCompany = (chosen) => {
     company = companies.find((x) => x.id === chosen) || null;
     const v = company || { name: "", network: "", partner: "", since: "", kind: "insurer", market: "standard", states: [], strength: "" };
-    const put = (field, value) => { field.input.value = value; window.House.message(field.input, ""); };
-    for (const k of Object.keys(c)) put(c[k], k === "states" ? v.states.join(", ") : v[k]);
+    const put = (field, value) => { ("value" in field ? field : field.input).value = value; window.House.message(field.input, ""); };
+    for (const k of Object.keys(c)) put(c[k], v[k]);
     for (const { code, f } of routes) for (const k of Object.keys(f)) put(f[k], (code ? approvalIn(v, code) : v)[k]);
     const shared = company ? saved.underwriters.filter((x) => x.company === company.id && x !== u).map((x) => x.name) : [];
     others.textContent = shared.length ? `A change to the company also applies to ${shared.join(", ")}.` : "";
@@ -106,14 +133,14 @@ export async function renderUnderwriterForm(id, alive) {
   const remove = id ? el("button", { class: "btn btn-danger", attrs: { type: "button" }, text: "Remove from the list" }) : null;
   const acts = el("div", { class: "d-formacts" }, [save, cancelLink(back.href), remove]);
   const say = (text) => window.House.message(save, text, { after: acts });
-  const typed = (fields) => Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.input.value]));
+  const typed = (fields) => Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, valueOf(f)]));
 
   // Shows each mistake beside its field and goes to the first; true when none.
   function check(pairs) {
-    const wrong = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, f]) => [f.input, (res.errors || {})[k] || ""]));
+    const wrong = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, f]) => [f.input, (res.errors || {})[k] || "", f.focus || f.input]));
     for (const [input, text] of wrong) window.House.message(input, text, { after: input });
     const first = wrong.find(([, text]) => text);
-    if (first) (first[0] === writesSet ? writes[0].box : first[0]).focus();
+    if (first) first[2].focus();
     return !first;
   }
 
@@ -123,7 +150,7 @@ export async function renderUnderwriterForm(id, alive) {
     const companyFields = { ...c, ...routeFields };
     const companyRes = companyRow(typed(companyFields), companies.filter((x) => x !== company), perState);
     const personRes = underwriterRow({ ...typed(p), writes: chosen(), traits });
-    if (!check([[companyFields, companyRes], [{ ...p, writes: { input: writesSet } }, personRes]])) return;
+    if (!check([[companyFields, companyRes], [{ ...p, writes: { input: writesSet, focus: writes[0].box } }, personRes]])) return;
     const done = window.House.busy(save, "Saving…");
     const stop = (text) => { done(); say(text); };
     const same = sameCompany(companyRes.row, company);

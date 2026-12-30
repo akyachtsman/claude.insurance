@@ -141,6 +141,13 @@ body.in-desk .site-footer { display: none; }
 .d-signin { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; }
 .d-formgrid__after { margin-top: var(--space-3); }
 .d-checks { display: grid; gap: 0 var(--space-4); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-top: var(--space-2); }
+/* A drop-down that takes several answers: a <summary> that looks like a <select>. */
+.d-states { position: relative; }
+.d-states summary { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; list-style: none; }
+.d-states summary::-webkit-details-marker { display: none; }
+.d-states summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 2px 0 auto; border: solid currentcolor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.d-states[open] summary::after { margin-top: 4px; transform: rotate(-135deg); }
+.d-states__list { position: absolute; z-index: 5; inset: 100% 0 auto; max-height: 264px; margin-top: var(--space-1); padding: var(--space-1) var(--space-3); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--color-border-input); border-radius: var(--radius-sm); background: var(--color-surface); box-shadow: var(--shadow-md); }
 .d-formacts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .d-formacts .btn-danger { margin-left: auto; }
 @media (max-width: 620px) {
