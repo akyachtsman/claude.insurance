@@ -2,7 +2,6 @@
 
 ## House style and palette
 - On the house style (`design.md`), marked in `.claude/directive-sync.json`.
-- Palette: the owner's Direction C ruling ([RULINGS.md](RULINGS.md)).
 - Where the palette had no value for a new house name (the success, warning and expired status
   pairs) the house value is used. The old `--color-ok/-warn/-gap` are gone (2026-12-25): they failed
   4.5:1 as pill text.
@@ -23,16 +22,12 @@
    scoped under `.legacy-screen`).
 
 ## Compact everywhere (owner, 2026-12-27 and 2026-12-28)
-- "I like tight designs", "Buttons are way too big", then "the whole app is too loose, too big ... You don't
-  have to take up the whole landscape." Both scales are in `styles/tokens.css`: `:root` is the public site's,
-  `body.in-keep` / `body.in-desk` a tighter one with the same names.
+- "The whole app is too loose, too big ... You don't have to take up the whole landscape." Both scales are in
+  `styles/tokens.css`: `:root` is the public site's, `body.in-keep` / `body.in-desk` a tighter one with the
+  same names.
 - Width: the Keep and the public site stop at 960px, centred; a reading page's content at 680px; the desk
   at 1040px beside a 184px menu. Never widen a page to fill the monitor.
-- Buttons and fields are 30px with a mouse or trackpad, 44 and 48px under a finger
-  (`--size-target-min`, `--size-input-min`; [GLOBAL_INDEX.md](GLOBAL_INDEX.md), *Exceptions*). Never write the number in
-  a rule: use the token. Tests read the right one through `minTarget()`.
-- Text in a field is `--font-input-min`, never `--font-base`: 14px with a mouse, 16px under a finger, where
-  less makes an iPhone zoom.
+- Tests read the smallest button or field size for the screen through `minTarget()`.
 
 ## Text, frame and buttons in the Keep (owner, 2026-12-25)
 - Five text sizes, by token: `--font-xs` 12, `--font-sm` 13, `--font-base` 14 (15 under a finger),

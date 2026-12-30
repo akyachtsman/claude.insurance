@@ -1,7 +1,7 @@
 # Refresh, CI and settings — claude.insurance
 
-For `cmd refresh repo` (claude.directives `.main/COMMANDS.md`), CI callers,
-`.claude/settings.json`, and merging. Stamp: `.claude/directive-sync.json` → `upstream.sha`.
+For `cmd refresh repo` (claude.directives `.main/COMMANDS.md`), CI callers and
+`.claude/settings.json`. Stamp: `.claude/directive-sync.json` → `upstream.sha`.
 
 ## CI
 - `qa.yml` calls `shared-qa.yml@v1` ("qa / Static Checks", "qa / UI Tests (local server)") and
@@ -45,16 +45,6 @@ For `cmd refresh repo` (claude.directives `.main/COMMANDS.md`), CI callers,
 - The repo has no root `package.json`.
 
 ## `.claude/settings.json`
-- What may be in it: claude.directives `.main/TOOL_PERMISSIONS.md`; this repo is public. A removed
-  read prompts; never re-add an entry to stop a prompt.
+- A removed read prompts; never re-add an entry to stop a prompt.
 - Under auto mode a classifier decides and does not read `permissions.allow`, so the allowlist is
   not evidence of pre-approval.
-- A session must not write its own live settings; the classifier blocking that is correct.
-  Settings change only through a reviewable diff.
-
-## Merging
-- After a merge, fetch `/reviews` and `/comments` by hand: the subscription ends at merge and a
-  late review is not pushed.
-- `main protection` requires every review thread resolved.
-- Merge commits and rebase are also enabled on this repo, so pass `squash` explicitly when turning
-  on auto-merge. A draft round trip drops auto-merge; re-enable it.

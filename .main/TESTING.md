@@ -155,17 +155,14 @@ the REST fixture is keyed on the bearer's `sub`, and the corpus is the real file
 | S183 | A client with little on file (offline) | With only the needed boxes filled in by the broker, no page of the Keep shows "null", "undefined" or a heading with nothing under it; a missing policy number is said, the other blanks are left out, and assets with no value on file do not total $0. S183b: a missing cover that the renewal on file adds says when it starts, and the client asks about the days until then | The first real client reads "your broker (null)" on their own policy |
 
 ## Running the suite locally
-- Webkit and firefox run here after one `playwright install --with-deps webkit` (firefox:
-  `install`).
 - S5–S8 and every scenario from S11 up run locally on all four projects (S5 and S6 fall back to the bundled rules).
-  S9 needs live Supabase Auth, which the sandbox browser cannot reach; S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
-- In `qa-live` each worker downloads a published file once and reuses it (`_siteFiles`): a load is about 94 files, and
-  GitHub Pages answers "Rate limit exceeded" when every scenario downloads them again. A new scenario needs nothing for this.
+  S9 needs live Supabase Auth, which the sandbox browser cannot reach (re-check if it gains access); S10 self-skips off `LIVE_TARGET` (it runs only in `qa-live`).
+- Loading each published file once is done by this spec's own `_siteFiles`, because the kit's helpers are not taken
+  ([OPEN.md](OPEN.md)). A new scenario needs nothing for it.
 - After `goto` to another record, wait for its heading before clicking: the last record, and its buttons, stay on screen until
   the new one loads.
 - The stamp on scripts and stylesheets is the date of `index.html`. A local server that lets the browser cache
   (`http-server` without `-c-1`) can therefore serve an edited module stale: reload with the cache off.
-- Re-check this record if the sandbox gains browser egress, the proxy changes, or the ladder stops reporting LAUNCHES.
 - How long a failure took proves nothing about the environment: read the log and name the assertion.
 - `playwright.config.js` sets a 30s per-test timeout; a long wait inside a test cannot exceed it.
 - After rewriting a spec, run `npx playwright test --list` and check the count.

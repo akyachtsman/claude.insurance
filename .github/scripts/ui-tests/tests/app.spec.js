@@ -2842,7 +2842,7 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
 }
 
 // The smallest a button or field may be on this screen: 30px where a mouse or trackpad
-// points, 44px where a finger does (.main/GLOBAL_INDEX.md, Exceptions).
+// points, 44px where a finger does (claude.directives design.md).
 const minTarget = (page) => page.evaluate(() => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 30 : 44));
 
 async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null, outreach = {} } = {}) {

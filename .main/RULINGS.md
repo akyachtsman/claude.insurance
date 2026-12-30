@@ -1,11 +1,8 @@
 # claude.insurance rulings
 
 <!-- Read at every start. The owner's standing rulings, the rule alone. Departures from a
-     shared rule are under "Exceptions" in GLOBAL_INDEX.md; the Opus-start list is in PROJECT.md. -->
+     shared rule are under "Exceptions" in GLOBAL_INDEX.md. -->
 
-- **Palette** (2026-10-29). The project keeps its own colours and fonts, "Direction C" (Soft
-  consumer): Quicksand display + Nunito body, blue accent `--color-accent: #2F6AF6`, soft tints,
-  large radii ([DESIGN.md](DESIGN.md)).
 - **CI callers pin `@v1`** (owner, claude.directives #513, 2026-11-17). `qa.yml` and `qa-live.yml`
   call claude.directives' shared workflows at the moving `v1` tag.
 - **`notify-enhancement` reads tables as the caller** (2026-10-13). Every table access goes

@@ -3,20 +3,6 @@
 Supabase project `insurance` (`bdsegmjcgfmgzuxwiplj`). Edge Functions and deploys:
 [EDGE-FUNCTIONS.md](EDGE-FUNCTIONS.md); the Help desk boundary: [HELP-DESK.md](HELP-DESK.md).
 
-## Before touching the database
-The measurement claude.directives `.main/GUARDRAILS.md` section 5 requires, for this project:
-```
-mcp__Supabase__execute_sql(bdsegmjcgfmgzuxwiplj):
-  select current_user, session_user,
-         (select rolsuper     from pg_roles where rolname = session_user) as is_superuser,
-         (select rolbypassrls from pg_roles where rolname = session_user) as bypasses_rls,
-         (select application_name from pg_stat_activity where pid = pg_backend_pid()) as app_name;
-mcp__Supabase__list_projects
-```
-Expected: `postgres` / `postgres`, superuser false, BYPASSRLS **true**, `app_name` `mgmt-api`, and
-four projects (`trading dashboard`, `insurance`, `property dashboard`, `apfp`). Record anything
-narrower; report anything wider (superuser, a fifth project, another `app_name`) before working.
-
 ## Model
 - **Auth:** Supabase Auth, broker invite + password. RLS keys on `auth.uid()`. The password form opens
   only from an emailed link (`setupFlag` in `js/supabase.js`, for that person and 30 minutes), never for a session alone.
@@ -154,10 +140,8 @@ narrower; report anything wider (superuser, a fifth project, another `app_name`)
 - Narrow a `select` when its last consumer disappears.
 - After any new table, view or access rule, run `supabase/proposed/tests/who_reaches_what.sql` on a local copy: it tries
   every kind of person against every table, view and stored file, and fails on a table it does not name. A new insert rule also needs its own tries there: only its columns are swept.
-- Never take a name or a role from `user_metadata`: any signed-in person can edit their own. `profiles` is the source.
+- A name, like a role (`data.md`), never comes from `user_metadata`; `profiles` is the source of both.
   `notify-renewal` still greets a client by it, in an email only that client gets.
-- After any new table, re-run both `.main/SUPABASE_AUDIT.md` (claude.directives) *Supabase Defaults* check queries (in the footer of
-  `20261029231313_revoke_unused_table_privileges.sql`).
 
 ## Audits on record
 - **Secret columns** (claude.directives `.main/SUPABASE_AUDIT.md`): `policies.interests` holds a mortgagee loan
@@ -170,15 +154,8 @@ narrower; report anything wider (superuser, a fifth project, another `app_name`)
   `private.shared_policy_rows()`, which leaves both out as staff's does. **Revisit trigger:** any
   SELECT policy on `policies` for someone other than the owning client, or a new credential column;
   either makes check 3 a merge blocker. No "readable by all, tighten later" deferral exists.
-- **Supabase defaults:** `20261029231313` revoked TRUNCATE, REFERENCES, TRIGGER and MAINTAIN from
-  `anon`/`authenticated` on every data table and in `postgres`'s default privileges.
-  `privilege.test.mjs` treats a REVOKE-only `ALTER DEFAULT PRIVILEGES` as benign and fails
-  closed on any that grants. Residual:
-  `supabase_admin`'s own defaults (it owns no table in `public`; every migration runs as `postgres`).
-  `pg_net`, `pg_cron`, `pg_graphql` are not installed. The 2026-10-29
-  revoke was applied through the Supabase connector on the owner's authorization for that
-  migration, not the SQL Editor `data.md` → *MCP Configuration* names. The advisor's only
-  remaining notes are INFO `rls_enabled_no_policy` on `enhancement_notifications`,
+- **Supabase defaults:** `20261029231313` applied the shared revoke. `privilege.test.mjs` fails closed
+  on any `ALTER DEFAULT PRIVILEGES` that grants. The advisor's only remaining notes are INFO `rls_enabled_no_policy` on `enhancement_notifications`,
   `help_queries` and `renewal_reminders`, server-only by design.
 
 ## Project settings the repo cannot check
@@ -229,6 +206,7 @@ A broker adds and invites their own clients on the desk: New client, through the
   only. Revoke it in the Supabase ↔ Claude integration, not on the Access Tokens page.
 - The grant is account-level: `list_projects` returns `trading dashboard` (`kwugzhyfjevzwgplhtsd`),
   `insurance`, `property dashboard` (`yucnxlimmrgzbqtdizle`), `apfp` (`qnjrwbgxywkdfbfuzwas`).
+  A fifth project is wider than recorded: report it.
   Accepted for now (same owner). Before production, split into per-project accounts/orgs. A
   Supabase PAT can be scoped to one project and one capability; copy that shape.
 - `--project-ref=bdsegmjcgfmgzuxwiplj` in the Supabase MCP config limits a session to this project.
@@ -237,8 +215,7 @@ A broker adds and invites their own clients on the desk: New client, through the
 - `supabase/migrations/` means live and matching `list_migrations`; `supabase/proposed/` holds
   the rest. Destructive commands, data resets, migrations and deploys need the owner's explicit approval.
 - After applying SQL typed into a tool call, read the catalog back; do not trust the call.
-- `set local role authenticated` + `set local "request.jwt.claims"` enforces RLS and column
-  privileges. Check the probe uid's role first (`select id, role from profiles`):
+- Probing as a person (claude.directives `.main/CLOUD_FACTS.md`): check the probe uid's role first (`select id, role from profiles`):
   `22222222-2222-4222-8222-222222222222` is the seeded broker. Without `set local role` you are
   `postgres` and bypass RLS.
 - Wrap a write probe in `begin; … rollback;` (honoured), never insert-then-delete.
