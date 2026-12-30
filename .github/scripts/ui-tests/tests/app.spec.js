@@ -13439,10 +13439,15 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
 
   // Later calls off a Reload that is still waiting for an answer.
   const reload = bar.getByRole('button', { name: 'Reload' });
+  const ask = page.locator('dialog[open]');
+  const yes = ask.getByRole('button', { name: 'Reload' });
   let go;
   hold = new Promise((ok) => { go = ok; });
   await reload.click();
+  await yes.click();
   await expect.poll(() => asks).toBe(5);
+  await expect(bar).toContainText('Reloading…');
+  await expect(reload, 'the wait must not drop the focus').toBeFocused();
   await bar.getByRole('button', { name: 'Later' }).click();
   const answered = page.waitForResponse((r) => r.request().method() === 'HEAD');
   go();
@@ -13457,6 +13462,7 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   // With no connection the page stays.
   offline = true;
   await reload.click();
+  await yes.click();
   await expect(bar).toContainText("can't be reached");
   await expect(reload).toBeFocused();
   offline = false;
@@ -13464,7 +13470,6 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   // Reload asks first, and "Not yet" keeps what was typed.
   await page.locator('.k-help__input').fill('Is my roof covered?');
   await reload.click();
-  const ask = page.locator('dialog[open]');
   await expect(ask).toContainText("you haven't saved or sent yet will be lost");
   await expect(ask.getByRole('button', { name: 'Not yet' }), 'Enter must not reload').toBeFocused();
   await ask.getByRole('button', { name: 'Not yet' }).click();
@@ -13479,7 +13484,7 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   await expect(bar, 'the offer goes along to the next page').toBeVisible();
   deploy = null;
   await reload.click();
-  await ask.getByRole('button', { name: 'Reload' }).click();
+  await yes.click();
   await expect.poll(() => loads).toBe(2);
   await expect(heading).toBeVisible({ timeout: 15_000 });
   await expect(page).toHaveURL(/#\/keep\/assets$/);
@@ -13491,8 +13496,7 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   deploy = day(4);
   await back(6);
   await reload.click();
-  await expect(ask).toBeVisible();
-  await ask.getByRole('button', { name: 'Reload' }).click();
+  await yes.click();
   await expect.poll(() => loads).toBe(3);
 
   // The first check of a page answered too late to reload it unasked: it is offered instead.

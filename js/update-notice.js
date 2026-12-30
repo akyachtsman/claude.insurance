@@ -39,21 +39,24 @@ async function check() {
 function show(live) {
   told = live;
   if (host.firstChild) return;
+  // The dialog comes with the portal, which a public page downloads behind itself.
+  if (!window.House) { setTimeout(() => show(told), 5000); return; }
   const text = el("span", { text: TEXT });
   const reload = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Reload" });
   const later = el("button", { class: "btn", attrs: { type: "button" }, text: "Later" });
+  let going = false; // not `disabled`, which would drop the focus
   reload.addEventListener("click", async () => {
-    reload.disabled = true;
-    text.textContent = TEXT;
-    // With no connection a reload would swap the page for the browser's error.
-    const ready = await published() && (window.House || await import("../styles/components.js").catch(() => null));
-    if (!reload.isConnected) return; // "Later" was pressed meanwhile
-    reload.disabled = false; // before the dialog, which gives the focus back to it
-    if (!ready) { text.textContent = CUT_OFF; reload.focus(); return; }
-    if (await window.House.confirm({
+    if (going || !(await window.House.confirm({
       title: "Reload now?", body: "Anything you haven't saved or sent yet will be lost.",
       confirm: "Reload", kind: "danger", cancel: "Not yet", opener: reload,
-    })) location.reload();
+    }))) return;
+    going = true;
+    text.textContent = "Reloading…";
+    // With no connection a reload would swap the page for the browser's error.
+    const ready = await published();
+    going = false;
+    if (!reload.isConnected) return; // "Later" was pressed meanwhile
+    if (ready) location.reload(); else text.textContent = CUT_OFF;
   });
   later.addEventListener("click", () => { host.replaceChildren(); focusContent(false); });
   host.append(el("div", { class: "banner update-bar" }, [text, reload, later]));
