@@ -13476,7 +13476,15 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   await expect(bar).toContainText('A new version is ready.');
   await reload.dblclick();
   await expect(bar, 'a double click is not a yes').toContainText(question);
-  await notYet.click();
+  await notYet.dblclick();
+  await expect(bar, 'a double "Not yet" is not "Later"').toContainText('A new version is ready.');
+  // The connection can go while the question stands.
+  await reload.click();
+  await expect(bar).toContainText(question);
+  await context.setOffline(true);
+  await yes.click();
+  await expect(bar).toContainText("can't be reached");
+  await context.setOffline(false);
   // Someone who goes on typing during the check keeps their place.
   hold = new Promise((ok) => { go = ok; });
   await reload.click();

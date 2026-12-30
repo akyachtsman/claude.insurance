@@ -11,7 +11,7 @@ const GAP = 5 * 60_000; // coming back to the tab again and again asks once
 const WAIT = 10_000;
 const TEXT = "A new version is ready.";
 const ASK = "Reload now? Anything you haven't saved or sent yet will be lost.";
-const CUT_OFF = "The new version can't be reached. Check your connection and try again.";
+const CUT_OFF = "The new version can't be reached right now. Check your connection, or try again in a few minutes.";
 
 const host = document.getElementById("update");
 let asked = Date.now();
@@ -55,7 +55,10 @@ function show(live) {
   };
   reload.addEventListener("click", async (e) => {
     if (going || e.detail > 1) return; // a double click is one press, not a yes
-    if (asking) { location.reload(); return; }
+    if (asking) {
+      if (navigator.onLine) location.reload(); else say(CUT_OFF);
+      return;
+    }
     going = true;
     text.textContent = "Checking the connection…";
     // With no connection a reload would swap the page for the browser's error. Checked
@@ -68,7 +71,8 @@ function show(live) {
     // A second Enter must not be the yes; someone typing elsewhere keeps their place.
     if (document.activeElement === reload) later.focus();
   });
-  later.addEventListener("click", () => {
+  later.addEventListener("click", (e) => {
+    if (e.detail > 1) return; // nor is it "Not yet" and then "Later"
     if (asking) { say(TEXT); return; }
     host.replaceChildren();
     focusContent(false);
