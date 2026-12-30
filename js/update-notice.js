@@ -52,7 +52,7 @@ function show(live) {
     if (!ready) { text.textContent = CUT_OFF; reload.focus(); return; }
     if (await window.House.confirm({
       title: "Reload now?", body: "Anything you haven't saved or sent yet will be lost.",
-      confirm: "Reload", cancel: "Not yet", opener: reload,
+      confirm: "Reload", kind: "danger", cancel: "Not yet", opener: reload,
     })) location.reload();
   });
   later.addEventListener("click", () => { host.replaceChildren(); focusContent(false); });

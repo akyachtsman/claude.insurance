@@ -13466,6 +13466,7 @@ test('S184: a page left open offers a newer version, and never reloads unasked',
   await reload.click();
   const ask = page.locator('dialog[open]');
   await expect(ask).toContainText("you haven't saved or sent yet will be lost");
+  await expect(ask.getByRole('button', { name: 'Not yet' }), 'Enter must not reload').toBeFocused();
   await ask.getByRole('button', { name: 'Not yet' }).click();
   await expect(ask).toHaveCount(0);
   await expect(reload).toBeFocused();
