@@ -13500,3 +13500,169 @@ test('S184b: filing the policy of a bound quote moves its placement to Policy is
   await page.getByRole('button', { name: 'File the next term' }).click();
   await expect.poll(() => tables.placement_lines[0].stage).toBe('issued');
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 185 — A page left open is told about a newer version (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S185)
+// ─────────────────────────────────────────────────────────────────────────────
+// Coming back to the tab, some minutes later.
+const comeBack = (page, minutes) => page.evaluate((m) => {
+  const now = Date.now;
+  Date.now = () => now() + m * 60_000;
+  document.dispatchEvent(new Event('visibilitychange'));
+}, minutes);
+
+test('S185: a page left open offers a newer version, and never reloads unasked', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  let loads = 0, asks = 0, deploy = null, offline = false, hold = null;
+  page.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
+  await page.route((url) => url.pathname.endsWith('/') && !REST_RE.test(url.pathname), async (route) => {
+    if (route.request().method() !== 'HEAD') return route.fallback();
+    asks += 1;
+    await hold;
+    if (offline) return route.abort();
+    return deploy ? route.fulfill({ status: 200, headers: { 'last-modified': deploy } }) : route.fallback();
+  });
+  await seedKeepSession(page, 'a');
+  const bar = page.locator('.update-bar');
+  const back = (minutes) => comeBack(page, minutes);
+  const heading = page.locator('#app h1');
+  await page.goto('./#/keep/help');
+  await expect(page.locator('.k-help__input')).toBeVisible({ timeout: 15_000 });
+
+  // The version on screen is the published one: nothing is said, and nothing asked again at once.
+  await back(1);
+  expect(asks, 'a quick return asks for nothing').toBe(0);
+  await back(6);
+  await expect.poll(() => asks).toBe(1);
+  await expect(bar).toHaveCount(0);
+
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toUTCString();
+  deploy = day(1);
+  await back(6);
+  await expect(bar).toContainText('A new version is ready.');
+  await expect(page.locator('#update')).toHaveAttribute('role', 'status');
+  expect(loads, 'the page must not reload by itself').toBe(1);
+  const least = await minTarget(page);
+  for (const b of await bar.locator('button').all()) expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(least - 0.5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'the page scrolls sideways').toBe(true);
+  // In the flow: it covers nothing of the page's own bar.
+  const [mine, theirs] = await Promise.all([bar.boundingBox(), page.locator('.k-bar').boundingBox()]);
+  expect(mine.y + mine.height).toBeLessThanOrEqual(theirs.y + 1);
+
+  // Later is quiet about this version, on every page, and speaks for the next one.
+  await bar.getByRole('button', { name: 'Later' }).click();
+  await expect(bar).toHaveCount(0);
+  await back(6);
+  await expect.poll(() => asks).toBe(3);
+  await expect(bar).toHaveCount(0);
+  deploy = day(2);
+  await back(6);
+  await expect(bar).toBeVisible();
+
+  // Later calls off a Reload that is still waiting for an answer.
+  const reload = bar.getByRole('button', { name: 'Reload', exact: true });
+  const ask = page.locator('dialog[open]');
+  const question = "you haven't saved or sent yet will be lost";
+  const yes = ask.getByRole('button', { name: 'Reload' });
+  const notYet = ask.getByRole('button', { name: 'Not yet' });
+  let go;
+  hold = new Promise((ok) => { go = ok; });
+  await reload.click();
+  await expect.poll(() => asks).toBe(5);
+  await expect(bar).toContainText('Checking the connection…');
+  await expect(reload, 'the wait must not drop the focus').toBeFocused();
+  await bar.getByRole('button', { name: 'Later' }).click();
+  const answered = page.waitForResponse((r) => r.request().method() === 'HEAD');
+  go();
+  await answered; // not .finished(): it never settles for a faked HEAD on CI
+  await page.waitForTimeout(500);
+  await expect(ask, 'asked after "Later"').toHaveCount(0);
+  expect(loads).toBe(1);
+  hold = null;
+  deploy = day(3);
+  await back(6);
+  await expect(bar).toBeVisible();
+
+  // With no connection the page stays.
+  offline = true;
+  await reload.click();
+  await expect(bar.getByRole('alert')).toContainText("can't be reached");
+  await expect(reload).toBeFocused();
+  offline = false;
+
+  // Reload asks first, and "Not yet" keeps what was typed.
+  await page.locator('.k-help__input').fill('Is my roof covered?');
+  await reload.click();
+  await expect(ask).toContainText(question);
+  await expect(notYet, 'a second Enter must not reload').toBeFocused();
+  await notYet.click();
+  await expect(ask).toHaveCount(0);
+  await expect(reload).toBeFocused();
+  // The connection can go while the question stands.
+  await reload.click();
+  await expect(ask).toContainText(question);
+  await context.setOffline(true);
+  await yes.click();
+  await expect(bar).toContainText("can't be reached");
+  await context.setOffline(false);
+  await expect(page.locator('.k-help__input')).toHaveValue('Is my roof covered?');
+  expect(loads).toBe(1);
+
+  // The offer goes along, and a yes reloads the same page, now in the published version.
+  await page.goto('./#/keep/assets');
+  await expect(heading).toBeVisible();
+  await expect(bar, 'the offer goes along to the next page').toBeVisible();
+  deploy = null;
+  await reload.click();
+  await yes.click();
+  await expect.poll(() => loads).toBe(2);
+  await expect(heading).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
+  await expect(bar).toHaveCount(0);
+
+  // The first check of a page answered too late to reload it unasked: it is offered instead.
+  const slow = await context.newPage();
+  let opened = 0;
+  slow.on('request', (r) => { if (r.isNavigationRequest()) opened += 1; });
+  await slow.route((url) => url.pathname.endsWith('/'), async (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback();
+    await new Promise((ok) => setTimeout(ok, 3500));
+    return route.fulfill({ status: 200, headers: { 'last-modified': day(5) }, body: '' });
+  });
+  await slow.goto('./');
+  await expect(slow.locator('.update-bar')).toBeVisible({ timeout: 15_000 });
+  expect(opened).toBe(1);
+  await slow.close();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// Apart from S185: WebKit answers from its own memory for a file an earlier page loaded.
+test('S185b: a public page without the portal fetches the question on the press, and again after a failure', async ({ page, renderWitness }) => {
+  renderWitness();
+  let loads = 0, fetched = 0, broken = true;
+  const deploy = new Date(Date.now() + 86_400_000).toUTCString();
+  page.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
+  await page.route((url) => url.pathname.endsWith('/') && !REST_RE.test(url.pathname), (route) => (
+    route.request().method() === 'HEAD' ? route.fulfill({ status: 200, headers: { 'last-modified': deploy } }) : route.fallback()));
+  await page.route(/js\/portal\.js/, (route) => route.abort());
+  await page.route(/styles\/components\.js/, (route) => { fetched += 1; return broken ? route.abort() : route.fallback(); });
+  await page.goto('./#/qualify');
+  await expect(page.locator('#app h1')).toBeVisible({ timeout: 15_000 });
+  await comeBack(page, 6);
+  const bar = page.locator('.update-bar');
+  const reload = bar.getByRole('button', { name: 'Reload', exact: true });
+  await expect(bar).toBeVisible();
+  expect(fetched, 'the dialog was fetched before it was asked for').toBe(0);
+  await reload.click();
+  await expect(bar.getByRole('alert')).toContainText("can't be reached");
+  broken = false;
+  await reload.click();
+  const ask = page.locator('dialog[open]');
+  await expect(ask).toContainText("you haven't saved or sent yet will be lost");
+  expect(fetched).toBeGreaterThan(1);
+  await ask.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(() => loads).toBe(2);
+});

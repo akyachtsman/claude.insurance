@@ -108,6 +108,10 @@ p { margin: 0; }
 /* The house link is accent, which is 4.26:1 on this canvas; info passes. */
 .link-action { color: var(--color-info); }
 
+/* "A new version is ready": above every page's own bars, in the flow. */
+.update-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-4); }
+@media print { #update { display: none; } }
+
 .icon { display: inline-block; flex: none; vertical-align: middle; }
 /* Every sprite icon is a line drawing. The stroke has to be set on the <svg> that
    uses the symbol: the sprite's own <g> sits in the document, not in the copy
