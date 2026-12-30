@@ -1,7 +1,7 @@
 // keep/logic/quotes.js — the quotes a broker shows a client, side by side: rows of
 // public.client_quotes ↔ one set for each cover being placed, where each set stands,
 // and the rows of the comparison. Pure (quotes.test.mjs).
-import { daysFromToday, isoDay } from "./days.js";
+import { daysFromToday } from "./days.js";
 import { exactUsd, quotedPremium } from "./format.js";
 
 const key = (t) => String(t || "").trim().toLowerCase();
@@ -36,22 +36,16 @@ export function quoteSets(rows, now = new Date()) {
     return { ...s, state, pick: bound || gone || chosen || null };
   });
 }
-// A bound quote whose policy is on file, though the broker has not said so on the placement, is
-// `filed`: by the same insurer, from the day it was chosen on. An older one there is another cover.
-export function markFiled(sets, policiesOf) {
-  const isIts = (q) => (p) => key(p.carrier) === key(q.company) && p.effectiveDate >= isoDay(new Date(q.chosenAt));
-  return sets.map((s) => ({ ...s, filed: Boolean(s.state === "bound" && s.pick.chosenAt && policiesOf(s.assetId).some(isIts(s.pick))) }));
-}
 
 // The sets the home page names: until the policy is issued, a chosen one too, since the
 // client can still change their mind and is not covered yet.
-export const underWay = (sets) => sets.filter((s) => !s.filed && !["issued", "past"].includes(s.state));
+export const underWay = (sets) => sets.filter((s) => !["issued", "past"].includes(s.state));
 // Where a cover the asset lacks already stands, when it has been quoted: what its button says
 // instead of offering to ask for it. Null when there is nothing the client can act on.
 export function quoteFor(sets, assetId, title) {
-  const about = sets.filter((s) => s.assetId === assetId && key(s.cover) === key(title) && !s.filed);
+  const about = sets.filter((s) => s.assetId === assetId && key(s.cover) === key(title));
   // Quotes still to choose from come before one that was bound earlier.
-  const set = about.find((s) => ["open", "changed", "chosen"].includes(s.state)) || about.find((s) => s.state === "bound");
+  const set = about.find((s) => s.state === "chosen" || s.quotes.some((q) => canChoose(s, q))) || about.find((s) => s.state === "bound");
   if (!set) return null;
   return { set, text: set.state === "bound" ? "Bound · see quote" : set.state === "chosen" ? "Quote chosen" : set.quotes.filter((q) => !q.past).length > 1 ? "Compare quotes" : "See quote" };
 }

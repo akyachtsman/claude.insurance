@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canChoose, compareRows, lowestOf, markFiled, parts, quoteFor, quoteSets, setNotice, underWay, yearlyNote } from "./quotes.js";
+import { canChoose, compareRows, lowestOf, parts, quoteFor, quoteSets, setNotice, underWay, yearlyNote } from "./quotes.js";
 import { quotedPremium } from "./format.js";
 
 const NOW = new Date(2026, 11, 29, 20);
@@ -42,17 +42,13 @@ test("where a set stands, and which of its quotes can be chosen", () => {
   assert.match(setNotice(states.chosen).text, /You are not covered by it until your broker confirms it is bound/);
   assert.equal(setNotice(states.bound).title, "A is bound for Lake house");
   const says = (set, cover = "homeowners ", asset = set.assetId) => quoteFor([set], asset, cover)?.text ?? null;
-  assert.deepEqual(Object.values(states).map((set) => says(set)), ["See quote", null, "Quote chosen", "Compare quotes", null, "Bound · see quote", null]);
+  assert.deepEqual(Object.values(states).map((set) => says(set)), ["See quote", null, "Quote chosen", "Compare quotes", "See quote", "Bound · see quote", null]);
   assert.deepEqual([says(states.open, "Flood"), says(states.open, "Homeowners", "other")], [null, null], "another cover, or another asset");
   // Two placements for one cover: the one to choose from, whichever comes first.
   const earlier = { ...states.bound, id: "earlier" };
   for (const sets of [[earlier, states.open], [states.open, earlier]]) assert.equal(quoteFor(sets, earlier.assetId, "Homeowners").set, states.open);
-  // Filed without saying so on the placement: it is no longer on its way.
-  const bound = row("A", { stage: "bound", chosen_at: "2026-12-20T20:00:00Z" });
-  const filed = (policy) => markFiled(quoteSets([bound], NOW), () => [policy])[0];
-  assert.deepEqual([underWay([filed({ carrier: "a", effectiveDate: "2026-12-28" })]).length, says(filed({ carrier: "a", effectiveDate: "2026-12-28" }))], [0, null]);
-  assert.equal(says(filed({ carrier: "A", effectiveDate: "2026-06-01" })), "Bound · see quote", "an older policy of theirs is another cover");
-  assert.equal(says(filed({ carrier: "B", effectiveDate: "2026-12-28" })), "Bound · see quote");
+  // The one they chose has expired or was taken back, and another can still be chosen.
+  for (const first of [row("A", { chosen_at: "2026-12-20T20:00:00Z", valid_until: "2026-12-28" }), row("A", { chosen_at: "2026-12-20T20:00:00Z", stage: "withdrawn" })]) assert.equal(says(one(first, row("B"))), "See quote");
 });
 
 test("a chosen quote that was taken back is told, and is not among those to compare", () => {

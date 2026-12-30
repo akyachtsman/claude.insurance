@@ -13460,8 +13460,17 @@ test('S184b: filing the policy of a bound quote moves its placement to Policy is
   await expect(page.locator('.d-stageline')).toContainText('Policy issued', { timeout: 15_000 });
   await expect(file, 'nothing left to file').toHaveCount(0);
 
+  // Marked issued by hand while the form was open: nothing is left undone, so nothing is said.
+  tables.placement_lines[0].stage = 'bound';
+  await page.reload();
+  await open();
+  tables.placement_lines[0].stage = 'issued';
+  await add.click();
+  await expect(page.locator('.toast:not(.err)')).toContainText('Policy added', { timeout: 15_000 });
+
   // Filed as the next term of a policy already there, by the link the form offers.
   tables.placement_lines[0].stage = 'bound';
+  await page.goto('./#/desk/placement/pl1');
   await page.reload();
   await file.click({ timeout: 15_000 });
   await page.locator('.d-banner').getByRole('link').first().click();

@@ -19,7 +19,7 @@ import { storageName } from "./keep/logic/requests.js";
 import { cleanName, savedName, storedPath } from "./keep/logic/docfile.js";
 import { clearCards } from "./keep/card-store.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
-import { markFiled, quoteSets } from "./keep/logic/quotes.js";
+import { quoteSets } from "./keep/logic/quotes.js";
 import { fileRefusal, refusal } from "./keep/logic/room.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
@@ -861,11 +861,13 @@ export async function addPlacementLine(placementId, underwriterId) {
   return saveListed("placement_lines", { placement_id: placementId, underwriter_id: underwriterId });
 }
 export const savePlacementLine = (row, line) => saveListed("placement_lines", row, line);
-// Its policy has been filed. `ok` is false when the line is no longer Bound.
+// Its policy has been filed. `ok` is false when the line is neither Bound nor Policy issued.
 export async function markIssued(lineId) {
   const { data, error } = await supabase.from("placement_lines").update({ stage: "issued" }).eq("id", lineId).eq("stage", "bound").select("id");
   if (error) console.warn("markIssued failed —", error.message);
-  return { ok: !error && (data || []).length > 0 };
+  if (error || data.length) return { ok: !error };
+  const now = await supabase.from("placement_lines").select("stage").eq("id", lineId).maybeSingle();
+  return { ok: now.data?.stage === "issued" };
 }
 // Once one is bound, the `lines` still waiting are not taken. Only as they were read: one
 // that was added or changed since is left alone, and `ok` is false.
@@ -902,7 +904,7 @@ export async function loadQuotes() {
   if (viewing() || getUser()?.role !== "client") return { ok: true, sets: [] };
   const { data, error } = await allRows(() => supabase.from("client_quotes").select("*").order("placement_id").order("id"));
   if (error && !notShared(error)) { console.warn("loadQuotes failed —", error.message); return { ok: false, sets: [] }; }
-  return { ok: true, sets: markFiled(quoteSets(data || []), (id) => (findAsset(id)?.asset.policies || []).flatMap((p) => [p, p.next].filter(Boolean))) };
+  return { ok: true, sets: quoteSets(data || []) };
 }
 // `stale`: it is not as the client saw it, and nothing was chosen.
 export const chooseQuote = (quote) => saveSeen("choose_quote", { p_line: quote.id, p_seen: quote.seen });
