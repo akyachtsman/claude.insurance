@@ -13587,7 +13587,7 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   // With no connection the page stays.
   offline = true;
   await reload.click();
-  await expect(bar).toContainText("can't be reached");
+  await expect(bar.getByRole('alert')).toContainText("can't be reached");
   await expect(reload).toBeFocused();
   offline = false;
 

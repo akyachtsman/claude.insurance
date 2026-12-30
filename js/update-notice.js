@@ -48,24 +48,29 @@ function show(live) {
   told = live;
   if (host.firstChild) return;
   const text = el("span", { text: TEXT });
-  const reload = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Reload" });
+  const say = (words) => {
+    text.textContent = words;
+    text.className = words === CUT_OFF ? "inline-msg err" : "";
+    if (words === CUT_OFF) text.setAttribute("role", "alert"); else text.removeAttribute("role");
+  };
+  const reload = el("button", { class: "btn", attrs: { type: "button" }, text: "Reload" });
   const later = el("button", { class: "btn", attrs: { type: "button" }, text: "Later" });
   let going = false; // not `disabled`, which would drop the focus
   reload.addEventListener("click", async () => {
     if (going) return;
     going = true;
-    text.textContent = "Checking the connection…";
+    say("Checking the connection…");
     // With no connection a reload would swap the page for the browser's error. Checked
     // before the question: nothing done after the yes can then be lost.
     const [ready, dialog] = await Promise.all([published(), soon(house()).catch(() => null)]);
     if (!reload.isConnected) return; // "Later" was pressed meanwhile
-    text.textContent = ready && dialog ? TEXT : CUT_OFF;
+    say(ready && dialog ? TEXT : CUT_OFF);
     // It may open while someone types: "danger" puts the focus on "Not yet".
     if (ready && dialog && await dialog.confirm({
       title: "Reload now?", body: "Anything you haven't saved or sent yet will be lost.",
       confirm: "Reload", kind: "danger", cancel: "Not yet", opener: reload,
     })) {
-      if (navigator.onLine) location.reload(); else text.textContent = CUT_OFF;
+      if (navigator.onLine) location.reload(); else say(CUT_OFF);
     }
     going = false;
   });
