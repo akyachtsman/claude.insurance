@@ -30,7 +30,6 @@ export function fileBox({ id, accept, limits, act, check, onChange }) {
     const wrong = await check(next);
     show(wrong ? null : next);
     if (wrong) say(wrong);
-    else box.dispatchEvent(new Event("input", { bubbles: true })); // a dropped file is a change like typing
   }
   choose.addEventListener("click", () => picker.click());
   // Leaving the chooser fires a cancel that a dialog around this box would take for its own.

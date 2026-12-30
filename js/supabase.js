@@ -11,7 +11,6 @@ import { createClient } from "./vendor/supabase-js.js";
 import { markReplaced } from "./keep/logic/analysis.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
 import { getCoverageParameters } from "./content.js";
-import { tracked } from "./sending.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/policies.js";
 import { foldTerms, termById } from "./keep/logic/terms.js";
@@ -40,12 +39,12 @@ if (emailed) history.replaceState(null, "", emailed.kind === "signin" ? "#/keep"
 
 // Keep client — carries the signed-in session (persisted) for authenticated
 // reads/writes. `detectSessionInUrl` is off because the line above does that job.
-export const supabase = createClient(CONFIG.url, CONFIG.anonKey, { auth: { detectSessionInUrl: false }, global: { fetch: tracked } });
+export const supabase = createClient(CONFIG.url, CONFIG.anonKey, { auth: { detectSessionInUrl: false } });
 
 // Public client — never carries a session, so the anonymous lead-capture path
 // always runs as the `anon` role even if a Keep user is signed in elsewhere.
 const publicClient = createClient(CONFIG.url, CONFIG.anonKey, {
-  auth: { storageKey: "keep-public", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }, global: { fetch: tracked },
+  auth: { storageKey: "keep-public", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
 });
 
 // Demo logins (RLS still scopes every read/write). Two roles for testing:

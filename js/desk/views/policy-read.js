@@ -79,7 +79,6 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   }
   function use(res, from, wrong = []) {
     const told = onRead(res, from);
-    document.dispatchEvent(new Event("input")); // a change like typing: a reload asks first
     const said = el("p", { class: "banner d-banner", attrs: { tabindex: "-1" }, text: typeof told === "string" ? told : rowsFilled(told, whose(res, from)) });
     result.replaceChildren(...(wrong.length ? [warning(wrong)] : []), said, readBy(res));
     return said;

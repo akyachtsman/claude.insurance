@@ -162,7 +162,6 @@ export async function renderCoverEntry(policyId, alive) {
       });
       if (!ok || !alive()) return;
       for (const r of left) { r.pick.value = "no"; r.sync(); }
-      btn.dispatchEvent(new Event("input", { bubbles: true })); // a change like typing: a reload asks first
       recount();
     });
     return btn;

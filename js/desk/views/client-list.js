@@ -40,13 +40,11 @@ function statePanel({ code, panels, byKey, st, alive }) {
   const say = (text) => window.House.message(save, text, { after: acts });
   const redraw = []; // each count and tick, drawn again after any change
 
-  const edit = (draft) => {
-    st.draft = draft;
+  const change = (rows, on) => {
+    for (const { band, key } of rows) st.draft = withChoice(st.draft, band, key, on);
     say("");
     redraw.forEach((fn) => fn());
-    host.dispatchEvent(new Event("input", { bubbles: true })); // a button too is a change like typing: a reload asks first
   };
-  const change = (rows, on) => edit(rows.reduce((draft, { band, key }) => withChoice(draft, band, key, on), st.draft));
 
   function rowNode(panel, band, e) {
     const def = byKey.get(e.key), key = tickKey(panel.asset, e.key);
@@ -97,7 +95,7 @@ function statePanel({ code, panels, byKey, st, alive }) {
     redraw.forEach((fn) => fn());
   }
 
-  reset.addEventListener("click", () => edit({}));
+  reset.addEventListener("click", () => { st.draft = {}; say(""); redraw.forEach((fn) => fn()); });
   save.addEventListener("click", async () => {
     const { hides, shows } = changes(panels, st.choices, st.draft);
     const name = (x) => `${byKey.get(x.key).name}${WHICH[x.asset] || ""}`;
