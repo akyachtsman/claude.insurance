@@ -19,7 +19,7 @@ import { storageName } from "./keep/logic/requests.js";
 import { cleanName, savedName, storedPath } from "./keep/logic/docfile.js";
 import { clearCards } from "./keep/card-store.js";
 import { daysFromToday, daysSince } from "./keep/logic/days.js";
-import { quoteSets } from "./keep/logic/quotes.js";
+import { markFiled, quoteSets } from "./keep/logic/quotes.js";
 import { fileRefusal, refusal } from "./keep/logic/room.js";
 import { OWN, grantProblem, pickOwner } from "./keep/logic/sharing.js";
 import { companyFrom, underwriterFrom } from "./desk/logic/directory.js";
@@ -902,7 +902,7 @@ export async function loadQuotes() {
   if (viewing() || getUser()?.role !== "client") return { ok: true, sets: [] };
   const { data, error } = await allRows(() => supabase.from("client_quotes").select("*").order("placement_id").order("id"));
   if (error && !notShared(error)) { console.warn("loadQuotes failed —", error.message); return { ok: false, sets: [] }; }
-  return { ok: true, sets: quoteSets(data || []) };
+  return { ok: true, sets: markFiled(quoteSets(data || []), (id) => (findAsset(id)?.asset.policies || []).flatMap((p) => [p, p.next].filter(Boolean))) };
 }
 // `stale`: it is not as the client saw it, and nothing was chosen.
 export const chooseQuote = (quote) => saveSeen("choose_quote", { p_line: quote.id, p_seen: quote.seen });

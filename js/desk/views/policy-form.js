@@ -93,6 +93,9 @@ async function loadForm(maxAge) {
   return { access, ok: ok && tree.ok, clients, insurers: saved.companies.map((c) => c.name) };
 }
 
+// The policy of a bound quote is filed, so its placement moves on. What to add to the message if it did not.
+const settleQuote = async (lineId) => (!lineId || (await markIssued(lineId)).ok ? "" : " Its placement was not moved to Policy issued. Check it there.");
+
 export async function renderNewPolicy(params, alive) {
   const d = await loadForm();
   if (!alive()) return;
@@ -106,7 +109,7 @@ export async function renderNewPolicy(params, alive) {
   if (params.get("asset") && !fixed) return page([emptyState({ title: "This asset is not on the board.", text: "It may have been removed, or it belongs to a client this brokerage does not hold." })]);
   if (!d.clients.length) return page([emptyState({ title: "There are no clients yet.", text: "A policy belongs to a client's asset. It can be added once the client is on your list." })]);
 
-  const id = crypto.randomUUID();
+  const id = crypto.randomUUID(), quote = params.get("quote");
   const tried = new Set(); // what each save without an answer sent
   const { save, acts, say } = savingParts("Add policy", home);
   const policy = policyFields({ ...prefill(params), insured: "", form: "" }, { type: fixed ? fixed.asset.type : "", insurers: d.insurers });
@@ -207,14 +210,14 @@ export async function renderNewPolicy(params, alive) {
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
     if (!alive()) return;
     if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried.add(JSON.stringify(record)); return; }
-    const [moved] = await Promise.all([params.get("quote") ? markIssued(params.get("quote")) : { ok: true }, rereadData()]);
+    const [unmoved] = await Promise.all([settleQuote(quote), rereadData()]);
     if (!alive()) return;
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
     const cover = filed && isListed(now.asset);
     if (cover && !older && read && read.reading.rows.length) handOver(id, read.reading, read.from);
     window.House.toast((older ? "An earlier try was saved, perhaps without your last changes. Check it here."
-      : res.again ? "This was already saved." : cover ? "Policy added. Now record what it covers." : pol ? "Policy added." : "Asset added.") + (moved.ok ? "" : " Its placement was not moved to Policy issued. Check it there."), { error: !moved.ok });
+      : res.again ? "This was already saved." : cover ? "Policy added. Now record what it covers." : pol ? "Policy added." : "Asset added.") + unmoved, { error: Boolean(unmoved) });
     leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : cover ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
   }
 
@@ -224,7 +227,7 @@ export async function renderNewPolicy(params, alive) {
     lockedNote(d.access, save),
     renewable.length ? el("p", { class: "banner d-banner" }, [
       el("span", { text: "Is it a renewal of a policy already here? File it as the next term instead: " }),
-      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, insteadLink(`#/desk/policy/${p.id}/renew`, p.line || "Policy")]),
+      ...renewable.flatMap((p, i) => [i ? el("span", { text: ", " }) : null, insteadLink(`#/desk/policy/${p.id}/renew${quote ? `?quote=${encodeURIComponent(quote)}` : ""}`, p.line || "Policy")]),
     ]) : null,
     el("form", { class: "d-editform", attrs: { novalidate: "novalidate" }, on: { submit } }, [
       fixed ? null : section("What it insures", [grid(who.client, who.asset), details]),
@@ -277,10 +280,10 @@ function renewForm({ before, id, d, params, asset, home, alive }) {
     const saved = await renewPolicy({ policy: before, id, row: res.row });
     if (!alive()) return;
     if (!saved.ok) { done(); say(saved.taken ? "Someone has changed this policy or filed its next term since you opened the page. Nothing was saved. Reload to see it." : problem(saved)); return; }
-    await rereadData();
+    const [unmoved] = await Promise.all([settleQuote(params.get("quote")), rereadData()]);
     if (!alive()) return;
-    window.House.toast(saved.again ? "An earlier try was saved, perhaps without your last changes. Check it here."
-      : isListed(asset) ? "The next term is on file. Now check what it covers." : "The next term is on file.");
+    window.House.toast((saved.again ? "An earlier try was saved, perhaps without your last changes. Check it here."
+      : isListed(asset) ? "The next term is on file. Now check what it covers." : "The next term is on file.") + unmoved, { error: Boolean(unmoved) });
     leaveTo(saved.again ? `#/desk/policy/${id}` : isListed(asset) ? `#/desk/cover/${id}` : home);
   }
   return [

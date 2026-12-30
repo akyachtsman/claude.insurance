@@ -15,7 +15,7 @@ import { cancelLink, choiceField, deskPage, emptyState, leaveTo, loadFailed, sec
 const LIST = "#/desk/underwriters";
 const labels = (map) => Object.entries(map).map(([k, v]) => [k, v.label || v]);
 // A drop-down that takes several states, ours first: a native <select> takes one, or a
-// box that needs Ctrl held. `input` is where a mistake is shown, `focus` where to go for it.
+// box that needs Ctrl held. A mistake is tied to `input` and shown `after` the drop-down.
 function statesField() {
   const title = el("span", { class: "label", attrs: { id: "d-states-label" }, text: "States" });
   const said = el("span", { attrs: { id: "d-states-chosen" } });
@@ -26,15 +26,16 @@ function statesField() {
   const say = () => { said.textContent = boxes.filter((b) => b.box.checked).map((b) => b.name).join(", ") || "Choose the states"; };
   const summary = el("summary", { class: "input", attrs: { "aria-labelledby": "d-states-label d-states-chosen" } }, [said]);
   const drop = el("details", { class: "d-states" }, [summary, el("div", { class: "d-states__list", attrs: { role: "group", "aria-labelledby": "d-states-label" } }, boxes.map((b) => b.node))]);
-  drop.addEventListener("change", () => { window.House.message(drop, ""); say(); });
+  drop.addEventListener("change", () => { window.House.message(summary, ""); say(); });
   drop.addEventListener("keydown", (e) => { if (e.key === "Escape" && drop.open) { drop.open = false; summary.focus(); } });
-  // Leaving it closes it, as it would a <select>.
+  // Leaving it closes it, as it would a <select>. A click on a state's name first moves the
+  // focus to the page around it, which is not leaving.
   const leave = (e) => { if (!drop.contains(e.target)) drop.open = false; };
-  drop.addEventListener("focusout", (e) => { if (e.relatedTarget && !drop.contains(e.relatedTarget)) drop.open = false; });
+  drop.addEventListener("focusout", (e) => { const to = e.relatedTarget; if (to && !drop.contains(to) && !to.contains(drop)) drop.open = false; });
   drop.addEventListener("toggle", () => document[drop.open ? "addEventListener" : "removeEventListener"]("pointerdown", leave));
   say();
   return {
-    node: el("div", { class: "field" }, [title, drop]), input: drop, focus: summary,
+    node: el("div", { class: "field" }, [title, drop]), input: summary, after: drop,
     get value() { return boxes.filter((b) => b.box.checked).map((b) => b.box.value); },
     set value(codes) { for (const { box } of boxes) box.checked = codes.includes(box.value); say(); },
   };
@@ -84,7 +85,7 @@ export async function renderUnderwriterForm(id, alive) {
       f.since.node.hidden = !["in", "partner"].includes(f.network.input.value);
     }
   };
-  c.states.input.addEventListener("change", showRoute);
+  c.states.after.addEventListener("change", showRoute);
   const showCompany = (chosen) => {
     company = companies.find((x) => x.id === chosen) || null;
     const v = company || { name: "", network: "", partner: "", since: "", kind: "insurer", market: "standard", states: [], strength: "" };
@@ -137,10 +138,10 @@ export async function renderUnderwriterForm(id, alive) {
 
   // Shows each mistake beside its field and goes to the first; true when none.
   function check(pairs) {
-    const wrong = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, f]) => [f.input, (res.errors || {})[k] || "", f.focus || f.input]));
-    for (const [input, text] of wrong) window.House.message(input, text, { after: input });
+    const wrong = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, f]) => [f.input, (res.errors || {})[k] || "", f]));
+    for (const [input, text, f] of wrong) window.House.message(input, text, { after: f.after || input });
     const first = wrong.find(([, text]) => text);
-    if (first) first[2].focus();
+    if (first) (first[2].focus || first[0]).focus();
     return !first;
   }
 

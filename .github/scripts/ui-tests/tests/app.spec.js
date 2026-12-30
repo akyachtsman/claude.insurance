@@ -8665,7 +8665,11 @@ test('S73: California and Florida are separate panels on the list and in the fin
 async function chooseStates(page, names) {
   const drop = page.locator('.d-states');
   await drop.locator('summary').click();
-  for (const name of names) await drop.getByLabel(name, { exact: true }).check();
+  // By its name, as people do: that click moves the focus first.
+  for (const name of names) {
+    await drop.getByText(name, { exact: true }).last().click();
+    await expect(drop.getByRole('checkbox', { name, exact: true })).toBeChecked();
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -9056,6 +9060,7 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await save.click();
   await expect(field('Company name')).toBeFocused();
   await expect(page.locator('.d-editform')).toContainText('Choose at least one state');
+  await expect(page.locator('.d-states summary'), 'the mistake is tied to the control').toHaveAccessibleDescription(/Choose at least one state/);
   await expect(page.locator('.d-editform')).toContainText('Choose at least one kind of asset');
   await expect(field('In network?'), 'the network status is answered, never assumed').toHaveAttribute('aria-invalid', 'true');
   expect(sent).toHaveLength(0);
@@ -13454,4 +13459,13 @@ test('S184b: filing the policy of a bound quote moves its placement to Policy is
   await page.goto('./#/desk/placement/pl1');
   await expect(page.locator('.d-stageline')).toContainText('Policy issued', { timeout: 15_000 });
   await expect(file, 'nothing left to file').toHaveCount(0);
+
+  // Filed as the next term of a policy already there, by the link the form offers.
+  tables.placement_lines[0].stage = 'bound';
+  await page.reload();
+  await file.click({ timeout: 15_000 });
+  await page.locator('.d-banner').getByRole('link').first().click();
+  await expect(deskH1(page)).toContainText('Renew:', { timeout: 15_000 });
+  await page.getByRole('button', { name: 'File the next term' }).click();
+  await expect.poll(() => tables.placement_lines[0].stage).toBe('issued');
 });
