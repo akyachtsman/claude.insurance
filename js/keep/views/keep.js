@@ -27,7 +27,7 @@ export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./polic
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
 import { quotesUnderWay } from "./quotes-view.js";
-import { brokerName, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
+import { brokerName, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, valueTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -244,11 +244,10 @@ export async function renderKeepLanding() {
   const first = user.name.split(" ")[0];
   const entities = getEntities();
 
-  let assets = 0, gaps = 0, insured = 0, valued = 0;
+  let assets = 0, gaps = 0;
   for (const e of entities) {
     const sum = entitySummary(e, settings);
     assets += sum.assets; gaps += sum.gaps;
-    for (const a of e.assets) { insured += a.value || 0; if (a.value != null) valued += 1; }
   }
   // "Active policies" and "Lapsed" read `renewalCounts`, the counts the Policies
   // page shows. Never test a renewal date here: a cancelled policy has one too.
@@ -278,7 +277,7 @@ export async function renderKeepLanding() {
       el("div", { class: "k-stats" }, [
         statTile("Entities", entities.length, null, "#/keep/list"),
         statTile("Assets", assets, null, "#/keep/assets"),
-        statTile("Total asset value", assets && !valued ? "—" : money(insured), assets && !valued ? "no values on file" : null, "#/keep/assets"),
+        valueTile("Total asset value", entities.flatMap((e) => e.assets), null, "#/keep/assets"),
         statTile("Active policies", counts.active, null, "#/keep/insurance"),
         statTile("Lapsed", counts.lapsed, counts.lapsed ? "action needed" : "none", "#/keep/insurance"),
         statTile("Coverage gaps", gaps, gaps ? "review recommended" : "none open", "#/keep/review"),

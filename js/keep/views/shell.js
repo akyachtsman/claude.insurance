@@ -1019,6 +1019,12 @@ function sortableTable(columns, rows, opts = {}) {
   return { wrap, entries };
 }
 
+// What these assets are worth, for a summary strip. No value on file is not a value of $0.
+function valueTile(label, assets, sub, href) {
+  const none = assets.length > 0 && assets.every((a) => a.value == null);
+  return statTile(label, none ? "—" : money(assets.reduce((t, a) => t + (a.value || 0), 0)), none ? "no values on file" : sub, href);
+}
+
 // One figure in a summary strip. With `href` the whole tile opens the list the
 // figure counts.
 function statTile(label, value, sub, href) {
@@ -1059,6 +1065,6 @@ export {
   money, saveFile, openFile, documentButton, docDownloadMenu, landingCommand, page, renderGuard,
   originHref, backLink, originBackRow, cic, assetTypeLabel, assetTypeIcon, policyTypeIcon,
   coveragePill, dateFromDays, endDate, ranTo, startDate, expiryBadge, policiesSection, primaryEntity,
-  entityAvatar, signOutButton, sortableTable, statTile, reportCard, requestStepper,
+  entityAvatar, signOutButton, sortableTable, statTile, valueTile, reportCard, requestStepper,
   setButtonBusy, ilink, detailGroup, defList, field, formError, detailSection, noticePanel,
 };

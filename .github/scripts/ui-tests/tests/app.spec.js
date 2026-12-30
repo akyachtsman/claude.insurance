@@ -13400,6 +13400,10 @@ test('S183: facts that are not on file are left out or said, never shown as null
   assets[0].value = 0;
   await page.reload();
   await expect(page.locator('.k-stat', { hasText: 'Total asset value' })).toHaveText(/^\$0/, { timeout: 15_000 });
+  for (const path of ['/assets', '/list', '/grid']) {
+    await page.goto(`./#/keep${path}`);
+    await expect(page.locator('.k-astats > *', { hasText: 'Total value' }), path).toHaveText(/^\$0.*insured value on file$/, { timeout: 15_000 });
+  }
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
