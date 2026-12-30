@@ -12,6 +12,7 @@ import {
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
 import { shortDay } from "../logic/format.js";
+import { termDates } from "./terms.js";
 import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium, termsOf } from "../logic/policies.js";
 import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
@@ -419,8 +420,8 @@ export function renderKeepAddEntity() {
 
 // Every document flattened to one row, with its policy/asset/entity context.
 function collectDocuments() {
-  return collectPolicies().flatMap(({ policy, asset: a, entity: ent }) => termsOf(policy).flatMap((p) =>
-    p.documents.map((d) => ({ doc: d, entity: ent, asset: a, policy: p, hay: `${d.name} ${p.line} ${a.name} ${ent.name}`.toLowerCase() }))));
+  return collectPolicies().flatMap(({ policy, asset: a, entity: ent }) => termsOf(policy).flatMap((p, i, all) =>
+    p.documents.map((d) => ({ doc: d, entity: ent, asset: a, policy: p, term: all.length > 1 ? termDates(p) : "", hay: `${d.name} ${p.line} ${a.name} ${ent.name}`.toLowerCase() }))));
 }
 
 // Documents — a flat table: one row per document, with the entity, asset and
@@ -436,7 +437,9 @@ export async function renderKeepDocuments() {
     { label: "Document", get: (r) => r.doc.name, cell: (r) => [
       el("span", { class: "k-doc-ic" }, [icon("doc", { size: 15 })]),
       el("span", { text: r.doc.name }),
-    ] },
+      // The same papers come with every term, so a policy with more than one says whose this is.
+      r.term ? el("div", { class: "k-imuted", text: r.term }) : null,
+    ].filter(Boolean) },
     ENTITY_COLUMN,
     ASSET_COLUMN,
     POLICY_COLUMN,

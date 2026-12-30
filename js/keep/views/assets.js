@@ -81,7 +81,7 @@ export function renderKeepAssets(params) {
     ]),
     el("div", { class: "k-astats" }, [
       statTile("Assets", String(rows.length), `across ${insuredEntities} ${insuredEntities === 1 ? "entity" : "entities"}`),
-      statTile("Total value", money(totalValue) || "$0", "insured value on file"),
+      statTile("Total value", totalValue ? money(totalValue) : "—", totalValue ? "insured value on file" : "no values on file"),
       statTile("Active policies", String(counts.active), inForceNote(counts)),
       statTile("Uninsured", String(uninsured), uninsured ? "no policy in force" : "each has a policy"),
     ]),

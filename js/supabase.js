@@ -994,6 +994,14 @@ export async function savePrefs(prefs, epoch) {
   return { ok: true };
 }
 
+// The brokerage's own name, for what a broker sends outside. "" when it can't be read: a
+// paper without the name is better than one with somebody else's.
+export async function loadBrokerageName() {
+  const { data, error } = await supabase.from("brokerages").select("name").maybeSingle();
+  if (error) console.warn("loadBrokerageName failed —", error.message);
+  return (data && data.name) || "";
+}
+
 // ── The Help desk's model tier (brokerages.help_model) ──────────────────────
 //
 // Each brokerage has its own. The boundary is in the database: a person reads their own

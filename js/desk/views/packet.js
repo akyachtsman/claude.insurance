@@ -3,7 +3,7 @@
 // it, copies it or writes the email. Nothing is saved or sent from here.
 import { el, labelled } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
-import { documentsState, fetchRules, findAsset, getUser, loadClients, loadDirectory, loadRequests, refreshData } from "../../supabase.js";
+import { documentsState, fetchRules, findAsset, getUser, loadBrokerageName, loadClients, loadDirectory, loadRequests, refreshData } from "../../supabase.js";
 import { assetState } from "../../keep/logic/coverage-details.js";
 import { requestsFor } from "../logic/coverage.js";
 import { directoryRows, networkInfo } from "../logic/markets.js";
@@ -11,7 +11,7 @@ import { PACKET_LIMITS, askedFor, buildPacket, openAsks, packetEmail, packetText
 import { documentButton } from "../../keep/views/shell.js";
 import { approvalIn } from "../logic/territory.js";
 import { underwriterOptions } from "./placements.js";
-import { BROKERAGE, copyText, dateOf, dayText, deskPage, emptyState, facts, linked, loadFailed, pill, section, viewState } from "./shell.js";
+import { copyText, dateOf, dayText, deskPage, emptyState, facts, linked, loadFailed, pill, section, viewState } from "./shell.js";
 
 const lines = (v) => (Array.isArray(v) ? el("div", {}, v.map((t) => el("div", { text: t }))) : v);
 const rowsList = (rows) => facts(rows.map(([k, v]) => [k, lines(v)]));
@@ -44,8 +44,8 @@ function printAs(name) {
 }
 
 export async function renderPacket(id, params, alive) {
-  const [{ ok: clientsOk, clients }, { ok: requestsOk, requests }, settings, directory, tree] =
-    await Promise.all([loadClients(), loadRequests(), fetchRules(), loadDirectory(), refreshData()]);
+  const [{ ok: clientsOk, clients }, { ok: requestsOk, requests }, settings, directory, tree, firm] =
+    await Promise.all([loadClients(), loadRequests(), fetchRules(), loadDirectory(), refreshData(), loadBrokerageName()]);
   if (!alive()) return;
   const frame = { active: "", title: "Submission packet", back: { href: `#/desk/asset/${id}`, label: "Asset" } };
   if (!clientsOk || !requestsOk || !tree.ok) { deskPage(frame, [loadFailed(() => renderPacket(id, params, alive))]); return; }
@@ -63,7 +63,7 @@ export async function renderPacket(id, params, alive) {
   const st = viewState(`packet:${id}?${params.get("cover") || ""}`, { to: "", asked: null, start: "", note: "", named: true, premiums: true });
   const inAddress = params.has("to");
   let to = inAddress ? params.get("to") : st.to;
-  const user = getUser(), broker = { name: user.name, firm: BROKERAGE, email: user.email };
+  const user = getUser(), broker = { name: user.name, firm, email: user.email };
   const who = () => people.find((r) => r.underwriter.id === to) || null;
   // Not a number while empty, or when the year has a digit too many.
   const startAt = () => Date.parse(`${st.start}T00:00:00`);

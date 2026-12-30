@@ -1,9 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TERRITORY, approvalIn, approvals, deskState, inPanel, outside, panelName, panelOf, setDeskState, withState } from "./territory.js";
+import { TERRITORY, approvalIn, approvals, deskState, inPanel, outside, panelName, panelOf, panelShowing, setDeskState, withState } from "./territory.js";
 
 const store = (start = {}) => { const m = new Map(Object.entries(start)); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 const broken = { getItem() { throw new Error("off"); }, setItem() { throw new Error("off"); } };
+
+test("somebody new is shown in a state they write in, the open one first", () => {
+  assert.equal(panelShowing(["CA", "FL"], "FL"), "FL");
+  assert.equal(panelShowing(["FL", "GA"], "CA"), "FL");
+  for (const none of [["GA"], [], undefined]) assert.equal(panelShowing(none, "CA"), "CA");
+});
 
 test("a state belongs to its own panel, and one outside the territory to none", () => {
   assert.deepEqual(TERRITORY.map((t) => t.code), ["CA", "FL"]);

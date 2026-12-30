@@ -176,6 +176,14 @@ test("words that say a cover is not carried do not prove it", () => {
   assert.equal(statusOf(home("Water backup $10K"), "water-backup").status, "in-place");
 });
 
+test("a home rented out is not asked for cover on belongings, and its liability is about tenants", () => {
+  const ids = (meta) => analyzeAsset({ type: "home", meta, value: 1, held: [], policies: [] }, {}).mustHave.map((c) => c.id);
+  assert.deepEqual(ids("Rental property"), ["dwelling", "home-liability"]);
+  assert.deepEqual(ids("Rental property · Naples, FL"), ["dwelling", "home-liability"]);
+  for (const lived of ["Primary home", "Condo", undefined, "Rental property manager's home"]) assert.deepEqual(ids(lived), ["dwelling", "home-liability", "home-contents"]);
+  assert.match(statusOf({ type: "home", meta: "Rental property", held: [], policies: [] }, "home-liability").why, /tenant/);
+});
+
 test("a landlord policy, a business auto policy and an inland marine floater are recognised", () => {
   const rental = { type: "home", value: 1, held: [], policies: [live("Dwelling", { coverages: [{ label: "Personal liability", limit: "$300,000" }] })] };
   assert.equal(statusOf(rental, "home-liability").status, "in-place");

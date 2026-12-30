@@ -124,6 +124,7 @@ export function inventoryNotices(items, cover) {
 }
 
 // The words of a request about one kind of notice; the client reads and sends it.
+export const askSubject = ([first], asset) => `${first.id === "over" ? "A higher contents limit" : "Insuring things by name"}: ${asset.name}`;
 export function askWords(notices, asset) {
   const [first] = notices;
   if (first.id === "over") return `My belongings at ${asset.name} would cost about ${wholeUsd(first.total)} to replace, and my contents limit is ${wholeUsd(first.limit)}. What would a higher limit cost?`;

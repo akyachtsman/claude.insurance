@@ -365,7 +365,7 @@ export function standardRows(settings) {
   const must = (type) => mustHaveFor(type).map((c) => c.title).join(", ");
   const auto = liabilityMinimum("auto", s, false);
   return [
-    { type: "home", carries: `${must("home")}. Flood in a flood zone, and an umbrella above the value your broker sets`,
+    { type: "home", carries: `${must("home")}. Belongings are left out for a home you rent out. Flood in a flood zone, and an umbrella above the value your broker sets`,
       limits: `Dwelling at the cost to rebuild. Liability at least ${wholeUsd(s.homeLiability)}` },
     { type: "auto", carries: must("auto"), limits: `Liability at least ${minimumText(auto)}` },
     { type: "watercraft", carries: must("watercraft"), limits: `Hull at the boat's value. Liability at least ${wholeUsd(s.boatLiability)}` },

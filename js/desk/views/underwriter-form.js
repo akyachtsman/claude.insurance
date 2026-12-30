@@ -9,7 +9,7 @@ import { TRAIT_ASKS } from "../../keep/logic/underwriting.js";
 import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES } from "../logic/markets.js";
 import { STATE_OPTIONS } from "../logic/policy-form.js";
 import { approvalScopes, companyFrom, companyRow, sameCompany, scoped, traitChoices, traitsForTypes, underwriterRow } from "../logic/directory.js";
-import { TERRITORY, approvalIn, panelName } from "../logic/territory.js";
+import { TERRITORY, approvalIn, deskState, panelName, panelShowing, withState } from "../logic/territory.js";
 import { cancelLink, choiceField, deskPage, emptyState, leaveTo, loadFailed, section, selectField, textField } from "./shell.js";
 
 const LIST = "#/desk/underwriters";
@@ -23,7 +23,10 @@ function statesField() {
     const box = el("input", { class: "checkbox", attrs: { type: "checkbox", value: code } });
     return { box, name, node: el("label", { class: "d-check" }, [box, el("span", { text: name })]) };
   });
-  const say = () => { said.textContent = boxes.filter((b) => b.box.checked).map((b) => b.name).join(", ") || "Choose the states"; };
+  const say = () => {
+    const names = boxes.filter((b) => b.box.checked).map((b) => b.name);
+    said.textContent = names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ") || "Choose the states";
+  };
   const summary = el("summary", { class: "input", attrs: { "aria-labelledby": "d-states-label d-states-chosen" } }, [said]);
   const drop = el("details", { class: "d-states" }, [summary, el("div", { class: "d-states__list", attrs: { role: "group", "aria-labelledby": "d-states-label" } }, boxes.map((b) => b.node))]);
   drop.addEventListener("change", () => { window.House.message(summary, ""); say(); });
@@ -143,7 +146,11 @@ export async function renderUnderwriterForm(id, alive) {
   // Shows each mistake beside its field and goes to the first; true when none.
   function check(pairs) {
     const wrong = pairs.flatMap(([fields, res]) => Object.entries(fields).map(([k, f]) => [f.input, (res.errors || {})[k] || "", f]));
-    for (const [input, text, f] of wrong) window.House.message(input, text, { after: f.after || input });
+    for (const [input, text, f] of wrong) {
+      window.House.message(input, text, { after: f.after || input });
+      // The house message marks only a native field; clearing it clears this too.
+      if (text && f.after) input.setAttribute("aria-invalid", "true");
+    }
     const first = wrong.find(([, text]) => text);
     if (first) (first[2].focus || first[0]).focus();
     return !first;
@@ -183,7 +190,8 @@ export async function renderUnderwriterForm(id, alive) {
       return;
     }
     window.House.toast(id ? "Changes saved." : `${personRes.row.name} is on your list.`);
-    leaveTo(back.href);
+    // A new one is shown where they write, not on whichever state was open last.
+    leaveTo(id ? back.href : withState(LIST, panelShowing(company.states, deskState())));
   }
 
   if (remove) {

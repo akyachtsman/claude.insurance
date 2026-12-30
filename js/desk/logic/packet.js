@@ -82,14 +82,17 @@ export function toFind({ asset, entity, settings }) {
 export const filesOn = (asset) => onFile(asset.policies).flatMap((p) => (p.documents || []).filter((d) => d.filed).map((doc) => ({ doc, line: p.line })));
 export const openAsks = (requests) => requests.filter((r) => isPending(r.status) && isChange(r));
 
-// The questions underwriters ask about this kind of asset that nobody has answered.
+// What underwriters ask about this kind of asset that is not on file: questions nobody has
+// answered, and what a policy that runs, or is about to, covers.
 export function unanswered(asset) {
   const { values } = answersOf(asset);
   const uw = (asset.attrs || {}).uw || {};
+  const bare = listed(asset).filter((p) => (runs(p) || policyKind(p) === "pending") && !limitLines(p).length);
   return [
     ...(asset.value == null ? ["Estimated value"] : []),
     ...fieldsFor(asset.type).filter((f) => values[f.key] === "" && !(f.key === "state" && assetState(asset))).map((f) => f.label),
     ...(Array.isArray(uw.traits) ? [] : ["The yes or no questions, such as past claims"]),
+    ...new Set(bare.map((p) => `What the ${p.line} policy covers`)),
   ];
 }
 
@@ -98,6 +101,7 @@ const RANK = (p) => (runs(p) ? 0 : policyKind(p) === "pending" ? 1 : 2);
 
 function policyPart(p, { named, premiums, dayText }) {
   const from = dayText(p.effectiveInDays), to = dayText(p.renewalInDays);
+  const limits = limitLines(p).map((l) => `${l.label}: ${l.limit}`);
   const pairs = (p.deductibles || []).filter((d) => Array.isArray(d) && d[0] && d[1]).map(([k, v]) => `${k}: ${v}`);
   return {
     title: [p.line, p.carrier].filter(Boolean).join(", "),
@@ -105,8 +109,8 @@ function policyPart(p, { named, premiums, dayText }) {
       ["Status", status(p)],
       ["Term", from && to ? `${from} to ${to}` : from ? `From ${from}` : to ? `Until ${to}` : ""],
       ["Named insured", named ? p.namedInsured : ""],
-      ["Cover", isCarriedOver(p) ? "Carried over from the last term, and not confirmed for this one yet" : ""],
-      ["Limits", limitLines(p).map((l) => `${l.label}: ${l.limit}`)],
+      ["Cover", isCarriedOver(p) && limits.length ? "Carried over from the last term, and not confirmed for this one yet" : ""],
+      ["Limits", limits],
       ["Deductibles", pairs],
       ["Endorsements", (p.endorsements || []).filter((e) => typeof e === "string" && e.trim())],
       ["Premium", premiums && runs(p) && p.premiumAmount != null ? formatPremium(p) : ""],

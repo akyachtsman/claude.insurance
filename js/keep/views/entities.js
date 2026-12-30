@@ -257,7 +257,7 @@ async function renderEntityCollection(layout) {
     statTile("Entities", String(entities.length), mix || "in your account"),
     statTile("Assets", String(totalAssets), "across your entities"),
     statTile("Coverage gaps", String(totalGaps), totalGaps ? "review recommended" : "none open"),
-    statTile("Total value", money(totalValue) || "$0", "insured value on file"),
+    statTile("Total value", totalValue ? money(totalValue) : "—", totalValue ? "insured value on file" : "no values on file"),
   ]);
 
   const view = page("list", [

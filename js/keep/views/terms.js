@@ -13,6 +13,7 @@ const KIND = {
 };
 const yearly = (n) => `${usd(n)} a year`;
 const datesOf = (policy) => `${startDate(policy)} to ${ranTo(policy)}`;
+export const termDates = (policy) => `${datesOf(policy)}${wasCalledOff(policy) ? ", did not go ahead" : ""}`;
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 // → (was, now) => what differs, in the rows this client is shown, or null when the list

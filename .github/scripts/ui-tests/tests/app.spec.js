@@ -8039,6 +8039,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       return shared ? answer(tables.policies) : missing(table);
     }
     if (['entities', 'assets'].includes(table)) return answer(shared ? tables[table] : []);
+    if (table === 'brokerages' && tables.brokerages) return answer(tables.brokerages);
     // Placements as the database keeps them (tests/placements.sql): it fills in the
     // names, lets one cover be open once, and takes a change only from the version read.
     if (['placements', 'placement_lines'].includes(table)) {
@@ -9061,6 +9062,7 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   await expect(field('Company name')).toBeFocused();
   await expect(page.locator('.d-editform')).toContainText('Choose at least one state');
   await expect(page.locator('.d-states summary'), 'the mistake is tied to the control').toHaveAccessibleDescription(/Choose at least one state/);
+  await expect(page.locator('.d-states summary')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('.d-editform')).toContainText('Choose at least one kind of asset');
   await expect(field('In network?'), 'the network status is answered, never assumed').toHaveAttribute('aria-invalid', 'true');
   expect(sent).toHaveLength(0);
@@ -9071,6 +9073,7 @@ test('S54: a broker adds, changes and removes underwriters on their own list', a
   const states = page.locator('.d-states');
   await chooseStates(page, ['Nevada', 'California']);
   await expect(page.locator('.d-editform')).not.toContainText('Choose at least one state');
+  await expect(page.locator('.d-states summary')).not.toHaveAttribute('aria-invalid');
   await expect(states.locator('summary')).toHaveText('California, Nevada');
   await expect(states.locator('.d-check').first(), 'the brokerage\'s own states come first').toHaveText('California');
   await states.getByRole('checkbox', { name: 'Nevada' }).focus();
@@ -10368,11 +10371,13 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   expect(await fitProblems(dialog)).toEqual([]);
   const add = dialog.getByRole('button', { name: 'Add', exact: true });
   await add.click();
-  await expect(dialog.locator('.k-error')).toHaveText('Choose a file.');
+  await expect(dialog.getByRole('alert').filter({ hasText: 'Choose a file.' }), 'said once, by the box').toHaveCount(1);
+  await expect(dialog.getByRole('button', { name: 'Choose file' })).toBeFocused();
   await page.locator('#document-file').setInputFiles({ name: 'card.pdf', mimeType: 'application/pdf', buffer: Buffer.from('<html>') });
   await expect(dialog).toContainText('card.pdf is not a PDF or a photo this can keep.');
   await page.locator('#document-file').setInputFiles(PDF_FILE);
   await expect(dialog.locator('.upload')).toContainText('scan 001.pdf');
+  await expect(dialog, 'a file is chosen now').not.toContainText('Choose a file.');
   // The name follows the kind until the broker writes their own.
   const name = dialog.getByLabel('Name the client sees'), kind = dialog.getByLabel('What it is');
   await expect(name).toHaveValue('Declarations page');
@@ -12930,6 +12935,7 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   tables.placements = [{ id: 'pl1', owner: KEEP_USERS.a.uid, asset_id: 'home1', asset_name: 'Lake house', request_id: null, cover: 'Wind & hail', note: '', created_at: at, closed_at: null, updated_at: 'x' }];
   tables.placement_lines = [['l1', 'u1', 'Dana Example', 'ready'], ['l2', 'gone', 'Lee Example', 'declined']].map(([id, underwriter_id, underwriter_name, stage]) =>
     ({ id, placement_id: 'pl1', underwriter_id, underwriter_name, company_name: 'Gulf Example', market: 'surplus', stage, stage_at: at, limits: '', deductible: '', leaves_out: '', reason: '', note: '', updated_at: 'x' }));
+  tables.brokerages = [{ name: 'Coral Example Insurance' }];
   const sent = await seedDesk(page, 'k', { tables });
   await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page'), documentRow('d2', 'p1', 'Half uploaded', { filed_at: null })], new Set(['p1/d1.pdf']));
 
@@ -12941,6 +12947,8 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
     await expect(sheet).toContainText(text);
   }
   await expect(sheet).toContainText(/Homeowners, renews \w+ \d+, \d{4}/);
+  await expect(sheet, 'it is signed by the brokerage, not the app').toContainText(/by .*, Coral Example Insurance/);
+  await expect(sheet).not.toContainText('Harborline');
   await expect(page.locator('.d-packet__ask')).toContainText('Year the roof was last replaced');
   await expect(page.locator('.d-packet__ask').getByRole('link', { name: 'Raise it, money is tight' })).toHaveAttribute('href', '#/desk/request/r-home');
   await expect(sheet, 'the client\'s own words are on it').not.toContainText('money is tight');
@@ -12963,6 +12971,7 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   const href = new URL(await email.getAttribute('href'));
   expect([href.protocol, href.pathname, href.searchParams.get('subject')]).toEqual(['mailto:', 'dana@example.com', 'Submission: Lake house']);
   expect(href.searchParams.get('body')).toContain('- Flood, <b>$250,000</b>');
+  expect(href.searchParams.get('body')).toContain('Coral Example Insurance');
 
   await page.getByLabel('Name the client').uncheck();
   await page.getByLabel('Show current premiums').uncheck();
@@ -12978,9 +12987,10 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   await page.getByRole('button', { name: 'Print or save as PDF' }).click();
   expect(await page.evaluate(() => window.printed)).toEqual(['Submission, Lake house']);
   expect(await page.title(), 'the page keeps the PDF\'s name').not.toContain('Submission, Lake house');
+  await page.evaluate(() => window.House.toast('Changes saved.'));
   await page.emulateMedia({ media: 'print' });
   await expect(sheet).toBeVisible();
-  for (const gone of ['.d-side', '.d-top', '.d-head', '.d-packet__ask', '.d-back']) await expect(page.locator(gone), `${gone} is printed`).toBeHidden();
+  for (const gone of ['.toast', '.d-side', '.d-top', '.d-head', '.d-packet__ask', '.d-back']) await expect(page.locator(gone), `${gone} is printed`).toBeHidden();
   await page.emulateMedia({ media: null });
 
   // What was typed is still there after a look at the asset.
@@ -13137,7 +13147,7 @@ test('S160: a client lists what is in a home, with photos, against the contents 
 
   // Now over the limit, which asks about a higher one.
   await expect(page.locator('.k-notice').first()).toContainText('$700 over your contents limit');
-  await expect(page.getByRole('link', { name: 'Ask about a higher limit' })).toHaveAttribute('href', /#\/keep\/request\?asset=a1&message=.*%2410%2C700/);
+  await expect(page.getByRole('link', { name: 'Ask about a higher limit' })).toHaveAttribute('href', /#\/keep\/request\?asset=a1&subject=A\+higher\+contents\+limit%3A\+Harbour\+House&message=.*%2410%2C700/);
 
   // Search, a change, and a delete that takes the files first.
   await page.getByLabel('Find something').fill('necklace');
@@ -13274,6 +13284,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   const reload = quietReload(page);
   const u = await seedKeepSession(page, 'a');
   const tables = inventoryTables(u.uid);
+  tables.inventory_items[1].value_each = 250.5;
   await routeTables(page, tables);
   const store = await routeInventoryStorage(page);
 
@@ -13290,6 +13301,7 @@ test('S160b: the list prints by room for a claim, and goes with its home', async
   const sheet = page.locator('.k-sched__sheet');
   await expect(sheet).toContainText('Demo Client · Harbour House · prepared');
   await expect(sheet).toContainText('10 things');
+  await expect(sheet.locator('tr', { hasText: 'Dining chair' }), 'six at this cost make that total').toContainText(/\$250\.50.*\$1,503/);
   await expect(sheet).toContainText('Photo kept');
   await expect(sheet).toContainText('Receipt kept');
   // Photos that can't be fetched are said, never left off without a word.
@@ -13369,6 +13381,7 @@ test('S183: facts that are not on file are left out or said, never shown as null
   await expect(page.locator('.k-pg').first()).toContainText('Not on file', { timeout: 15_000 });
   await expect(page.locator('.k-maint')).toHaveText('Maintained by your broker · encrypted & private');
   await expect(page.getByText('Named insured')).toHaveCount(0);
+  await expect(page.locator('.k-grp', { hasText: 'Coverages & limits' })).toContainText('not on file yet. Your broker adds it here.');
 
   for (const path of ['', '/insurance', '/policy/p1', '/policy/p2', '/assets', '/asset/a1', '/asset/a2', '/entity/e1', '/entities', '/list', '/documents', '/summary', '/what-if', '/review', '/request/p1', '/account']) {
     await page.goto(`./#/keep${path}`);
@@ -13376,6 +13389,10 @@ test('S183: facts that are not on file are left out or said, never shown as null
     await expect(main.locator('h1').first(), path).toBeVisible({ timeout: 15_000 });
     await expect(main, path).not.toContainText(/\b(null|undefined|NaN)\b/);
     expect(await main.locator('dd').evaluateAll((all) => all.filter((d) => !d.textContent.trim()).length), `an empty fact on ${path}`).toBe(0);
+  }
+  for (const path of ['/assets', '/list']) {
+    await page.goto(`./#/keep${path}`);
+    await expect(page.locator('.k-astats > *', { hasText: 'Total value' })).toHaveText(/^—.*no values on file$/, { timeout: 15_000 });
   }
   await page.goto('./#/keep');
   await expect(page.locator('.k-stat', { hasText: 'Total asset value' })).toContainText('no values on file');
@@ -13490,6 +13507,19 @@ test('S184b: filing the policy of a bound quote moves its placement to Policy is
   await page.goto('./#/desk/clients');
   await expect.poll(() => tables.placement_lines[0].stage).toBe('issued');
 
+  // The same, with a line that could not move: it is said on the page they went to.
+  tables.placement_lines[0].stage = 'bound';
+  await page.goto('./#/desk/placement/pl1');
+  await page.reload();
+  await open();
+  tables.placement_lines[0].stage = 'quoted';
+  saving = false;
+  await add.click();
+  await expect.poll(() => saving).toBe(true);
+  await page.goto('./#/desk/clients');
+  await expect(page.locator('.toast.err')).toContainText('The policy was saved. Its placement was not moved to Policy issued', { timeout: 15_000 });
+  await expect(page).toHaveURL(/#\/desk\/clients$/);
+
   // Filed as the next term of a policy already there, by the link the form offers.
   tables.placement_lines[0].stage = 'bound';
   await page.goto('./#/desk/placement/pl1');
@@ -13499,6 +13529,61 @@ test('S184b: filing the policy of a bound quote moves its placement to Policy is
   await expect(deskH1(page)).toContainText('Renew:', { timeout: 15_000 });
   await page.getByRole('button', { name: 'File the next term' }).click();
   await expect.poll(() => tables.placement_lines[0].stage).toBe('issued');
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 186 — From one page to the next, without searching (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S186)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S186: a request leads a broker to its client and asset, and a new underwriter is shown where they write', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = { ...deskTables(), desk_companies: [], desk_underwriters: [] };
+  await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk/request/r-uw');
+  const about = page.locator('.d-req .card-sub').first();
+  await expect(about.getByRole('link', { name: 'Cruiser' })).toHaveAttribute('href', '#/desk/asset/boat1', { timeout: 15_000 });
+  await expect(about.getByRole('link', { name: 'Avery Harlow' })).toHaveAttribute('href', `#/desk/client/${KEEP_USERS.a.uid}`);
+  await about.getByRole('link', { name: 'Cruiser' }).click();
+  await expect(deskH1(page)).toHaveText('Cruiser');
+
+  // The list was last open on California. Somebody who writes only in Florida is not there.
+  await page.goto('./#/desk/underwriters?state=CA');
+  await page.getByRole('link', { name: 'Add an underwriter' }).click();
+  const field = (name) => page.getByLabel(name, { exact: true });
+  await field('Company name').fill('Gulf Example');
+  await field('In network?').selectOption('in');
+  await chooseStates(page, ['Florida', 'Georgia', 'Alabama', 'Texas', 'Louisiana', 'Mississippi']);
+  await expect(page.locator('.d-states summary'), 'a long choice stays on one line').toHaveText('Florida, Alabama, Georgia and 3 more');
+  await field('Name').fill('Uma Example');
+  await page.getByLabel('Home', { exact: true }).check();
+  await page.getByRole('button', { name: 'Add underwriter' }).click();
+  await expect(page.getByRole('tab', { name: 'Florida' })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
+  await expect(page.locator('.d-group[data-group="in"]')).toContainText('Uma Example');
+
+  // An underwriter with a login can open neither page, so nothing is offered.
+  const under = await context.newPage();
+  await seedDesk(under, 'w');
+  await under.goto('./#/desk/request/r-uw');
+  await expect(under.locator('.d-req .card-sub').first()).toBeVisible({ timeout: 15_000 });
+  await expect(under.locator('.d-req .card-sub a')).toHaveCount(0);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S186b: with a renewal on file, each document says which term it belongs to', async ({ page, renderWitness }) => {
+  renderWitness();
+  const [, now] = termRows();
+  const next = { ...now, id: 'next', renews: now.id, effective_date: now.renewal_date, renewal_date: dayOffset(400) };
+  await seedKeepSession(page, 'a', { policies: [{ ...now, renews: null }, next] });
+  await routeDocuments(page, [documentRow('d1', now.id, 'Declarations page'), documentRow('d2', 'next', 'Declarations page')]);
+  await page.goto('./#/keep/documents');
+  const rows = page.locator('.k-doctable tbody tr');
+  await expect(rows).toHaveCount(2, { timeout: 15_000 });
+  const terms = await rows.locator('td').filter({ hasText: 'Declarations page' }).allInnerTexts();
+  for (const t of terms) expect(t).toMatch(/\w+ \d+, \d{4} to \w+ \d+, \d{4}/);
+  expect(new Set(terms).size, 'the two read alike').toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 'the page scrolls sideways').toBeLessThanOrEqual(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
