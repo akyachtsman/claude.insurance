@@ -101,18 +101,20 @@ const RANK = (p) => (runs(p) ? 0 : policyKind(p) === "pending" ? 1 : 2);
 
 function policyPart(p, { named, premiums, dayText }) {
   const from = dayText(p.effectiveInDays), to = dayText(p.renewalInDays);
-  const limits = limitLines(p).map((l) => `${l.label}: ${l.limit}`);
-  const pairs = (p.deductibles || []).filter((d) => Array.isArray(d) && d[0] && d[1]).map(([k, v]) => `${k}: ${v}`);
+  // What a renewal copies from the term before it: with none of it on file, nothing was carried over.
+  const cover = [
+    ["Limits", limitLines(p).map((l) => `${l.label}: ${l.limit}`)],
+    ["Deductibles", (p.deductibles || []).filter((d) => Array.isArray(d) && d[0] && d[1]).map(([k, v]) => `${k}: ${v}`)],
+    ["Endorsements", (p.endorsements || []).filter((e) => typeof e === "string" && e.trim())],
+  ];
   return {
     title: [p.line, p.carrier].filter(Boolean).join(", "),
     rows: [
       ["Status", status(p)],
       ["Term", from && to ? `${from} to ${to}` : from ? `From ${from}` : to ? `Until ${to}` : ""],
       ["Named insured", named ? p.namedInsured : ""],
-      ["Cover", isCarriedOver(p) && limits.length ? "Carried over from the last term, and not confirmed for this one yet" : ""],
-      ["Limits", limits],
-      ["Deductibles", pairs],
-      ["Endorsements", (p.endorsements || []).filter((e) => typeof e === "string" && e.trim())],
+      ["Cover", isCarriedOver(p) && cover.some(([, v]) => v.length) ? "Carried over from the last term, and not confirmed for this one yet" : ""],
+      ...cover,
       ["Premium", premiums && runs(p) && p.premiumAmount != null ? formatPremium(p) : ""],
     ].filter(([, v]) => (Array.isArray(v) ? v.length : v)),
   };

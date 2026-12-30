@@ -85,12 +85,13 @@ export async function renderKeepPolicy(id) {
 
   const main = [comparisonGroup(policy, compare, isListed(asset))].filter(Boolean);
   const none = !policy.coverages.length && !(policy.endorsements || []).length;
+  const carried = () => (isCarriedOver(policy) && !past && isListed(asset) ? el("p", { class: "k-note", text: "Carried over from the last term. Your broker has not confirmed it for this one yet." }) : null);
   const covInner = none ? el("p", { class: "k-note", text: past ? "What this term covered is not on file." : "What this policy covers is not on file yet. Your broker adds it here." }) : el("div", {}, [
-    isCarriedOver(policy) && !past && isListed(asset) ? el("p", { class: "k-note", text: "Carried over from the last term. Your broker has not confirmed it for this one yet." }) : null, covt,
+    carried(), covt,
   ]);
   if (policy.endorsements && policy.endorsements.length) covInner.append(subhead("spark", "Endorsements / riders"), chips(policy.endorsements));
   main.push(grp("shield", "Coverages & limits", covInner));
-  if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));
+  if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", el("div", {}, [none ? carried() : null, pg(policy.deductibles)])));
 
   main.push(grp("doc", "Documents & history", el("div", {}, [
     viewing() ? null : policy.documents.length ? el("div", { class: "k-headacts k-doclist" }, policy.documents.map((d) => documentButton(d, { named: true })))

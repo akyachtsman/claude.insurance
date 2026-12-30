@@ -161,12 +161,17 @@ test("the broker is shown the client's open requests to change cover, and nothin
 test("what is not on file is listed, and a state in the asset's own words counts as answered", () => {
   assert.deepEqual(unanswered(asset()), ["Year the roof was last replaced", "Floor area (square feet)", "Main building material"]);
   assert.deepEqual(unanswered(asset({ type: "auto", meta: "", facts: [], value: null, attrs: {} })), ["Estimated value", "State", "Model year", "Miles driven a year", "The yes or no questions, such as past claims"]);
-  const bare = policy({ coverages: [] });
+  const bare = policy({ coverages: [], endorsements: [], deductibles: [] });
   assert.equal(unanswered(asset({ policies: [bare, policy({ status: "cancelled", coverages: [] })] })).at(-1), "What the Homeowners policy covers");
   // One with a renewal on file is one thing to ask, and the packet carries nothing over.
   const [term] = foldTerms([{ ...bare, id: "now", renews: null }, { ...bare, id: "next", renews: "now", effectiveInDays: 265, renewalInDays: 630 }]);
   assert.equal(unanswered(asset({ policies: [term] })).filter((t) => t.startsWith("What the")).length, 1);
   assert.doesNotMatch(textOf({ asset: asset({ policies: [term] }) }), /Carried over/);
+  for (const kept of [{ endorsements: ["Water backup $10K"], deductibles: [] }, { endorsements: [], deductibles: [["All-peril", "$5,000"]] }]) {
+    const part = { ...bare, ...kept };
+    const [some] = foldTerms([{ ...part, id: "now", renews: null }, { ...part, id: "next", renews: "now", effectiveInDays: 265, renewalInDays: 630 }]);
+    assert.match(textOf({ asset: asset({ policies: [some] }) }), /Cover: Carried over/, JSON.stringify(kept));
+  }
   const [full] = foldTerms([{ ...policy(), id: "now", renews: null }, { ...policy(), id: "next", renews: "now", effectiveInDays: 265, renewalInDays: 630 }]);
   assert.match(textOf({ asset: asset({ policies: [full] }) }), /Cover: Carried over/);
 });

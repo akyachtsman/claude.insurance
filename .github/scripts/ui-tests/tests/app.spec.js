@@ -11570,6 +11570,12 @@ test('S170: a client sees this term against the last, and a renewal filed early 
   await expect(ready).toHaveCount(0);
   await page.goto('./#/keep/policy/t3');
   await expect(page.locator('.k-notice', { hasText: 'This renewal did not go ahead' })).toBeVisible();
+
+  // With only its deductibles on file, those are what was carried over.
+  Object.assign(policies[1], { coverages: [], endorsements: [], deductibles: [['All-peril', '$5,000']] });
+  await page.goto('./#/keep/policy/t2');
+  await page.reload();
+  await expect(page.locator('.k-grp', { hasText: 'All-peril' })).toContainText('Your broker has not confirmed it for this one yet.', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
