@@ -10,20 +10,19 @@ const EVERY = 15 * 60_000;
 const GAP = 5 * 60_000; // coming back to the tab again and again asks once
 const WAIT = 10_000;
 const TEXT = "A new version is ready.";
-const ASK = "Reload now? Anything you haven't saved or sent yet will be lost.";
 const CUT_OFF = "The new version can't be reached right now. Check your connection, or try again in a few minutes.";
 
 const host = document.getElementById("update");
 let asked = Date.now();
 let told = 0; // the newest version the person has been told of, also after "Later"
 
+// An answer, or a failure after ten seconds without one.
+const soon = (answer) => Promise.race([answer, new Promise((_, fail) => { setTimeout(fail, WAIT); })]);
+
 // When the published version went out: 0 when the answer doesn't say, null with no answer.
 async function published() {
   try {
-    const res = await Promise.race([
-      fetch(location.pathname, { method: "HEAD", cache: "no-cache" }),
-      new Promise((_, fail) => { setTimeout(fail, WAIT); }),
-    ]);
+    const res = await soon(fetch(location.pathname, { method: "HEAD", cache: "no-cache" }));
     return (res.ok && Date.parse(res.headers.get("last-modified"))) || 0;
   } catch { return null; }
 }
@@ -37,52 +36,40 @@ async function check() {
   if (live - Math.max(window.HARBORLINE_MADE, told) > 1e4) show(live);
 }
 
-// The bar asks its question itself: the house dialog comes with the portal, which a public
-// page may not have.
+// The shared dialog comes with the portal; a public page fetches it for this question alone.
+let tries = 0;
+async function house() {
+  // Some browsers keep a failed import for good, so another try asks by another address.
+  if (!window.House) await import(`../styles/components.js${tries++ ? `?again=${tries}` : ""}`);
+  return window.House;
+}
+
 function show(live) {
   told = live;
   if (host.firstChild) return;
-  const text = el("span");
-  const reload = el("button", { class: "btn btn-primary", attrs: { type: "button" } });
-  const later = el("button", { class: "btn", attrs: { type: "button" } });
-  let asking = false;
+  const text = el("span", { text: TEXT });
+  const reload = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Reload" });
+  const later = el("button", { class: "btn", attrs: { type: "button" }, text: "Later" });
   let going = false; // not `disabled`, which would drop the focus
-  let since = 0;
-  // A press meant for the words before: the second half of a double tap, which phones
-  // count as a press of its own, must not answer the question or put the bar away.
-  const early = () => performance.now() - since < 500;
-  const say = (words, ask = false) => {
-    since = performance.now();
-    asking = ask;
-    text.textContent = words;
-    reload.textContent = ask ? "Reload now" : "Reload";
-    later.textContent = ask ? "Not yet" : "Later";
-  };
   reload.addEventListener("click", async () => {
-    if (going || early()) return;
-    if (asking) {
-      if (navigator.onLine) location.reload(); else say(CUT_OFF);
-      return;
-    }
+    if (going) return;
     going = true;
     text.textContent = "Checking the connection…";
     // With no connection a reload would swap the page for the browser's error. Checked
     // before the question: nothing done after the yes can then be lost.
-    const ready = await published();
-    going = false;
+    const [ready, dialog] = await Promise.all([published(), soon(house()).catch(() => null)]);
     if (!reload.isConnected) return; // "Later" was pressed meanwhile
-    if (!ready) { say(CUT_OFF); return; }
-    say(ASK, true);
-    // A second Enter must not be the yes; someone typing elsewhere keeps their place.
-    if (document.activeElement === reload) later.focus();
+    text.textContent = ready && dialog ? TEXT : CUT_OFF;
+    // It may open while someone types: "danger" puts the focus on "Not yet".
+    if (ready && dialog && await dialog.confirm({
+      title: "Reload now?", body: "Anything you haven't saved or sent yet will be lost.",
+      confirm: "Reload", kind: "danger", cancel: "Not yet", opener: reload,
+    })) {
+      if (navigator.onLine) location.reload(); else text.textContent = CUT_OFF;
+    }
+    going = false;
   });
-  later.addEventListener("click", () => {
-    if (early()) return;
-    if (asking) { say(TEXT); return; }
-    host.replaceChildren();
-    focusContent(false);
-  });
-  say(TEXT);
+  later.addEventListener("click", () => { host.replaceChildren(); focusContent(false); });
   host.append(el("div", { class: "banner update-bar" }, [text, reload, later]));
 }
 

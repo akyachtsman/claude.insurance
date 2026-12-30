@@ -13526,8 +13526,6 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
     Date.now = () => now() + m * 60_000;
     document.dispatchEvent(new Event('visibilitychange'));
   }, minutes);
-  // A press within half a second of the words changing is not taken as meant for them.
-  const press = async (button) => { await page.waitForTimeout(550); await button.click(); };
   const heading = page.locator('#app h1');
   await page.goto('./#/keep/help');
   await expect(page.locator('.k-help__input')).toBeVisible({ timeout: 15_000 });
@@ -13553,7 +13551,7 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   expect(mine.y + mine.height).toBeLessThanOrEqual(theirs.y + 1);
 
   // Later is quiet about this version, on every page, and speaks for the next one.
-  await press(bar.getByRole('button', { name: 'Later' }));
+  await bar.getByRole('button', { name: 'Later' }).click();
   await expect(bar).toHaveCount(0);
   await back(6);
   await expect.poll(() => asks).toBe(3);
@@ -13564,21 +13562,22 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
 
   // Later calls off a Reload that is still waiting for an answer.
   const reload = bar.getByRole('button', { name: 'Reload', exact: true });
+  const ask = page.locator('dialog[open]');
   const question = "you haven't saved or sent yet will be lost";
-  const yes = bar.getByRole('button', { name: 'Reload now' });
-  const notYet = bar.getByRole('button', { name: 'Not yet' });
+  const yes = ask.getByRole('button', { name: 'Reload' });
+  const notYet = ask.getByRole('button', { name: 'Not yet' });
   let go;
   hold = new Promise((ok) => { go = ok; });
-  await press(reload);
+  await reload.click();
   await expect.poll(() => asks).toBe(5);
   await expect(bar).toContainText('Checking the connection…');
   await expect(reload, 'the wait must not drop the focus').toBeFocused();
-  await press(bar.getByRole('button', { name: 'Later' }));
+  await bar.getByRole('button', { name: 'Later' }).click();
   const answered = page.waitForResponse((r) => r.request().method() === 'HEAD');
   go();
   await (await answered).finished();
   await page.evaluate(() => new Promise((ok) => setTimeout(ok, 100)));
-  await expect(bar, 'asked after "Later"').toHaveCount(0);
+  await expect(ask, 'asked after "Later"').toHaveCount(0);
   expect(loads).toBe(1);
   hold = null;
   deploy = day(3);
@@ -13587,49 +13586,26 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
 
   // With no connection the page stays.
   offline = true;
-  await press(reload);
+  await reload.click();
   await expect(bar).toContainText("can't be reached");
   await expect(reload).toBeFocused();
   offline = false;
 
   // Reload asks first, and "Not yet" keeps what was typed.
   await page.locator('.k-help__input').fill('Is my roof covered?');
-  await press(reload);
-  await expect(bar).toContainText(question);
+  await reload.click();
+  await expect(ask).toContainText(question);
   await expect(notYet, 'a second Enter must not reload').toBeFocused();
-  await press(notYet);
-  await expect(bar).toContainText('A new version is ready.');
-  // The second half of a double tap lands the moment the question shows.
-  await page.evaluate(() => {
-    const b = document.querySelector('.update-bar .btn-primary');
-    window.tapped = false;
-    new MutationObserver((_, o) => {
-      if (b.textContent !== 'Reload now') return;
-      o.disconnect(); b.click(); window.tapped = true;
-    }).observe(b, { childList: true, characterData: true, subtree: true });
-  });
-  await press(reload);
-  await page.waitForFunction(() => window.tapped);
-  await expect(bar, 'a double tap is not a yes').toContainText(question);
-  await page.waitForTimeout(550);
-  await notYet.evaluate((b) => { b.click(); b.click(); });
-  await expect(bar, 'a double "Not yet" is not "Later"').toContainText('A new version is ready.');
+  await notYet.click();
+  await expect(ask).toHaveCount(0);
+  await expect(reload).toBeFocused();
   // The connection can go while the question stands.
-  await press(reload);
-  await expect(bar).toContainText(question);
+  await reload.click();
+  await expect(ask).toContainText(question);
   await context.setOffline(true);
-  await press(yes);
+  await yes.click();
   await expect(bar).toContainText("can't be reached");
   await context.setOffline(false);
-  // Someone who goes on typing during the check keeps their place.
-  hold = new Promise((ok) => { go = ok; });
-  await press(reload);
-  await page.locator('.k-help__input').focus();
-  go();
-  await expect(bar).toContainText(question);
-  await expect(page.locator('.k-help__input')).toBeFocused();
-  hold = null;
-  await press(notYet);
   await expect(page.locator('.k-help__input')).toHaveValue('Is my roof covered?');
   expect(loads).toBe(1);
 
@@ -13638,8 +13614,8 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   await expect(heading).toBeVisible();
   await expect(bar, 'the offer goes along to the next page').toBeVisible();
   deploy = null;
-  await press(reload);
-  await press(yes);
+  await reload.click();
+  await yes.click();
   await expect.poll(() => loads).toBe(2);
   await expect(heading).toBeVisible({ timeout: 15_000 });
   await expect(page).toHaveURL(/#\/keep\/assets$/);
@@ -13653,8 +13629,17 @@ test('S185: a page left open offers a newer version, and never reloads unasked',
   loads = 0;
   deploy = day(4);
   await back(6);
-  await press(reload);
-  await press(yes);
+  let broken = true, fetched = 0;
+  await page.route(/styles\/components\.js/, (route) => { fetched += 1; return broken ? route.abort() : route.fallback(); });
+  await expect(bar).toBeVisible();
+  expect(await page.evaluate(() => !!window.House), 'the page loaded the dialog before it was asked for').toBe(false);
+  await reload.click();
+  await expect(bar).toContainText("can't be reached");
+  broken = false;
+  await reload.click();
+  await expect(ask).toContainText(question);
+  expect(fetched).toBeGreaterThan(1);
+  await yes.click();
   await expect.poll(() => loads).toBe(1);
 
   // The first check of a page answered too late to reload it unasked: it is offered instead.
