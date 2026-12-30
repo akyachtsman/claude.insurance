@@ -4864,7 +4864,7 @@ test('S29: the Keep nav is reachable at every width and the bar never overflows'
   await expect(page.locator('.k-pop--nav'), 'both navs showed at 1130px').toBeHidden();
   expect(await overflow(), 'the Keep overflows horizontally at 1130px').toBeLessThanOrEqual(0);
 
-  // ── ESCAPE CLOSES IT. This project's standard for menus (.main/CODING.md)
+  // ── ESCAPE CLOSES IT. The shared standard for menus (claude.directives design.md)
   // requires outside-click and Escape, and the control gets both by being built
   // on the shared `popover()`. Asserted so a future rewrite that hand-rolls the
   // open/close loses the standard loudly instead of quietly.
