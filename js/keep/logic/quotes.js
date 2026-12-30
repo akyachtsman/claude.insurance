@@ -35,8 +35,17 @@ export function quoteSets(rows, now = new Date()) {
     return { ...s, state, pick: bound || gone || chosen || null };
   });
 }
-// The sets that wait for the client.
-export const toChoose = (sets) => sets.filter((s) => ["open", "changed", "lapsed", "withdrawn"].includes(s.state));
+// The sets the home page names: until the policy is issued, a chosen one too, since the
+// client can still change their mind and is not covered yet.
+export const underWay = (sets) => sets.filter((s) => !["issued", "past"].includes(s.state));
+// Where a cover the asset lacks already stands, when it has been quoted: what its button says
+// instead of offering to ask for it. Null when there is nothing the client can act on.
+export function quoteFor(sets, assetId, title) {
+  const key = (t) => String(t || "").trim().toLowerCase();
+  const set = sets.find((s) => s.assetId === assetId && key(s.cover) === key(title) && ["open", "changed", "chosen", "bound"].includes(s.state));
+  if (!set) return null;
+  return { set, text: set.state === "bound" ? "Bound · see quote" : set.state === "chosen" ? "Quote chosen" : set.quotes.filter((q) => !q.past).length > 1 ? "Compare quotes" : "See quote" };
+}
 export const canChoose = (set, q) => q.stage === "offered" && !q.past && !["bound", "issued"].includes(set.state) && !(q.chosenAt && !q.changed);
 // Only a price that is lower than every other one still open, and only where there are two.
 export function lowestOf(quotes) {
@@ -84,6 +93,8 @@ export function setNotice(set) {
   if (set.state === "changed") return { title: `${set.pick.company} changed its quote for ${set.assetName}`, text: `${set.cover}. Look at the new terms and choose again.` };
   if (set.state === "lapsed") return { title: `The quote you chose for ${set.assetName} has ended`, text: `${set.cover}. Choose another, or ask for a new one.` };
   if (set.state === "withdrawn") return { title: `The quote you chose for ${set.assetName} is no longer available`, text: `${set.cover}, ${set.pick.company}. ${n ? "Choose another, or wait to hear from your broker." : "Your broker will be in touch."}` };
+  if (set.state === "chosen") return { title: `You chose ${set.pick.company} for ${set.assetName}`, text: `${set.cover}, ${quotedPremium(set.pick)}. You are not covered by it until your broker confirms it is bound.` };
+  if (set.state === "bound") return { title: `${set.pick.company} is bound for ${set.assetName}`, text: `${set.cover}. Your broker has arranged it, and the policy comes next.` };
   return {
     title: n === 1 ? `A quote for ${set.assetName}` : `${n} quotes to compare for ${set.assetName}`,
     text: `${set.cover}, ${n === 1 ? "" : "from "}${quotedPremium(live[0])}.`,

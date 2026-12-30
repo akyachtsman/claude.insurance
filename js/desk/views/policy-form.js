@@ -4,7 +4,7 @@
 // (#/desk/policy/:id/renew). What the policy covers comes after, on Record cover
 // (cover-entry.js).
 import { el } from "../../dom.js";
-import { addClientRecord, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, mayAddClients, refreshData, renewPolicy, rereadData } from "../../supabase.js";
+import { addClientRecord, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, markIssued, mayAddClients, refreshData, renewPolicy, rereadData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
@@ -207,14 +207,14 @@ export async function renderNewPolicy(params, alive) {
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
     if (!alive()) return;
     if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried.add(JSON.stringify(record)); return; }
-    await rereadData();
+    const [moved] = await Promise.all([params.get("quote") ? markIssued(params.get("quote")) : { ok: true }, rereadData()]);
     if (!alive()) return;
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
     const cover = filed && isListed(now.asset);
     if (cover && !older && read && read.reading.rows.length) handOver(id, read.reading, read.from);
-    window.House.toast(older ? "An earlier try was saved, perhaps without your last changes. Check it here."
-      : res.again ? "This was already saved." : cover ? "Policy added. Now record what it covers." : pol ? "Policy added." : "Asset added.");
+    window.House.toast((older ? "An earlier try was saved, perhaps without your last changes. Check it here."
+      : res.again ? "This was already saved." : cover ? "Policy added. Now record what it covers." : pol ? "Policy added." : "Asset added.") + (moved.ok ? "" : " Its placement was not moved to Policy issued. Check it there."), { error: !moved.ok });
     leaveTo(!now ? home : filed && older ? `#/desk/policy/${id}` : cover ? `#/desk/cover/${id}` : `#/desk/asset/${now.asset.id}`);
   }
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canChoose, compareRows, lowestOf, parts, quoteSets, setNotice, toChoose, yearlyNote } from "./quotes.js";
+import { canChoose, compareRows, lowestOf, parts, quoteFor, quoteSets, setNotice, underWay, yearlyNote } from "./quotes.js";
 import { quotedPremium } from "./format.js";
 
 const NOW = new Date(2026, 11, 29, 20);
@@ -38,13 +38,18 @@ test("where a set stands, and which of its quotes can be chosen", () => {
   assert.equal(one(row("A", { valid_until: "2026-12-29" })).state, "open", "good on its last day");
   assert.equal(one(row("A", { stage: "issued", valid_until: "2026-12-01" })).quotes[0].past, false, "a policy does not end with its quote");
   assert.equal(states.bound.pick.company, "A", "the bound one, not the one chosen before");
-  assert.deepEqual(toChoose(Object.values(states)).map((s) => s.state), ["open", "changed", "lapsed"]);
+  assert.deepEqual(underWay(Object.values(states)).map((s) => s.state), ["open", "chosen", "changed", "lapsed", "bound"]);
+  assert.match(setNotice(states.chosen).text, /You are not covered by it until your broker confirms it is bound/);
+  assert.equal(setNotice(states.bound).title, "A is bound for Lake house");
+  const says = (set, cover = "homeowners ", asset = set.assetId) => quoteFor([set], asset, cover)?.text ?? null;
+  assert.deepEqual(Object.values(states).map((set) => says(set)), ["See quote", null, "Quote chosen", "Compare quotes", null, "Bound · see quote", null]);
+  assert.deepEqual([says(states.open, "Flood"), says(states.open, "Homeowners", "other")], [null, null], "another cover, or another asset");
 });
 
 test("a chosen quote that was taken back is told, and is not among those to compare", () => {
   const gone = row("A", { stage: "withdrawn", chosen_at: "2026-12-28T20:00:00Z", valid_until: "2026-12-01" });
   const alone = one(gone), beside = one(gone, row("B"), row("C", { valid_until: "2026-12-01" })), over = one(gone, row("B", { valid_until: "2026-12-01" }));
-  for (const set of [alone, beside, over]) assert.deepEqual([set.state, set.pick.company, toChoose([set]).length], ["withdrawn", "A", 1]);
+  for (const set of [alone, beside, over]) assert.deepEqual([set.state, set.pick.company, underWay([set]).length], ["withdrawn", "A", 1]);
   assert.deepEqual([alone, beside, over].map((s) => s.quotes.map((q) => q.company)), [[], ["B", "C"], ["B"]]);
   assert.deepEqual(beside.quotes.filter((q) => canChoose(beside, q)).map((q) => q.company), ["B"], "another can still be chosen");
   assert.equal(setNotice(beside).title, "The quote you chose for Lake house is no longer available");

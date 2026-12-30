@@ -158,7 +158,7 @@ test("who can be added leaves out who is on it, and says who has approved you", 
 test("a bound line fills in the policy form, whatever the names hold", () => {
   const filled = (over) => { const p = one(row("a", "bound", { company_name: "Smith & Co = #1", ...over })), [path, query] = policyHref({ ...p, cover: over.cover || p.cover }, p.lines[0], "home", [{ name: "Smith & Co = #1", kind: "insurer" }]).split("?"); return [path, new URLSearchParams(query)]; };
   const [path, params] = filled({ premium: "4200.50", premium_period: "mo" });
-  assert.deepEqual([path, params.get("asset")], ["#/desk/policy/new", "a"]);
+  assert.deepEqual([path, params.get("asset"), params.get("quote")], ["#/desk/policy/new", "a", "a"]);
   assert.deepEqual(prefill(params), { line: "", carrier: "Smith & Co = #1", effective: "", renewal: "", premium: "4200.5", period: "mo" });
   assert.equal(filled({ cover: " umbrella" })[1].get("line"), "Umbrella");
   for (const cover of ["Flood", "Homeowners", "Personal liability", "other", "x".repeat(120)]) assert.equal(filled({ cover })[1].get("line"), null, "a name that is no kind of policy is left to the broker");

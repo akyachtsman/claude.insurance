@@ -8062,7 +8062,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
         return answer([row]);
       }
       const some = (k) => q.get(k).slice(4, -1).split(',');
-      const hit = q.get('id').startsWith('in.') ? list.filter((r) => some('id').includes(r.id) && some('updated_at').includes(r.updated_at))
+      const hit = q.get('stage') ? list.filter((r) => r.id === by('id') && r.stage === by('stage')) : q.get('id').startsWith('in.') ? list.filter((r) => some('id').includes(r.id) && some('updated_at').includes(r.updated_at))
         : list.filter((r) => r.id === by('id') && (method === 'DELETE' ? !r.sent_on : r.updated_at === by('updated_at')));
       if (method === 'DELETE') { tables[table] = list.filter((r) => !hit.includes(r)); return answer(hit); }
       for (const r of hit) Object.assign(r, body, { updated_at: stamp }, body.stage && body.stage !== r.stage ? { stage_at: stamp } : {});
@@ -12060,10 +12060,9 @@ test('S125: a client compares the quotes shown to them and chooses one', async (
   await expect(cells('Your choice').nth(1)).toContainText('Chosen');
   await expect(choose('Birch Specialty'), 'they can still change their mind').toBeVisible();
 
-  // The home page stops asking; the asset and the request still lead here.
+  // Home, the asset and the request still lead here, and say it is not cover yet.
   await page.goto('./#/keep');
-  await expect(page.locator('.k-welcome__h')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.k-newmsg')).toHaveCount(0);
+  await expect(page.locator('.k-newmsg')).toContainText(/You chose Alder Mutual for Harbour House.*You are not covered by it until/, { timeout: 15_000 });
   await page.goto('./#/keep/asset/a1');
   await expect(page.locator('.k-quotelinks')).toContainText(/Homeowners: 3 quotes.*Alder Mutual, chosen/, { timeout: 15_000 });
   // On the request, quotes shown while it is open appear by themselves.
@@ -13394,4 +13393,65 @@ test('S183b: a cover the renewal on file adds is named with its start, not asked
   await expect(page.locator('.k-notice .k-crow', { hasText: 'Personal property' }).getByRole('link')).toHaveText('Request this cover');
   await row.getByRole('link', { name: /^Ask my broker/ }).click();
   await expect(page.locator('textarea')).toHaveValue(/starts in 20 days[\s\S]*Can I be covered until then\?/);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIO 184 — A quote followed to its end, on both sides (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S184)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S184: a missing cover that has been quoted leads to its quote, not to asking for it again', async ({ page, renderWitness }) => {
+  renderWitness();
+  const [, now] = termRows();
+  await seedKeepSession(page, 'a', { policies: [{ ...now, renews: null, coverages: [{ label: 'Dwelling', limit: '$650,000' }] }] });
+  const tables = { client_quotes: [quoteRow('Alder Mutual', { cover: 'Personal liability' }), quoteRow('Birch Specialty', { cover: 'Personal liability', premium: 5000 })] };
+  await routeTables(page, tables);
+  const onAsset = (name) => page.locator('.k-notice .k-crow', { has: page.getByRole('heading', { name, exact: true }) }).getByRole('link');
+  const onReview = (name) => page.locator('.k-find', { has: page.getByRole('heading', { name, exact: true }) });
+  await page.goto('./#/keep/asset/a1');
+  await expect(onAsset('Personal liability')).toHaveText('Compare quotes', { timeout: 15_000 });
+  await expect(onAsset('Personal property'), 'one nobody quoted is still asked for').toHaveText('Request this cover');
+  await page.goto('./#/keep/review');
+  await expect(onReview('Personal liability').getByRole('link')).toHaveText('Compare quotes', { timeout: 15_000 });
+  await expect(onReview('Personal liability').getByRole('button')).toHaveCount(0);
+
+  Object.assign(tables.client_quotes[0], { stage: 'bound', chosen_at: `${dayOffset(-1)}T12:00:00Z` });
+  tables.client_quotes.length = 1;
+  await page.goto('./#/keep');
+  await expect(page.locator('.k-newmsg')).toContainText('Alder Mutual is bound for Harbour House', { timeout: 15_000 });
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('.k-quotelinks')).toContainText(/1 quote.*Alder Mutual, bound.*Open/, { timeout: 15_000 });
+  await onAsset('Personal liability').click();
+  await expect(page.locator('.k-notice')).toContainText('Alder Mutual is bound', { timeout: 15_000 });
+});
+
+test('S184b: filing the policy of a bound quote moves its placement to Policy issued', async ({ page, renderWitness }) => {
+  renderWitness();
+  const tables = placedTables();
+  tables.placements = [{ id: 'pl1', owner: KEEP_USERS.a.uid, asset_id: 'home1', asset_name: 'Lake house', request_id: null, cover: 'Umbrella', note: '', created_at: `${dayOffset(-9)}T00:00:00Z`, closed_at: null, updated_at: 'x' }];
+  tables.placement_lines = [{ id: 'una', placement_id: 'pl1', underwriter_id: 'u-una', underwriter_name: 'Una Reed', company_name: 'Alder Mutual', market: 'standard', stage: 'bound', stage_at: `${dayOffset(-2)}T00:00:00Z`,
+    sent_on: dayOffset(-8), answered_on: dayOffset(-2), premium: 510, premium_period: 'yr', limits: '', deductible: '', leaves_out: '', valid_until: null, reason: '', note: '', updated_at: 'x' }];
+  await seedDesk(page, 'k', { tables });
+  const file = page.getByRole('link', { name: /^File policy/ });
+  const open = async () => {
+    await page.goto('./#/desk/placement/pl1');
+    await file.click({ timeout: 15_000 });
+    await page.getByLabel('Start date', { exact: true }).fill(dayOffset(0));
+  };
+  const add = page.getByRole('button', { name: 'Add policy' });
+
+  // Another broker moved the line meanwhile: the policy is filed, and the page says what was not done.
+  await open();
+  tables.placement_lines[0].stage = 'quoted';
+  await add.click();
+  await expect(page.locator('.toast.err')).toContainText('was not moved to Policy issued', { timeout: 15_000 });
+  expect(tables.placement_lines[0].stage).toBe('quoted');
+
+  tables.placement_lines[0].stage = 'bound';
+  await open();
+  await add.click();
+  await expect.poll(() => tables.placement_lines[0].stage).toBe('issued');
+  await expect(page.locator('.toast:not(.err)')).toContainText('Policy added', { timeout: 15_000 });
+  await page.goto('./#/desk/placement/pl1');
+  await expect(page.locator('.d-stageline')).toContainText('Policy issued', { timeout: 15_000 });
+  await expect(file, 'nothing left to file').toHaveCount(0);
 });
