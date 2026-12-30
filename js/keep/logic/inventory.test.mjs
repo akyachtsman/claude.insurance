@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { KINDS, LIMITS, byRoom, askWords, contentsCover, filesKept, findItems, fitWithin, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, sameRoom, withStored } from "./inventory.js";
+import { KINDS, LIMITS, byRoom, askSubject, askWords, contentsCover, filesKept, findItems, fitWithin, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, sameRoom, withStored } from "./inventory.js";
 
 const item = (over = {}) => ({ id: "i", name: "Sofa", room: "Living room", kind: "furniture", quantity: 1, valueEach: 1000, year: null, notes: "", apart: false, files: [], ...over });
 const DEFS = JSON.parse(readFileSync(new URL("../../../content/coverage-parameters.json", import.meta.url))).home;
@@ -29,6 +29,7 @@ test("a room typed again is the one already there, and a request says the amount
   assert.deepEqual([sameRoom(" garage ", ["Garage"]), sameRoom("Wine cellar", ["Garage"])], ["Garage", "Wine cellar"]);
   assert.match(askWords([{ id: "over", total: 12000, limit: 10000 }], { name: "Home" }), /at Home would cost about \$12,000 .* limit is \$10,000\./);
   assert.match(askWords([{ id: "capped", kind: "art", total: 4000 }, { id: "capped", kind: "cash", total: 1500 }], { name: "Home" }), /art worth about \$4,000; cash and coins worth about \$1,500\./);
+  assert.deepEqual([askSubject([{ id: "over" }], { name: "Home" }), askSubject([{ id: "capped" }], { name: "Home" })], ["A higher contents limit: Home", "Insuring things by name: Home"]);
 });
 
 test("a mistake names its field", () => {

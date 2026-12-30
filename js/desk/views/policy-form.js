@@ -4,7 +4,7 @@
 // (#/desk/policy/:id/renew). What the policy covers comes after, on Record cover
 // (cover-entry.js).
 import { el } from "../../dom.js";
-import { addClientRecord, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, markIssued, mayAddClients, refreshData, renewPolicy, rereadData } from "../../supabase.js";
+import { addClientRecord, authEpoch, changePolicy, findAsset, findPolicy, getEntities, loadClients, loadDirectory, loadNumberSeen, markIssued, mayAddClients, refreshData, renewPolicy, rereadData } from "../../supabase.js";
 import { isListed } from "../../keep/logic/coverage-details.js";
 import { loadCoverageList } from "../../keep/views/coverage-details.js";
 import { entitySubtype } from "../../keep/logic/entity-display.js";
@@ -95,6 +95,11 @@ async function loadForm(maxAge) {
 
 // The policy of a bound quote is filed, so its placement moves on. What to add to the message if it did not.
 const settleQuote = async (lineId) => (!lineId || (await markIssued(lineId)).ok ? "" : " Its placement was not moved to Policy issued. Check it there.");
+// The same, for a broker who has left the form by the time it is known.
+async function tellUnmoved(settled, login) {
+  const unmoved = await settled;
+  if (unmoved && authEpoch() === login) window.House.toast(`The policy was saved.${unmoved}`, { error: true });
+}
 
 export async function renderNewPolicy(params, alive) {
   const d = await loadForm();
@@ -194,7 +199,7 @@ export async function renderNewPolicy(params, alive) {
     const pol = withPolicy() ? newPolicy(policy.typed()) : null;
     const picked = fixed ? none : { errors: { client: who.client.input.value ? "" : "Choose the client.", asset: who.client.input.value && !who.asset.input.value ? "Choose the asset." : "" } };
     if (!clean([[who, picked], [asset, made || none], [owner, by], [policy.f, pol || none]])) return;
-    const done = window.House.busy(save, "Saving…");
+    const done = window.House.busy(save, "Saving…"), login = authEpoch();
     const record = {
       id, clientId: fixed ? fixed.entity.owner : who.client.input.value,
       entity: !fresh ? null : ownerIsNew ? by.row : { id: owner.owner.input.value },
@@ -209,10 +214,10 @@ export async function renderNewPolicy(params, alive) {
     const there = tried.size && (findPolicy(id) || findAsset(id));
     const res = there ? { ok: true, again: true } : await addClientRecord(record);
     const settled = res.ok ? settleQuote(quote) : ""; // even if they have left the page since
-    if (!alive()) return;
+    if (!alive()) return tellUnmoved(settled, login);
     if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried.add(JSON.stringify(record)); return; }
     const [unmoved] = await Promise.all([settled, rereadData()]);
-    if (!alive()) return;
+    if (!alive()) return tellUnmoved(unmoved, login);
     const filed = findPolicy(id), now = filed || findAsset(id);
     const older = res.again && [...tried].some((sent) => sent !== JSON.stringify(record));
     const cover = filed && isListed(now.asset);
@@ -277,13 +282,13 @@ function renewForm({ before, id, d, params, asset, home, alive }) {
     say("");
     const res = nextTerm(form.typed(), before);
     if (!clean([[form.f, res]])) return;
-    const done = window.House.busy(save, "Saving…");
+    const done = window.House.busy(save, "Saving…"), login = authEpoch();
     const saved = await renewPolicy({ policy: before, id, row: res.row });
     const settled = saved.ok ? settleQuote(params.get("quote")) : "";
-    if (!alive()) return;
+    if (!alive()) return tellUnmoved(settled, login);
     if (!saved.ok) { done(); say(saved.taken ? "Someone has changed this policy or filed its next term since you opened the page. Nothing was saved. Reload to see it." : problem(saved)); return; }
     const [unmoved] = await Promise.all([settled, rereadData()]);
-    if (!alive()) return;
+    if (!alive()) return tellUnmoved(unmoved, login);
     window.House.toast((saved.again ? "An earlier try was saved, perhaps without your last changes. Check it here."
       : isListed(asset) ? "The next term is on file. Now check what it covers." : "The next term is on file.") + unmoved, { error: Boolean(unmoved) });
     leaveTo(saved.again ? `#/desk/policy/${id}` : isListed(asset) ? `#/desk/cover/${id}` : home);

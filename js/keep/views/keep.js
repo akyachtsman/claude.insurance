@@ -12,6 +12,7 @@ import {
 } from "../../supabase.js";
 import { entitySummary } from "../logic/analysis.js";
 import { shortDay } from "../logic/format.js";
+import { termDates } from "./terms.js";
 import { renewalCounts, inForceNote, policyRows, annualPremium, formatPremium, termsOf } from "../logic/policies.js";
 import { attentionItems, uncheckedAssets } from "../logic/attention.js";
 import { assetMeta } from "../logic/asset-meta.js";
@@ -26,7 +27,7 @@ export { renderKeepPolicy, renderKeepRequest, renderKeepRequests } from "./polic
 import { latestUpdate } from "./outreach-view.js";
 import { newMessages, outreachSettings } from "./messages-view.js";
 import { quotesUnderWay } from "./quotes-view.js";
-import { brokerName, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
+import { brokerName, buildReminderSettings, money, documentButton, docDownloadMenu, openFile, landingCommand, page, renderGuard, backLink, originBackRow, policyTypeIcon, expiryBadge, signOutButton, sortableTable, statTile, valueTile, reportCard, requestStepper, setButtonBusy, ilink, detailGroup, defList, field, formError, failedBox, saved, tellIfLeft } from "./shell.js";
 import { policyBrowser } from "./browse.js";
 import { ownersEditor } from "./owners.js";
 import { installSection } from "./install.js";
@@ -243,11 +244,10 @@ export async function renderKeepLanding() {
   const first = user.name.split(" ")[0];
   const entities = getEntities();
 
-  let assets = 0, gaps = 0, insured = 0, valued = 0;
+  let assets = 0, gaps = 0;
   for (const e of entities) {
     const sum = entitySummary(e, settings);
     assets += sum.assets; gaps += sum.gaps;
-    for (const a of e.assets) { insured += a.value || 0; if (a.value != null) valued += 1; }
   }
   // "Active policies" and "Lapsed" read `renewalCounts`, the counts the Policies
   // page shows. Never test a renewal date here: a cancelled policy has one too.
@@ -277,7 +277,7 @@ export async function renderKeepLanding() {
       el("div", { class: "k-stats" }, [
         statTile("Entities", entities.length, null, "#/keep/list"),
         statTile("Assets", assets, null, "#/keep/assets"),
-        statTile("Total asset value", assets && !valued ? "—" : money(insured), assets && !valued ? "no values on file" : null, "#/keep/assets"),
+        valueTile("Total asset value", entities.flatMap((e) => e.assets), null, "#/keep/assets"),
         statTile("Active policies", counts.active, null, "#/keep/insurance"),
         statTile("Lapsed", counts.lapsed, counts.lapsed ? "action needed" : "none", "#/keep/insurance"),
         statTile("Coverage gaps", gaps, gaps ? "review recommended" : "none open", "#/keep/review"),
@@ -419,8 +419,8 @@ export function renderKeepAddEntity() {
 
 // Every document flattened to one row, with its policy/asset/entity context.
 function collectDocuments() {
-  return collectPolicies().flatMap(({ policy, asset: a, entity: ent }) => termsOf(policy).flatMap((p) =>
-    p.documents.map((d) => ({ doc: d, entity: ent, asset: a, policy: p, hay: `${d.name} ${p.line} ${a.name} ${ent.name}`.toLowerCase() }))));
+  return collectPolicies().flatMap(({ policy, asset: a, entity: ent }) => termsOf(policy).flatMap((p, i, all) =>
+    p.documents.map((d) => ({ doc: d, entity: ent, asset: a, policy: p, term: all.length > 1 ? termDates(p) : "", hay: `${d.name} ${p.line} ${a.name} ${ent.name}`.toLowerCase() }))));
 }
 
 // Documents — a flat table: one row per document, with the entity, asset and
@@ -436,7 +436,9 @@ export async function renderKeepDocuments() {
     { label: "Document", get: (r) => r.doc.name, cell: (r) => [
       el("span", { class: "k-doc-ic" }, [icon("doc", { size: 15 })]),
       el("span", { text: r.doc.name }),
-    ] },
+      // The same papers come with every term, so a policy with more than one says whose this is.
+      r.term ? el("div", { class: "k-imuted", text: r.term }) : null,
+    ].filter(Boolean) },
     ENTITY_COLUMN,
     ASSET_COLUMN,
     POLICY_COLUMN,

@@ -84,12 +84,14 @@ export async function renderKeepPolicy(id) {
   }
 
   const main = [comparisonGroup(policy, compare, isListed(asset))].filter(Boolean);
-  const covInner = el("div", {}, [
-    isCarriedOver(policy) && !past && isListed(asset) ? el("p", { class: "k-note", text: "Carried over from the last term. Your broker has not confirmed it for this one yet." }) : null, covt,
+  const none = !policy.coverages.length && !(policy.endorsements || []).length;
+  const carried = () => (isCarriedOver(policy) && !past && isListed(asset) ? el("p", { class: "k-note", text: "Carried over from the last term. Your broker has not confirmed it for this one yet." }) : null);
+  const covInner = none ? el("p", { class: "k-note", text: past ? "What this term covered is not on file." : "What this policy covers is not on file yet. Your broker adds it here." }) : el("div", {}, [
+    carried(), covt,
   ]);
   if (policy.endorsements && policy.endorsements.length) covInner.append(subhead("spark", "Endorsements / riders"), chips(policy.endorsements));
   main.push(grp("shield", "Coverages & limits", covInner));
-  if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", pg(policy.deductibles)));
+  if (policy.deductibles && policy.deductibles.length) main.push(grp("flood", "Deductibles", el("div", {}, [none ? carried() : null, pg(policy.deductibles)])));
 
   main.push(grp("doc", "Documents & history", el("div", {}, [
     viewing() ? null : policy.documents.length ? el("div", { class: "k-headacts k-doclist" }, policy.documents.map((d) => documentButton(d, { named: true })))
@@ -107,7 +109,7 @@ export async function renderKeepPolicy(id) {
     ["Effective", startDate(policy)], ["Expires / renews", endDate(policy)], ["Auto-renew", policy.autoRenew ? "On" : "Off"],
     ["Named insured", policy.namedInsured], ["Agent of record", policy.agent], ["Agent contact", policy.agentContact],
   ]))];
-  const billInner = el("div", {}, [pg([["Annual premium", formatPremium(policy)], ["Payment plan", policy.paymentPlan], ["Billing status", policy.billingStatus]])]);
+  const billInner = el("div", {}, [pg([["Premium", formatPremium(policy)], ["Payment plan", policy.paymentPlan], ["Billing status", policy.billingStatus]])]);
   if (policy.discounts && policy.discounts.length) billInner.append(subhead("spark", "Discounts applied"), chips(policy.discounts));
   facts.push(grp("briefcase", "Premium & billing", billInner));
   if (policy.details && policy.details.length) {
@@ -173,9 +175,9 @@ export async function renderKeepRequest(policyId, params) {
     ? { policyId: draft ? draft.policyId : null, assetId: about.asset.id, entityId: about.entity ? about.entity.id : null, label: draft ? draft.context : about.asset.name, line: "" }
     : { policyId: null, assetId: null, entityId: null, label: "", line: "" };
 
-  const subjectInput = el("input", { attrs: { type: "text", value: draft ? draft.subject : defaultSubject(ctx.line), maxlength: String(SUBJECT_MAX) } });
+  const subjectInput = el("input", { attrs: { type: "text", value: draft ? draft.subject : (params && params.get("subject") || defaultSubject(ctx.line)).slice(0, SUBJECT_MAX), maxlength: String(SUBJECT_MAX) } });
   const messageInput = el("textarea", { attrs: { rows: "5", placeholder: "Describe the change you'd like — e.g. raise liability to $500K, add flood coverage, schedule a new appraisal…", maxlength: String(MESSAGE_MAX) } });
-  // Another page can start the message (the "What if" page does); it is still the
+  // Another page can start the subject and the message (the "What if" page does); it is still the
   // person who reads it, edits it and sends it.
   messageInput.value = draft ? draft.message : written.slice(0, MESSAGE_MAX);
   const error = formError();

@@ -270,6 +270,12 @@ export const CATALOG = {
   },
 };
 
+// A home its owner lets out. Its tenant's belongings are the tenant's to insure, and what
+// can go wrong there happens to a tenant or a guest.
+export const isRental = (asset) => /^\s*rental property\s*(?:·|$)/i.test(asset.meta || "");
+const mustOf = (asset, must) => (asset.type !== "home" || !isRental(asset) ? must
+  : must.filter((c) => c.id !== "home-contents").map((c) => (c.id === "home-liability" ? { ...c, why: "If a tenant or a guest is injured on the property" } : c)));
+
 // The core covers an asset type must carry, or [] for a type with no entry.
 export function mustHaveFor(type) {
   return Object.prototype.hasOwnProperty.call(CATALOG, type) ? CATALOG[type].must : [];
@@ -291,7 +297,7 @@ export function analyzeAsset(asset, settings, around = []) {
     return { ...cover, ...b, status: covered(b) ? "in-place" : otherwise };
   };
 
-  const mustHave = cat.must.map((c) => rate(c, "gap"));
+  const mustHave = mustOf(asset, cat.must).map((c) => rate(c, "gap"));
 
   const recommended = [];
   if (cat.profile && cat.recommend && cat.recommend.size) {

@@ -12,9 +12,9 @@ import {
 } from "../../supabase.js";
 import { entityPolicies } from "../logic/analysis.js";
 import { isDemoAddress } from "../logic/auth-link.js";
-import { wholeUsd } from "../logic/format.js";
+import { exactUsd, wholeUsd } from "../logic/format.js";
 import {
-  CAPPED_SOURCE, KINDS, LIMITS, ROOMS, askWords, byRoom, contentsCover, filesKept, findItems, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, kindLabel, sameRoom, things, withStored,
+  CAPPED_SOURCE, KINDS, LIMITS, ROOMS, askSubject, askWords, byRoom, contentsCover, filesKept, findItems, inventoryCsv, inventoryNotices, inventoryTotals, itemRow, itemTotal, kindLabel, sameRoom, things, withStored,
 } from "../logic/inventory.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { readyToSend } from "./photo.js";
@@ -184,7 +184,7 @@ const fromLast = (which) => (which ? ` ${which === "some" ? "Part of that" : "Th
 
 // Only what needs doing: a list that fits its policy says so in the figures above.
 function notices(asset, items, cover) {
-  const ask = (about, label) => el("a", { class: "btn", attrs: { href: `#/keep/request?${new URLSearchParams({ asset: asset.id, message: askWords(about, asset) })}` }, text: label });
+  const ask = (about, label) => el("a", { class: "btn", attrs: { href: `#/keep/request?${new URLSearchParams({ asset: asset.id, subject: askSubject(about, asset), message: askWords(about, asset) })}` }, text: label });
   const found = inventoryNotices(items, cover), over = found.find((n) => n.id === "over"), capped = found.filter((n) => n.id === "capped");
   return [
     over ? noticePanel("gap", `Your list is ${wholeUsd(over.by)} over your contents limit`,
@@ -423,7 +423,7 @@ function printPage(asset, items) {
     const shots = pictures.checked && links ? filesKept(i, "photo").map((f) => links.get(f.path)).filter(Boolean) : [];
     const details = [kindLabel(i.kind), i.year ? `Bought ${i.year}` : "", i.notes, i.apart ? "Insured on its own" : "", has("receipt") ? "Receipt kept" : "", has("photo") > shots.length ? "Photo kept" : ""].filter(Boolean);
     const total = itemTotal(i);
-    const cells = [[i.name], details, [i.quantity.toLocaleString("en-US")], [i.valueEach == null ? "—" : wholeUsd(i.valueEach)], [total == null ? "—" : wholeUsd(total)]];
+    const cells = [[i.name], details, [i.quantity.toLocaleString("en-US")], [i.valueEach == null ? "—" : exactUsd(i.valueEach)], [total == null ? "—" : wholeUsd(total)]];
     return [el("tr", {}, cells.map((lines, n) => el("td", { attrs: { "data-label": COLUMNS[n] } }, lines.map((t) => el("div", { text: t }))))),
       shots.length ? el("tr", { class: "k-inv__shots" }, [el("td", { attrs: { colspan: "5" } }, shots.map((src, n) => el("img", { attrs: { src, alt: `Photo ${n + 1} of ${i.name}` } })))]) : null].filter(Boolean);
   };

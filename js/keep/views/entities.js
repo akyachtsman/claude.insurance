@@ -15,7 +15,7 @@ import { entityActions, ownedWith } from "./dialogs.js";
 import { canHaveOwners, editOwners } from "./owners.js";
 import {
   renderGuard,
-  money, page, backLink, originBackRow, sortableTable, statTile,
+  money, page, backLink, originBackRow, sortableTable, statTile, valueTile,
   entityAvatar, primaryEntity, saveCardOrder, loadCardOrder,
 } from "./shell.js";
 
@@ -248,7 +248,6 @@ async function renderEntityCollection(layout) {
   const trusts = entities.filter((e) => entityCategory(e) === "Trust").length;
   const totalAssets = entities.reduce((s, e) => s + e.assets.length, 0);
   const totalGaps = entities.reduce((s, e) => s + entitySummary(e, settings).gaps, 0);
-  const totalValue = entities.reduce((s, e) => s + entityValue(e), 0);
   const mix = [entities.some((e) => e.kind === "personal") ? (viewing() ? "the client" : "you") : null,
     businesses ? `${businesses} ${businesses === 1 ? "business" : "businesses"}` : null,
     individuals ? `${individuals} individual${individuals === 1 ? "" : "s"}` : null,
@@ -257,7 +256,7 @@ async function renderEntityCollection(layout) {
     statTile("Entities", String(entities.length), mix || "in your account"),
     statTile("Assets", String(totalAssets), "across your entities"),
     statTile("Coverage gaps", String(totalGaps), totalGaps ? "review recommended" : "none open"),
-    statTile("Total value", money(totalValue) || "$0", "insured value on file"),
+    valueTile("Total value", entities.flatMap((e) => e.assets), "insured value on file"),
   ]);
 
   const view = page("list", [

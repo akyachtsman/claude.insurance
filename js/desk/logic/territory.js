@@ -21,6 +21,8 @@ export function deskState(hash = "", store = browserStore()) {
   try { last = store && store.getItem(KEY); } catch { /* storage is off */ }
   return panelOf(last) || TERRITORY[0].code;
 }
+// The panel that shows somebody who writes in `states`: the one open if it does.
+export const panelShowing = (states, open) => ((states || []).includes(open) ? open : (TERRITORY.find((t) => (states || []).includes(t.code)) || { code: open }).code);
 export function setDeskState(code, store = browserStore()) {
   if (!panelOf(code)) return;
   try { if (store) store.setItem(KEY, panelOf(code)); } catch { /* storage is off: the address still says it */ }

@@ -13,7 +13,7 @@ import { RENEWAL_WINDOW } from "../logic/coverage.js";
 import { TERRITORY, deskState, setDeskState, withState } from "../logic/territory.js";
 import "../../../styles/components.js"; // sets window.House
 
-export const BROKERAGE = "Harborline";
+const BRAND = "Harborline"; // the app, not the brokerage
 const BROKER = ["broker"];
 const STAFF = ["broker", "underwriter"];
 
@@ -82,7 +82,7 @@ export function deskPage({ active, title, sub, back, actions = [], states }, chi
 
   const node = el("div", { class: "d-frame" }, [
     el("aside", { class: "d-side" }, [
-      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 26 }), el("span", {}, [el("b", { text: BROKERAGE }), el("span", { text: "Broker desk" })])]),
+      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 26 }), el("span", {}, [el("b", { text: BRAND }), el("span", { text: "Broker desk" })])]),
       el("nav", { class: "d-nav", attrs: { "aria-label": "Broker desk" } }, navLinks(user.role, active, "d-nav__link")),
       el("div", { class: "d-who" }, [
         el("b", { text: user.name }),
@@ -91,7 +91,7 @@ export function deskPage({ active, title, sub, back, actions = [], states }, chi
       ]),
     ]),
     el("header", { class: "d-top" }, [
-      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 24 }), el("span", {}, [el("b", { text: BROKERAGE }), el("span", { text: "Broker desk" })])]),
+      el("a", { class: "d-brand", attrs: { href: deskHome(user.role) } }, [icon("shield", { size: 24 }), el("span", {}, [el("b", { text: BRAND }), el("span", { text: "Broker desk" })])]),
       menuBtn, menuPop,
     ]),
     el("div", { class: "d-main" }, [

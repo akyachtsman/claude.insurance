@@ -10,7 +10,7 @@
 // and a parameter nothing matched is "not on file", which is not "not covered".
 // What the broker recorded for a parameter (policy.terms) outranks the policy's text.
 
-import { NOT_COVERED, hasEnded, inForce } from "./analysis.js";
+import { NOT_COVERED, hasEnded, inForce, isRental } from "./analysis.js";
 import { usd } from "./format.js";
 import { policyKind, policyPresentation } from "./policies.js";
 import { CONTEXT_MAX, SUBJECT_MAX } from "./requests.js";
@@ -110,10 +110,9 @@ function groupsOf(policy, type) {
 
 // One that ended says less than its next term, which is still to start.
 const withNext = (policies) => policies.flatMap((p) => (hasEnded(p) && p.next ? [p, p.next] : [p]));
-const FORMS = { condo: "condo", "rental property": "landlord" };
 export function homeForm(asset) {
-  const listed = FORMS[String(asset.meta || "").split("·")[0].trim().toLowerCase()];
-  if (listed) return listed;
+  if (isRental(asset)) return "landlord";
+  if (/^\s*condo\s*(?:·|$)/i.test(asset.meta || "")) return "condo";
   const keys = withNext(asset.policies || []).filter((p) => !hasEnded(p)).map(facet);
   if (keys.includes("home")) return "owner";
   return keys.includes("condo") ? "condo" : keys.includes("renters") ? "renter" : keys.includes("dwelling") ? "landlord" : "owner";

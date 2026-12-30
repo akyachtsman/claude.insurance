@@ -90,7 +90,7 @@ function addDialog(asset, opener) {
     body: [pick.node, terms.length > 1 ? dialogField("Policy", policy, { required: Boolean(first.next) }) : null, dialogField("What it is", kind), dialogField("Name the client sees", name, { required: true })].filter(Boolean),
     save: async () => {
       const file = pick.file();
-      if (!file) return "Choose a file.";
+      if (!file) { pick.say("Choose a file."); pick.focus(); return true; }
       if (!policy.value) { policy.focus(); return "Choose which policy it belongs to."; }
       if (!name.value.trim()) { name.focus(); return "Give the document a name."; }
       pick.hold(true);

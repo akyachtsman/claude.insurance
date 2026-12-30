@@ -33,14 +33,17 @@ const SAID = { broker_review: "Work started.", underwriting: "Sent to underwrite
 export const stagePill = (status, kind) => pill(stageTitle(status, kind), DECIDED[status] ? DECIDED[status].pill : "pill-warning");
 
 // `showStage` is for a page with no stage columns around the card; `open: false` for
-// the request's own page, whose messages start with the client's words.
+// the request's own page, whose messages start with the client's words, and which links a
+// broker to the client and the asset. An underwriter can open neither.
 export function requestCard(r, { role, clientName, onMoved, showStage = false, open = true }) {
   const found = r.assetId ? findAsset(r.assetId) : null;
   const login = authEpoch();
+  const page = (href, text) => (open || role !== "broker" ? el("span", { text }) : el("a", { attrs: { href }, text }));
+  const about = [kindName(r.kind) && el("span", { text: kindName(r.kind) }), clientName && page(`#/desk/client/${r.owner}`, clientName), found ? page(`#/desk/asset/${found.asset.id}`, found.asset.name) : r.context && el("span", { text: r.context })].filter(Boolean);
   const card = el("article", { class: "card d-req", attrs: { "data-request": r.id } }, [
     showStage ? stagePill(r.status, r.kind) : null,
     el(open ? "h3" : "h2", { class: "card-title" }, [open ? el("a", { attrs: { href: `#/desk/request/${r.id}` }, text: r.subject }) : el("span", { text: r.subject })]),
-    el("p", { class: "card-sub", text: [kindName(r.kind), clientName, found ? found.asset.name : r.context].filter(Boolean).join(" · ") || "Client name not shared yet" }),
+    el("p", { class: "card-sub" }, about.length ? about.flatMap((a, i) => [i ? el("span", { text: " · " }) : null, a]) : el("span", { text: "Client name not shared yet" })),
     open ? el("p", { class: "d-req__msg", text: r.message }) : null,
     el("p", { class: "card-sub", text: ageText(r.createdInDays) }),
   ]);

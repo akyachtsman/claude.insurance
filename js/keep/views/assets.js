@@ -23,7 +23,7 @@ import { ASKED_UNKNOWN } from "./outreach-view.js";
 import { canAskWhatIf } from "./what-if-view.js";
 import { placeLine } from "./place.js";
 import { assetStorms } from "./storm-view.js";
-import { brokerName, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, saved, tellIfLeft } from "./shell.js";
+import { brokerName, page, renderGuard, backLink, originBackRow, originHref, money, assetTypeLabel, assetTypeIcon, coveragePill, policiesSection, sortableTable, statTile, valueTile, setButtonBusy, ilink, field, formError, detailSection, noticePanel, saved, tellIfLeft } from "./shell.js";
 import { quotedCover, quoteLinks } from "./quotes-view.js";
 
 // The table under its filters. Default sort: Entity; a whole row opens the asset.
@@ -66,7 +66,6 @@ export function renderKeepAssets(params) {
   ];
 
   // Summary stats across the whole table.
-  const totalValue = rows.reduce((s, r) => s + (r.asset.value || 0), 0);
   const counts = renewalCounts(rows.flatMap((r) => r.asset.policies || []));
   const uninsured = rows.filter((r) => !insured(r.asset)).length;
   const insuredEntities = new Set(rows.filter((r) => r.entity).map((r) => r.entity.id)).size;
@@ -84,7 +83,7 @@ export function renderKeepAssets(params) {
     ]),
     el("div", { class: "k-astats" }, [
       statTile("Assets", String(rows.length), `across ${insuredEntities} ${insuredEntities === 1 ? "entity" : "entities"}`),
-      statTile("Total value", money(totalValue) || "$0", "insured value on file"),
+      valueTile("Total value", rows.map((r) => r.asset), "insured value on file"),
       statTile("Active policies", String(counts.active), inForceNote(counts)),
       statTile("Uninsured", String(uninsured), uninsured ? "no policy in force" : "each has a policy"),
     ]),
