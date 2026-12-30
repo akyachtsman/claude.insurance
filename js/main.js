@@ -12,6 +12,7 @@ import { renderSummary } from "./views/summary.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 import { pageTitle } from "./titles.js";
 import { cardsInstead, savedCardsLink } from "./offline-cards.js";
+import "./update-notice.js";
 
 // Programmatic navigation. Re-renders if the hash is unchanged.
 export function go(hash) {

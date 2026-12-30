@@ -25,6 +25,7 @@
       window.HARBORLINE_FAILED = function () { try { sessionStorage.setItem("hl-again", Date.now().toString(36)); } catch (e) {} };
       try { if (sessionStorage.getItem("hl-again")) V += "." + sessionStorage.getItem("hl-again"); } catch (e) {}
       window.HARBORLINE_V = V;
+      window.HARBORLINE_MADE = made; // js/update-notice.js compares what is published later
       // Order is load-bearing: the house styles/components.css comes after the
       // tokens and BEFORE this project's own sheets, so the project's rules win
       // where they overlap the house page base; styles/legacy.css holds back
@@ -42,9 +43,10 @@
         fetch(location.pathname, { cache: "no-cache" }).then(function (r) {
           var live = Date.parse(r.headers.get("last-modified"));
           r.text().catch(function () {}); // an answer nobody reads is logged as an aborted request
-          if (!r.ok || !(live - made > 1e4) || performance.now() > 3000) return;
+          if (!r.ok || !live) return;
           // Once per deploy: a server still handing out the old page would loop.
-          if (sessionStorage.getItem("hl-deploy") === String(live)) return;
+          if (!(live - made > 1e4) || sessionStorage.getItem("hl-deploy") === String(live)) { window.HARBORLINE_MADE = Math.max(made, live); return; }
+          if (performance.now() > 3000) { window.HARBORLINE_NEWER = live; dispatchEvent(new Event("harborline-newer")); return; }
           sessionStorage.setItem("hl-deploy", String(live));
           location.reload();
         }).catch(function () {});
@@ -75,6 +77,9 @@
     else if (window.HARBORLINE_EMAILED || /^#\/keep(\/|\?|$)/.test(location.hash)) document.body.className = "in-keep";
   </script>
   <a class="skip-link legacy-screen" href="#app">Skip to content</a>
+
+  <!-- "A new version is ready" (js/update-notice.js), at the top of every page. -->
+  <div id="update" role="status"></div>
 
   <!-- Persistent site chrome. Brand is placeholder broker branding for the mockup. -->
   <header class="site-header legacy-screen">
@@ -201,7 +206,7 @@
         var V = window.HARBORLINE_V;
         var MODULES = [
           "js/main.js", "js/portal.js", "js/dom.js", "js/svg.js", "js/icons.js", "js/motion.js",
-          "js/store.js", "js/content.js", "js/rules.js", "js/lead.js", "js/nav.js", "js/titles.js", "js/offline-cards.js", "js/supabase.js", "js/weather.js",
+          "js/store.js", "js/content.js", "js/rules.js", "js/lead.js", "js/nav.js", "js/titles.js", "js/update-notice.js", "js/offline-cards.js", "js/supabase.js", "js/weather.js",
           "js/components/glossary.js", "js/components/progress.js", "js/components/ui.js",
           "js/keep/logic/alerts.js", "js/keep/logic/analysis.js", "js/keep/logic/asset-kinds.js", "js/keep/logic/asset-meta.js", "js/keep/logic/attention.js", "js/keep/logic/auth-link.js", "js/keep/logic/briefings.js", "js/keep/logic/coverage-details.js", "js/keep/logic/days.js", "js/keep/logic/decisions.js",
           "js/keep/logic/depreciation.js", "js/keep/logic/docfile.js", "js/keep/logic/entity-display.js", "js/keep/logic/entity-mark.js",

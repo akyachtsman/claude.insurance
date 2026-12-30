@@ -5,6 +5,9 @@
   `SHEETS` list, the `<noscript>` copy of it, and `MODULES` (every module on the browser graph,
   cache-busted together) are checked by `check-asset-manifest.js`. The stamp is the page's own
   `Last-Modified`, which GitHub Pages sets per deploy: files are kept between visits, and a kept page asks once for a newer deploy.
+- `js/update-notice.js` — "A new version is ready", in `#update` above every page: a page left open asks on return to the tab
+  (at most every 5 minutes) and every 15 minutes. It asks before a reload that would drop typing; code that fills a form in
+  without typing dispatches a bubbling `input` event, which both it and `House.dialog` read as a change.
 - `js/main.js` — hash router. It draws the public pages itself, then downloads `js/portal.js`, with everything the
   signed-in half needs, behind the page (at once for a `#/keep` or `#/desk` address). `js/portal.js` holds `dispatchKeep` and
   `dispatchDesk`: a new signed-in route goes there, and its tab title in `js/titles.js`. No public module may import
