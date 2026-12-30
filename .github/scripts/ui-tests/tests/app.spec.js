@@ -10204,6 +10204,13 @@ test('S151: a PDF fills in a new policy, and then what it covers, from one readi
   await expect(field('Start date')).toHaveValue('2026-03-02');
   expect(reads, 'the file was read twice').toHaveLength(1);
   expect(sent.map((s) => s.fn)).toEqual(['add_client_record']);
+  // Nothing was typed on this page, and the answers are still the broker's to lose (S184).
+  await page.route((url) => url.pathname.endsWith('/'), (route) => (route.request().method() === 'HEAD'
+    ? route.fulfill({ status: 200, headers: { 'last-modified': new Date(Date.now() + 86_400_000).toUTCString() } }) : route.fallback()));
+  await backAfter(page, 6);
+  await page.locator('.update-bar').getByRole('button', { name: 'Reload' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Not yet' }).click();
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toHaveValue('$700,000');
 
   // Handed over once: opened again, the form shows only what is on file.
   await page.goto('./#/desk/asset/home1');
@@ -13382,6 +13389,12 @@ test('S183b: a cover the renewal on file adds is named with its start, not asked
 // SCENARIO 184 — A page left open is told about a newer version (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S184)
 // ─────────────────────────────────────────────────────────────────────────────
+// Coming back to the tab, some minutes later.
+const backAfter = (page, minutes) => page.evaluate((m) => {
+  const now = Date.now;
+  Date.now = () => now() + m * 60_000;
+  document.dispatchEvent(new Event('visibilitychange'));
+}, minutes);
 test('S184: a page left open offers a newer version, and reloading never drops typing unasked', async ({ page, context, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
@@ -13396,12 +13409,8 @@ test('S184: a page left open offers a newer version, and reloading never drops t
   });
   await seedKeepSession(page, 'a');
   const bar = page.locator('.update-bar');
-  // Coming back to the tab, some minutes later.
-  const back = (minutes) => page.evaluate((m) => {
-    const now = Date.now;
-    Date.now = () => now() + m * 60_000;
-    document.dispatchEvent(new Event('visibilitychange'));
-  }, minutes);
+  const back = (minutes) => backAfter(page, minutes);
+  const answer = await routeHelpAsk(page, ANSWER_PAYLOAD, { gate: true });
   const heading = page.locator('#app h1');
   await page.goto('./#/keep/help');
   await expect(page.locator('.k-help__input')).toBeVisible({ timeout: 15_000 });
@@ -13441,27 +13450,38 @@ test('S184: a page left open offers a newer version, and reloading never drops t
   offline = true;
   await reload.click();
   await expect(bar).toContainText("can't be reached");
+  await expect(reload).toBeFocused();
   offline = false;
 
   // Typing is asked about, and kept on "Not yet".
   await page.locator('.k-help__input').fill('Is my roof covered?');
   await reload.click();
   const ask = page.locator('dialog[open]');
-  await expect(ask).toContainText("isn't saved or sent will be lost");
+  await expect(ask).toContainText("isn't saved or sent yet will be lost");
   await ask.getByRole('button', { name: 'Not yet' }).click();
   await expect(ask).toHaveCount(0);
+  await expect(reload).toBeFocused();
   await expect(page.locator('.k-help__input')).toHaveValue('Is my roof covered?');
   expect(loads).toBe(1);
 
-  // On a page with nothing typed, Reload reloads the same page. The new load is the published version.
+  // What is still being sent is asked about on another page too.
+  const [asking] = await Promise.all([page.waitForRequest((r) => FN_RE.test(r.url()) && r.method() === 'POST'), page.locator('.k-help__input').press('Enter')]);
   await page.goto('./#/keep/list');
+  await expect(heading).toBeVisible();
+  await reload.click();
+  await ask.getByRole('button', { name: 'Not yet' }).click();
+  answer();
+  await asking.response();
+
+  // On a page with nothing typed, Reload reloads the same page. The new load is the published version.
+  await page.goto('./#/keep/assets');
   await expect(heading).toBeVisible();
   await expect(bar, 'the offer goes along to the next page').toBeVisible();
   deploy = null;
   await reload.click();
   await expect.poll(() => loads).toBe(2);
   await expect(heading).toBeVisible({ timeout: 15_000 });
-  await expect(page).toHaveURL(/#\/keep\/list$/);
+  await expect(page).toHaveURL(/#\/keep\/assets$/);
   await expect(bar).toHaveCount(0);
 
   // The questionnaire's answers live in the page only, so it asks too.
