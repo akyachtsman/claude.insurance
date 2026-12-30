@@ -17,8 +17,8 @@
 //                            derived. The two are mutually exclusive.>,
 //                scope: "client" | "shared" (rate_limited only — WHICH cap) }
 // Credited TOPICS travel as corpus ids, never as titles: the title shown to the
-// client is read back from the corpus by creditedTopics(), per the "one canonical
-// label, one shared module" rule (.main/CODING.md). A model's own wording for a screen
+// client is read back from the corpus by creditedTopics(), per the
+// one-label rule (claude.directives CODE_REUSE.md). A model's own wording for a screen
 // is not a label. Credited RECORDS have no corpus to resolve against — they are
 // the client's own rows — so the function sends the display line and the view
 // renders it as text.
