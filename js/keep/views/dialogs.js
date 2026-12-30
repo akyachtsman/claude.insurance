@@ -91,7 +91,7 @@ async function editAsset(asset, entity, opener) {
       return res.ok ? "" : OFFLINE;
     },
   });
-  if (saved || owned.added()) await refresh();
+  if (saved || owned.tried()) await refresh();
 }
 
 async function editEntity(entity, opener) {

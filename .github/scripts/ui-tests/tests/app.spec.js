@@ -13757,19 +13757,37 @@ test('S190b: a spouse is added once when the asset fails to save, and a new asse
   let down = true;
   await page.route(/\/rest\/v1\/assets/, (route) => (down && ['PATCH', 'POST'].includes(route.request().method())
     ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
+  // The first answer about the spouse is lost after the row was stored; the database then refuses the same id.
+  let lost = 0;
+  await page.route(/\/rest\/v1\/entities/, async (route) => {
+    const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
+    const { id } = JSON.parse(req.postData());
+    if (tables.entities.some((e) => e.id === id)) return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"code":"23505","message":"duplicate key"}' });
+    tables.entities.push({ created_at: '2026-12-01T00:00:00Z', ...JSON.parse(req.postData()) });
+    lost += 1;
+    return route.abort();
+  });
   await page.goto('./#/keep/add-asset');
   await page.getByRole('button', { name: /Car, truck or SUV|Vehicle/ }).first().click();
   await page.getByLabel('Name', { exact: true }).fill('Red coupe');
   await page.getByLabel('Owned with spouse').selectOption({ label: "Yes, and I'll add my spouse" });
-  await page.getByLabel("Spouse's full name").fill('Alex Mercer');
+  const spouse = page.getByLabel("Spouse's full name"), error = page.locator('.k-error');
+  await spouse.fill('Alex Merser');
   const add = page.locator('form button[type="submit"]');
   await add.click();
-  await expect(page.locator('.k-error')).not.toHaveText('');
+  await expect(error).not.toHaveText('');
+  expect(lost).toBe(1);
+  // Sent again with the name put right, the spouse is there and corrected; now the asset fails.
+  await spouse.fill('Alex Mercer');
+  await add.click();
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(add).toBeEnabled();
   down = false;
   await add.click();
   await expect(page.locator('.k-ahero h1')).toHaveText('Red coupe');
   await expect(page.locator('.k-ahero')).toContainText('Jordan Mercer and Alex Mercer');
-  expect(writes.filter((w) => w.table === 'entities')).toHaveLength(1);
+  expect(tables.entities.map((e) => e.name)).toEqual(['Jordan Mercer', 'Alex Mercer']);
   expect(tables.assets.at(-1)).toMatchObject({ name: 'Red coupe', attrs: { coOwner: tables.entities.at(-1).id } });
 });
 

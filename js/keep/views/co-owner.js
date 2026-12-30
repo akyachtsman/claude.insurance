@@ -11,13 +11,16 @@ const FAILED = "That wasn't saved. Check your connection and try again.";
 
 // `wrap(label, control)` is the form's own field. Call `sync(entity)` with whoever the asset
 // belongs to, at the start and when that changes. `answer()` → { ok, value } for `withCoOwner`,
-// after adding a spouse who was not on file.
+// after adding a spouse who was not on file. `tried()`: that was
+// attempted, so the records may hold somebody this page has not read.
 export function coOwnerField(type, wrap, current = "") {
   const pick = el("select");
   const name = el("input", { attrs: { type: "text", maxlength: String(NAME_MAX), autocomplete: "off" } });
   const pickField = wrap("Owned with spouse", pick), nameField = wrap("Spouse's full name", name);
   const epoch = authEpoch();
-  let made = null; // the spouse a first try added, when the asset itself was not saved
+  const id = crypto.randomUUID(); // the same on every try, so a spouse is never added twice
+  let tried = false;
+  let made = null; // the spouse once stored, while the asset itself may not be
   let chosen = current;
   const show = () => { if (!pickField.hidden && pick.value === NEW) pickField.after(nameField); else nameField.remove(); };
   pick.addEventListener("change", () => { chosen = pick.value; show(); });
@@ -39,18 +42,19 @@ export function coOwnerField(type, wrap, current = "") {
     if (pick.value !== NEW) return { ok: true, value: pick.value };
     const typed = name.value.trim();
     if (!typed) { name.focus(); return { ok: false, error: "Enter your spouse's full name." }; }
-    if (made && made.name !== typed) {
+    if (!made) {
+      tried = true;
+      const res = await addEntity({ id, kind: "person", typeLabel: "Spouse", name: typed, epoch });
+      if (!res.ok) return { ok: false, error: res.error || FAILED };
+      made = { id, name: res.again ? null : typed };
+    }
+    if (made.name !== typed) {
       if (!(await updateEntity(made.id, { name: typed })).ok) return { ok: false, error: FAILED };
       made.name = typed;
     }
-    if (!made) {
-      const res = await addEntity({ kind: "person", typeLabel: "Spouse", name: typed, epoch });
-      if (!res.ok) return { ok: false, error: res.error || FAILED };
-      made = { id: res.id, name: typed };
-    }
     return { ok: true, value: made.id };
   }
-  return { nodes: [pickField], sync, answer, added: () => Boolean(made) };
+  return { nodes: [pickField], sync, answer, tried: () => tried };
 }
 
 // Asked only where the answer changes who may need to be on the policy, and only until it is

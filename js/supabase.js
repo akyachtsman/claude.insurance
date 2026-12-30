@@ -1031,7 +1031,9 @@ export async function setHelpModel(model) {
 const NOT_CONFIRMED = "We couldn't confirm that you are signed in. Check your connection and try again.";
 
 // `epoch`, when given: refuse any other login than the one the form was drawn for.
-export async function addEntity({ kind, name, typeLabel, industry, epoch }) {
+// `id`: the caller's own, kept between tries, so one whose answer was lost is not added twice:
+// `again` says an earlier try stored it, under the name typed then.
+export async function addEntity({ id, kind, name, typeLabel, industry, epoch }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: NOT_CONFIRMED };
   if (epoch !== undefined && loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
@@ -1039,9 +1041,10 @@ export async function addEntity({ kind, name, typeLabel, industry, epoch }) {
   // derive from `kind` + `subtype` via entity-display. `subtype` is the one
   // specific-type column; `label` is left null (display-only, always derived).
   const { data, error } = await supabase.from("entities")
-    .insert({ owner: user.id, kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) })
+    .insert({ ...(id ? { id } : {}), owner: user.id, kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) })
     .select().single();
-  if (error) { console.warn("addEntity failed —", error.message); return { ok: false, error: refusal(error, "entities") }; }
+  if (id && error?.code === "23505") { invalidate(); return { ok: true, id, owner: user.id, again: true }; }
+  if (error) { invalidate(); console.warn("addEntity failed —", error.message); return { ok: false, error: refusal(error, "entities") }; }
   invalidate();
   return { ok: true, id: data.id, owner: user.id };
 }
