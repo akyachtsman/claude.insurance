@@ -47,14 +47,19 @@ function show(live) {
   const later = el("button", { class: "btn", attrs: { type: "button" } });
   let asking = false;
   let going = false; // not `disabled`, which would drop the focus
+  let since = 0;
+  // A press meant for the words before: the second half of a double tap, which phones
+  // count as a press of its own, must not answer the question or put the bar away.
+  const early = () => performance.now() - since < 500;
   const say = (words, ask = false) => {
+    since = performance.now();
     asking = ask;
     text.textContent = words;
     reload.textContent = ask ? "Reload now" : "Reload";
     later.textContent = ask ? "Not yet" : "Later";
   };
-  reload.addEventListener("click", async (e) => {
-    if (going || e.detail > 1) return; // a double click is one press, not a yes
+  reload.addEventListener("click", async () => {
+    if (going || early()) return;
     if (asking) {
       if (navigator.onLine) location.reload(); else say(CUT_OFF);
       return;
@@ -71,8 +76,8 @@ function show(live) {
     // A second Enter must not be the yes; someone typing elsewhere keeps their place.
     if (document.activeElement === reload) later.focus();
   });
-  later.addEventListener("click", (e) => {
-    if (e.detail > 1) return; // nor is it "Not yet" and then "Later"
+  later.addEventListener("click", () => {
+    if (early()) return;
     if (asking) { say(TEXT); return; }
     host.replaceChildren();
     focusContent(false);
