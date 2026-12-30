@@ -2,6 +2,7 @@
 
 ## Standards (every new feature or button)
 - A control that expands content carries a rotating chevron or back arrow, and `aria-expanded`.
+  Dropdowns and menus also close on click-outside and Escape.
 - **Origin-aware back.** Any back, return or cancel control returns to the page the user actually
   came from (the router's previous route), falling back to the hierarchical parent only when there
   is no prior in-app page (deep link, fresh load). Never assume a fixed parent.

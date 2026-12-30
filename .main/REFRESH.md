@@ -45,6 +45,6 @@ For `cmd refresh repo` (claude.directives `.main/COMMANDS.md`), CI callers and
 - The repo has no root `package.json`.
 
 ## `.claude/settings.json`
-- A removed read prompts; never re-add an entry to stop a prompt.
+- A read command taken off the allowlist asks for permission each time; never re-add it to stop that.
 - Under auto mode a classifier decides and does not read `permissions.allow`, so the allowlist is
   not evidence of pre-approval.

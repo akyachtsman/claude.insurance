@@ -28,6 +28,7 @@
 - Width: the Keep and the public site stop at 960px, centred; a reading page's content at 680px; the desk
   at 1040px beside a 184px menu. Never widen a page to fill the monitor.
 - Tests read the smallest button or field size for the screen through `minTarget()`.
+- Text in a field is `--font-input-min`, never `--font-base` (15px under a finger, where less than 16px makes an iPhone zoom).
 
 ## Text, frame and buttons in the Keep (owner, 2026-12-25)
 - Five text sizes, by token: `--font-xs` 12, `--font-sm` 13, `--font-base` 14 (15 under a finger),
