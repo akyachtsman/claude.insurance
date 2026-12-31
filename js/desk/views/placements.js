@@ -154,7 +154,7 @@ export function placeButton({ asset, underwriter, placements, chosen, redraw, mi
     if (!p) return;
     const started = !open.includes(p);
     if (started) { p = { id: p.id, cover: p.cover, assetId: asset.id, closedAt: null, lines: [] }; placements.push(p); }
-    const done = window.House.busy(btn, "Adding…");
+    const done = setButtonBusy(btn, "Adding…");
     const res = await addPlacementLine(p.id, underwriter.id);
     if (!res.ok && !res.taken) {
       if (started) { redraw(underwriter.id); window.House.toast(`The ${p.cover} placement was started, but ${underwriter.name} was not added. Try again.`, { error: true }); return; }
@@ -365,7 +365,7 @@ function addForm({ p, asset, directory, redraw }) {
     if (add.disabled) return;
     window.House.message(pick, pick.value ? "" : "Choose who to add.", { after: form });
     if (!pick.value) { pick.focus(); return; }
-    const done = window.House.busy(add, "Adding…");
+    const done = setButtonBusy(add, "Adding…");
     const res = await addPlacementLine(p.id, pick.value);
     if (res.ok || res.taken) { redraw("#d-add"); return; }
     done();
@@ -408,7 +408,7 @@ export async function renderPlacement(id, alive) {
 
   const change = (btn, busy, run, said, ask) => btn.addEventListener("click", async () => {
     if (ask && !(await window.House.confirm({ ...ask, opener: btn }))) return;
-    const done = window.House.busy(btn, busy);
+    const done = setButtonBusy(btn, busy);
     const out = await run();
     if (out.ok || out.stale) { window.House.toast(out.ok ? said : STALE); redraw("#d-close"); return; }
     done();
@@ -422,7 +422,7 @@ export async function renderPlacement(id, alive) {
   if (removeBtn) {
     removeBtn.addEventListener("click", async () => {
       if (!(await window.House.confirm({ title: `Remove the ${p.cover} placement?`, body: p.lines.length ? "Nothing has been sent yet. The underwriters added to it go too, with their notes. This cannot be undone." : "This cannot be undone.", confirm: "Remove", kind: "danger", opener: removeBtn }))) return;
-      const done = window.House.busy(removeBtn, "Removing…");
+      const done = setButtonBusy(removeBtn, "Removing…");
       const out = await removePlaced("placements", p.id);
       done();
       if (out.ok) { window.House.toast("Placement removed."); if (alive()) leaveTo(LIST); } else window.House.toast("That was not removed. Reload the page and try again.", { error: true });

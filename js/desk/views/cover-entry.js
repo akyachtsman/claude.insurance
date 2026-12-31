@@ -14,6 +14,7 @@ import { termGap, termOnFile } from "../logic/policy-form.js";
 import { needsRenewForm, readRow } from "../logic/policy-read.js";
 import { problem } from "./policy-form.js";
 import { factsCard, pdfCard } from "./policy-read.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { cancelLink, dateOf, deskPage, emptyState, leaveTo, loadFailed, pill, section } from "./shell.js";
 
 const rowsText = (filled, all) => `${all} ${all === 1 ? "row" : "rows"}${filled ? `, ${filled} answered` : ""}`;
@@ -114,7 +115,7 @@ export async function renderCoverEntry(policyId, alive) {
     if (choice === "unsure") { say("Whether you may file a next term couldn't be checked. Nothing was saved. Check your connection and try again."); return; }
     const row = choice === "renew" ? termOnFile(policy, dates.facts) : null, gap = row && (read && needsRenewForm(read, policy) ? "The PDF names another insurer or policy number, which this page can't record. File the next term with Renew on the asset's page, then record its cover." : termGap(row, policy));
     if (gap) { say(gap); return; }
-    const done = window.House.busy(save, "Saving…");
+    const done = setButtonBusy(save, "Saving…");
     const saved = row ? await renewPolicy({ policy, id: nextId, row, terms: Object.keys(res.terms).length || policy.termsCheckedAt ? res.terms : null }) : await savePolicyRecord(policy, res.terms, dates.facts);
     if (!alive()) return;
     if (!saved.ok) {

@@ -6,6 +6,7 @@
 // and the grounding both go through the same inference, so this file is the only
 // independent guard when that inference goes wrong.
 import { el, mount } from "../../dom.js";
+import { LIMIT, timeLimit } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { askHelp, loadHelpGuide, getUser, authEpoch, onAuthChange} from "../../supabase.js";
 import {
@@ -50,7 +51,7 @@ let askToken = 0;
 
 // The Help view on screen. An ask renders its result through this, not through its own
 // closures: the render that started it may have been replaced since.
-let liveView = null;  // { show, setBusy, input }
+let liveView = null;  // { show, setBusy, input, say }
 
 // A login change, here or in another tab, drops everything held for the last person.
 // Clearing the gate is load-bearing (S24): a departed client's slot would otherwise lock
@@ -96,6 +97,7 @@ export async function renderKeepHelp(params) {
     input.focus();
   } } });
 
+  const say = (text) => { error.textContent = text; };
   // The ask this render started, if it is still running.
   let inFlight = null;
 
@@ -206,22 +208,33 @@ export async function renderKeepHelp(params) {
     const before = (mine(asker, askEpoch) ? talk.turns : []).filter((t) => t.shaped.ok);
     renderEarlier(before);
 
+    // The question may have been counted by now, so asking again is the client's to decide.
+    const stop = timeLimit(() => {
+      if (pendingByOwner.get(asker) !== token) return;
+      pendingByOwner.delete(asker);
+      if (authEpoch() !== askEpoch) return;
+      const view = liveView ?? { show, setBusy, say };
+      view.setBusy(false);
+      view.show(before); // "Looking…" goes
+      view.say("No answer came. It may still arrive; asking again counts as another question.");
+    }, LIMIT.help);
     let payload;
     try {
       payload = await askHelp(question, { signal: controller.signal, history: historyFor(before) });
     } finally {
+      stop();
       // On every exit, a throw included: a leaked slot locks the client out until a reload.
       // Only if this ask still holds it (see `pendingByOwner`).
       if (pendingByOwner.get(asker) === token) pendingByOwner.delete(asker);
     }
-    inFlight = null;
+    if (inFlight === controller) inFlight = null;
 
     // Read from the gate, for whoever is here now, and before the returns below: the person
     // on screen is enabled exactly when they have nothing in flight.
     const who = getUser()?.id ?? null;
     (liveView ?? { setBusy }).setBusy(Boolean(who) && pendingByOwner.has(who));
 
-    if (controller.signal.aborted) return;        // superseded by a newer ask
+    if (controller.signal.aborted || token !== askToken) return; // superseded by a newer ask
 
     // Someone else is here now: neither cache nor render this answer, and leave `talk` alone,
     // which is theirs. The epoch is the check that matters, since a shared account keeps the
@@ -230,10 +243,11 @@ export async function renderKeepHelp(params) {
     if (authEpoch() !== askEpoch) return;
     if ((getUser()?.id ?? null) !== asker) return;
 
-    const view = liveView ?? { show, input };
+    const view = liveView ?? { show, input, say };
 
     const shaped = answerShape(payload);
     talk = { owner: asker, epoch: askEpoch, turns: [...before, { question, shaped }].slice(-KEPT_TURNS) };
+    view.say(""); // it may have come after the limit
     view.show(talk.turns);
     // The ask box of the view on screen, not of the render that asked. Emptied for
     // a follow-up; otherwise the question stays, to be reworded.
@@ -252,7 +266,7 @@ export async function renderKeepHelp(params) {
   chipButtons.push(...chips.map((c) =>
     el("button", { class: "k-chiptog", attrs: { type: "button" },
       // `disabled` stops this already; the guard is for a click dispatched just before.
-      on: { click: () => { if (inFlight) return; input.value = c.ask; ask(c.ask); } }, text: c.ask })));
+      on: { click: () => { if (submit.disabled) return; input.value = c.ask; ask(c.ask); } }, text: c.ask })));
   const chipRow = chipButtons.length
     ? el("div", { class: "k-chiprow k-help__chips" }, chipButtons)
     : null;
@@ -263,7 +277,7 @@ export async function renderKeepHelp(params) {
   if (me && pendingByOwner.has(me)) setBusy(true);
   // Registered AFTER the restore check so a render that throws before this point
   // cannot become the target for an in-flight answer.
-  liveView = { show, setBusy, input };
+  liveView = { show, setBusy, input, say };
   if (me && mine(me, authEpoch())) {
     const last = talk.turns[talk.turns.length - 1];
     input.value = last.shaped.followUps ? "" : last.question;

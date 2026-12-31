@@ -65,12 +65,14 @@ export function jointQuestion(asset, entity, refresh) {
   if (!spouse || viewing() || assetState(asset) !== "CA") return null;
   const status = el("p", { class: "k-error", attrs: { role: "alert" } });
   const button = (text, value) => el("button", { class: "btn", attrs: { type: "button" }, text, on: { click: async (e) => {
-    const done = setButtonBusy(e.currentTarget, "Saving…"), others = buttons.filter((b) => !b.disabled);
+    const others = buttons.filter((b) => b !== e.currentTarget);
+    const free = () => { others.forEach((b) => { b.disabled = false; }); };
+    const done = setButtonBusy(e.currentTarget, "Saving…", { over: free });
     others.forEach((b) => { b.disabled = true; });
     status.textContent = "";
     const res = await saveAssetAttrs(asset.id, (attrs) => withCoOwner(attrs, value));
     if (res.ok) return refresh();
-    others.forEach((b) => { b.disabled = false; });
+    free();
     done();
     status.textContent = FAILED;
   } } });

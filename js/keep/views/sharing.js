@@ -9,12 +9,12 @@ import { addGrant, authEpoch, endGrant, getShared, getUser, loadGrants, openReco
 import { shortDay } from "../logic/format.js";
 import { OWN, RELATIONS, grantRow, relationLabel } from "../logic/sharing.js";
 import { dialogField, formDialog } from "./dialogs.js";
-import { brokerName, detailGroup, originBackRow, page, setButtonBusy } from "./shell.js";
+import { brokerName, detailGroup, loadingText, originBackRow, page, setButtonBusy } from "./shell.js";
 
 // ── The client's side ───────────────────────────────────────────────────────
 // Draws itself once the list is read, so the Account page never waits for it.
 export function peopleSection() {
-  const body = el("div", { class: "k-people" }, [el("p", { class: "k-setnote", text: "Loading…" })]);
+  const body = el("div", { class: "k-people" }, [loadingText("Loading…", { class: "k-setnote" })]);
   const epoch = authEpoch();
   const { id, email } = getUser();
   async function draw() {

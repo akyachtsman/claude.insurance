@@ -27,8 +27,10 @@ export function dialogField(label, control, { required = false } = {}) {
 
 // A dialog around a form. `save` does the work and resolves to "" when it is
 // done, or to what went wrong, which stays on screen with the typing kept; true when
-// `body` says itself what is wrong.
-export function formDialog({ title, intro, body, submit, busy = "Saving…", save, opener }) {
+// `body` says itself what is wrong. `seconds` → how long this save may take (js/wait.js).
+// Past that the dialog can be cancelled: it still resolves to true, and the page is drawn
+// again, when the save turns out to have gone through and the person is still there.
+export function formDialog({ title, intro, body, submit, busy = "Saving…", seconds, save, opener }) {
   const error = el("p", { class: "k-error", attrs: { role: "alert" } });
   const act = el("button", { class: "btn btn-primary", text: submit, attrs: { type: "submit" } });
   const close = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Close", title: "Close", "data-dialog-close": "" } }, [window.House.icon("x")]);
@@ -44,20 +46,37 @@ export function formDialog({ title, intro, body, submit, busy = "Saving…", sav
     el("div", { class: "dialog-header" }, [el("h2", { class: "dialog-title", text: title }), close]),
     form,
   ]);
+  let newest = 0, waiting = 0, late = false;
+  const after = {}; // how a save the person stopped waiting for turned out
+  after.all = new Promise((resolve) => { after.known = resolve; });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (act.disabled) return;
     error.textContent = "";
-    const done = setButtonBusy(act, busy);
+    const press = ++newest;
+    const done = setButtonBusy(act, busy, { seconds: seconds?.(), over: () => { late = true; window.House.dialog.setBusy(box, false); } });
     window.House.dialog.setBusy(box, true);
+    waiting += 1;
     const problem = await save();
-    window.House.dialog.setBusy(box, false);
+    waiting -= 1;
+    if (!box.isConnected) { if (!problem || !waiting) after.known(!problem); return; }
     if (!problem) return window.House.dialog.close(box, true);
+    if (press !== newest) return; // pressed again since: that press has the say
+    window.House.dialog.setBusy(box, false);
     done();
     error.textContent = problem === true ? "" : problem;
   });
   document.body.append(box);
-  return window.House.dialog.open(box, { opener }).then((v) => { box.remove(); return v === true; });
+  const at = location.hash;
+  return window.House.dialog.open(box, { opener }).then(async (v) => {
+    box.remove();
+    if (v === true || !waiting || !late || location.hash !== at) return v === true;
+    if (!(await after.all) || location.hash !== at) return false;
+    // Drawing the page again would lose what is being typed on it now.
+    if (!document.querySelector("dialog[open]") && !document.activeElement?.matches("input, textarea, select")) return true;
+    window.House.toast("Your last change was saved after all. Reload the page to see it.");
+    return false;
+  });
 }
 
 const OFFLINE = "That wasn't saved. Check your connection and try again.";

@@ -1,6 +1,7 @@
 // desk/views/documents.js — the files kept under an asset's policies, on the asset's desk
 // page: add one, download it, remove it. The client sees each on their Documents page.
 import { el } from "../../dom.js";
+import { LIMIT } from "../../wait.js";
 import { go } from "../../main.js";
 import { addDocument, authEpoch, clearRemoved, documentsState, getUser, removeDocument } from "../../supabase.js";
 import { DOC_KINDS, DOC_NAME_MAX, DOC_TYPES, documentProblem, kindLabel, typeOfFile } from "../../keep/logic/docfile.js";
@@ -87,7 +88,7 @@ function addDialog(asset, opener) {
     check: async (file) => { const head = await headOf(file); type = typeOfFile(head); return documentProblem(file, head); },
   });
   return formDialog({
-    title: "Add a document", submit: "Add", busy: "Uploading…", opener,
+    title: "Add a document", submit: "Add", busy: "Uploading…", seconds: () => LIMIT.file, opener,
     body: [pick.node, terms.length > 1 ? dialogField("Policy", policy, { required: Boolean(first.next) }) : null, dialogField("What it is", kind), dialogField("Name the client sees", name, { required: true })].filter(Boolean),
     save: async () => {
       const file = pick.file();

@@ -5,6 +5,7 @@ import { el } from "../../dom.js";
 import { getCoverage, getQuestionnaire } from "../../content.js";
 import { authEpoch, loadLeads, setLeadStatus } from "../../supabase.js";
 import { LEAD_STATUS, filterLeads, leadActions, leadAnswers, leadCovers, leadFor, mailLink, phoneLink, statusOf } from "../logic/leads.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { dataTable, dateOf, deskPage, emptyState, facts, loadFailed, pill, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 const FRAME = { active: "leads", title: "Leads", sub: "What visitors to the website asked a broker to go through with them, newest first." };
@@ -62,7 +63,7 @@ export async function renderLead(id, alive) {
       // Asked by one login, never done as another.
       if (authEpoch() !== login) return;
       window.House.message(btn, "");
-      const done = window.House.busy(btn, "Saving…");
+      const done = setButtonBusy(btn, "Saving…");
       const res = await setLeadStatus(lead.id, to, lead.status);
       if (!res.ok && !res.stale) { done(); window.House.message(btn, "That was not saved. Reload the page and try again."); return; }
       window.House.toast(res.stale ? "Someone else has already changed this lead. Showing where it is now." : `Now: ${LEAD_STATUS[to].label}.`);

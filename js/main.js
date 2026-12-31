@@ -11,6 +11,7 @@ import { renderQualify } from "./views/qualify.js";
 import { renderSummary } from "./views/summary.js";
 import { createNavStack, createHistorySignal } from "./nav.js";
 import { pageTitle } from "./titles.js";
+import { noAnswer, timeLimit } from "./wait.js";
 import { cardsInstead, savedCardsLink } from "./offline-cards.js";
 import "./update-notice.js";
 
@@ -84,6 +85,17 @@ function showLoading(top) {
   window.scrollTo(0, 0);
 }
 
+function giveUp(boot, top) {
+  const again = el("button", { class: "btn btn-secondary", attrs: { type: "button" }, text: "Try again" });
+  again.addEventListener("click", () => {
+    if (!portal && ["keep", "desk"].includes(top)) { again.disabled = true; location.reload(); return; } // a download that hangs is asked for once a page
+    boot.replaceWith(loadingLine(`boot--now${boot.classList.contains("boot--in") ? " boot--in" : ""}`));
+    focusContent(false);
+    route();
+  });
+  boot.replaceChildren(el("p", { text: `This page hasn't loaded. ${noAnswer("Loading…")}` }), again, savedCardsLink());
+}
+
 export async function route() {
   const fullHash = location.hash || "#/";
   nav.track(fullHash, navSignal());
@@ -105,6 +117,8 @@ export async function route() {
   const waiting = setTimeout(() => {
     if (gen === dispatchGen && app.firstChild === was && shown !== fullHash && !app.querySelector(".boot")) showLoading(parts[0]);
   }, SOON);
+  // No answer in time: "Loading…" says so. The page still shows if it comes after all.
+  const stop = timeLimit(() => { if (gen === dispatchGen) for (const boot of app.querySelectorAll(".boot")) giveUp(boot, parts[0]); });
   try {
     // A dialog hangs off <body>, so drawing a page does not remove it. It belongs
     // to the page, and the login, that opened it.
@@ -114,7 +128,7 @@ export async function route() {
     console.error("route error:", err);
     if (gen !== dispatchGen) return;
     mountFailure();
-  } finally { clearTimeout(waiting); }
+  } finally { clearTimeout(waiting); stop(); }
   if (gen !== dispatchGen) return;
   setActiveNav(parts[0] ? `/${parts[0]}` : "/");
   arrive(parts);

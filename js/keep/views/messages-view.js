@@ -2,10 +2,11 @@
 // the notice about new ones on the home page, and the client's choice of which
 // kinds to get (Account). The conversation about a request is not here.
 import { el, mount } from "../../dom.js";
+import { noAnswer, timeLimit } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUnread, loadMessages, loadOutreachPrefs, markMessagesRead, saveOutreachPref } from "../../supabase.js";
 import { longDay } from "../logic/format.js";
-import { brokerName, detailGroup, ilink, originBackRow, page, renderGuard } from "./shell.js";
+import { brokerName, detailGroup, ilink, loadingText, originBackRow, page, renderGuard } from "./shell.js";
 
 function replyHref(m) {
   const q = new URLSearchParams({ message: `About your message "${m.subject}":\n\n` });
@@ -72,13 +73,17 @@ function prefSwitch([kind, title, text], prefs, epoch) {
     btn.setAttribute("aria-checked", String(prefs[kind]));
     label.textContent = prefs[kind] ? "On" : "Off";
   };
+  let newest = 0; // with no answer in time it can be pressed again, and the last press counts
   btn.addEventListener("click", async () => {
-    const want = !prefs[kind];
+    const want = !prefs[kind], press = ++newest;
     prefs[kind] = want; // it moves at once, and back if it could not be saved
     show();
     btn.disabled = true;
     note.textContent = "Saving…";
+    const stop = timeLimit(() => { btn.disabled = false; note.textContent = noAnswer("Saving…"); btn.focus(); });
     const { ok } = await saveOutreachPref(kind, want, epoch);
+    stop();
+    if (press !== newest) return;
     btn.disabled = false;
     if (!ok) prefs[kind] = !want;
     note.textContent = ok ? "" : "This wasn't saved. Please try again.";
@@ -93,7 +98,7 @@ function prefSwitch([kind, title, text], prefs, epoch) {
 // shown in the wrong position would be worse than none.
 export function outreachSettings() {
   const epoch = authEpoch();
-  const box = el("div", {}, [el("p", { class: "k-setnote", text: "Loading…" })]);
+  const box = el("div", {}, [loadingText("Loading…", { class: "k-setnote" })]);
   loadOutreachPrefs().then((prefs) => {
     box.replaceChildren(...(prefs ? KINDS.map((k) => prefSwitch(k, prefs, epoch))
       : [el("p", { class: "k-setnote", text: "Your choices couldn't be loaded. Please reload the page." })]));

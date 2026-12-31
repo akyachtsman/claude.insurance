@@ -6,6 +6,7 @@
 // Pure presentation: no page-specific logic.
 import { el } from "../../dom.js";
 import { go, previousRoute } from "../../main.js";
+import { noAnswer, timeLimit } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { monthDay, shortDay } from "../logic/format.js";
 import { assetMeta } from "../logic/asset-meta.js";
@@ -84,12 +85,16 @@ function buildReminderSettings() {
       ? "Choose at least one day, or no reminders are sent."
       : "Changes save to your profile automatically.");
   };
+  let newest = 0; // with no answer in time they can be pressed again, and the last press counts
   async function change(control, next) {
-    const was = prefs;
+    const was = prefs, press = ++newest;
     prefs = next;
     show("Saving…");
     [sw, ...chips].forEach((c) => { c.disabled = true; });
+    const stop = timeLimit(() => { show(noAnswer("Saving…")); control.focus(); });
     const { ok } = await savePrefs(next, epoch);
+    stop();
+    if (press !== newest) return;
     if (!ok) prefs = was;
     show(ok ? "" : "This wasn't saved. Please try again.");
     control.focus();
@@ -114,20 +119,66 @@ function buildReminderSettings() {
 // A button at work, from the press itself: the house busy look, with the busy words also in
 // place of a name or tooltip it has. One that only shows an icon has no room for them, so it
 // shows "…". → puts the button back, and the focus that turning it off took away
-export function setButtonBusy(btn, words) {
+//
+// With no answer in `seconds` it is put back anyway, with a message beside it (js/wait.js), and
+// `over` runs. The act goes on: the message goes, and the caller does the rest, when its answer
+// comes after all.
+const unanswered = new WeakMap(); // button → takes that message away
+export function setButtonBusy(btn, words, { seconds, over } = {}) {
+  unanswered.get(btn)?.();
   const held = document.activeElement === btn, named = ["aria-label", "title"].filter((n) => btn.hasAttribute(n)).map((n) => [n, btn.getAttribute(n)]);
   const done = window.House.busy(btn, btn.textContent.trim() ? words : "…");
   for (const [n] of named) btn.setAttribute(n, words);
-  return () => {
+  const put = () => {
     done();
     for (const [n, was] of named) btn.setAttribute(n, was);
     if (held && document.activeElement === document.body) btn.focus({ preventScroll: true });
   };
+  let late = false;
+  const stop = timeLimit(() => {
+    late = true;
+    put();
+    if (btn.isConnected) unanswered.set(btn, sayBeside(btn, noAnswer(words)));
+    over?.();
+  }, seconds);
+  return () => { if (late) unanswered.get(btn)?.(); else { stop(); put(); } };
 }
-// The same around the whole of an act that needs nothing more said.
-export async function whileBusy(btn, words, act) {
-  const done = setButtonBusy(btn, words);
-  try { return await act(); } finally { done(); }
+// Under the button, on a line of its own in the outermost row it stands in. → takes it away again
+const isRow = (box) => { const { display, flexDirection } = getComputedStyle(box); return display.includes("flex") && flexDirection.startsWith("row"); };
+function sayBeside(btn, text) {
+  let row = btn.parentElement;
+  const inRow = isRow(row);
+  while (inRow && isRow(row.parentElement)) row = row.parentElement;
+  const msg = window.House.message(btn, text, inRow ? { after: row.lastElementChild } : {});
+  if (inRow) {
+    row.classList.add("has-unanswered");
+    msg.classList.add("is-unanswered");
+    msg.classList.toggle("is-end", /between|end/.test(getComputedStyle(row).justifyContent));
+  }
+  return () => {
+    unanswered.delete(btn);
+    row.classList.remove("has-unanswered");
+    msg.classList.remove("is-unanswered", "is-end");
+    if (msg.isConnected && msg.textContent === text) window.House.message(btn, "");
+  };
+}
+// The same around the whole of an act that needs nothing more said. Pressed again after the
+// limit, only the newer press is answered: two answers would open two dialogs.
+const newest = new WeakMap();
+export async function whileBusy(btn, words, act, limit) {
+  const press = {}, done = setButtonBusy(btn, words, limit);
+  newest.set(btn, press);
+  try {
+    const got = await act();
+    return newest.get(btn) === press ? got : new Promise(() => {});
+  } finally { if (newest.get(btn) === press) done(); }
+}
+
+// What stands where something is still being read, until the reader replaces it.
+export function loadingText(words = "Loading…", opts = {}) {
+  const p = el("p", { ...opts, text: words });
+  timeLimit(() => { if (p.isConnected && p.textContent === words) p.textContent = "No answer came. Check your connection, then reload the page."; });
+  return p;
 }
 
 // An inline text link in a table cell or a credit line.

@@ -13,6 +13,11 @@
   after a save that is followed by a redraw it stays busy until the redraw. `emptyState` and `failedBox` do it for their own
   button: `onClick` returns its promise. A switch moves first, and back with the reason. A page needs nothing: the router
   shows "Loading…" after 80 ms (below). S191.
+- **No answer comes:** the limits are in `js/wait.js`, in seconds (`LIMIT`: 20 for an act or a page, 90 for a Help answer, 180
+  for a file or a PDF being read), and `setButtonBusy`, `whileBusy`, `formDialog` and the router apply them. Never call
+  `House.busy` itself (`wait.test.mjs` checks). A longer act passes `{ seconds }`; `over` frees what else the act locked.
+  A new busy word for an act that must not be done twice goes in `MAY_BE`. Nothing is cancelled at the limit, so what comes
+  after the `await` must also hold when the person has pressed again or left. S192.
 - **Edge labels on their own lane** in a diagram, beside the shared connector rule (claude.directives
   `.main/design/LOOK_AND_COLOURS.md`).
 - No third-party code on the render path: dependencies are vendored ([SECURITY.md](SECURITY.md)).

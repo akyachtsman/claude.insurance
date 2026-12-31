@@ -7,7 +7,7 @@ import { authEpoch, chooseQuote, loadQuotes } from "../../supabase.js";
 import { daysFromToday, isoDay } from "../logic/days.js";
 import { quotedPremium } from "../logic/format.js";
 import { canChoose, compareRows, lowestOf, quoteFor, setNotice, underWay, yearlyNote } from "../logic/quotes.js";
-import { backLink, brokerName, dateFromDays, failedBox, ilink, noticePanel, page, renderGuard, saved } from "./shell.js";
+import { backLink, brokerName, dateFromDays, failedBox, ilink, noticePanel, page, renderGuard, saved, setButtonBusy } from "./shell.js";
 
 const hrefOf = (set) => `#/keep/quotes/${encodeURIComponent(set.id)}`;
 const dayOf = (iso) => dateFromDays(daysFromToday(iso));
@@ -69,7 +69,7 @@ function choice(set, q, redraw) {
       body: `${brokerName(true)} sees your choice and arranges the policy. You are not covered by it until ${brokerName()} confirms it is bound.`,
     });
     if (!yes || authEpoch() !== epoch) return;
-    const done = window.House.busy(btn, "Saving…");
+    const done = setButtonBusy(btn, "Saving…");
     const res = await chooseQuote(q);
     if (authEpoch() !== epoch) return;
     if (res.ok || res.stale) {

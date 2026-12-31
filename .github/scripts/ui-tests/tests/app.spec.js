@@ -10495,6 +10495,7 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(line('Sent late').getByRole('button', { name: 'Download Sent late' })).toBeVisible();
   await page.goto('./#/desk');
   expect(await page.evaluate(async () => (await import(new URL('js/supabase.js', document.baseURI).href)).getEntities().length)).toBeGreaterThan(0);
+  await expect(deskH1(page)).toHaveText('Coverage'); // or the presses below land on the page being left
 
   // One failed reading of the documents alone does not take the desk down, or the list away.
   refuse.table = { message: 'down' };
@@ -13918,7 +13919,7 @@ async function holdRequests(page, picks) {
   let waiting = [], count = 0, open = null;
   const finish = (route, how) => (how === 'fail'
     ? route.fulfill({ status: 500, headers: { ...CORS, 'access-control-allow-headers': '*', 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback());
-  await page.route((url) => /\/(rest|storage)\/v1\/|\/content\//.test(url.pathname), (route) => {
+  await page.route((url) => /\/(rest|storage|functions)\/v1\/|\/content\//.test(url.pathname), (route) => {
     if (route.request().method() === 'OPTIONS' || open || !picks(route.request())) return route.fallback();
     count += 1;
     return new Promise((done) => { waiting.push(async (how) => { await finish(route, how); done(); }); });
@@ -14114,4 +14115,216 @@ test('S191c: a visitor sees each press answered while its request is still open'
   await send.click();
   await expect(page.locator('.submit-ok')).toBeVisible();
   expect(leads).toHaveLength(1);
+});
+
+// ── S192 — No answer comes: every wait has a limit, and a late answer still counts ───────
+// `js/wait.js` holds the limits, in seconds; the page's clock is moved past them.
+const pastLimit = (page, seconds = 20) => page.clock.fastForward((seconds + 1) * 1000);
+
+test('S192: a client gets each button back when no answer comes, and a late answer still shows', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.clock.install();
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), profiles: [{ id: u.uid, full_name: u.name, role: 'client', reminder_email: true, reminder_schedule: [30] }] };
+  await routeTables(page, tables);
+  await routeDocuments(page, [documentRow('d1', 'p1', 'Declarations page')]);
+  let hold = null;
+  const holding = async (picks) => { hold?.stop(); hold = await holdRequests(page, picks); return hold; };
+
+  // A download: safe to ask for again, and the message goes with the answer.
+  await page.goto('./#/keep/documents');
+  const get = page.locator('.k-doctable tbody button');
+  await holding((r) => r.method() === 'POST' && r.url().includes('/object/sign/'));
+  await get.click();
+  await expect.poll(hold.asked).toBe(1);
+  await pastLimit(page, 15);
+  await expect(get, 'given up on before its limit').toBeDisabled();
+  await pastLimit(page);
+  await expect(get).toBeEnabled();
+  await expect(get).toHaveAccessibleName('Download Declarations page');
+  const beside = page.locator('.k-doctable').getByRole('alert');
+  await expect(beside).toHaveText('No answer came. Check your connection and try again.');
+  // Pressed again: the message goes, and only the newer press is answered.
+  await get.click();
+  await expect(beside).toHaveCount(0);
+  await expect.poll(hold.asked).toBe(2);
+  await hold.answer('fail');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
+  await expect(get).toBeEnabled();
+
+  // A switch can be moved again, and says its choice may have been saved.
+  await page.goto('./#/keep/account');
+  const sw = page.getByRole('switch', { name: 'Email reminders' });
+  const said = page.locator('.k-grp', { has: sw }).getByRole('status');
+  await holding((r) => r.method() === 'PATCH' && r.url().includes('/profiles'));
+  await sw.click();
+  await expect.poll(hold.asked).toBe(1);
+  await expect(sw).toBeDisabled();
+  await pastLimit(page);
+  await expect(sw).toBeEnabled();
+  await expect(said).toHaveText('No answer came. It may still have been saved: check that first, before you try again.');
+  await hold.answer();
+  await expect(said).toHaveText('Changes save to your profile automatically.');
+  await expect(sw).not.toBeChecked();
+
+  // A dialog can be left, and the change shows when it turns out to have been saved.
+  const asset = tables.assets.find((a) => a.id === 'a3');
+  await page.goto(`./#/keep/asset/${asset.id}`);
+  await page.locator('.k-recactions button').first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Renamed here');
+  await holding((r) => r.method() === 'PATCH' && r.url().includes('/assets'));
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(hold.asked).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog, 'left while it was still being saved').toBeVisible();
+  await pastLimit(page);
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await expect(dialog.getByText('It may still have been saved: check that first')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('h1')).toHaveText(asset.name);
+  await hold.answer();
+  hold.stop();
+  await expect(page.locator('h1')).toHaveText('Renamed here');
+
+  // A link: "Loading…" says so and offers to try again, once by itself and once by hand.
+  const requests = page.locator('.k-menu').getByRole('link', { name: 'My requests' });
+  const gaveUp = page.locator('.k-wrap').getByText("This page hasn't loaded. No answer came.");
+  for (const byHand of [false, true]) {
+    await page.goto('./#/keep/account');
+    await expect(page.locator('h1')).toHaveText('Account');
+    await holding((r) => r.url().includes('/enhancement_requests'));
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await requests.click();
+    await expect(page.locator('.k-wrap').getByText('Loading…')).toBeVisible();
+    await pastLimit(page);
+    await expect(gaveUp).toBeVisible();
+    await expect(page.locator('.k-bar')).toBeVisible();
+    if (byHand) {
+      const asked = hold.asked();
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.locator('.k-wrap').getByText('Loading…')).toBeVisible();
+      await expect.poll(hold.asked).toBeGreaterThan(asked);
+    }
+    await hold.answer();
+    hold.stop();
+    await expect(page.locator('h1')).toHaveText('My requests');
+    await expect(gaveUp).toHaveCount(0);
+  }
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S192b: a broker is told to check first when a letter gets no answer', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.clock.install();
+  const sent = await seedDesk(page, 'k', { tables: { ...deskTables(), enhancement_requests: [] } });
+  await page.goto('./#/desk/outreach/draft?asset=van1&about=ended-p2');
+  const letters = (r) => r.method() === 'POST' && r.url().includes('/outreach_messages');
+  let hold = await holdRequests(page, letters);
+  const send = page.locator('.d-section').filter({ hasText: 'Copy message' }).locator('.btn-primary');
+  await send.click();
+  await confirmSend(page);
+  await expect.poll(hold.asked).toBe(1);
+  await expect(send).toBeDisabled();
+  await pastLimit(page);
+  await expect(send).toBeEnabled();
+  await expect(send).toHaveText('Send to their account');
+  await expect(page.locator('.is-unanswered')).toHaveText('No answer came. It may still have been sent: check that first, before you try again.');
+  await hold.answer();
+  hold.stop();
+  await expect(page.locator('.banner')).toContainText('The client has not read it yet.');
+  await expect(page.locator('.is-unanswered')).toHaveCount(0);
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(1);
+
+  // To many: it stops at the one that gets no answer, who is not picked for another.
+  await page.goto('./#/desk/outreach/write');
+  await expect(deskH1(page)).toHaveText('Write to all clients');
+  await page.getByLabel('Message', { exact: true }).first().selectOption('briefing');
+  const all = page.locator('.d-req__acts .btn-primary');
+  await expect(all).toBeEnabled();
+  const picked = page.locator('.d-pick__row input:checked'), many = await picked.count();
+  expect(many).toBeGreaterThan(1);
+  hold = await holdRequests(page, letters);
+  await all.click();
+  await confirmSend(page);
+  await expect.poll(hold.asked).toBe(1);
+  await pastLimit(page);
+  await expect(page.getByText('They may still have it: reload this page to check')).toBeVisible();
+  await expect(page.getByText('The others were not sent, and are still picked.')).toBeVisible();
+  await expect(picked).toHaveCount(many - 1);
+  expect(hold.asked(), 'the rest were tried on a dead connection').toBe(1);
+  await hold.answer();
+  hold.stop();
+  await expect(page.getByText('has it after all.')).toBeVisible();
+  await expect(picked).toHaveCount(many - 1);
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(2);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S192c: a visitor whose list gets no answer can send it again, and a late answer still shows', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  await page.clock.install();
+  const leads = await captureLeads(page);
+  await page.goto('./#/qualify?for=household');
+  await answerToSummary(page);
+  await page.locator('#contact-name').fill('Test Person');
+  await page.locator('#contact-email').fill('test@example.com');
+  const hold = await holdRequests(page, (r) => r.method() === 'POST' && r.url().includes('/leads'));
+  const send = page.locator('.share button[type="submit"]');
+  await send.click();
+  await expect.poll(hold.asked).toBe(1);
+  await expect(send).toBeDisabled();
+  await pastLimit(page);
+  await expect(send).toBeEnabled();
+  await expect(send).toHaveText('Send again');
+  await expect(page.locator('.share [role="alert"]')).toContainText('may already have been sent');
+  await hold.answer();
+  hold.stop();
+  await expect(page.locator('.submit-ok')).toBeVisible();
+  expect(leads).toHaveLength(1);
+});
+
+test('S192d: a question with no answer frees Help for another, and only the newest answer shows', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.clock.install();
+  await seedKeepSession(page, 'a');
+  const reply = (answer) => ({ answer, topics: [], records: [], reason: null });
+  const asks = await routeHelpAskSequence(page, [reply('The first answer.'), reply('The second answer.'), reply('The third answer.')]);
+  await page.goto('./#/keep/help');
+  const box = page.locator('.k-help__input'), ask = page.locator('.k-help__ask');
+  const press = async (question) => { await box.fill(question); await ask.click(); };
+  await press('Where do I see my policies?');
+  await expect.poll(asks.requests).toBe(1);
+  await pastLimit(page);
+  await expect(ask, 'given up on before its own, longer limit').toBeDisabled();
+  await pastLimit(page, 90);
+  await expect(ask).toBeEnabled();
+  await expect(page.locator('.k-error')).toContainText('No answer came. It may still arrive');
+  await expect(page.locator('.k-help__out')).not.toContainText('Looking…');
+  asks.release(0);
+  await expect(page.locator('.k-help__a')).toHaveText('The first answer.');
+  await expect(page.locator('.k-error')).toHaveText('');
+
+  // Asked again past the limit: the older answer does not take the newer one's place.
+  await press('And my requests?');
+  await expect.poll(asks.requests).toBe(2);
+  await pastLimit(page, 90);
+  await press('Where are my requests?');
+  await expect.poll(asks.requests).toBe(3);
+  asks.release(1);
+  await expect(ask).toBeDisabled();
+  asks.release(2);
+  await expect(page.locator('.k-help__a')).toHaveText('The third answer.');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
