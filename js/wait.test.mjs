@@ -19,9 +19,9 @@ test("the limit runs once, and not when the answer came in time", (t) => {
   let over = 0;
   timeLimit(() => { over += 1; });
   timeLimit(() => { over += 10; })();
-  t.mock.timers.tick(LIMIT.act * 1000 - 1);
+  t.mock.timers.tick(LIMIT * 1000 - 1);
   assert.equal(over, 0);
-  t.mock.timers.tick(LIMIT.act * 1000);
+  t.mock.timers.tick(LIMIT * 1000);
   assert.equal(over, 1);
 });
 

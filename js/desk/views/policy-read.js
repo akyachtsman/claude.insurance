@@ -2,7 +2,7 @@
 // "Read from a PDF", which sends the file to be read and hands back suggestions, and the
 // policy's dates and premium. The file is never stored, and nothing here saves.
 import { el, labelled } from "../../dom.js";
-import { LIMIT } from "../../wait.js";
+import { SLOW } from "../../wait.js";
 import { authEpoch, mayAddClients, readPolicyPdf } from "../../supabase.js";
 import { formatPremium, statusIsStopped } from "../../keep/logic/policies.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
@@ -50,7 +50,7 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   read.addEventListener("click", async () => {
     pick.say(""); // what the last file left to decide stays, unanswerable, until another one is read
     pick.hold(result.inert = true);
-    const done = setButtonBusy(read, "Reading… up to 2 minutes", { seconds: LIMIT.pdf, over: () => pick.hold(result.inert = false) });
+    const done = setButtonBusy(read, "Reading… up to 2 minutes", { seconds: SLOW, over: () => pick.hold(result.inert = false) });
     const file = pick.file(), from = file.name, asked = await keys();
     if (!alive()) return;
     if (typeof asked === "string") { pick.hold(result.inert = false); done(); pick.say(asked); return; }

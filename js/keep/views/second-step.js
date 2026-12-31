@@ -7,7 +7,7 @@ import { getUser, secondStepFactor, enterCode, startSecondStep, cancelSecondStep
 import { isDemoAddress } from "../logic/auth-link.js";
 import { formDialog, dialogField } from "./dialogs.js";
 import { authPage, submitButton } from "./access.js";
-import { field, formError, loadingText, renderGuard, setButtonBusy, whileBusy } from "./shell.js";
+import { field, formError, renderGuard, setButtonBusy, whileBusy } from "./shell.js";
 
 const codeInput = () => el("input", { class: "k-code", attrs: { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "7", pattern: "[0-9 ]*" } });
 const digits = (input) => input.value.replace(/\D/g, "");
@@ -43,7 +43,7 @@ export function renderKeepSecondStep(factorId, onDone) {
 // step is on, and says so when that can't be read.
 export function secondStepCard() {
   const action = el("div");
-  const state = loadingText("Checking…", { attrs: { role: "status" } });
+  const state = el("p", { attrs: { role: "status" }, text: "Checking…" });
   const button = (label, cls, run) => {
     const b = el("button", { class: `btn ${cls}`, attrs: { type: "button" }, text: label });
     b.addEventListener("click", () => run(b));

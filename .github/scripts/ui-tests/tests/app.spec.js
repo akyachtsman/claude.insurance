@@ -14119,7 +14119,7 @@ test('S191c: a visitor sees each press answered while its request is still open'
 
 // ── S192 — No answer comes: every wait has a limit, and a late answer still counts ───────
 // `js/wait.js` holds the limits, in seconds; the page's clock is moved past them.
-const pastLimit = (page, seconds = 20) => page.clock.fastForward((seconds + 1) * 1000);
+const pastLimit = (page, seconds = 30) => page.clock.fastForward((seconds + 1) * 1000);
 
 test('S192: a client gets each button back when no answer comes, and a late answer still shows', async ({ page, renderWitness }) => {
   renderWitness();
@@ -14140,7 +14140,7 @@ test('S192: a client gets each button back when no answer comes, and a late answ
   await holding((r) => r.method() === 'POST' && r.url().includes('/object/sign/'));
   await get.click();
   await expect.poll(hold.asked).toBe(1);
-  await pastLimit(page, 15);
+  await pastLimit(page, 20);
   await expect(get, 'given up on before its limit').toBeDisabled();
   await pastLimit(page);
   await expect(get).toBeEnabled();
@@ -14311,7 +14311,7 @@ test('S192d: a question with no answer frees Help for another, and only the newe
   await expect.poll(asks.requests).toBe(1);
   await pastLimit(page);
   await expect(ask, 'given up on before its own, longer limit').toBeDisabled();
-  await pastLimit(page, 90);
+  await pastLimit(page, 180);
   await expect(ask).toBeEnabled();
   await expect(page.locator('.k-error')).toContainText('No answer came. It may still arrive');
   await expect(page.locator('.k-help__out')).not.toContainText('Looking…');
@@ -14322,7 +14322,7 @@ test('S192d: a question with no answer frees Help for another, and only the newe
   // Asked again past the limit: the older answer does not take the newer one's place.
   await press('And my requests?');
   await expect.poll(asks.requests).toBe(2);
-  await pastLimit(page, 90);
+  await pastLimit(page, 180);
   await press('Where are my requests?');
   await expect.poll(asks.requests).toBe(3);
   asks.release(1);

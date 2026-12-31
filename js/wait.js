@@ -1,10 +1,10 @@
-// wait.js — how long anything pressed waits for an answer, and what is said when none came
-// (design.md §4, "No answer comes"). The one place the limits are set. Nothing is cancelled
-// at the limit: an answer that comes later still updates the screen.
+// wait.js — how long the app waits for an answer, and what is said when none came
+// (design.md §4, "No answer comes"). One limit for everything, and a longer one for uploads
+// and AI. Nothing is cancelled at the limit: an answer that comes later still updates the screen.
 
-// Seconds. Measured on the live project, 2026-12-30: a read or a save takes up to 1 second, one
-// that also sends an email up to 5, a Help answer up to 5 with 60 allowed, a PDF 2 minutes.
-export const LIMIT = { act: 20, help: 90, file: 180, pdf: 180 };
+// Seconds. Measured on the live project, 2026-12-30: a read or a save takes up to 1, one that
+// also sends an email up to 5. A PDF being read takes up to 2 minutes.
+export const LIMIT = 30, SLOW = 180;
 
 // What an act that must not be done twice by accident may have done already.
 const MAY_BE = {
@@ -19,7 +19,7 @@ export function noAnswer(words) {
 }
 
 // Runs `over` when no answer has come in time. → call it when one has
-export function timeLimit(over, seconds = LIMIT.act) {
+export function timeLimit(over, seconds = LIMIT) {
   const clock = setTimeout(over, seconds * 1000);
   return () => clearTimeout(clock);
 }

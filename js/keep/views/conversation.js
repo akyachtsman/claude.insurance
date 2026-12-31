@@ -4,7 +4,7 @@
 // same messages (`messageThread`) in its own frame (js/desk/views/request.js).
 
 import { el, mount } from "../../dom.js";
-import { LIMIT } from "../../wait.js";
+import { LIMIT, SLOW } from "../../wait.js";
 import { icon } from "../../icons.js";
 import {
   addEnhancementRequest, authEpoch, getEntities, getUser, recordsFailed,
@@ -166,7 +166,7 @@ function composer(requestId, done) {
     if (send.disabled) return;
     error.textContent = "";
     if (!text.value.trim() && !file) { error.textContent = demo ? "Write a message." : "Write a message or attach a file."; text.focus(); return; }
-    const ready = setButtonBusy(send, "Sending…", { seconds: file ? LIMIT.file : LIMIT.act });
+    const ready = setButtonBusy(send, "Sending…", { seconds: file ? SLOW : LIMIT });
     // What is being sent can't be changed until it has gone, or has failed.
     const hold = (on) => { text.readOnly = on; picker.disabled = on; clear.disabled = on; };
     hold(true);

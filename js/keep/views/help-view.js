@@ -6,7 +6,7 @@
 // and the grounding both go through the same inference, so this file is the only
 // independent guard when that inference goes wrong.
 import { el, mount } from "../../dom.js";
-import { LIMIT, timeLimit } from "../../wait.js";
+import { SLOW, timeLimit } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { askHelp, loadHelpGuide, getUser, authEpoch, onAuthChange} from "../../supabase.js";
 import {
@@ -217,7 +217,7 @@ export async function renderKeepHelp(params) {
       view.setBusy(false);
       view.show(before); // "Looking…" goes
       view.say("No answer came. It may still arrive; asking again counts as another question.");
-    }, LIMIT.help);
+    }, SLOW);
     let payload;
     try {
       payload = await askHelp(question, { signal: controller.signal, history: historyFor(before) });

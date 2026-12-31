@@ -6,7 +6,7 @@ import { noAnswer, timeLimit } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUnread, loadMessages, loadOutreachPrefs, markMessagesRead, saveOutreachPref } from "../../supabase.js";
 import { longDay } from "../logic/format.js";
-import { brokerName, detailGroup, ilink, loadingText, originBackRow, page, refocus, renderGuard } from "./shell.js";
+import { brokerName, detailGroup, ilink, originBackRow, page, refocus, renderGuard } from "./shell.js";
 
 function replyHref(m) {
   const q = new URLSearchParams({ message: `About your message "${m.subject}":\n\n` });
@@ -98,7 +98,7 @@ function prefSwitch([kind, title, text], prefs, epoch) {
 // shown in the wrong position would be worse than none.
 export function outreachSettings() {
   const epoch = authEpoch();
-  const box = el("div", {}, [loadingText("Loading…", { class: "k-setnote" })]);
+  const box = el("div", {}, [el("p", { class: "k-setnote", text: "Loading…" })]);
   loadOutreachPrefs().then((prefs) => {
     box.replaceChildren(...(prefs ? KINDS.map((k) => prefSwitch(k, prefs, epoch))
       : [el("p", { class: "k-setnote", text: "Your choices couldn't be loaded. Please reload the page." })]));

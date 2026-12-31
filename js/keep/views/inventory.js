@@ -3,7 +3,7 @@
 // the policy's contents limit. `/print` is the same list for a claim. Theirs alone: their
 // broker and the people they share records with never see it.
 import { el, mount } from "../../dom.js";
-import { LIMIT } from "../../wait.js";
+import { LIMIT, SLOW } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { getCoverageParameters } from "../../content.js";
 import { replaceRoute } from "../../main.js";
@@ -19,7 +19,7 @@ import {
 } from "../logic/inventory.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { readyToSend } from "./photo.js";
-import { brokerName, backLink, dateFromDays, ilink, loadingText, noticePanel, page, renderGuard, saveFile, setButtonBusy, statTile, tellIfLeft, whileBusy } from "./shell.js";
+import { brokerName, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, setButtonBusy, statTile, tellIfLeft, whileBusy } from "./shell.js";
 
 // How long the addresses of files are used for. They last an hour.
 const LINKS_FOR = 45 * 60_000;
@@ -245,7 +245,7 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener, here }
     return files.save(id, epoch, unseen);
   }
   const saved = await formDialog({
-    title: item ? "Edit" : "Add something", submit: "Save", opener, seconds: () => (files.sending() ? LIMIT.file : LIMIT.act),
+    title: item ? "Edit" : "Add something", submit: "Save", opener, seconds: () => (files.sending() ? SLOW : LIMIT),
     body: [
       dialogField("What it is", name, { required: true }),
       el("div", { class: "k-inv__pair" }, [dialogField("Room", where), dialogField("Kind", kind)]), ownRoomField,
@@ -358,7 +358,7 @@ function filePicker(files) {
 
 // Everything kept about one thing, large enough to read.
 async function showFiles(item, opener, current) {
-  const body = el("div", { class: "dialog-body k-inv__show" }, [loadingText()]);
+  const body = el("div", { class: "dialog-body k-inv__show" }, [el("p", { text: "Loading…" })]);
   const close = el("button", { class: "btn btn-icon", attrs: { type: "button", "aria-label": "Close", title: "Close", "data-dialog-close": "" } }, [window.House.icon("x")]);
   const box = el("dialog", { class: "dialog" }, [el("div", { class: "dialog-header" }, [el("h2", { class: "dialog-title", text: item.name }), close]), body]);
   document.body.append(box);

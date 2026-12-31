@@ -177,13 +177,6 @@ export async function whileBusy(btn, words, act, limit) {
   } finally { if (newest.get(btn) === press) done(); }
 }
 
-// What stands where something is still being read, until the reader replaces it.
-export function loadingText(words = "Loading…", opts = {}) {
-  const p = el("p", { ...opts, text: words });
-  timeLimit(() => { if (p.isConnected && p.textContent === words) p.textContent = "No answer came. Check your connection, then reload the page."; });
-  return p;
-}
-
 // An inline text link in a table cell or a credit line.
 function ilink(href, text) {
   return el("a", { class: "k-ilink", attrs: { href }, text });
