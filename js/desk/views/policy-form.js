@@ -13,6 +13,7 @@ import { isNextTerm } from "../../keep/logic/terms.js";
 import { KIND_GROUPS, MAX, OTHER, OWNER_GROUPS, STATE_OPTIONS, fillFrom, shown, kindType, lineOptions, lineParts, newAsset, newOwner, newPolicy, nextTerm, policyChanges, prefill, prefillRenewal, statusOptions, mayNotHaveRun, monthsAfter, termBefore, yearAfter } from "../logic/policy-form.js";
 import { PERIODS } from "../logic/policy-read.js";
 import { handOver, mayReplaceTerm, pdfCard } from "./policy-read.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { choiceField, clean, dayText, deskPage, emptyState, insteadLink, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const NEW = "new";
@@ -199,12 +200,13 @@ export async function renderNewPolicy(params, alive) {
     const pol = withPolicy() ? newPolicy(policy.typed()) : null;
     const picked = fixed ? none : { errors: { client: who.client.input.value ? "" : "Choose the client.", asset: who.client.input.value && !who.asset.input.value ? "Choose the asset." : "" } };
     if (!clean([[who, picked], [asset, made || none], [owner, by], [policy.f, pol || none]])) return;
-    const done = window.House.busy(save, "Saving…"), login = authEpoch();
+    const login = authEpoch();
     const record = {
       id, clientId: fixed ? fixed.entity.owner : who.client.input.value,
       entity: !fresh ? null : ownerIsNew ? by.row : { id: owner.owner.input.value },
       asset: fresh ? made.row : { id: fixed ? fixed.asset.id : who.asset.input.value }, policy: pol && pol.row,
     };
+    const done = setButtonBusy(save, "Saving…", { over: () => tried.add(JSON.stringify(record)) });
     // A save whose answer was lost may have gone through, as a policy or as an asset.
     // Unless that can be seen, sending again could add it twice.
     if (tried.size && !(await refreshData(0)).ok) {
@@ -212,7 +214,7 @@ export async function renderNewPolicy(params, alive) {
       return;
     }
     const there = tried.size && (findPolicy(id) || findAsset(id));
-    const res = there ? { ok: true, again: true } : await addClientRecord(record);
+    const res = there ? { ok: true, again: true } : await done.last(addClientRecord(record));
     const settled = res.ok ? settleQuote(quote) : ""; // even if they have left the page since
     if (!alive()) return tellUnmoved(settled, login);
     if (!res.ok) { done(); say(problem(res)); if (!res.refused && !res.invalid) tried.add(JSON.stringify(record)); return; }
@@ -282,8 +284,8 @@ function renewForm({ before, id, d, params, asset, home, alive }) {
     say("");
     const res = nextTerm(form.typed(), before);
     if (!clean([[form.f, res]])) return;
-    const done = window.House.busy(save, "Saving…"), login = authEpoch();
-    const saved = await renewPolicy({ policy: before, id, row: res.row });
+    const done = setButtonBusy(save, "Saving…"), login = authEpoch();
+    const saved = await done.last(renewPolicy({ policy: before, id, row: res.row }));
     const settled = saved.ok ? settleQuote(params.get("quote")) : "";
     if (!alive()) return tellUnmoved(settled, login);
     if (!saved.ok) { done(); say(saved.taken ? "Someone has changed this policy or filed its next term since you opened the page. Nothing was saved. Reload to see it." : problem(saved)); return; }
@@ -336,17 +338,15 @@ export async function renderEditPolicy(policyId, alive) {
       body: "The cover recorded for this policy stays as it is, and the client keeps seeing it. After saving, Record cover opens so you can check that it still holds.",
     })) || !alive())) return;
     if (res.changes.effective_date && (!(await mayReplaceTerm(typed.effective, policy, save)) || !alive())) return;
-    const done = window.House.busy(save, "Saving…");
-    const saved = await changePolicy(policyId, res.changes);
+    const unsure = () => { tried = true; if (recheck) owed = " Then check the recorded cover too."; };
+    const done = setButtonBusy(save, "Saving…", { over: unsure });
+    const saved = await done.last(changePolicy(policyId, res.changes));
     if (!alive()) return;
     if (!saved.ok) {
       done();
       say(saved.taken ? "Another renewal has taken this one's place, so it can't be brought back." : !saved.stale ? problem(saved) : tried ? `An earlier try may have been saved. Reload to see what is on file, then make any change still missing.${owed}`
         : "Someone changed this policy since you opened the page. Nothing was saved. Reload to see the latest.");
-      if (!saved.stale && !saved.refused && !saved.invalid && !saved.taken) {
-        tried = true;
-        if (recheck) owed = " Then check the recorded cover too.";
-      }
+      if (!saved.stale && !saved.refused && !saved.invalid && !saved.taken) unsure();
       return;
     }
     await rereadData();

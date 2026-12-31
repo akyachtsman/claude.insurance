@@ -983,7 +983,9 @@ export function getPrefs() {
   return cache ? cache.prefs : { email: true, schedule: [...REMINDER_SCHEDULE] };
 }
 
+let prefsAsked = 0, prefsKept = 0; // an earlier save may be answered after a later one
 export async function savePrefs(prefs, epoch) {
+  const turn = ++prefsAsked;
   const user = await userSince(epoch);
   if (!user) return { ok: false };
   const { data, error } = await supabase.from("profiles")
@@ -991,7 +993,7 @@ export async function savePrefs(prefs, epoch) {
     .eq("id", user.id).select("id");
   if (error) console.warn("savePrefs failed —", error.message);
   if (error || (data || []).length !== 1) return { ok: false };
-  if (cache && authEpoch() === epoch) cache.prefs = prefs;
+  if (cache && authEpoch() === epoch && turn > prefsKept) { cache.prefs = prefs; prefsKept = turn; }
   return { ok: true };
 }
 

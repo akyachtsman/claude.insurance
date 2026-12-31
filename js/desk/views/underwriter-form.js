@@ -10,6 +10,7 @@ import { COMPANY_KINDS, MARKET_NAMES, NETWORK, RISK_TYPES } from "../logic/marke
 import { STATE_OPTIONS } from "../logic/policy-form.js";
 import { approvalScopes, companyFrom, companyRow, sameCompany, scoped, traitChoices, traitsForTypes, underwriterRow } from "../logic/directory.js";
 import { TERRITORY, approvalIn, deskState, panelName, panelShowing, withState } from "../logic/territory.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { cancelLink, choiceField, deskPage, emptyState, leaveTo, loadFailed, section, selectField, textField } from "./shell.js";
 
 const LIST = "#/desk/underwriters";
@@ -163,11 +164,11 @@ export async function renderUnderwriterForm(id, alive) {
     const companyRes = companyRow(typed(companyFields), companies.filter((x) => x !== company), perState);
     const personRes = underwriterRow({ ...typed(p), writes: chosen(), traits });
     if (!check([[companyFields, companyRes], [{ ...p, writes: { input: writesSet, focus: writes[0].box } }, personRes]])) return;
-    const done = window.House.busy(save, "Saving…");
+    const done = setButtonBusy(save, "Saving…");
     const stop = (text) => { done(); say(text); };
     const same = sameCompany(companyRes.row, company);
     if (!same) {
-      const res = await saveCompany(companyRes.row, company);
+      const res = await done.last(saveCompany(companyRes.row, company));
       if (!alive()) return;
       if (!res.ok) {
         stop(res.taken ? "Another broker has just added this company. Reload the page and choose it from the list."
@@ -182,7 +183,7 @@ export async function renderUnderwriterForm(id, alive) {
       if (!pick.input.querySelector(`option[value="${now.id}"]`)) pick.input.append(el("option", { attrs: { value: now.id }, text: now.name }));
       pick.input.value = now.id;
     }
-    const res = await saveUnderwriter({ ...personRes.row, company_id: company.id }, u);
+    const res = await done.last(saveUnderwriter({ ...personRes.row, company_id: company.id }, u));
     if (!alive()) return;
     if (!res.ok) {
       const kept = same ? "" : " The company was saved.";
@@ -202,7 +203,7 @@ export async function renderUnderwriterForm(id, alive) {
       if (!(await window.House.confirm({ title: `Remove ${u.name}?`, body, confirm: "Remove", kind: "danger", opener: remove }))) return;
       if (!alive()) return;
       say("");
-      const done = window.House.busy(remove, "Removing…");
+      const done = setButtonBusy(remove, "Removing…");
       const res = await removeUnderwriter({ underwriter: u, company: home || {}, last: Boolean(last && home) });
       if (!alive()) return;
       if (!res.ok) { done(); say("They were not removed. Reload the page and try again."); return; }

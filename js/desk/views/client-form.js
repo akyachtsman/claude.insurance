@@ -4,6 +4,7 @@
 import { el } from "../../dom.js";
 import { inviteClient, leadInvited, loadClientLogin, loadClients, loadLeads, mayAddClients, renameClient } from "../../supabase.js";
 import { EMAIL_MAX, NAME_MAX, clientRow, refusalText, sentText } from "../logic/client-form.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { clean, deskPage, emptyState, leaveTo, loadFailed, lockedNote, savingParts, section, textField, typedIn } from "./shell.js";
 
 const LIST = "#/desk/clients";
@@ -33,8 +34,8 @@ export async function renderNewClient(params, alive) {
     say("");
     const res = clientRow(typedIn(f));
     if (!clean([[f, res]])) return;
-    const done = window.House.busy(save, "Saving…");
-    const made = await inviteClient({ ...res.row, invite: invite.checked });
+    const done = setButtonBusy(save, "Saving…");
+    const made = await done.last(inviteClient({ ...res.row, invite: invite.checked }));
     const already = made.reason === "already";
     if (!made.ok && !already) {
       if (!alive()) return;
@@ -85,13 +86,13 @@ export async function renderEditClient(id, alive) {
     if (!clean([[f, res]])) return;
     const renamed = res.row.name !== was.name, moved = open && res.row.email !== was.email.toLowerCase();
     if (!renamed && !moved) { say("Nothing has changed yet."); return; }
-    const done = window.House.busy(save, "Saving…");
+    const done = setButtonBusy(save, "Saving…");
     if (renamed) {
-      const saved = await renameClient(id, res.row.name);
+      const saved = await done.last(renameClient(id, res.row.name));
       if (!saved.ok) { if (!alive()) return; done(); say("That was not saved. Check your connection and try again."); return; }
       was.name = res.row.name;
     }
-    const sent = moved ? await inviteClient({ clientId: id, email: res.row.email }) : null;
+    const sent = moved ? await done.last(inviteClient({ clientId: id, email: res.row.email })) : null;
     if (!alive()) return;
     if (sent && !sent.ok) {
       done();

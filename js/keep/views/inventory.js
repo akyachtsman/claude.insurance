@@ -3,6 +3,7 @@
 // the policy's contents limit. `/print` is the same list for a claim. Theirs alone: their
 // broker and the people they share records with never see it.
 import { el, mount } from "../../dom.js";
+import { LIMIT, SLOW } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { getCoverageParameters } from "../../content.js";
 import { replaceRoute } from "../../main.js";
@@ -18,7 +19,7 @@ import {
 } from "../logic/inventory.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { readyToSend } from "./photo.js";
-import { brokerName, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, statTile, tellIfLeft, whileBusy } from "./shell.js";
+import { brokerName, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, setButtonBusy, statTile, tellIfLeft, whileBusy } from "./shell.js";
 
 // How long the addresses of files are used for. They last an hour.
 const LINKS_FOR = 45 * 60_000;
@@ -244,7 +245,7 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener, here }
     return files.save(id, epoch, unseen);
   }
   const saved = await formDialog({
-    title: item ? "Edit" : "Add something", submit: "Save", opener,
+    title: item ? "Edit" : "Add something", submit: "Save", opener, seconds: () => (files.sending() ? SLOW : LIMIT),
     body: [
       dialogField("What it is", name, { required: true }),
       el("div", { class: "k-inv__pair" }, [dialogField("Room", where), dialogField("Kind", kind)]), ownRoomField,
@@ -326,6 +327,7 @@ function filePicker(files) {
   return {
     node: el("div", { class: "k-inv__pick", attrs: { role: "group", "aria-label": "Photos and receipts" } }, [el("div", { class: "k-inv__btns" }, [photoIn, photo, receiptIn, receipt]), said, list]),
     preparing: () => preparing > 0,
+    sending: () => preparing > 0 || added.length > 0,
     // The pictures of what was picked are let go, saved or not.
     done: () => waiting.then(() => { for (const url of chips.values()) URL.revokeObjectURL(url); chips.clear(); }),
     // "" when all is stored, or what was not. What went through is not sent again.
@@ -389,7 +391,7 @@ function printPage(asset, items) {
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Print or save as PDF" });
   // A picture still on its way would print as a gap.
   print.addEventListener("click", async () => {
-    const done = window.House.busy(print, "Getting it ready…");
+    const done = setButtonBusy(print, "Getting it ready…");
     await load();
     if (!known()) return done();
     await Promise.all([...sheet.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
@@ -399,7 +401,7 @@ function printPage(asset, items) {
   });
   const csv = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Download spreadsheet" })]);
   csv.addEventListener("click", async () => {
-    const done = window.House.busy(csv, "Getting it ready…");
+    const done = setButtonBusy(csv, "Getting it ready…");
     await load();
     done();
     csv.disabled = !chosen().length;

@@ -8,7 +8,7 @@ import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhanc
 import { CONTEXT_MAX } from "../logic/requests.js";
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
 import { placeOf } from "../logic/place.js";
-import { backLink, cic, page, renderGuard, tellIfLeft } from "./shell.js";
+import { backLink, cic, page, renderGuard, setButtonBusy, tellIfLeft } from "./shell.js";
 
 // One tab of this browser at a time runs `fn`, so two tabs sent together cannot
 // both find no open request and both send one.
@@ -85,8 +85,8 @@ export async function renderKeepShop(id) {
   }
 
   save.addEventListener("click", async () => {
-    const done = window.House.busy(save, "Saving…");
-    const saved = await keep();
+    const done = setButtonBusy(save, "Saving…");
+    const saved = await done.last(keep());
     if (!sameLogin()) return;
     if (saved) window.House.toast("Details saved.");
     if (saved && current()) go(`#/keep/asset/${id}`); else done();
@@ -101,8 +101,8 @@ export async function renderKeepShop(id) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!send) { save.click(); return; }
-    const done = window.House.busy(send, "Sending…");
-    const saved = await keep();
+    const done = setButtonBusy(send, "Sending…");
+    const saved = await done.last(keep());
     if (!sameLogin()) return;
     if (!saved) { done(); return; }
     // Asked again: another tab may have sent it since this page opened.

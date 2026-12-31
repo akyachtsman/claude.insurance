@@ -2,6 +2,7 @@
 // write the shared parts, pick who gets it, send. Each client gets their own copy
 // in their account, with their name and the items about what they hold.
 import { el, labelled } from "../../dom.js";
+import { timeLimit } from "../../wait.js";
 import { redirect } from "../../main.js";
 import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
@@ -101,6 +102,11 @@ export async function renderWrite(params, alive) {
     ] : []));
   }
 
+  // → its answer, or null when none came in time
+  const inTime = (answer) => new Promise((resolve, reject) => {
+    const stop = timeLimit(() => resolve(null));
+    answer.then(resolve, reject).finally(stop);
+  });
   async function sendAll() {
     const chosen = who().filter((r) => st.picked.has(r.client.id));
     const say = (text) => status.replaceChildren(el("p", { text }));
@@ -119,11 +125,15 @@ export async function renderWrite(params, alive) {
     const campaign = st.message.id;
     const letters = chosen.map((r) => ({ r, words: wordsFor(r) }));
     const refused = [], failed = [];
+    let unanswered = null;
     let done = 0;
     for (const { r, words } of letters) {
       say(`Sending ${done + refused.length + failed.length + 1} of ${letters.length}…`);
-      const res = await sendToClient({ clientId: r.client.id, asset: null, campaign, ...words, epoch });
+      const answer = sendToClient({ clientId: r.client.id, asset: null, campaign, ...words, epoch });
+      const res = await inTime(answer);
       if (!alive()) return;
+      // The rest are not tried on a connection that does not answer. This one may have it.
+      if (!res) { unanswered = { r, answer }; st.picked.delete(r.client.id); break; }
       if (res.ok) { done += 1; sent.messages.push(res.message); st.picked.delete(r.client.id); }
       else if (res.refused) { refused.push(r.client.name); st.picked.delete(r.client.id); }
       else failed.push(r.client.name);
@@ -134,7 +144,16 @@ export async function renderWrite(params, alive) {
       `Sent to ${done} of ${count}.`,
       refused.length ? `Not sent, because they chose not to get this kind of message: ${refused.join(", ")}.` : "",
       failed.length ? `Could not be sent, and still picked so you can try again: ${failed.join(", ")}.` : "",
+      unanswered ? `No answer came for ${unanswered.r.client.name}. They may still have it: reload this page to check before you send it to them again.` : "",
+      unanswered && done + refused.length + failed.length + 1 < letters.length ? "The others were not sent, and are still picked." : "",
     ].filter(Boolean).map((text) => el("p", { text })));
+    if (!unanswered) return;
+    const { r, answer } = unanswered, res = await answer;
+    if (!alive()) return;
+    if (res.ok) sent.messages.push(res.message);
+    else if (!res.refused && !st.busy) st.picked.add(r.client.id);
+    if (!st.busy) draw();
+    status.append(el("p", { text: res.ok ? `${r.client.name} has it after all.` : res.refused ? `${r.client.name} was not sent it: they chose not to get this kind of message.` : `${r.client.name} was not sent it. You can try again.` }));
   }
 
   subject.addEventListener("input", draw);

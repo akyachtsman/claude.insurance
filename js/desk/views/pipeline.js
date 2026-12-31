@@ -5,6 +5,7 @@ import { el } from "../../dom.js";
 import { advanceRequest, authEpoch, findAsset, getUser, loadClients, loadPlacements, loadRequests, refreshData } from "../../supabase.js";
 import { DECIDED, ageText, kindName, pipelineColumns, stageActions, stageTitle } from "../logic/pipeline.js";
 import { pipelineViews } from "./placements.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { deskPage, emptyState, loadFailed, pill } from "./shell.js";
 
 const CONFIRM = {
@@ -55,7 +56,7 @@ export function requestCard(r, { role, clientName, onMoved, showStage = false, o
       if (ask && !(await window.House.confirm({ ...ask, opener: btn }))) return;
       // Asked by one login, never done as another.
       if (authEpoch() !== login) return;
-      const done = window.House.busy(btn, "Saving…");
+      const done = setButtonBusy(btn, "Saving…");
       const res = await advanceRequest(r.id, to, r.status);
       if (res.stale) {
         window.House.toast("Someone else has already moved this request. Showing where it is now.");

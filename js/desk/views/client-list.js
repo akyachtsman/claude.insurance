@@ -7,6 +7,7 @@ import { loadChecklists, saveChecklist } from "../../supabase.js";
 import { BANDS, LISTED_TYPES, bandTitle, isShown, listOf, officialName, rowsIn, startsShown, tickKey } from "../../keep/logic/coverage-details.js";
 import { changes, panelCount, withChoice } from "../logic/client-list.js";
 import { TERRITORY, panelName } from "../logic/territory.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { deskPage, emptyState, loadFailed, searchField, viewState } from "./shell.js";
 
 const TYPE_TITLE = { auto: "Cars", home: "Homes", business: "Businesses", "commercial-space": "Commercial property", "commercial-auto": "Business vehicles", watercraft: "Boats", valuables: "Valuables", other: "Land" };
@@ -107,9 +108,9 @@ function statePanel({ code, panels, byKey, st, alive }) {
     const ok = await window.House.confirm({ title: `Change the ${panelName(code)} list for every client?`, body: body.join(" "), confirm: "Save the list", opener: save });
     if (!ok || !alive()) return;
     say("");
-    const done = window.House.busy(save, "Saving…");
+    const done = setButtonBusy(save, "Saving…");
     const draft = st.draft;
-    const res = await saveChecklist(code, st.seen, draft);
+    const res = await done.last(saveChecklist(code, st.seen, draft));
     if (!alive()) return;
     done();
     if (!res.ok) {

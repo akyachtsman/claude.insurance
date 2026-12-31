@@ -2,13 +2,14 @@
 // "Read from a PDF", which sends the file to be read and hands back suggestions, and the
 // policy's dates and premium. The file is never stored, and nothing here saves.
 import { el, labelled } from "../../dom.js";
+import { SLOW } from "../../wait.js";
 import { authEpoch, mayAddClients, readPolicyPdf } from "../../supabase.js";
 import { formatPremium, statusIsStopped } from "../../keep/logic/policies.js";
 import { helpModelLabel } from "../../keep/logic/help-model.js";
 import { mayNotHaveRun, termOnFile } from "../logic/policy-form.js";
 import { PERIODS, doubts, factsOnFile, factsToSave, fileProblem, isLaterTerm, madeOutTo, readFacts, refusalText, startsEarly } from "../logic/policy-read.js";
 import { fileBox } from "./file-box.js";
-import { whileBusy } from "../../keep/views/shell.js";
+import { setButtonBusy, whileBusy } from "../../keep/views/shell.js";
 import { dateOf, section } from "./shell.js";
 
 const dayText = (day) => dateOf(Date.parse(`${day}T12:00`));
@@ -46,15 +47,19 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   });
   const result = el("div", { attrs: { role: "status" } });
 
+  let newest = 0; // read again with no answer in time: only the last reading fills the form
   read.addEventListener("click", async () => {
+    const press = ++newest;
     pick.say(""); // what the last file left to decide stays, unanswerable, until another one is read
     pick.hold(result.inert = true);
-    const done = window.House.busy(read, "Reading… up to 2 minutes");
+    const done = setButtonBusy(read, "Reading… up to 2 minutes", { seconds: SLOW, over: () => pick.hold(result.inert = false) });
     const file = pick.file(), from = file.name, asked = await keys();
-    if (!alive()) return;
+    if (!alive() || press !== newest) return;
     if (typeof asked === "string") { pick.hold(result.inert = false); done(); pick.say(asked); return; }
     const res = await asDataUrl(file).then((url) => readPolicyPdf({ policyId: policy.id, keys: asked, pdf: url.slice(url.indexOf(",") + 1) }), () => ({ ok: false, reason: "unreadable" }));
-    if (!alive()) return;
+    if (!alive() || press !== newest) return;
+    // Past the limit the broker may have taken the file out.
+    if (pick.file() !== file) { done(); return; }
     pick.hold(result.inert = false);
     done();
     if (!res.ok) { pick.say(refusalText(res.reason)); return; }

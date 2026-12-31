@@ -5,6 +5,7 @@
 // Explicitly a summary for a broker — never a quote or bound policy.
 
 import { el, mount } from "../dom.js";
+import { timeLimit } from "../wait.js";
 import { icon, iconBadge, coverageIcon } from "../icons.js";
 import { enhance, prefersReduced } from "../motion.js";
 import { computeNeeds } from "../rules.js";
@@ -132,6 +133,7 @@ function shareCard(profile, needs, contact) {
     btn,
   ]);
 
+  let newest = 0;
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (form.querySelector("#contact-website").value) return; // silently drop bots
@@ -142,6 +144,12 @@ function shareCard(profile, needs, contact) {
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
     label.textContent = "Sending…";
+    const press = ++newest;
+    const ready = (text) => { btn.disabled = false; btn.removeAttribute("aria-busy"); label.textContent = text; };
+    const stop = timeLimit(() => {
+      error.textContent = "No answer came, so your list may already have been sent. You can send it again: at worst your broker gets it twice.";
+      ready("Send again");
+    });
     try {
       const { submitLead } = await import("../supabase.js");
       await submitLead(leadRow({ ...profile, needs, contact: typed }));
@@ -149,11 +157,10 @@ function shareCard(profile, needs, contact) {
       form.replaceWith(submittedNote());
     } catch (err) {
       console.error("submitLead failed:", err);
+      if (press !== newest) return; // sent again since: that press has the say
       error.textContent = "We couldn't send your list just now. Nothing you typed is lost, so please try again.";
-      btn.disabled = false;
-      btn.removeAttribute("aria-busy");
-      label.textContent = "Try again";
-    }
+      ready("Try again");
+    } finally { stop(); }
   });
   host.appendChild(form);
   return card;

@@ -7,7 +7,7 @@ import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch,
 import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { isoDay } from "../logic/days.js";
 import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "../logic/life-events.js";
-import { backLink, noticePanel, page, redrawList, renderGuard, saved } from "./shell.js";
+import { backLink, noticePanel, page, redrawList, renderGuard, saved, setButtonBusy } from "./shell.js";
 import { control, oneTab } from "./shop-view.js";
 
 const BUSINESS_KINDS = ASSET_GROUPS.flatMap((g) => g.items).filter((i) => i.type === "business").map((i) => i.label);
@@ -188,7 +188,7 @@ function renderEvent(event, params, about, again = null) {
     if (send.disabled) return;
     window.House.message(send, "");
     if (!answers()) return;
-    window.House.busy(send, "Sending…");
+    setButtonBusy(send, "Sending…");
     set.disabled = true;
     const at = location.hash;
     // One tab at a time, and from the records as they are then: another tab, or an earlier

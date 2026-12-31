@@ -23,6 +23,7 @@ import { documentsSection } from "./documents.js";
 import { requestCard } from "./pipeline.js";
 import { assetPlacements, startsFrom } from "./placements.js";
 import { stormLine } from "./storms.js";
+import { setButtonBusy } from "../../keep/views/shell.js";
 import { dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, noClients, pill, renewText, rowLink, searchField, section, selectField, viewState } from "./shell.js";
 
 // One read of everything the three pages share.
@@ -273,7 +274,7 @@ function signInSection(client, login, redraw) {
   if (send) {
     send.addEventListener("click", async () => {
       window.House.message(send, "");
-      const done = window.House.busy(send, "Sending…");
+      const done = setButtonBusy(send, "Sending…");
       const res = await inviteClient({ clientId: client.id });
       done();
       if (!res.ok || !res.invited) { window.House.message(send, res.ok ? sentText(res) : refusalText(res.reason), { after: row }); return; }
