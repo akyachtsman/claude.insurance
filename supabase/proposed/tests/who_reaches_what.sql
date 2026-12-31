@@ -453,7 +453,7 @@ select pg_temp.verdict(label, pg_temp.try_as(who, 'aal1', q), want) from tries o
 create temp table callable (fn text, how text);
 insert into callable values
   ('public.may_add_clients', 'caller'), ('public.second_step_done', 'caller'), ('public.save_coverage_checklist', 'caller'), ('private.save_coverage_checklist', 'inside'),
-  ('private.adding_brokerage', 'caller'), ('private.desk_brokerage', 'caller'), ('private.reads_leads', 'caller'),
+  ('private.adding_brokerage', 'caller'), ('private.desk_brokerage', 'caller'), ('private.hears', 'caller'), ('private.reads_leads', 'caller'),
   ('private.may_send_file', 'inside'),  -- a limit on the caller's own files; who may add one is the bucket's policy
   ('private.desk_client_logins', 'inside'), ('private.desk_client_rows', 'inside'), ('private.desk_policy_rows', 'inside'), ('private.desk_policy_terms', 'inside'),
   ('private.client_quote_rows', 'inside'), ('private.policy_links', 'inside'), ('private.shared_asset_rows', 'inside'), ('private.shared_checklist_rows', 'inside'),
@@ -477,7 +477,7 @@ insert into crossing values
   ('private.asset_of', '$H, $A', 'false'),
   ('private.outreach_allowed', '$A, ''t_review''', 'false'),
   ('public.lead_invited', '(select id from public.leads where contact_name = ''Lead Person''), $A', 'false'),
-  ('public.rename_client', '$A, ''X''', 'E42501'),
+  ('public.rename_client', '$A, ''X''', 'E42501'), ('public.rename_client', '$A, ''X'', ''No name of theirs''', 'E42501'),
   ('public.add_client_record', '$A, gen_random_uuid(), ''{"kind": "business", "name": "X"}'', ''{"type": "home", "name": "X"}'', null', 'E42501'),
   ('public.change_policy', '$P, ''{"carrier": {"was": null, "now": "X"}}''', 'E42501'),
   ('public.renew_policy', '$P, gen_random_uuid(), ''{}'', ''{}'', ''{}''', 'E42501'),

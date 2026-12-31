@@ -25,6 +25,15 @@ create function storage.allow_only_operation(expected_operation text) returns bo
 grant usage on schema storage to anon, authenticated, service_role;
 grant all on storage.objects, storage.buckets to anon, authenticated, service_role;
 set client_min_messages = error; create publication supabase_realtime; reset client_min_messages;
+-- Realtime's own: a message sent from the database is a row, and joining a private channel is
+-- being able to read it. `realtime.topic()` is the channel being joined.
+create schema if not exists realtime;
+create table realtime.messages (id bigint generated always as identity, topic text not null, extension text not null, payload jsonb, event text, private boolean);
+alter table realtime.messages enable row level security;
+create function realtime.topic() returns text language sql stable as $$ select nullif(current_setting('realtime.topic', true), '') $$;
+create function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void language sql as $$ insert into realtime.messages (payload, event, topic, private, extension) values ($1, $2, $3, $4, 'broadcast') $$;
+grant usage on schema realtime to anon, authenticated, service_role;
+grant select, insert on realtime.messages to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
 -- Supabase's own event trigger function; the first migration only revokes it.
 create function public.rls_auto_enable() returns void language sql as 'select';

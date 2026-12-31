@@ -40,7 +40,7 @@ import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
 import { checkSavedCards } from "./keep/views/saved-cards.js";
-import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, signOut, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed, invalidate, readAnswer, watchRequests } from "./supabase.js";
+import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, signOut, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed, invalidate, readAnswer, watchChanges } from "./supabase.js";
 import { drawAgain, redirect, route } from "./main.js";
 import { signal, startLive } from "./live.js";
 export { leavePage } from "./live.js";
@@ -57,7 +57,7 @@ startLive({
 // A dialog hangs from <body>, outside the page the re-render replaces, so one open over a
 // client's records is closed here too, unsaved.
 let stopWatching = null;
-const watch = () => { stopWatching ||= watchRequests(signal); };
+const watch = () => { stopWatching ||= watchChanges(signal); };
 onAuthChange(() => {
   stopWatching?.();
   stopWatching = null;
