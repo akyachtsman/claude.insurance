@@ -2845,11 +2845,22 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
 // points, 44px where a finger does (claude.directives design.md).
 const minTarget = (page) => page.evaluate(() => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 30 : 44));
 
+// Safari's engine reports a read cut off by leaving the page as an error, so a test waits for them.
+function readsOver(page) {
+  const reads = new Set();
+  let last = 0;
+  page.on('request', (r) => { if (REST_RE.test(r.url())) { reads.add(r); last = Date.now(); } });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => reads.delete(r));
+  return async () => { await expect.poll(() => reads.size === 0 && Date.now() - last > 300).toBe(true); reads.clear(); };
+}
+
 async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null, outreach = {} } = {}) {
   const u = KEEP_USERS[who];
   await page.addInitScript(([key, session]) => {
     try { window.localStorage.setItem(key, JSON.stringify(session)); } catch { /* private mode */ }
   }, [`sb-${SB_REF}-auth-token`, sessionFor(u)]);
+  // Never the live update service: `routeRealtime` answers in its place.
+  await page.routeWebSocket(/\/realtime\/v1\//, () => {});
 
   // Keyed off the BEARER the client sends, not off `u`: S13 changes identity in
   // the same page, and a fixture pinned to the seeded user would keep serving the
@@ -6570,6 +6581,7 @@ test('S59: the summary of insurance lists every policy, for one entity or all, o
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S60)
 // ─────────────────────────────────────────────────────────────────────────────
 test('S60: owners are edited from an entity or the map, and the map marks coverage gaps and renewals', async ({ page, renderWitness }) => {
+  const quiet = readsOver(page);
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6634,6 +6646,7 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   await page.route(/\/rest\/v1\/entity_relationships/, (route) => (unread && route.request().method() === 'GET'
     ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
   const sent = writes.length;
+  await quiet();
   await page.goto('./?again#/keep/entity/e2');
   await expect(owners).toContainText("The owners couldn't be loaded");
   await owners.getByRole('button', { name: 'Edit owners' }).click();
@@ -10539,15 +10552,10 @@ test('S111: a client downloads the real file of each document, and nothing where
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  // Safari's engine reports a read cut off by a reload as an error, so a reload waits for them.
-  const reads = new Set();
-  let last = 0;
-  page.on('request', (r) => { if (REST_RE.test(r.url())) { reads.add(r); last = Date.now(); } });
-  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => reads.delete(r));
+  const quiet = readsOver(page);
   const reload = async () => {
     await expect(page.locator('.k-doctable, .k-empty, .k-dd').first()).toBeAttached();
-    await expect.poll(() => reads.size === 0 && Date.now() - last > 300).toBe(true);
-    reads.clear();
+    await quiet();
     await page.reload();
   };
   const u = await seedKeepSession(page, 'a');
@@ -11945,6 +11953,7 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
+  const quiet = readsOver(page);
   const tables = deskTables();
   tables.assets[0].attrs = { floodZone: true, uw: { place: placeRow('1 TEST WAY, NAPLES, FL, 34102') } };
   tables.assets.push({ id: 'shop1', entity_id: 'e2', type: 'commercial-space', name: 'Clinic', value: 500000, held: [], attrs: { uw: { place: placeRow('9 FAR RD, MIAMI, FL, 33101', { zones: ['forecast/FLZ074'], lat: 25.77, lng: -80.19 }) } } });
@@ -11983,7 +11992,7 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
   expect(sent[0].body.body).not.toMatch(/[{}]/);
 
   // Reloaded, the letter is gone, and who is inside is read again.
-  await page.waitForLoadState('networkidle');
+  await quiet();
   await page.reload();
   await expect(deskH1(page)).toHaveText('Storm watch', { timeout: 15_000 });
   await card.getByRole('link', { name: 'Lake house' }).click();
@@ -11991,7 +12000,7 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
 
   // No answer is not an all clear, and Try again asks again.
   state.down = true;
-  await page.waitForLoadState('networkidle');
+  await quiet();
   await page.evaluate(() => history.replaceState(null, '', '#/desk'));
   await page.reload();
   await expect(page.locator('.d-storm__line')).toContainText("Storm warnings couldn't be checked just now.", { timeout: 15_000 });
@@ -14634,6 +14643,26 @@ test('S195: an open page waits while it is in use, keeps what is chosen, and out
   await page.evaluate(() => { delete document.createElement; });
   await expect(page.locator('h1')).toHaveText('Drawn at last', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S195c: a connection that keeps dropping does not make an open page read without end', async ({ page, renderWitness }) => {
+  renderWitness();
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, browseTables(u.uid));
+  let joins = 0, reads = 0;
+  await page.routeWebSocket(/\/realtime\/v1\//, (ws) => ws.onMessage((raw) => {
+    const m = JSON.parse(raw), list = Array.isArray(m);
+    const [j, ref, topic, event, payload] = list ? m : [m.join_ref, m.ref, m.topic, m.event, m.payload];
+    if (event !== 'phx_join') return;
+    joins += 1;
+    const say = (r, ev, body) => ws.send(JSON.stringify(list ? [j, r, topic, ev, body] : { ref: r, join_ref: j, topic, event: ev, payload: body }));
+    say(ref, 'phx_reply', { status: 'ok', response: { postgres_changes: (payload.config.postgres_changes || []).map((c, i) => ({ ...c, id: i + 1 })) } });
+    setTimeout(() => say(null, 'phx_error', {}), 100);
+  }));
+  page.on('request', (r) => { if (/\/rest\/v1\/assets/.test(r.url())) reads += 1; });
+  await page.goto('./#/keep/documents');
+  await expect.poll(() => joins, { timeout: 15_000 }).toBeGreaterThan(3);
+  expect(reads).toBe(1);
 });
 
 test('S196: records leave the screen at once when sharing ends, a menu open or not', async ({ page, renderWitness }) => {

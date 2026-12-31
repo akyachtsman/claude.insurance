@@ -417,8 +417,11 @@ async function allRows(query) {
 
 const loadTree = (user) => asRecords(() => readTree(user));
 async function readTree(knownUser) {
-  const user = knownUser || (await supabase.auth.getUser()).data.user;
-  const uid = user ? user.id : null;
+  // From the login held here: asked of the server, a moment without a connection would read
+  // the records as nobody's.
+  const user = knownUser || (await getSession())?.user;
+  if (!user) throw new Error("not signed in");
+  const uid = user.id;
 
   let [profileRes, entRes, assetRes, polRes, relRes, unreadRes, sharedRes, docRes] = await Promise.all([
     supabase.from("profiles").select("full_name, role, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
@@ -1535,15 +1538,15 @@ export async function inventoryLinks(files) {
   return new Map(got.flatMap((g) => g.data).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
 }
 
-// Calls back when a request or a message the caller can see is added or changed, and when
-// it listens again after losing the connection, for what was saved meanwhile.
+// Calls back when a request or a message the caller can see is added or changed. What is saved
+// while the connection is lost waits for the next check (js/live.js): reading on every new
+// connection would read without end from one that keeps dropping.
 // Returns the function that stops it.
 export function watchRequests(onChange) {
-  let listened = false;
   const channel = supabase.channel("requests")
     .on("postgres_changes", { event: "*", schema: "public", table: "enhancement_requests" }, onChange)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "request_messages" }, onChange)
-    .subscribe((state) => { if (state !== "SUBSCRIBED") return; if (listened) onChange(); listened = true; });
+    .subscribe();
   return () => { supabase.removeChannel(channel); };
 }
 
