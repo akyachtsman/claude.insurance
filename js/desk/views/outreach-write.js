@@ -8,7 +8,7 @@ import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
-import { ownRows } from "../../live.js";
+import { alsoSays, ownRows } from "../../live.js";
 import { stillSo } from "../../keep/views/shell.js";
 import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, repick, sharedBlanks } from "../logic/messages.js";
 import { dateOf, deskPage, loadFailed, noClients, section, selectField, viewState } from "./shell.js";
@@ -60,6 +60,9 @@ export async function renderWrite(params, alive) {
   const who = () => recipients(subjectFor,
     { clients: listed, entities, messages: sent.messages, campaign: st.message.id, type: st.type });
   const wordsFor = (r) => ({ subject: subjectFor(r.client, r.assets), body: wordsIn(body, r.client, r.assets) });
+
+  // Only the first is previewed.
+  alsoSays(send, () => who().filter((r) => !r.nameless).map((r) => Object.values(wordsFor(r)).join("\n")).join("\n"));
 
   function choose() {
     const shared = { broker: getUser().name, issue: issue ? issue.title : "" };

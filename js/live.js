@@ -146,9 +146,10 @@ async function check() {
     if (own && now.changed.some((t) => own.tables.includes(t))) {
       const o = own;
       o.served = now.got;
-      for (const [key, answer] of now.got) if (o.tables.includes(tableOf(key))) { latest.set(key, answer); shown.set(key, answer); }
       try { await o.draw(); } finally { o.served = null; }
-      if (!current() || now.changed.every((t) => o.tables.includes(t))) return;
+      if (!current()) return;
+      for (const [key, answer] of now.got) if (o.tables.includes(tableOf(key))) { latest.set(key, answer); shown.set(key, answer); }
+      if (now.changed.every((t) => o.tables.includes(t))) { tries = 0; return; }
     }
     if (!free()) { late = true; return; }
     const d = {};
@@ -189,8 +190,7 @@ export async function stillTrue() {
     if (!changed.length) return "same";
     const d = { asked: true };
     await drawAgain(d, got);
-    if (d.same) for (const [key, answer] of got) shown.set(key, answer);
-    late = !d.same && !d.placed && mine === turn;
+    late = !d.placed && mine === turn;
     return d.same ? "same" : d.typed ? "typed" : d.placed ? "changed" : "failed";
   } catch { return "failed"; }
 }
@@ -209,15 +209,20 @@ export async function ownRows(table, ids) {
 // ── Putting the new page in ─────────────────────────────────────────────────
 const DROPPED = new Error("the page on screen stays");
 let first = ""; // what the page said when it was drawn
+const unseen = new WeakMap();
+// `node` sends or saves something the page does not show: `act` → it, as text.
+export const alsoSays = (node, act) => { unseen.set(node, act); };
 const words = (root) => {
-  const copy = root.querySelector(".d-main, .k-wrap") || root;
-  const said = [...copy.querySelectorAll("*")].filter((n) => !n.closest('button, [role="status"], [role="alert"]'));
-  return said.map((n) => (n.matches("input, textarea, select") ? valueOf(n) : [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.data).join(""))).join("\n");
+  const all = [...(root.querySelector(".d-main, .k-wrap") || root).querySelectorAll("*")];
+  const said = all.filter((n) => !n.closest('button, [role="status"], [role="alert"]'));
+  return [...said.map((n) => (n.matches("input, textarea, select") ? valueOf(n) : [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.data).join(""))),
+    ...all.filter((n) => unseen.has(n)).map((n) => unseen.get(n)())].join("\n");
 };
 
 // The same element in another drawing of the page: by its name, and its place among those of
-// that name. Counts in a name ("Closed (3)") may have moved.
-const nameOf = (n) => [n.tagName, n.id, n.getAttribute("href"), n.getAttribute("aria-label"), n.getAttribute("name"),
+// that name. Counts in a name ("Closed (3)") may have moved, and so have ids made by counting.
+const COUNTED = /^(d-[ef]|dlg-|own-|cov-|house-\w+-)\d+/;
+const nameOf = (n) => [n.tagName, COUNTED.test(n.id) ? n.closest(".field")?.firstChild.textContent : n.id, n.getAttribute("href"), n.getAttribute("aria-label"), n.getAttribute("name"),
   n.matches("a, button, summary, h1, h2, h3, th, tr, li, label") ? n.textContent.replace(/[\d▲▼]+/g, "").slice(0, 80) : n.matches("details") ? n.querySelector("summary")?.textContent.replace(/[\d▲▼]+/g, "") : n.id ? "" : n.className].join("|");
 function finder(from, to) {
   const byName = (root) => { const all = new Map(); for (const n of root.querySelectorAll("*")) { const name = nameOf(n); all.set(name, [...(all.get(name) || []), n]); } return all; };

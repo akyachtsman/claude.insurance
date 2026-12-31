@@ -87,13 +87,17 @@ function buildReminderSettings() {
       : "Changes save to your profile automatically.");
   };
   let newest = 0; // with no answer in time they can be pressed again, and the last press counts
+  let lost = []; // the days sent, until an answer comes
   async function change(control, next) {
     const was = prefs, press = ++newest;
     prefs = next;
     show("Saving…");
     [sw, ...chips].forEach((c) => { c.disabled = true; });
     const stop = timeLimit(() => { show(noAnswer("Saving…")); refocus(control); });
-    const { ok } = await savePrefs(next, epoch, was);
+    const saving = savePrefs(next, epoch, was, lost);
+    lost = [...lost, next.schedule];
+    const { ok } = await saving;
+    if (ok) lost = [];
     stop();
     if (press !== newest) return;
     if (!ok) prefs = was;

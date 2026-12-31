@@ -72,6 +72,7 @@ export async function renderEditClient(id, alive) {
   if (!d.ok || (login && login.failed)) return page("Edit client", [loadFailed(() => renderEditClient(id, alive))]);
   if (!client) return page("Client not found", [emptyState({ title: "This client is not on your list." })]);
   const was = { name: client.named ? client.name : "", email: login ? login.email : "" };
+  let seen = [was.name]; // and what this form sent, whose answer may not have come
   const open = Boolean(login) && !login.joined;
   const f = fields(was, open ? "A new address is sent a new invitation." : "They have signed in, so only they can change this.");
   f.email.input.readOnly = !open;
@@ -88,9 +89,12 @@ export async function renderEditClient(id, alive) {
     if (!renamed && !moved) { say("Nothing has changed yet."); return; }
     const done = setButtonBusy(save, "Saving…");
     if (renamed) {
-      const saved = await done.last(renameClient(id, res.row.name, was.name));
+      const saving = renameClient(id, res.row.name, seen);
+      seen = [...seen, res.row.name];
+      const saved = await done.last(saving);
       if (!saved.ok) { if (!alive()) return; done(); say(saved.stale ? "This name has changed since you opened the page, so nothing was saved. Reload the page to see it." : "That was not saved. Check your connection and try again."); return; }
       was.name = res.row.name;
+      seen = [was.name];
     }
     const sent = moved ? await done.last(inviteClient({ clientId: id, email: res.row.email })) : null;
     if (!alive()) return;

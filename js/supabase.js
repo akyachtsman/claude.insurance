@@ -777,10 +777,11 @@ export async function loadClientLogin(id) {
   if (error && !notShared(error)) { console.warn("loadClientLogin failed —", error.message); return { failed: true }; }
   return data ? { email: data.email, invitedAt: data.invited_at, joined: data.joined } : null;
 }
-export async function renameClient(id, name, was) {
+// `seen`: the names it may be changed from
+export async function renameClient(id, name, seen) {
   // Asked just before: rename_client itself takes no earlier name to check.
   const now = (await loadClients()).clients.find((c) => c.id === id);
-  if (!now || (now.named ? now.name : "") !== was) return { ok: false, stale: Boolean(now) };
+  if (!now || !seen.includes(now.named ? now.name : "")) return { ok: false, stale: Boolean(now) };
   const { error } = await supabase.rpc("rename_client", { p_client: id, p_name: name });
   if (error) { console.warn("renameClient failed —", error.message); return { ok: false }; }
   invalidate();
@@ -997,14 +998,16 @@ export function getPrefs() {
 
 let prefsAsked = 0, prefsKept = 0; // an earlier save may be answered after a later one
 // Only what was pressed is sent. The days are one list, so they are taken only over the list
-// they were changed from; on or off means the same whatever it was.
-export async function savePrefs(prefs, epoch, was) {
+// they were changed from, or one of `lost`, sent from here with no answer; on or off means the
+// same whatever it was.
+export async function savePrefs(prefs, epoch, was, lost = []) {
   const turn = ++prefsAsked;
   const user = await userSince(epoch);
   if (!user) return { ok: false };
-  const save = supabase.from("profiles");
-  const { data, error } = await (prefs.email !== was.email ? save.update({ reminder_email: prefs.email }).eq("id", user.id)
-    : save.update({ reminder_schedule: prefs.schedule }).eq("id", user.id).eq("reminder_schedule", `{${was.schedule}}`)).select("id");
+  const save = (patch) => supabase.from("profiles").update(patch).eq("id", user.id);
+  let data, error;
+  if (prefs.email !== was.email) ({ data, error } = await save({ reminder_email: prefs.email }).select("id"));
+  else for (const from of [was.schedule, ...lost]) if (!error && !data?.length) ({ data, error } = await save({ reminder_schedule: prefs.schedule }).eq("reminder_schedule", `{${from}}`).select("id"));
   if (error) console.warn("savePrefs failed —", error.message);
   if (error || (data || []).length !== 1) return { ok: false };
   if (cache && authEpoch() === epoch && turn > prefsKept) { cache.prefs = prefs; prefsKept = turn; }

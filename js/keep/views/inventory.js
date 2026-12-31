@@ -4,6 +4,7 @@
 // broker and the people they share records with never see it.
 import { el, mount } from "../../dom.js";
 import { LIMIT, SLOW } from "../../wait.js";
+import { alsoSays } from "../../live.js";
 import { icon } from "../../icons.js";
 import { getCoverageParameters } from "../../content.js";
 import { replaceRoute } from "../../main.js";
@@ -401,6 +402,7 @@ function printPage(asset, items) {
     if (current() && chosen().length) window.print();
   });
   const csv = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Download spreadsheet" })]);
+  alsoSays(csv, () => files.map((f) => f.path).join("\n")); // it counts them
   csv.addEventListener("click", async () => {
     if (!(await stillSo(csv, "nothing was downloaded"))) return;
     const done = setButtonBusy(csv, "Getting it ready…");

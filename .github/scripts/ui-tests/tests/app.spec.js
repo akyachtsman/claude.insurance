@@ -14590,7 +14590,7 @@ for (const [i, routes] of OPEN_DESK.entries()) test(`S194: a broker's open pages
 });
 // The person's hands go first, and a reading that fails changes nothing.
 test('S195: an open page waits while it is in use, keeps what is chosen, and outlives a failed read', async ({ page, renderWitness }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -14686,7 +14686,36 @@ test('S195: an open page waits while it is in use, keeps what is chosen, and out
   await expect(page.locator('h1')).toHaveText('Back again');
   await page.evaluate(() => { delete document.createElement; });
   await expect(page.locator('h1')).toHaveText('Drawn at last', { timeout: 15_000 });
+
+  // Nor is a message lost that could not be put into an open conversation.
+  await page.goto('./#/keep/conversation/q1');
+  await expect(page.locator('.k-msg')).toHaveCount(1);
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => { window.refused = 0; document.createElement = () => { window.refused += 1; throw new Error('cannot draw'); }; });
+  tables.request_messages.push({ id: 'm1', request_id: 'q1', author: 'broker-id', author_role: 'broker', body: 'On its way.', file_path: null, file_name: null, created_at: '2026-12-23T15:00:00Z' });
+  await push();
+  await expect.poll(() => page.evaluate(() => window.refused)).toBeGreaterThan(0);
+  await page.evaluate(() => { delete document.createElement; });
+  await expect(page.locator('.k-msgs')).toContainText('On its way.', { timeout: 15_000 });
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S195d: a broker typing in a field the page keeps stays in it when the page is drawn again', async ({ page, renderWitness }) => {
+  renderWitness();
+  const tables = deskTables(), [home] = tables.policies;
+  tables.policies.push({ ...home, id: 'p1b', renews: 'p1', effective_date: home.renewal_date, renewal_date: dayOffset(390), premium_amount: 9000, premium_period: 'yr' });
+  Object.assign(home, { premium_amount: 4000, premium_period: 'yr' });
+  await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk/renewals');
+  const percent = page.locator('.d-toolbar input');
+  await percent.fill('15');
+  await percent.press('ArrowLeft');
+  tables.assets[0].name = 'Lake house, renamed';
+  await readsAgain(page);
+  await expect(page.locator('.d-page')).toContainText('Lake house, renamed');
+  await expect(percent).toBeFocused();
+  await expect(percent).toHaveValue('15');
+  expect(await percent.evaluate((n) => n.selectionStart)).toBe(1);
 });
 
 test('S195c: a connection that keeps dropping does not make an open page read without end', async ({ page, renderWitness }) => {
@@ -14801,6 +14830,22 @@ test('S197: nothing is printed, copied or sent from facts that changed since', a
   await expect(page.getByText('so nothing was sent')).toBeVisible();
   expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(0);
 
+  // The second client gets a home: only the first one's letter is previewed, and theirs has changed.
+  tables.outreach_messages = [];
+  await page.goto('./#/desk/outreach');
+  await page.goto('./#/desk/outreach/write?message=briefing');
+  await expect(button('Send to 2 clients')).toBeVisible();
+  tables.assets.push({ id: 'home2', entity_id: 'e2', type: 'home', name: 'Beach house', value: 500000, held: [] });
+  await button('Send to 2 clients').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.inline-msg')).toContainText('so nothing was sent');
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(0);
+  await button('Send to 2 clients').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.d-sendlog')).toContainText('Sent to 2 of 2 clients.');
+  expect(sent.filter((s) => s.table === 'outreach_messages' && s.body.owner === KEEP_USERS.b.uid)[0].body.body).toContain('Home insurance prices');
+  sent.length = 0;
+
   // One of two fails while a name changes: its own sends are no news to the page, the name is.
   tables.clients = DESK_CLIENTS.map((c) => ({ ...c }));
   const answers = page.locator('.d-sendlog'), confirm = page.getByRole('dialog').getByRole('button', { name: 'Send' });
@@ -14823,7 +14868,7 @@ test('S197: nothing is printed, copied or sent from facts that changed since', a
     await button('Send to 1 client').click();
     await confirm.click();
     if (renamed) {
-      await expect(page.getByText('so nothing was sent')).toBeVisible();
+      await expect(page.locator('.inline-msg'), 'beside the button').toContainText('so nothing was sent');
       await expect(page.locator('.d-pick__row').filter({ hasText: 'Pell Dental Group' })).toBeVisible();
       expect(tables.outreach_messages).toHaveLength(1);
     } else {
@@ -14986,6 +15031,30 @@ test('S195b: what is searched, opened and moved to stays, and only looking marks
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+test('S198c: reminder days saved with the answer lost can be pressed again', async ({ page, renderWitness }) => {
+  renderWitness();
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), profiles: [{ id: u.uid, full_name: u.name, role: 'client', reminder_email: true, reminder_schedule: [60, 30] }] };
+  await routeTables(page, tables);
+  let lose = true;
+  await page.route(/\/rest\/v1\/profiles/, (route) => {
+    if (!lose || route.request().method() !== 'PATCH') return route.fallback();
+    lose = false;
+    Object.assign(tables.profiles[0], JSON.parse(route.request().postData()));
+    return route.abort();
+  });
+  await page.goto('./#/keep/account');
+  const week = page.getByRole('button', { name: '7 days', exact: true });
+  const note = page.locator('.k-grp', { has: week }).locator('.k-setnote');
+  await week.click();
+  await expect(note).toHaveText("This wasn't saved. Please try again.");
+  await expect(week).toHaveAttribute('aria-pressed', 'false');
+  await week.click();
+  await expect(week).toHaveAttribute('aria-pressed', 'true');
+  await expect(note).toContainText('Changes save');
+  expect(tables.profiles[0].reminder_schedule).toEqual([60, 30, 7]);
+});
+
 test('S198b: an older desk page does not rename a client or remove an underwriter over a newer save', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
@@ -15003,6 +15072,23 @@ test('S198b: an older desk page does not rename a client or remove an underwrite
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.locator('.d-editform')).toContainText('has changed since you opened the page, so nothing was saved');
   expect(sent.filter((s) => s.fn === 'rename_client')).toHaveLength(0);
+
+  // Its own rename, whose answer never came, is not somebody else's: it can be sent again.
+  await page.goto('about:blank');
+  await page.goto(`./#/desk/client/${id}/edit`);
+  let lose = true;
+  await page.route(/\/rpc\/rename_client/, async (route) => {
+    if (!lose || route.request().method() !== 'POST') return route.fallback();
+    lose = false;
+    tables.clients[0].full_name = 'Avery H. Reed';
+    return route.abort();
+  });
+  await page.getByLabel("Client's name").fill('Avery H. Reed');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('.d-editform')).toContainText('That was not saved. Check your connection');
+  await page.getByLabel("Client's name").fill('Avery Reed');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(deskH1(page)).toHaveText('Avery Reed');
 
   await page.goto('./#/desk/underwriter/u-una/edit');
   await page.getByRole('button', { name: /^Remove/ }).click();
