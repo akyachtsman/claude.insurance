@@ -4,10 +4,12 @@
 // Signing out, or someone else signing in, deletes them.
 
 import { el } from "../../dom.js";
+import { LIMIT, noAnswer, timeLimit } from "../../wait.js";
 import { DOC_BUCKET, authEpoch, documentsState, downloadStored, getEntities, getUser, onAuthChange, recordsFailed, viewing } from "../../supabase.js";
 import { readCards, setOwner, putCards, dropCards, clearCards } from "../card-store.js";
 import { cardsOf, cardChanges } from "../logic/saved-cards.js";
 import { isApple, installed } from "./install.js";
+import { refocus } from "./shell.js";
 import { supported } from "../../offline-cards.js";
 
 // One change at a time, so a check and the switch cannot interleave.
@@ -131,15 +133,19 @@ export function savedCardsRow() {
     says.replaceChildren(document.createTextNode(text), ...(on && cards.length ? [el("a", { attrs: { href: "id-cards.html" }, text: "Open them" })] : []));
     return on && fetch.length + drop.length > 0;
   };
+  let newest = 0; // with no answer in time it can be pressed again, and the last press counts
   btn.addEventListener("click", async () => {
-    const was = btn.getAttribute("aria-checked") === "true";
+    const press = ++newest, was = btn.getAttribute("aria-checked") === "true";
     move(!was); // at once: what is really kept is shown again below
     btn.disabled = true;
     says.textContent = was ? "Removing…" : "Saving…";
+    const stop = timeLimit(() => { btn.disabled = false; says.textContent = noAnswer("Loading…"); refocus(btn); }, LIMIT.file);
     const { ok } = was ? await turnOff() : await turnOn();
+    stop();
+    if (press !== newest) return;
     btn.disabled = false;
     await show(ok ? "" : was ? "They could not be removed. Please try again." : "This browser could not save them. Check your connection and try again.");
-    btn.focus();
+    refocus(btn);
   });
   // Now, so it can be turned off at any time; and after a check that may be running, for the
   // count that is really here.

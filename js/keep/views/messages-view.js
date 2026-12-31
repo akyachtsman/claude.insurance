@@ -6,7 +6,7 @@ import { noAnswer, timeLimit } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUnread, loadMessages, loadOutreachPrefs, markMessagesRead, saveOutreachPref } from "../../supabase.js";
 import { longDay } from "../logic/format.js";
-import { brokerName, detailGroup, ilink, loadingText, originBackRow, page, renderGuard } from "./shell.js";
+import { brokerName, detailGroup, ilink, loadingText, originBackRow, page, refocus, renderGuard } from "./shell.js";
 
 function replyHref(m) {
   const q = new URLSearchParams({ message: `About your message "${m.subject}":\n\n` });
@@ -80,7 +80,7 @@ function prefSwitch([kind, title, text], prefs, epoch) {
     show();
     btn.disabled = true;
     note.textContent = "Saving…";
-    const stop = timeLimit(() => { btn.disabled = false; note.textContent = noAnswer("Saving…"); btn.focus(); });
+    const stop = timeLimit(() => { btn.disabled = false; note.textContent = noAnswer("Saving…"); refocus(btn); });
     const { ok } = await saveOutreachPref(kind, want, epoch);
     stop();
     if (press !== newest) return;
@@ -88,7 +88,7 @@ function prefSwitch([kind, title, text], prefs, epoch) {
     if (!ok) prefs[kind] = !want;
     note.textContent = ok ? "" : "This wasn't saved. Please try again.";
     show();
-    btn.focus();
+    refocus(btn);
   });
   show();
   return el("div", { class: "k-setrow" }, [el("div", {}, [el("div", { class: "k-setrow__t", text: title }), el("div", { class: "k-setrow__s", text }), note]), btn]);

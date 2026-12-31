@@ -14167,9 +14167,12 @@ test('S192: a client gets each button back when no answer comes, and a late answ
   await pastLimit(page);
   await expect(sw).toBeEnabled();
   await expect(said).toHaveText('No answer came. It may still have been saved: check that first, before you try again.');
+  await expect(sw).toBeFocused();
+  await page.getByRole('button', { name: 'Account menu' }).focus();
   await hold.answer();
   await expect(said).toHaveText('Changes save to your profile automatically.');
   await expect(sw).not.toBeChecked();
+  await expect(sw, 'the late answer took the focus from where they had gone').not.toBeFocused();
 
   // A dialog can be left, and the change shows when it turns out to have been saved.
   const asset = tables.assets.find((a) => a.id === 'a3');

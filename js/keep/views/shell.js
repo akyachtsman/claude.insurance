@@ -91,13 +91,13 @@ function buildReminderSettings() {
     prefs = next;
     show("Saving…");
     [sw, ...chips].forEach((c) => { c.disabled = true; });
-    const stop = timeLimit(() => { show(noAnswer("Saving…")); control.focus(); });
+    const stop = timeLimit(() => { show(noAnswer("Saving…")); refocus(control); });
     const { ok } = await savePrefs(next, epoch);
     stop();
     if (press !== newest) return;
     if (!ok) prefs = was;
     show(ok ? "" : "This wasn't saved. Please try again.");
-    control.focus();
+    refocus(control);
   }
   show();
 
@@ -116,6 +116,9 @@ function buildReminderSettings() {
 }
 
 // ── small helpers ────────────────────────────────────────────────────────────
+// Back to a control that lost the focus by being turned off, unless they have gone on elsewhere.
+export const refocus = (control) => { if (document.activeElement === document.body) control.focus({ preventScroll: true }); };
+
 // A button at work, from the press itself: the house busy look, with the busy words also in
 // place of a name or tooltip it has. One that only shows an icon has no room for them, so it
 // shows "…". → puts the button back, and the focus that turning it off took away
@@ -132,7 +135,7 @@ export function setButtonBusy(btn, words, { seconds, over } = {}) {
   const put = () => {
     done();
     for (const [n, was] of named) btn.setAttribute(n, was);
-    if (held && document.activeElement === document.body) btn.focus({ preventScroll: true });
+    if (held) refocus(btn);
   };
   let late = false;
   const stop = timeLimit(() => {
