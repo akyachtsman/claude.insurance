@@ -168,7 +168,7 @@ export async function renderUnderwriterForm(id, alive) {
     const stop = (text) => { done(); say(text); };
     const same = sameCompany(companyRes.row, company);
     if (!same) {
-      const res = await saveCompany(companyRes.row, company);
+      const res = await done.last(saveCompany(companyRes.row, company));
       if (!alive()) return;
       if (!res.ok) {
         stop(res.taken ? "Another broker has just added this company. Reload the page and choose it from the list."
@@ -183,7 +183,7 @@ export async function renderUnderwriterForm(id, alive) {
       if (!pick.input.querySelector(`option[value="${now.id}"]`)) pick.input.append(el("option", { attrs: { value: now.id }, text: now.name }));
       pick.input.value = now.id;
     }
-    const res = await saveUnderwriter({ ...personRes.row, company_id: company.id }, u);
+    const res = await done.last(saveUnderwriter({ ...personRes.row, company_id: company.id }, u));
     if (!alive()) return;
     if (!res.ok) {
       const kept = same ? "" : " The company was saved.";

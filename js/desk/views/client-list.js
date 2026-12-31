@@ -110,7 +110,7 @@ function statePanel({ code, panels, byKey, st, alive }) {
     say("");
     const done = setButtonBusy(save, "Saving…");
     const draft = st.draft;
-    const res = await saveChecklist(code, st.seen, draft);
+    const res = await done.last(saveChecklist(code, st.seen, draft));
     if (!alive()) return;
     done();
     if (!res.ok) {

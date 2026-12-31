@@ -14315,8 +14315,10 @@ test('S192d: a question with no answer frees Help for another, and only the newe
   await expect(ask).toBeEnabled();
   await expect(page.locator('.k-error')).toContainText('No answer came. It may still arrive');
   await expect(page.locator('.k-help__out')).not.toContainText('Looking…');
+  await box.fill('A new question');
   asks.release(0);
   await expect(page.locator('.k-help__a')).toHaveText('The first answer.');
+  await expect(box, 'the late answer cleared what was typed since').toHaveValue('A new question');
   await expect(page.locator('.k-error')).toHaveText('');
 
   // Asked again past the limit: the older answer does not take the newer one's place.
@@ -14332,7 +14334,7 @@ test('S192d: a question with no answer frees Help for another, and only the newe
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S192e: sent or read a second time after the limit, only the last press has the form', async ({ page, context, renderWitness }) => {
+test('S192e: pressed a second time after the limit, only the last press has the form', async ({ page, context, renderWitness }) => {
   renderWitness();
   test.setTimeout(60_000);
   const pageErrors = [], answers = [];
@@ -14403,5 +14405,48 @@ test('S192e: sent or read a second time after the limit, only the last press has
   answers[1]();
   await expect(text).toHaveValue('');
   await expect(text).toBeEditable();
+
+  // An edit changed and saved again: the older save does not close the dialog on the newer one.
+  answers.length = 0;
+  await client.route(/\/rest\/v1\/(assets|profiles)/, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await new Promise((resolve) => { answers.push(resolve); });
+    return route.fallback();
+  });
+  const patched = (n) => { const back = client.waitForResponse((r) => r.request().method() === 'PATCH'); answers[n](); return back; };
+  await client.goto('./#/keep/asset/a3');
+  await client.locator('.k-recactions button').first().click();
+  const dialog = client.getByRole('dialog'), name = dialog.getByLabel('Name'), again = dialog.locator('button[type="submit"]');
+  await name.fill('First name');
+  await again.click();
+  await expect.poll(() => answers.length).toBe(1);
+  await pastLimit(client);
+  await name.fill('Second name');
+  await again.click();
+  await expect.poll(() => answers.length).toBe(2);
+  await patched(0);
+  await expect(again).toHaveText('Saving…');
+  await expect(name).toHaveValue('Second name');
+  await patched(1);
+  await expect(dialog).toHaveCount(0);
+  await expect(client.locator('h1')).toHaveText('Second name');
+
+  // A switch moved twice: the older answer, back last, is not what the next page shows.
+  answers.length = 0;
+  await client.goto('./#/keep/account');
+  const sw = client.getByRole('switch', { name: 'Email reminders' });
+  const was = await sw.getAttribute('aria-checked');
+  await sw.click();
+  await expect.poll(() => answers.length).toBe(1);
+  await pastLimit(client);
+  await sw.click();
+  await expect.poll(() => answers.length).toBe(2);
+  await patched(1);
+  await expect(client.getByText('Changes save to your profile automatically.')).toBeVisible();
+  await patched(0);
+  await client.goto('./#/keep/help');
+  await expect(client.locator('h1')).toHaveText('Help');
+  await client.goto('./#/keep/account');
+  await expect(sw).toHaveAttribute('aria-checked', was);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

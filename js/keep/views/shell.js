@@ -125,10 +125,15 @@ export const refocus = (control) => { if (document.activeElement === document.bo
 //
 // With no answer in `seconds` it is put back anyway, with a message beside it (js/wait.js), and
 // `over` runs. The act goes on: the message goes, and the caller does the rest, when its answer
-// comes after all.
+// comes after all. Pressed again before that, the button belongs to the new press: the older
+// one's return does nothing, and its `last(answer)` never settles, so a form that can be edited
+// and sent again is never closed or cleared by the earlier try.
 const unanswered = new WeakMap(); // button → takes that message away
+const presses = new WeakMap(); // button → its newest press
 export function setButtonBusy(btn, words, { seconds, over } = {}) {
   unanswered.get(btn)?.();
+  const press = {};
+  presses.set(btn, press);
   const held = document.activeElement === btn, named = ["aria-label", "title"].filter((n) => btn.hasAttribute(n)).map((n) => [n, btn.getAttribute(n)]);
   const done = window.House.busy(btn, btn.textContent.trim() ? words : "…");
   for (const [n] of named) btn.setAttribute(n, words);
@@ -144,7 +149,10 @@ export function setButtonBusy(btn, words, { seconds, over } = {}) {
     if (btn.isConnected) unanswered.set(btn, sayBeside(btn, noAnswer(words)));
     over?.();
   }, seconds);
-  return () => { if (late) unanswered.get(btn)?.(); else { stop(); put(); } };
+  const isLast = () => presses.get(btn) === press;
+  const end = () => { if (!isLast()) return; if (late) unanswered.get(btn)?.(); else { stop(); put(); } };
+  end.last = async (answer) => { const got = await answer; return isLast() ? got : new Promise(() => {}); };
+  return end;
 }
 // Under the button, on a line of its own in the outermost row it stands in. → takes it away again
 const isRow = (box) => { const { display, flexDirection } = getComputedStyle(box); return display.includes("flex") && flexDirection.startsWith("row"); };
@@ -165,16 +173,10 @@ function sayBeside(btn, text) {
     if (msg.isConnected && msg.textContent === text) window.House.message(btn, "");
   };
 }
-// The same around the whole of an act that needs nothing more said. Pressed again after the
-// limit, only the newer press is answered: two answers would open two dialogs.
-const newest = new WeakMap();
-export async function whileBusy(btn, words, act, limit) {
-  const press = {}, done = setButtonBusy(btn, words, limit);
-  newest.set(btn, press);
-  try {
-    const got = await act();
-    return newest.get(btn) === press ? got : new Promise(() => {});
-  } finally { if (newest.get(btn) === press) done(); }
+// The same around the whole of an act that needs nothing more said.
+export async function whileBusy(btn, words, act) {
+  const done = setButtonBusy(btn, words);
+  try { return await done.last(act()); } finally { done(); }
 }
 
 // An inline text link in a table cell or a credit line.

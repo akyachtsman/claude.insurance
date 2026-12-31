@@ -209,7 +209,9 @@ export async function renderKeepHelp(params) {
     renderEarlier(before);
 
     // The question may have been counted by now, so asking again is the client's to decide.
+    let late = false;
     const stop = timeLimit(() => {
+      late = true;
       if (pendingByOwner.get(asker) !== token) return;
       pendingByOwner.delete(asker);
       if (authEpoch() !== askEpoch) return;
@@ -251,7 +253,8 @@ export async function renderKeepHelp(params) {
     view.show(talk.turns);
     // The ask box of the view on screen, not of the render that asked. Emptied for
     // a follow-up; otherwise the question stays, to be reworded.
-    view.input.value = shaped.followUps ? "" : question;
+    // After the limit it could be typed in: the next question stays.
+    if (!late || cleanQuestion(view.input.value) === question) view.input.value = shaped.followUps ? "" : question;
 
     // Disabling the focused control dropped focus to <body>. Put it back only then: a reader
     // who has moved on keeps their place.

@@ -86,7 +86,7 @@ export async function renderKeepShop(id) {
 
   save.addEventListener("click", async () => {
     const done = setButtonBusy(save, "Saving…");
-    const saved = await keep();
+    const saved = await done.last(keep());
     if (!sameLogin()) return;
     if (saved) window.House.toast("Details saved.");
     if (saved && current()) go(`#/keep/asset/${id}`); else done();
@@ -102,7 +102,7 @@ export async function renderKeepShop(id) {
     e.preventDefault();
     if (!send) { save.click(); return; }
     const done = setButtonBusy(send, "Sending…");
-    const saved = await keep();
+    const saved = await done.last(keep());
     if (!sameLogin()) return;
     if (!saved) { done(); return; }
     // Asked again: another tab may have sent it since this page opened.

@@ -35,7 +35,7 @@ export async function renderNewClient(params, alive) {
     const res = clientRow(typedIn(f));
     if (!clean([[f, res]])) return;
     const done = setButtonBusy(save, "Saving…");
-    const made = await inviteClient({ ...res.row, invite: invite.checked });
+    const made = await done.last(inviteClient({ ...res.row, invite: invite.checked }));
     const already = made.reason === "already";
     if (!made.ok && !already) {
       if (!alive()) return;
@@ -88,11 +88,11 @@ export async function renderEditClient(id, alive) {
     if (!renamed && !moved) { say("Nothing has changed yet."); return; }
     const done = setButtonBusy(save, "Saving…");
     if (renamed) {
-      const saved = await renameClient(id, res.row.name);
+      const saved = await done.last(renameClient(id, res.row.name));
       if (!saved.ok) { if (!alive()) return; done(); say("That was not saved. Check your connection and try again."); return; }
       was.name = res.row.name;
     }
-    const sent = moved ? await inviteClient({ clientId: id, email: res.row.email }) : null;
+    const sent = moved ? await done.last(inviteClient({ clientId: id, email: res.row.email })) : null;
     if (!alive()) return;
     if (sent && !sent.ok) {
       done();

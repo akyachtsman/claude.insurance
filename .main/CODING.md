@@ -17,7 +17,8 @@
   apply it, so a new button needs nothing. Never call `House.busy` itself (`wait.test.mjs` checks). Only an upload or an AI
   answer passes `{ seconds: SLOW }` (180); set no limit of a button's own.
   A new busy word for an act that must not be done twice goes in `MAY_BE`. Nothing is cancelled at the limit, so what comes
-  after the `await` must also hold when the person has pressed again or left. S192.
+  after the `await` must also hold when the person has pressed again or left: a form that can be edited and sent again asks
+  `await done.last(save())`, which only the newest press gets. S192.
 - **Edge labels on their own lane** in a diagram, beside the shared connector rule (claude.directives
   `.main/design/LOOK_AND_COLOURS.md`).
 - No third-party code on the render path: dependencies are vendored ([SECURITY.md](SECURITY.md)).

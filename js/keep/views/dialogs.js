@@ -46,7 +46,7 @@ export function formDialog({ title, intro, body, submit, busy = "Saving…", sec
     el("div", { class: "dialog-header" }, [el("h2", { class: "dialog-title", text: title }), close]),
     form,
   ]);
-  let newest = 0, waiting = 0, late = false;
+  let newest = 0, waiting = 0, late = false, kept = false; // `kept`: something was saved
   const after = {}; // how a save the person stopped waiting for turned out
   after.all = new Promise((resolve) => { after.known = resolve; });
   form.addEventListener("submit", async (e) => {
@@ -59,9 +59,10 @@ export function formDialog({ title, intro, body, submit, busy = "Saving…", sec
     waiting += 1;
     const problem = await save();
     waiting -= 1;
-    if (!box.isConnected) { if (!problem || !waiting) after.known(!problem); return; }
-    if (!problem) return window.House.dialog.close(box, true);
+    if (!problem) kept = true;
+    if (!box.isConnected) { if (kept || !waiting) after.known(kept); return; }
     if (press !== newest) return; // pressed again since: that press has the say
+    if (!problem) return window.House.dialog.close(box, true);
     window.House.dialog.setBusy(box, false);
     done();
     error.textContent = problem === true ? "" : problem;
@@ -70,8 +71,8 @@ export function formDialog({ title, intro, body, submit, busy = "Saving…", sec
   const at = location.hash;
   return window.House.dialog.open(box, { opener }).then(async (v) => {
     box.remove();
-    if (v === true || !waiting || !late || location.hash !== at) return v === true;
-    if (!(await after.all) || location.hash !== at) return false;
+    if (v === true || !late || location.hash !== at) return v === true;
+    if (!kept && !(waiting && await after.all) || location.hash !== at) return false;
     // Drawing the page again would lose what is being typed on it now.
     if (!document.querySelector("dialog[open]") && !document.activeElement?.matches("input, textarea, select")) return true;
     window.House.toast("Your last change was saved after all. Reload the page to see it.");
