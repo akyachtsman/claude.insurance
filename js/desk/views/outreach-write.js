@@ -8,6 +8,8 @@ import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
+import { alsoSays, ownRows } from "../../live.js";
+import { stillSo } from "../../keep/views/shell.js";
 import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, repick, sharedBlanks } from "../logic/messages.js";
 import { dateOf, deskPage, loadFailed, noClients, section, selectField, viewState } from "./shell.js";
 import { isOld } from "./storms.js";
@@ -58,6 +60,9 @@ export async function renderWrite(params, alive) {
   const who = () => recipients(subjectFor,
     { clients: listed, entities, messages: sent.messages, campaign: st.message.id, type: st.type });
   const wordsFor = (r) => ({ subject: subjectFor(r.client, r.assets), body: wordsIn(body, r.client, r.assets) });
+
+  // Only the first is previewed.
+  alsoSays(send, () => who().filter((r) => !r.nameless).map((r) => Object.values(wordsFor(r)).join("\n")).join("\n"));
 
   function choose() {
     const shared = { broker: getUser().name, issue: issue ? issue.title : "" };
@@ -119,12 +124,12 @@ export async function renderWrite(params, alive) {
     const count = `${chosen.length} client${chosen.length === 1 ? "" : "s"}`;
     if (!(await window.House.confirm({
       title: `Send this to ${count}?`, body: "Each will see it the next time they sign in. It cannot be taken back.", confirm: "Send", kind: "primary", opener: send,
-    }))) return;
+    })) || !(await stillSo(send, "nothing was sent"))) return;
     st.busy = true; drawPicked(who());
     // The words are fixed now: typing while it runs must not change what the rest get.
     const campaign = st.message.id;
     const letters = chosen.map((r) => ({ r, words: wordsFor(r) }));
-    const refused = [], failed = [];
+    const refused = [], failed = [], mine = [];
     let unanswered = null;
     let done = 0;
     for (const { r, words } of letters) {
@@ -134,7 +139,7 @@ export async function renderWrite(params, alive) {
       if (!alive()) return;
       // The rest are not tried on a connection that does not answer. This one may have it.
       if (!res) { unanswered = { r, answer }; st.picked.delete(r.client.id); break; }
-      if (res.ok) { done += 1; sent.messages.push(res.message); st.picked.delete(r.client.id); }
+      if (res.ok) { done += 1; mine.push(res.message.id); sent.messages.push(res.message); st.picked.delete(r.client.id); }
       else if (res.refused) { refused.push(r.client.name); st.picked.delete(r.client.id); }
       else failed.push(r.client.name);
     }
@@ -147,10 +152,11 @@ export async function renderWrite(params, alive) {
       unanswered ? `No answer came for ${unanswered.r.client.name}. They may still have it: reload this page to check before you send it to them again.` : "",
       unanswered && done + refused.length + failed.length + 1 < letters.length ? "The others were not sent, and are still picked." : "",
     ].filter(Boolean).map((text) => el("p", { text })));
+    if (done) ownRows("outreach_messages", mine);
     if (!unanswered) return;
     const { r, answer } = unanswered, res = await answer;
     if (!alive()) return;
-    if (res.ok) sent.messages.push(res.message);
+    if (res.ok) { sent.messages.push(res.message); ownRows("outreach_messages", [...mine, res.message.id]); }
     else if (!res.refused && !st.busy) st.picked.add(r.client.id);
     if (!st.busy) draw();
     status.append(el("p", { text: res.ok ? `${r.client.name} has it after all.` : res.refused ? `${r.client.name} was not sent it: they chose not to get this kind of message.` : `${r.client.name} was not sent it. You can try again.` }));

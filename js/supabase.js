@@ -8,6 +8,9 @@
 // Vendored, not fetched: no third party on the path of every render. Version, regenerate
 // command, sha256 and when to revisit: js/vendor/README.md.
 import { createClient } from "./vendor/supabase-js.js";
+import { draft } from "./dom.js";
+import { asRecords, liveFetch } from "./live.js";
+import { LIMIT } from "./wait.js";
 import { markReplaced } from "./keep/logic/analysis.js";
 import { linkCoOwners } from "./keep/logic/co-owner.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
@@ -40,7 +43,9 @@ if (emailed) history.replaceState(null, "", emailed.kind === "signin" ? "#/keep"
 
 // Keep client — carries the signed-in session (persisted) for authenticated
 // reads/writes. `detectSessionInUrl` is off because the line above does that job.
-export const supabase = createClient(CONFIG.url, CONFIG.anonKey, { auth: { detectSessionInUrl: false } });
+export const supabase = createClient(CONFIG.url, CONFIG.anonKey, { auth: { detectSessionInUrl: false }, global: { fetch: liveFetch } });
+// The same read again, as the person signed in now, after anything they asked for themselves.
+export const readAnswer = (url, accept) => supabase.rest.fetch(url, { headers: { Accept: accept }, priority: "low", signal: AbortSignal.timeout(LIMIT * 1000) });
 
 // Public client — never carries a session, so the anonymous lead-capture path
 // always runs as the `anon` role even if a Keep user is signed in elsewhere.
@@ -411,9 +416,13 @@ async function allRows(query) {
   }
 }
 
-async function loadTree(knownUser) {
-  const user = knownUser || (await supabase.auth.getUser()).data.user;
-  const uid = user ? user.id : null;
+const loadTree = (user) => asRecords(() => readTree(user));
+async function readTree(knownUser) {
+  // From the login held here: asked of the server, a moment without a connection would read
+  // the records as nobody's.
+  const user = knownUser || (await getSession())?.user;
+  if (!user) throw new Error("not signed in");
+  const uid = user.id;
 
   let [profileRes, entRes, assetRes, polRes, relRes, unreadRes, sharedRes, docRes] = await Promise.all([
     supabase.from("profiles").select("full_name, role, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
@@ -462,7 +471,7 @@ async function loadTree(knownUser) {
     ]);
     for (const res of [entRes, assetRes, polRes, relRes]) if (res.error) console.warn("loadTree: shared records failed —", res.error.message);
     // What the client sees as "Last opened". Nobody waits for it.
-    if (!viewed.locked) supabase.rpc("note_shared_open", { p_owner: viewed.owner }).then(({ error }) => { if (error) console.warn("note_shared_open failed —", error.message); });
+    if (!viewed.locked && !draft) supabase.rpc("note_shared_open", { p_owner: viewed.owner }).then(({ error }) => { if (error) console.warn("note_shared_open failed —", error.message); });
   }
   const entityRows = entRes.data || [];
   const assetRows = assetRes.data || [];
@@ -768,7 +777,11 @@ export async function loadClientLogin(id) {
   if (error && !notShared(error)) { console.warn("loadClientLogin failed —", error.message); return { failed: true }; }
   return data ? { email: data.email, invitedAt: data.invited_at, joined: data.joined } : null;
 }
-export async function renameClient(id, name) {
+// `seen`: the names it may be changed from
+export async function renameClient(id, name, seen) {
+  // Asked just before: rename_client itself takes no earlier name to check.
+  const now = (await loadClients()).clients.find((c) => c.id === id);
+  if (!now || !seen.includes(now.named ? now.name : "")) return { ok: false, stale: Boolean(now) };
   const { error } = await supabase.rpc("rename_client", { p_client: id, p_name: name });
   if (error) { console.warn("renameClient failed —", error.message); return { ok: false }; }
   invalidate();
@@ -822,7 +835,7 @@ export async function renewPolicy({ policy, id, row, terms = null }) {
 
 // Take an underwriter off the list, and their company with the last of its people.
 export async function removeUnderwriter({ underwriter, company, last }) {
-  const { data, error } = await supabase.from("desk_underwriters").delete().eq("id", underwriter.id).select("id");
+  const { data, error } = await supabase.from("desk_underwriters").delete().eq("id", underwriter.id).eq("updated_at", underwriter.seen).select("id");
   if (error || !(data || []).length) {
     if (error) console.warn("removeUnderwriter failed —", error.message);
     return { ok: false };
@@ -984,13 +997,17 @@ export function getPrefs() {
 }
 
 let prefsAsked = 0, prefsKept = 0; // an earlier save may be answered after a later one
-export async function savePrefs(prefs, epoch) {
+// Only what was pressed is sent. The days are one list, so they are taken only over the list
+// they were changed from, or one of `lost`, sent from here with no answer; on or off means the
+// same whatever it was.
+export async function savePrefs(prefs, epoch, was, lost = []) {
   const turn = ++prefsAsked;
   const user = await userSince(epoch);
   if (!user) return { ok: false };
-  const { data, error } = await supabase.from("profiles")
-    .update({ reminder_email: prefs.email, reminder_schedule: prefs.schedule })
-    .eq("id", user.id).select("id");
+  const save = (patch) => supabase.from("profiles").update(patch).eq("id", user.id);
+  let data, error;
+  if (prefs.email !== was.email) ({ data, error } = await save({ reminder_email: prefs.email }).select("id"));
+  else for (const from of [was.schedule, ...lost]) if (!error && !data?.length) ({ data, error } = await save({ reminder_schedule: prefs.schedule }).eq("reminder_schedule", `{${from}}`).select("id"));
   if (error) console.warn("savePrefs failed —", error.message);
   if (error || (data || []).length !== 1) return { ok: false };
   if (cache && authEpoch() === epoch && turn > prefsKept) { cache.prefs = prefs; prefsKept = turn; }
@@ -1086,12 +1103,14 @@ export function getRelationships() { return cache ? cache.relationships : []; }
 
 // Apply `ownershipChanges` (logic/ownership.js). Removals go last, so a failure
 // part-way leaves an owner too many to see and correct, never one missing.
-export async function saveOwners(entityId, { add, update, remove }) {
+const OWNER_CHANGED = "These owners have changed since you opened this, so yours were not all saved.";
+export async function saveOwners(entityId, { add, update: changes, remove }) {
   const entity = getEntity(entityId);
   if (!entity) return { ok: false };
   const table = () => supabase.from("entity_relationships");
   const steps = [
-    ...update.map((u) => () => table().update({ from_entity: u.from, role: u.role, stake: u.stake }).eq("id", u.id).select("id")),
+    ...changes.map((u) => () => whileStill(table().update({ from_entity: u.from, role: u.role, stake: u.stake }).eq("id", u.id),
+      u.was, u.was).select("id").then((res) => (!res.error && !res.data.length ? { ok: false, error: OWNER_CHANGED } : res))),
     ...add.map((a) => () => addRelationship({ owner: entity.owner, fromEntity: a.from, toEntity: entityId, role: a.role, stake: a.stake })),
     ...remove.map((id) => () => table().delete().eq("id", id).select("id")),
   ];
@@ -1121,6 +1140,8 @@ export async function addAsset({ entityId, type, name, meta, value, facts = [], 
   return { ok: true, id: data.id };
 }
 
+export const CHANGED_SINCE = "This has changed since you opened it, so nothing was saved. Close this and open it again to see what it says now.";
+
 // Edits and deletions of the client's own records. RLS answers a row that isn't
 // theirs, or is gone, with zero rows and no error, so each one asks for the row
 // back and treats none as a failure.
@@ -1129,14 +1150,46 @@ async function changed(query, label) {
   if (error || !data || !data.length) {
     console.warn(`${label} failed —`, error ? error.message : "no row matched");
     // 23503: the database's own refusal to delete what still has a policy.
-    return { ok: false, hasPolicies: error?.code === "23503" };
+    return { ok: false, hasPolicies: error?.code === "23503", none: !error };
   }
   invalidate();
   return { ok: true };
 }
 
-export const updateAsset = (id, patch) => changed(supabase.from("assets").update(patch).eq("id", id), "updateAsset");
-export const updateEntity = (id, patch) => changed(supabase.from("entities").update(patch).eq("id", id), "updateEntity");
+// Two people may have the same record open. What is sent is only what this one changed, and it
+// is taken only while each value is still the one they were shown. `was`: those values, by
+// column; left out for a record nobody else can have open.
+const without = (patch, was) => (was ? Object.fromEntries(Object.entries(patch).filter(([k, v]) => (v ?? "") !== (was[k] ?? ""))) : patch);
+function whileStill(query, patch, was = {}) {
+  for (const k of Object.keys(patch).filter((c) => c in was)) {
+    const v = was[k] ?? "";
+    // Nothing on file is null, or an empty text in an older row. A number has no empty text.
+    query = v !== "" ? query.eq(k, v) : k === "value" ? query.is(k, null) : query.or(`${k}.is.null,${k}.eq.`);
+  }
+  return query;
+}
+// A form keeps one `was`, so its own earlier save, whose answer never came, is known for what it is.
+const earlier = new WeakMap();
+// → `mine`: what to send, and `over`: each set of values it may be saved over
+function ownSave(patch, was) {
+  const sent = earlier.get(was) || [];
+  const mine = { ...without(patch, was), ...Object.fromEntries(sent.flatMap(Object.keys).map((k) => [k, patch[k]])) };
+  if (was) earlier.set(was, [...sent, mine]);
+  return { mine, over: [was, ...sent.map((own) => ({ ...was, ...own }))] };
+}
+// → { ok } or { ok: false, stale }, `stale` when the row is not as they were shown it
+async function update(table, id, patch, was) {
+  const { mine, over } = ownSave(patch, was);
+  if (!Object.keys(mine).length) return { ok: true };
+  let res;
+  for (const from of over) {
+    res = await changed(whileStill(supabase.from(table).update(mine).eq("id", id), mine, from), `update ${table}`);
+    if (!res.none) return res;
+  }
+  return was ? { ok: false, stale: true } : res;
+}
+export const updateAsset = (id, patch, was) => update("assets", id, patch, was);
+export const updateEntity = (id, patch, was) => update("entities", id, patch, was);
 
 // A policy is the broker's record and would be deleted with its asset, so the
 // live table is asked first: the page may have been open since before one was added.
@@ -1171,7 +1224,9 @@ export async function deleteEntity(id) {
 // between it matches no row, and the change is built again on the newer one.
 // Still no match after three tries is a failure, not a save. `patch` holds other columns
 // to save with it.
-export async function saveAssetAttrs(assetId, change, patch = {}) {
+// `change` answers null when what it replaces is no longer there. `patch`, `was`: as in `update`.
+export async function saveAssetAttrs(assetId, change, patch = {}, was = undefined) {
+  const { mine, over } = ownSave(patch, was);
   for (let tries = 0; tries < 3; tries += 1) {
     const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
     if (read.error || !read.data) {
@@ -1179,12 +1234,15 @@ export async function saveAssetAttrs(assetId, change, patch = {}) {
       return { ok: false };
     }
     const attrs = change(read.data.attrs);
-    const { data, error } = await supabase.from("assets").update({ ...patch, attrs })
-      .eq("id", assetId).eq("attrs", JSON.stringify(read.data.attrs)).select("id");
-    if (error) { console.warn("saveAssetAttrs failed —", error.message); return { ok: false }; }
-    if ((data || []).length) { invalidate(); return { ok: true, attrs }; }
+    if (!attrs) return { ok: false, stale: true };
+    for (const from of over) {
+      const { data, error } = await whileStill(supabase.from("assets").update({ ...mine, attrs })
+        .eq("id", assetId).eq("attrs", JSON.stringify(read.data.attrs)), mine, from).select("id");
+      if (error) { console.warn("saveAssetAttrs failed —", error.message); return { ok: false }; }
+      if ((data || []).length) { invalidate(); return { ok: true, attrs }; }
+    }
   }
-  return { ok: false };
+  return { ok: false, stale: Boolean(was) };
 }
 
 // ── Policy enhancement requests ──────────────────────────────────────────────
@@ -1402,7 +1460,9 @@ async function writeRefused(epoch) {
 // `unsure` in the answer means a new thing may have been saved with only the answer lost.
 // Pass every row sent that way back in `lost`, and one that did arrive is changed, not added
 // twice. It is known by all it holds, and by not being in `ids`: what the list already had.
-export async function saveInventoryItem({ id, assetId, row, epoch, lost = [], ids = [] }) {
+// `seen`: when the row was last saved, as this form read it. A later save by someone else is not
+// written over.
+export async function saveInventoryItem({ id, assetId, row, epoch, lost = [], ids = [], seen = null }) {
   if (viewing()) return { ok: false, error: "These records are read only." };
   const refused = await writeRefused(epoch);
   if (refused) return { ok: false, error: refused };
@@ -1413,10 +1473,17 @@ export async function saveInventoryItem({ id, assetId, row, epoch, lost = [], id
     const there = data.find((r) => !ids.includes(r.id) && Object.keys(sent).every((k) => r[k] === sent[k]));
     if (there) { ({ id } = there); break; }
   }
-  const { data, error } = await (id ? table.update(row).eq("id", id) : table.insert({ asset_id: assetId, ...row })).select("id");
+  const over = id && table.update(row).eq("id", id);
+  const { data, error } = await (id ? (seen ? over.eq("updated_at", seen) : over) : table.insert({ asset_id: assetId, ...row })).select("id, updated_at");
   if (error) { console.warn("saveInventoryItem failed —", error.message); return { ok: false, error: inventoryProblem(error, "This list is full. Remove something first."), unsure: !error.code }; }
+  if (!data.length && seen) {
+    const { data: now } = await supabase.from("inventory_items").select("*").eq("id", id).maybeSingle();
+    // This form's own save, whose answer never came.
+    if (now && lost.some((sent) => Object.keys(sent).every((k) => now[k] === sent[k]))) return saveInventoryItem({ id, assetId, row, epoch, seen: now.updated_at });
+    if (now) return { ok: false, error: CHANGED_SINCE };
+  }
   if (!data.length) return { ok: false, error: "This is no longer on your list. Close this and add it again." };
-  return { ok: true, id: data[0].id };
+  return { ok: true, id: data[0].id, seen: data[0].updated_at };
 }
 
 // → { ok, file } as in the list, or { ok: false, error }. The row first: the database picks
@@ -1484,7 +1551,9 @@ export async function inventoryLinks(files) {
   return new Map(got.flatMap((g) => g.data).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
 }
 
-// Calls back when a request or a message the caller can see is added or changed.
+// Calls back when a request or a message the caller can see is added or changed. What is saved
+// while the connection is lost waits for the next check (js/live.js): reading on every new
+// connection would read without end from one that keeps dropping.
 // Returns the function that stops it.
 export function watchRequests(onChange) {
   const channel = supabase.channel("requests")

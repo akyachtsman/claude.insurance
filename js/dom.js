@@ -36,9 +36,16 @@ export function focusContent(scroll) {
 // holds the old look back under that class in styles/legacy.css. A screen moved
 // onto the house components in step 2 stops taking the class, and a screen built
 // on them from the start (the broker desk) never takes it: `{ house: true }`.
+// While a page is being drawn again by itself (js/live.js), `draft` is that drawing: `mount` puts
+// it in without moving anything, or not at all.
+export let draft = null;
+export const setDraft = (d) => { draft?.end?.(); draft = d; };
+let live = null;
+export const setLive = (l) => { live = l; };
 export function mount(node, { house = false } = {}) {
   if (!house) node.classList.add("legacy-screen");
   const app = document.getElementById("app");
+  if (draft) { live.place(app, node); return; }
   // Focus on what is about to go (the content, or the answer just pressed) would fall back
   // to the top of the document. It goes to the new content instead.
   // A button at work is off, and has lost the focus it was pressed with.
@@ -47,5 +54,7 @@ export function mount(node, { house = false } = {}) {
   clear(app);
   app.appendChild(node);
   if (held) focusContent(false);
-  window.scrollTo(0, 0);
+  // At once: a menu opened while it still moved would be closed by the scrolling.
+  window.scrollTo({ top: 0, behavior: "instant" });
+  live?.pageDrawn(node);
 }

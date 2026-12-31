@@ -4,9 +4,10 @@
 // reminder controls, document download helpers, and the small shared
 // formatters (money, dates, asset/policy icons, coverage pills, avatars).
 // Pure presentation: no page-specific logic.
-import { el } from "../../dom.js";
+import { draft, el } from "../../dom.js";
 import { go, previousRoute } from "../../main.js";
 import { noAnswer, timeLimit } from "../../wait.js";
+import { stillTrue } from "../../live.js";
 import { icon } from "../../icons.js";
 import { monthDay, shortDay } from "../logic/format.js";
 import { assetMeta } from "../logic/asset-meta.js";
@@ -86,13 +87,17 @@ function buildReminderSettings() {
       : "Changes save to your profile automatically.");
   };
   let newest = 0; // with no answer in time they can be pressed again, and the last press counts
+  let lost = []; // the days sent, until an answer comes
   async function change(control, next) {
     const was = prefs, press = ++newest;
     prefs = next;
     show("Saving…");
     [sw, ...chips].forEach((c) => { c.disabled = true; });
     const stop = timeLimit(() => { show(noAnswer("Saving…")); refocus(control); });
-    const { ok } = await savePrefs(next, epoch);
+    const saving = savePrefs(next, epoch, was, lost);
+    lost = [...lost, next.schedule];
+    const { ok } = await saving;
+    if (ok) lost = [];
     stop();
     if (press !== newest) return;
     if (!ok) prefs = was;
@@ -177,6 +182,32 @@ function sayBeside(btn, text) {
 export async function whileBusy(btn, words, act) {
   const done = setButtonBusy(btn, words);
   try { return await done.last(act()); } finally { done(); }
+}
+
+// Before a page that may have stood open is printed, copied or sent from: does it still say what
+// is on file? Where it does not, it is drawn again and the person reads it first, or is asked
+// when that would clear what they typed. `undone` ends the sentence: "nothing was sent".
+// → whether to go on
+export async function stillSo(btn, undone) {
+  const label = btn.textContent.trim(), epoch = authEpoch();
+  if (btn.getAttribute("aria-busy") === "true") return false;
+  const got = await whileBusy(btn, "Checking…", stillTrue);
+  if (got === "same") return true;
+  if (authEpoch() !== epoch || (got !== "changed" && !btn.isConnected)) return false;
+  // Taken away by the next press.
+  const say = (at, words) => unanswered.set(at, sayBeside(at, words));
+  if (got === "failed") { say(btn, `What is on file could not be checked, so ${undone}. Check your connection and try again.`); return false; }
+  if (got === "typed") {
+    if (await window.House.confirm({
+      title: "This page has changed", kind: "primary", confirm: "Show the latest", cancel: "Keep what I typed", opener: btn,
+      body: `What is on file has changed since you opened this page, so ${undone}. Showing the latest clears what you typed or ticked here.`,
+    })) go(location.hash);
+    return false;
+  }
+  const text = `What is on file has changed since you opened this page, so ${undone}. The page is up to date now: check it, then press again.`;
+  const now = [...document.querySelectorAll("#app :is(button, a.btn)")].find((b) => b.textContent.trim() === label && b.offsetParent);
+  if (now) { say(now, text); refocus(now); } else window.House.toast(text);
+  return false;
 }
 
 // An inline text link in a table cell or a credit line.
@@ -687,10 +718,12 @@ function page(active, contentChildren, opts = {}) {
 // For a view that awaits before it mounts: call at the start, then mount only if
 // the returned function still says so. False once a newer guarded render began,
 // the address changed, or the login did (a sign-out changes neither of the others).
-let renders = 0;
+let newest = null;
 function renderGuard() {
-  const mine = ++renders, hash = location.hash, epoch = authEpoch();
-  return Object.assign(() => mine === renders && location.hash === hash && authEpoch() === epoch, { epoch });
+  const mine = {}, d = draft, hash = location.hash, epoch = authEpoch();
+  // A page drawing itself again ends the one on screen only when it is put in its place.
+  if (d) d.taken.push(() => { newest = mine; }); else newest = mine;
+  return Object.assign(() => (newest === mine || (d && draft === d)) && location.hash === hash && authEpoch() === epoch, { epoch });
 }
 
 // How a save ended, for a client who has left the form's page by then. `here` is the

@@ -1,6 +1,6 @@
 // desk/views/documents.js — the files kept under an asset's policies, on the asset's desk
 // page: add one, download it, remove it. The client sees each on their Documents page.
-import { el } from "../../dom.js";
+import { draft, el } from "../../dom.js";
 import { SLOW } from "../../wait.js";
 import { go } from "../../main.js";
 import { addDocument, authEpoch, clearRemoved, documentsState, getUser, removeDocument } from "../../supabase.js";
@@ -33,7 +33,7 @@ export function documentsSection(asset, redraw) {
   if (state === "failed") return section("Documents", el("p", { text: "The documents couldn't be loaded. Reload the page to try again." }));
   // Its login is public, so the database takes nothing from it (demo_documents.sql).
   const demo = isDemoAddress(getUser().email);
-  if (!demo) clearRemoved(allTerms(asset).map((p) => p.id)); // nobody waits for it
+  if (!demo && !draft) clearRemoved(allTerms(asset).map((p) => p.id)); // nobody waits for it
   const add = el("button", { class: "btn", attrs: { type: "button" } }, [window.House.icon("plus"), el("span", { text: "Add a document" })]);
   add.addEventListener("click", async () => {
     const { added, unsure } = await addDialog(asset, add);

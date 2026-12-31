@@ -2850,6 +2850,8 @@ async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore()
   await page.addInitScript(([key, session]) => {
     try { window.localStorage.setItem(key, JSON.stringify(session)); } catch { /* private mode */ }
   }, [`sb-${SB_REF}-auth-token`, sessionFor(u)]);
+  // Never the live update service: `routeRealtime` answers in its place.
+  await page.routeWebSocket(/\/realtime\/v1\//, () => {});
 
   // Keyed off the BEARER the client sends, not off `u`: S13 changes identity in
   // the same page, and a fixture pinned to the seeded user would keep serving the
@@ -5966,17 +5968,18 @@ test('S182b: a broker-card try given up at the code leaves the same client\'s ne
   await expect(page).toHaveURL(/#\/keep$/);
 });
 
-// WebKit calls a request that a reload cuts off a page error. This reload waits until no
+// WebKit calls a request that is cut off by leaving the page a page error. This waits until no
 // request of the page's is open and none has started for a moment.
-function quietReload(page) {
+function readsOver(page) {
   const open = new Set();
   let last = Date.now();
   page.on('request', (r) => { open.add(r); last = Date.now(); });
   for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => { open.delete(r); last = Date.now(); });
-  return async () => {
-    await expect.poll(() => open.size === 0 && Date.now() - last > 300, { timeout: 10_000 }).toBe(true);
-    await page.reload();
-  };
+  return () => expect.poll(() => open.size === 0 && Date.now() - last > 300, { timeout: 10_000 }).toBe(true);
+}
+function quietReload(page) {
+  const quiet = readsOver(page);
+  return async () => { await quiet(); await page.reload(); };
 }
 
 // Serve the Keep's own tables from `tables` and apply writes to them, so a test
@@ -5992,10 +5995,12 @@ async function routeTables(page, tables, stamps = {}) {
     const table = url.pathname.split('/').pop();
     if (!tables[table]) return route.fallback();
     const filters = [...url.searchParams].filter(([, v]) => /^(eq|in)\./.test(v));
+    // "Nothing on file" is asked for as null, or as null or an empty text.
+    const empty = [...url.searchParams].flatMap(([k, v]) => (v === 'is.null' ? [[k, false]] : k === 'or' ? [[v.match(/^\((\w+)\.is\.null/)[1], true]] : []));
     // "assets.entity_id" filters by the row's parent, as an embedded table does.
-    const text = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v));
+    const text = (v) => (Array.isArray(v) ? `{${v}}` : v && typeof v === 'object' ? JSON.stringify(v) : String(v));
     const value = (row, k) => { const [parent, col] = k.split('.'); return text(col ? tables[parent].find((p) => p.id === row[`${parent.slice(0, -1)}_id`])?.[col] : row[k]); };
-    const matches = (row) => filters.every(([k, v]) => (v.startsWith('eq.') ? value(row, k) === v.slice(3)
+    const matches = (row) => empty.every(([k, blank]) => row[k] == null || (blank && row[k] === '')) && filters.every(([k, v]) => (v.startsWith('eq.') ? value(row, k) === v.slice(3)
       : v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).includes(value(row, k))));
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     let rows = tables[table].filter(matches);
@@ -6049,7 +6054,7 @@ test('S57: an entity and an asset can be edited and deleted, but not one with a 
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.k-ahero h1')).toHaveText('Delivery van');
-  expect(writes[0]).toMatchObject({ method: 'PATCH', table: 'assets', body: { name: 'Delivery van', value: 24500, entity_id: 'e2' } });
+  expect(writes[0]).toMatchObject({ method: 'PATCH', table: 'assets', body: { name: 'Delivery van', value: 24500 } });
   await page.reload();
   await expect(page.locator('.k-ahero h1')).toHaveText('Delivery van');
 
@@ -6073,7 +6078,7 @@ test('S57: an entity and an asset can be edited and deleted, but not one with a 
   await dialog.getByLabel('Name').fill('Marina trust');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.k-eband h1')).toHaveText('Marina trust');
-  expect(writes.at(-1).body).toMatchObject({ name: 'Marina trust', kind: 'trust', subtype: null });
+  expect(writes.at(-1).body).toEqual({ name: 'Marina trust' }); // only what changed is sent
 
   // A policy is the broker's record, so what holds one is not deletable here.
   const count = writes.length;
@@ -6551,8 +6556,13 @@ test('S59: the summary of insurance lists every policy, for one entity or all, o
   await expect(page.locator('.k-bar')).toBeHidden();
   await expect(page.locator('.k-sched__bar')).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
-  // Saved the next day from the page left open, it holds the same dates.
+  // Saved the next day from the page left open: the page moves to the new day first, and the
+  // file holds the same dates. The login is a day old too, and renews itself.
+  await page.route(/\/auth\/v1\/token/, (route) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' },
+    body: JSON.stringify({ ...sessionFor(KEEP_USERS.a), expires_at: Math.floor(Date.now() / 1000) + 3 * 86400 }) }));
   await page.clock.setFixedTime(new Date(Date.now() + 86400000));
+  await page.getByRole('button', { name: 'Download spreadsheet' }).click();
+  await expect(page.getByText('so nothing was downloaded')).toBeVisible();
   const later = await savedFile(page, () => page.getByRole('button', { name: 'Download spreadsheet' }).click());
   expect(later.text).toBe(csv.text);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
@@ -6563,6 +6573,7 @@ test('S59: the summary of insurance lists every policy, for one entity or all, o
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S60)
 // ─────────────────────────────────────────────────────────────────────────────
 test('S60: owners are edited from an entity or the map, and the map marks coverage gaps and renewals', async ({ page, renderWitness }) => {
+  const quiet = readsOver(page);
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -6627,6 +6638,7 @@ test('S60: owners are edited from an entity or the map, and the map marks covera
   await page.route(/\/rest\/v1\/entity_relationships/, (route) => (unread && route.request().method() === 'GET'
     ? route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }) : route.fallback()));
   const sent = writes.length;
+  await quiet();
   await page.goto('./?again#/keep/entity/e2');
   await expect(owners).toContainText("The owners couldn't be loaded");
   await owners.getByRole('button', { name: 'Edit owners' }).click();
@@ -8088,7 +8100,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
       const stamp = `2026-12-25T00:00:${String(sent.length).padStart(2, '0')}Z`;
       if (method === 'POST') { const row = { id: `${table}-${sent.length}`, updated_at: stamp, ...body }; list.push(row); return answer([row]); }
-      const at = list.findIndex((r) => r.id === by('id') && (method === 'DELETE' || r.updated_at === by('updated_at')));
+      const at = list.findIndex((r) => r.id === by('id') && (!url.searchParams.has('updated_at') && method === 'DELETE' || r.updated_at === by('updated_at')));
       if (at < 0) return answer([]);
       if (method === 'DELETE') return answer(list.splice(at, 1));
       Object.assign(list[at], body, { updated_at: stamp });
@@ -10532,15 +10544,10 @@ test('S111: a client downloads the real file of each document, and nothing where
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  // Safari's engine reports a read cut off by a reload as an error, so a reload waits for them.
-  const reads = new Set();
-  let last = 0;
-  page.on('request', (r) => { if (REST_RE.test(r.url())) { reads.add(r); last = Date.now(); } });
-  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => reads.delete(r));
+  const quiet = readsOver(page);
   const reload = async () => {
     await expect(page.locator('.k-doctable, .k-empty, .k-dd').first()).toBeAttached();
-    await expect.poll(() => reads.size === 0 && Date.now() - last > 300).toBe(true);
-    reads.clear();
+    await quiet();
     await page.reload();
   };
   const u = await seedKeepSession(page, 'a');
@@ -11938,6 +11945,7 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
+  const quiet = readsOver(page);
   const tables = deskTables();
   tables.assets[0].attrs = { floodZone: true, uw: { place: placeRow('1 TEST WAY, NAPLES, FL, 34102') } };
   tables.assets.push({ id: 'shop1', entity_id: 'e2', type: 'commercial-space', name: 'Clinic', value: 500000, held: [], attrs: { uw: { place: placeRow('9 FAR RD, MIAMI, FL, 33101', { zones: ['forecast/FLZ074'], lat: 25.77, lng: -80.19 }) } } });
@@ -11976,7 +11984,7 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
   expect(sent[0].body.body).not.toMatch(/[{}]/);
 
   // Reloaded, the letter is gone, and who is inside is read again.
-  await page.waitForLoadState('networkidle');
+  await quiet();
   await page.reload();
   await expect(deskH1(page)).toHaveText('Storm watch', { timeout: 15_000 });
   await card.getByRole('link', { name: 'Lake house' }).click();
@@ -11984,7 +11992,7 @@ test('S102: the desk sees which clients are inside a warning, and writes to only
 
   // No answer is not an all clear, and Try again asks again.
   state.down = true;
-  await page.waitForLoadState('networkidle');
+  await quiet();
   await page.evaluate(() => history.replaceState(null, '', '#/desk'));
   await page.reload();
   await expect(page.locator('.d-storm__line')).toContainText("Storm warnings couldn't be checked just now.", { timeout: 15_000 });
@@ -12992,7 +13000,7 @@ test('S120: a broker builds a submission packet, and only what an underwriter sh
   }
 
   await page.getByRole('button', { name: 'Print or save as PDF' }).click();
-  expect(await page.evaluate(() => window.printed)).toEqual(['Submission, Lake house']);
+  await expect.poll(() => page.evaluate(() => window.printed)).toEqual(['Submission, Lake house']);
   expect(await page.title(), 'the page keeps the PDF\'s name').not.toContain('Submission, Lake house');
   await page.evaluate(() => window.House.toast('Changes saved.'));
   await page.emulateMedia({ media: 'print' });
@@ -13845,6 +13853,44 @@ test('S190: a client says what they own with their spouse, and is told when a po
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+test('S190d: a co-owner saved with its answer lost can be saved again, and not over somebody else', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = coupleTables(u.uid);
+  tables.entities.push({ ...tables.entities[0], id: 'sp1', kind: 'person', subtype: 'Spouse', name: 'Alex Mercer' });
+  await routeTables(page, tables);
+  // The first save arrives, and its answer does not.
+  let lose = true;
+  await page.route(/\/rest\/v1\/assets/, (route) => {
+    if (!lose || route.request().method() !== 'PATCH') return route.fallback();
+    lose = false;
+    Object.assign(tables.assets[0], JSON.parse(route.request().postData()));
+    return route.abort();
+  });
+  const dialog = page.locator('dialog.dialog[open]'), save = dialog.getByRole('button', { name: 'Save' });
+  await page.goto('./#/keep/asset/a1');
+  await page.getByRole('button', { name: 'Edit asset' }).click();
+  await dialog.getByLabel('Name').fill('Our home');
+  await dialog.getByLabel('Owned with spouse').selectOption({ label: 'Yes, with Alex Mercer' });
+  await save.click();
+  await expect(dialog.locator('.k-error')).toContainText("wasn't saved");
+  expect(tables.assets[0].attrs.coOwner).toBe('sp1');
+  await dialog.getByLabel('Name').fill('Our own home');
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(tables.assets[0]).toMatchObject({ name: 'Our own home', attrs: { coOwner: 'sp1' } });
+
+  await page.getByRole('button', { name: 'Edit asset' }).click();
+  await dialog.getByLabel('Owned with spouse').selectOption({ label: 'No, one owner' });
+  tables.assets[0].attrs = { ...tables.assets[0].attrs, coOwner: 'someone-else' };
+  await save.click();
+  await expect(dialog.locator('.k-error')).toContainText('changed since you opened it');
+  expect(tables.assets[0].attrs.coOwner).toBe('someone-else');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 test('S190b: a spouse is added once when the asset fails to save, and a new asset takes the answer', async ({ page, renderWitness }) => {
   renderWitness();
   const u = await seedKeepSession(page, 'a');
@@ -14060,8 +14106,10 @@ test('S191b: a broker sees each press answered while its request is still open',
   await page.getByLabel('Reason').fill('The van was sold.');
   const settle = page.locator('.d-section').filter({ hasText: 'Not needed for this client?' });
   hold = await holdRequests(page, (r) => r.method() === 'POST' && r.url().includes('/outreach_decisions'));
-  expect(await pressAndRead(settle.getByRole('button'))).toMatchObject({ off: true, busy: 'true', says: 'Saving…' });
+  // It looks first whether the page still holds.
+  expect(await pressAndRead(settle.getByRole('button'))).toMatchObject({ off: true, busy: 'true', says: 'Checking…' });
   await pressAgain(settle.getByRole('button'));
+  await expect(settle.getByRole('button')).toHaveText('Saving…');
   await expect.poll(hold.asked).toBe(1);
   await hold.answer('fail');
   await expect(settle.getByRole('button')).toBeEnabled();
@@ -14428,6 +14476,9 @@ test('S192e: pressed a second time after the limit, only the last press has the 
   await expect(again).toHaveText('Saving…');
   await expect(name).toHaveValue('Second name');
   await patched(1);
+  // The first try did get through, so the second is saved over that, not refused as someone else's.
+  await expect.poll(() => answers.length).toBe(3);
+  await patched(2);
   await expect(dialog).toHaveCount(0);
   await expect(client.locator('h1')).toHaveText('Second name');
 
@@ -14448,5 +14499,602 @@ test('S192e: pressed a second time after the limit, only the last press has the 
   await expect(client.locator('h1')).toHaveText('Help');
   await client.goto('./#/keep/account');
   await expect(sw).toHaveAttribute('aria-checked', was);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENARIOS 193 to 195 — A page left open shows what someone else saved (offline)
+// Source: .main/TESTING.md § Project-Specific Test Scenarios (S193, S194, S195)
+// ─────────────────────────────────────────────────────────────────────────────
+// Coming back to a tab makes the reading that is otherwise made every minute.
+const readsAgain = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+// What the page says, without what only the moment decides.
+const pageSays = (page) => page.evaluate(() => [...document.querySelectorAll('#app :is(.k-wrap, .d-main)')].map((n) => n.innerText).join('\n'));
+// Every open page in `routes` after `change`: the same as one opened afterwards, with nothing
+// saved, no "Loading…", and the page where it was scrolled to.
+async function staysCurrent(page, routes, change) {
+  const saves = [];
+  page.on('request', (r) => { if (/\/rest\/v1\//.test(r.url()) && !['GET', 'OPTIONS'].includes(r.method())) saves.push(`${r.method()} ${r.url()}`); });
+  const wrong = [];
+  for (const [n, route] of routes.entries()) {
+    await page.goto('about:blank');
+    await page.goto(`./#/${route}`);
+    await expect(page.locator('#app h1').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const before = await pageSays(page);
+    await page.evaluate(() => {
+      window.scrollTo({ top: 160, behavior: 'instant' });
+      window.marked = document.querySelector('#app').firstChild;
+      window.sawLoading = false;
+      new MutationObserver(() => { if (document.querySelector('.boot')) window.sawLoading = true; }).observe(document.body, { childList: true, subtree: true });
+    });
+    const y = await page.evaluate(() => window.scrollY);
+    saves.length = 0;
+    change(n);
+    await readsAgain(page);
+    const redrawn = await page.waitForFunction(() => document.querySelector('#app').firstChild !== window.marked, null, { timeout: 4000 }).then(() => true, () => false);
+    await page.waitForLoadState('networkidle');
+    const [after, at, loading] = [await pageSays(page), await page.evaluate(() => window.scrollY), await page.evaluate(() => window.sawLoading)];
+    if (!redrawn) wrong.push(`${route}: not drawn again`);
+    if (saves.length) wrong.push(`${route}: saved ${saves}`);
+    if (loading) wrong.push(`${route}: showed Loading…`);
+    if (Math.abs(at - y) > 40) wrong.push(`${route}: scrolled from ${y} to ${at}`);
+    await page.reload();
+    await expect(page.locator('#app h1').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const fresh = await pageSays(page);
+    if (after !== fresh) wrong.push(`${route}: differs from a fresh page: ${JSON.stringify(after.split('\n').filter((l) => !fresh.includes(l)).slice(0, 4))} / ${JSON.stringify(fresh.split('\n').filter((l) => !after.includes(l)).slice(0, 4))}`);
+    if (fresh === before) wrong.push(`${route}: the change does not show on it`);
+  }
+  expect(wrong, wrong.join('\n')).toEqual([]);
+}
+const OFF = ['dwelling', 'other_structures', 'personal_property', 'loss_of_use', 'liability', 'medical_payments', 'deductible'].map((k) => `home.${k}`);
+const renameAll = (tables) => (n) => {
+  const words = { entities: 'name', assets: 'name', policies: 'carrier', enhancement_requests: 'subject', request_messages: 'body', outreach_messages: 'subject', client_quotes: 'company_name', inventory_items: 'name', leads: 'contact_name', policy_documents: 'name', placements: 'cover', desk_companies: 'name', desk_underwriters: 'name', clients: 'full_name' };
+  if (tables.checklists) tables.checklists[0].choices = Object.fromEntries(OFF.slice(0, n + 1).map((k) => [k, false]));
+  for (const [table, word] of Object.entries(words)) for (const row of tables[table] || []) row[word] = `${row[word].replace(/ \(\d+\)$/, '')} (${n + 1})`;
+};
+const OPEN_KEEP = [['', '/insurance', '/list', '/grid', '/entities', '/entity/e2', '/assets'], ['/asset/a1', '/policy/p1', '/documents', '/requests', '/conversation/q1', '/review'], ['/messages', '/quotes', '/summary', '/what-if', '/inventory/a1', '/inventory/a1/print']];
+for (const [i, routes] of OPEN_KEEP.entries()) test(`S193: a client's open pages show what someone else saved, and nothing moves (${i + 1})`, async ({ page, renderWitness }) => {
+  test.setTimeout(90_000);
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'c');
+  const tables = { ...inventoryTables(u.uid), enhancement_requests: [requestRow(u.uid)], request_messages: [], client_quotes: [quoteRow('Alder Mutual')],
+    policy_documents: [{ id: 'd1', policy_id: 'p1', name: 'Declarations', kind: 'declarations', file_path: 'x/y.pdf', file_type: 'application/pdf', added_at: '2026-12-01T00:00:00Z', removed_at: null }],
+    outreach_messages: [{ id: 'm1', owner: u.uid, asset_id: 'a1', asset_name: 'Harbour House', campaign: 'review', subject: 'Your yearly review', body: 'Hello', sent_at: '2026-12-20T10:00:00Z', read_at: null }], outreach_decisions: [] };
+  await routeTables(page, tables);
+  await routeWeather(page);
+  await staysCurrent(page, routes.map((r) => `keep${r}`), renameAll(tables));
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+const OPEN_DESK = [['', '/asset/home1', '/packet/home1', '/pipeline', '/request/r-new', '/leads', '/lead/l-new'], ['/placements', '/placement/pl1', '/underwriters?state=FL', '/underwriter/u-una', '/finder?asset=home1', '/clients'], [`/client/${KEEP_USERS.a.uid}`, '/outreach', '/outreach/draft?asset=boat1&about=uninsured', '/outreach/write', '/renewals', '/client-list', '/storms']];
+for (const [i, routes] of OPEN_DESK.entries()) test(`S194: a broker's open pages show what someone else saved, and nothing moves (${i + 1})`, async ({ page, renderWitness }) => {
+  test.setTimeout(90_000);
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = { ...placedTables(), ...leadTables(), clients: DESK_CLIENTS.map((c) => ({ ...c })) }, at = `${dayOffset(-2)}T00:00:00Z`;
+  tables.placements = [{ id: 'pl1', owner: KEEP_USERS.a.uid, asset_id: 'home1', asset_name: 'Lake house', request_id: null, cover: 'Homeowners', note: '', created_at: at, closed_at: null, updated_at: at }];
+  tables.placement_lines = [{ id: 'l1', placement_id: 'pl1', underwriter_id: 'u-una', underwriter_name: 'Una Reed', company_name: 'Alder Mutual', market: 'standard', stage: 'quoted', stage_at: at, sent_on: null, answered_on: null, premium: 4200, premium_period: 'yr', limits: '', deductible: '', leaves_out: '', valid_until: null, reason: '', updated_at: at, created_at: at }];
+  tables.assets[0].attrs.uw.place = placeRow('1 TEST WAY, NAPLES, FL, 34102');
+  const [home] = tables.policies;
+  tables.policies.push({ ...home, id: 'p1b', renews: 'p1', effective_date: home.renewal_date, renewal_date: dayOffset(390), premium_amount: 9000, premium_period: 'yr' });
+  Object.assign(home, { premium_amount: 4000, premium_period: 'yr' });
+  tables.checklists = [{ state: 'CA', choices: {}, updated_at: at }];
+  await seedDesk(page, 'k', { tables });
+  await routeWeather(page, { alerts: [stormAlert('Hurricane Warning')] });
+  await staysCurrent(page, routes.map((r) => `desk${r}`), renameAll(tables));
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+// The person's hands go first, and a reading that fails changes nothing.
+test('S195: an open page waits while it is in use, keeps what is chosen, and outlives a failed read', async ({ page, renderWitness }) => {
+  test.setTimeout(120_000);
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'c');
+  const tables = { ...browseTables(u.uid), enhancement_requests: [requestRow(u.uid)], request_messages: [], client_quotes: [] };
+  await routeTables(page, tables);
+  const push = await routeRealtime(page);
+  const home = (name) => { tables.assets[0].name = name; };
+
+  // The database's own signal is enough, and what was sorted, searched and in focus stays.
+  await page.goto('./#/keep/assets');
+  const rows = page.locator('.k-itable tbody tr');
+  await expect(rows).toHaveCount(3);
+  const sort = page.locator('.k-itable th', { hasText: 'Asset' }).getByRole('button').first();
+  const sorts = await sort.isVisible(); // on a phone the rows are cards, with nothing to sort by
+  if (sorts) { await sort.click(); await sort.click(); }
+  const order = await rows.locator('td:first-child').allInnerTexts();
+  home('Harbour House, renamed');
+  await push();
+  await expect(rows.filter({ hasText: 'Harbour House, renamed' })).toHaveCount(1);
+  expect((await rows.locator('td:first-child').allInnerTexts()).map((t) => t.replace(', renamed', ''))).toEqual(order);
+  if (sorts) await expect(sort).toBeFocused();
+
+  // A menu opened on arriving from further down another page stays open.
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('h1')).toHaveText('Harbour House, renamed');
+  await page.evaluate(() => window.scrollTo({ top: 400, behavior: 'instant' }));
+  await page.goto('./#/keep/assets');
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.waitForTimeout(600);
+  await expect(page.locator('.k-menu').getByRole('link', { name: 'My requests' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // A press that is held is not cut off; let go, the page catches up by itself.
+  const box = await page.locator('h1').boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.down();
+  home('Held');
+  await readsAgain(page);
+  await page.waitForTimeout(1500);
+  await expect(rows.filter({ hasText: 'Held' })).toHaveCount(0);
+  await page.mouse.up();
+  await expect(rows.filter({ hasText: 'Held' })).toHaveCount(1);
+
+  // A form, and an open question, wait as a whole.
+  await page.goto('./#/keep/asset/a1');
+  await page.locator('.k-recactions button').first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Mine');
+  home('Theirs');
+  await readsAgain(page);
+  await page.waitForTimeout(1500);
+  await expect(dialog.getByLabel('Name')).toHaveValue('Mine');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('h1')).toHaveText('Theirs');
+
+  // On a slow connection too: one reading at a time, each let finish.
+  let slow = 0;
+  const assets = /\/rest\/v1\/assets/;
+  await page.route(assets, async (route) => { slow += 1; await new Promise((done) => { setTimeout(done, 1200); }); return route.fallback(); });
+  await page.mouse.move(5, 5);
+  await page.mouse.down();
+  home('Slowly');
+  await readsAgain(page);
+  await page.waitForTimeout(1600);
+  await page.mouse.up();
+  await expect(page.locator('h1')).toHaveText('Slowly', { timeout: 8000 });
+  expect(slow, 'read over and over').toBeLessThan(4);
+  await page.unroute(assets);
+
+  // A read that fails leaves the page as it is, and is tried again until it works.
+  const down = /\/rest\/v1\/assets/;
+  let tried = 0;
+  await page.route(down, (route) => { tried += 1; return route.fulfill({ status: 503, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' }); });
+  home('Back again');
+  await readsAgain(page);
+  await expect.poll(() => tried).toBeGreaterThan(0);
+  await page.waitForTimeout(400);
+  await expect(page.locator('h1')).toHaveText('Slowly');
+  await page.unroute(down);
+  await expect(page.locator('h1')).toHaveText('Back again', { timeout: 15_000 });
+
+  // One that cannot be drawn leaves the page too, and is not read over and over.
+  let reads = 0;
+  page.on('request', (r) => { if (r.method() === 'GET' && down.test(r.url())) reads += 1; });
+  await page.evaluate(() => { document.createElement = () => { throw new Error('cannot draw'); }; });
+  home('Drawn at last');
+  await readsAgain(page);
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await page.waitForTimeout(3000);
+  expect(reads, 'reads while it could not be drawn').toBeLessThan(4);
+  await expect(page.locator('h1')).toHaveText('Back again');
+  await page.evaluate(() => { delete document.createElement; });
+  await expect(page.locator('h1')).toHaveText('Drawn at last', { timeout: 15_000 });
+
+  // Nor is a message lost that could not be put into an open conversation.
+  await page.goto('./#/keep/conversation/q1');
+  await expect(page.locator('.k-msg')).toHaveCount(1);
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => { window.refused = 0; document.createElement = () => { window.refused += 1; throw new Error('cannot draw'); }; });
+  tables.request_messages.push({ id: 'm1', request_id: 'q1', author: 'broker-id', author_role: 'broker', body: 'On its way.', file_path: null, file_name: null, created_at: '2026-12-23T15:00:00Z' });
+  await push();
+  await expect.poll(() => page.evaluate(() => window.refused)).toBeGreaterThan(0);
+  await page.evaluate(() => { delete document.createElement; });
+  await expect(page.locator('.k-msgs')).toContainText('On its way.', { timeout: 15_000 });
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S195d: a broker typing in a field the page keeps stays in it when the page is drawn again', async ({ page, renderWitness }) => {
+  renderWitness();
+  const tables = deskTables(), [home] = tables.policies;
+  tables.policies.push({ ...home, id: 'p1b', renews: 'p1', effective_date: home.renewal_date, renewal_date: dayOffset(390), premium_amount: 9000, premium_period: 'yr' });
+  Object.assign(home, { premium_amount: 4000, premium_period: 'yr' });
+  await seedDesk(page, 'k', { tables });
+  await page.goto('./#/desk/renewals');
+  const percent = page.locator('.d-toolbar input');
+  await percent.fill('15');
+  await percent.press('ArrowLeft');
+  tables.assets[0].name = 'Lake house, renamed';
+  await readsAgain(page);
+  await expect(page.locator('.d-page')).toContainText('Lake house, renamed');
+  await expect(percent).toBeFocused();
+  await expect(percent).toHaveValue('15');
+  expect(await percent.evaluate((n) => n.selectionStart)).toBe(1);
+});
+
+test('S195c: a connection that keeps dropping does not make an open page read without end', async ({ page, renderWitness }) => {
+  renderWitness();
+  const u = await seedKeepSession(page, 'a');
+  await routeTables(page, browseTables(u.uid));
+  let joins = 0, reads = 0;
+  await page.routeWebSocket(/\/realtime\/v1\//, (ws) => ws.onMessage((raw) => {
+    const m = JSON.parse(raw), list = Array.isArray(m);
+    const [j, ref, topic, event, payload] = list ? m : [m.join_ref, m.ref, m.topic, m.event, m.payload];
+    if (event !== 'phx_join') return;
+    joins += 1;
+    const say = (r, ev, body) => ws.send(JSON.stringify(list ? [j, r, topic, ev, body] : { ref: r, join_ref: j, topic, event: ev, payload: body }));
+    say(ref, 'phx_reply', { status: 'ok', response: { postgres_changes: (payload.config.postgres_changes || []).map((c, i) => ({ ...c, id: i + 1 })) } });
+    setTimeout(() => say(null, 'phx_error', {}), 100);
+  }));
+  page.on('request', (r) => { if (/\/rest\/v1\/assets/.test(r.url())) reads += 1; });
+  await page.goto('./#/keep/documents');
+  await expect.poll(() => joins, { timeout: 15_000 }).toBeGreaterThan(3);
+  expect(reads).toBe(1);
+});
+
+test('S196: records leave the screen at once when sharing ends, a menu open or not', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await seedKeepSession(page, 'c');
+  const tables = { ...sharedTables(), entities: [], assets: [], policies: [], entity_relationships: [], profiles: [] };
+  await routeTables(page, tables);
+  for (const route of ['asset/a1', 'policy/p1', 'insurance', 'summary', 'shared']) {
+    const keep = tables.shared_owners;
+    await page.goto('about:blank');
+    await page.goto(`./#/keep/${route}`);
+    await expect(page.locator('#app')).toContainText(VIEWED.owner_name, { timeout: 15_000 });
+    await page.waitForLoadState('networkidle');
+    // Pressed and held: ended access does not wait for the person's hands.
+    await page.mouse.move(700, 20);
+    await page.mouse.down();
+    tables.shared_owners = [];
+    await readsAgain(page);
+    await expect(page.locator('#app'), route).not.toContainText(VIEWED.owner_name);
+    await expect(page.locator('#app'), route).not.toContainText('Harbour House');
+    await page.mouse.up();
+    tables.shared_owners = keep;
+  }
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S197: nothing is printed, copied or sent from facts that changed since', async ({ page, renderWitness }) => {
+  test.setTimeout(90_000);
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.addInitScript(() => {
+    window.printed = []; window.copied = [];
+    window.print = () => window.printed.push(document.querySelector('.d-main, .k-wrap').innerText);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.copied.push(t); } } });
+  });
+  const tables = placedTables();
+  const sent = await seedDesk(page, 'k', { tables });
+  const got = (what) => page.evaluate((w) => window[w], what);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const changed = page.locator('.inline-msg', { hasText: 'has changed since you opened this page' });
+
+  // The packet: the value changes under it, with the broker's own words typed.
+  await page.goto('./#/desk/packet/home1');
+  await page.getByLabel('Note').first().fill('Roof is new.');
+  for (const [name, list, value] of [['Print or save as PDF', 'printed', 1900000], ['Copy as text', 'copied', 1950000]]) {
+    tables.assets[0].value = value;
+    await button(name).click();
+    await expect(changed).toBeVisible();
+    expect(await got(list)).toEqual([]);
+    await expect(page.getByLabel('Note').first()).toHaveValue('Roof is new.');
+    await button(name).click();
+    await expect.poll(async () => (await got(list)).length).toBe(1);
+    await expect(changed, 'gone with the next press').toHaveCount(0);
+    expect((await got(list))[0]).toContain(`$${value.toLocaleString('en-US')}`);
+    expect((await got(list))[0]).toContain('Roof is new.');
+    await page.evaluate(() => { window.copied = []; });
+  }
+
+  // The letter about a gap that somebody settles meanwhile: not copied, not sent, and what was
+  // typed goes only when the broker says so.
+  await page.goto('./#/desk/outreach/draft?asset=boat1&about=uninsured');
+  await page.getByLabel('Message', { exact: true }).fill('My own words about the boat.');
+  (tables.outreach_decisions ||= []);
+  await button('Copy message').click();
+  await expect.poll(async () => (await got('copied')).length).toBe(1);
+  tables.policies.push({ id: 'pb', asset_id: 'boat1', line: 'Watercraft', carrier: 'Cedar Marine', number: 'W-1', status: 'active', effective_date: dayOffset(-3), renewal_date: dayOffset(362) });
+  tables.assets[1].held = ['hull', 'watercraft-liability'];
+  await button('Send to their account').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  const asks = page.getByRole('dialog', { name: 'This page has changed' });
+  await expect(asks).toContainText('it was not sent');
+  await asks.getByRole('button', { name: 'Keep what I typed' }).click();
+  await expect(page.getByLabel('Message', { exact: true })).toHaveValue('My own words about the boat.');
+  await button('Copy message').click();
+  await asks.getByRole('button', { name: 'Show the latest' }).click();
+  await expect(page.locator('h1')).toHaveText('Nothing to send');
+  expect(await got('copied')).toHaveLength(1);
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(0);
+
+  // To many: a client who has had it from somebody else meanwhile is not sent it again.
+  await page.goto('./#/desk/outreach/write?message=briefing');
+  await expect(button('Send to 2 clients')).toBeVisible();
+  const subject = await page.getByLabel('Subject').inputValue();
+  tables.outreach_messages = [{ id: 'm-other', owner: KEEP_USERS.a.uid, asset_id: null, asset_name: '', campaign: 'briefing', subject, body: 'x', sent_at: new Date().toISOString(), created_at: new Date().toISOString(), read_at: null }];
+  await button('Send to 2 clients').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(button('Send to 1 client')).toBeVisible();
+  await expect(page.locator('.d-pick__row').filter({ hasText: 'Avery Harlow' })).toContainText('Sent on');
+  await expect(page.getByText('so nothing was sent')).toBeVisible();
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(0);
+
+  // The second client gets a home: only the first one's letter is previewed, and theirs has changed.
+  tables.outreach_messages = [];
+  await page.goto('./#/desk/outreach');
+  await page.goto('./#/desk/outreach/write?message=briefing');
+  await expect(button('Send to 2 clients')).toBeVisible();
+  tables.assets.push({ id: 'home2', entity_id: 'e2', type: 'home', name: 'Beach house', value: 500000, held: [] });
+  await button('Send to 2 clients').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.inline-msg')).toContainText('so nothing was sent');
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(0);
+  await button('Send to 2 clients').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.d-sendlog')).toContainText('Sent to 2 of 2 clients.');
+  expect(sent.filter((s) => s.table === 'outreach_messages' && s.body.owner === KEEP_USERS.b.uid)[0].body.body).toContain('Home insurance prices');
+  sent.length = 0;
+
+  // One of two fails while a name changes: its own sends are no news to the page, the name is.
+  tables.clients = DESK_CLIENTS.map((c) => ({ ...c }));
+  const answers = page.locator('.d-sendlog'), confirm = page.getByRole('dialog').getByRole('button', { name: 'Send' });
+  for (const renamed of [false, true]) {
+    tables.outreach_messages = [];
+    await page.goto('./#/desk/outreach');
+    await page.goto('./#/desk/outreach/write?message=briefing');
+    let down = true;
+    await page.route(/\/rest\/v1\/outreach_messages/, (route) => {
+      if (!down || route.request().method() !== 'POST' || JSON.parse(route.request().postData()).owner !== KEEP_USERS.b.uid) return route.fallback();
+      down = false;
+      if (renamed) tables.clients.find((c) => c.id === KEEP_USERS.b.uid).full_name = 'Pell Dental Group';
+      return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' });
+    });
+    await button('Send to 2 clients').click();
+    await confirm.click();
+    await expect(answers).toContainText('Sent to 1 of 2 clients.');
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(300);
+    await button('Send to 1 client').click();
+    await confirm.click();
+    if (renamed) {
+      await expect(page.locator('.inline-msg'), 'beside the button').toContainText('so nothing was sent');
+      await expect(page.locator('.d-pick__row').filter({ hasText: 'Pell Dental Group' })).toBeVisible();
+      expect(tables.outreach_messages).toHaveLength(1);
+    } else {
+      await expect(answers).toContainText('Sent to 1 of 1 client.');
+      expect(tables.outreach_messages).toHaveLength(2);
+    }
+  }
+  const after = sent.filter((s) => s.table === 'outreach_messages').length;
+
+  // No answer: nothing goes out, and it says so.
+  await page.goto('./#/desk/packet/home1');
+  await expect(button('Print or save as PDF')).toBeVisible();
+  await page.route(/\/rest\/v1\/assets/, (route) => route.abort());
+  await button('Print or save as PDF').click();
+  await expect(page.locator('.inline-msg')).toContainText('could not be checked, so nothing was printed');
+  expect(await got('printed')).toHaveLength(1);
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(after);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+// Two sessions on one account, each with the same form open. The database takes a save only over
+// what its form was filled from, so the older one is refused and nothing is written over.
+test('S198: a save from an older screen is refused, and one that changed something else is kept', async ({ page, browser, renderWitness }) => {
+  test.setTimeout(60_000);
+  renderWitness();
+  const pageErrors = [];
+  const other = await (await browser.newContext()).newPage(); // another device
+  const tables = { ...inventoryTables(KEEP_USERS.c.uid), profiles: [{ id: KEEP_USERS.c.uid, full_name: 'Casey', role: 'client', reminder_email: true, reminder_schedule: [60, 30] }],
+    entity_relationships: [{ id: 'rel1', from_entity: 'e1', to_entity: 'e2', role: 'Owner', stake: '60%', created_at: '2026-01-01T00:00:00Z' }] };
+  tables.inventory_files = [];
+  for (const p of [page, other]) {
+    p.on('pageerror', (e) => pageErrors.push(e.message));
+    await seedKeepSession(p, 'c');
+    await routeTables(p, tables);
+  }
+  const dialog = (p) => p.getByRole('dialog');
+  const save = (p) => dialog(p).getByRole('button', { name: 'Save' }).click();
+  const edit = async (route, open) => { for (const p of [page, other]) { await p.goto('about:blank'); await p.goto(`./#/keep/${route}`); await open(p); await expect(dialog(p)).toBeVisible(); } };
+  const refused = async (words) => { await expect(dialog(page).locator('.k-error')).toContainText(words); };
+
+  // An asset: the same value changed by both, then two different fields.
+  const pencil = (p) => p.locator('.k-recactions button').first().click();
+  await edit('asset/a1', pencil);
+  await dialog(other).getByLabel('Estimated value').fill('950000');
+  await save(other);
+  await expect(dialog(other)).toHaveCount(0);
+  await dialog(page).getByLabel('Estimated value').fill('800000');
+  await save(page);
+  await refused('nothing was saved');
+  expect(tables.assets[0].value).toBe(950000);
+  await edit('asset/a1', pencil);
+  await dialog(other).getByLabel('Name').fill('Lighthouse');
+  await save(other);
+  await expect(dialog(other)).toHaveCount(0);
+  await dialog(page).getByLabel('Estimated value').fill('990000');
+  await save(page);
+  await expect(dialog(page)).toHaveCount(0);
+  expect(tables.assets[0]).toMatchObject({ name: 'Lighthouse', value: 990000 });
+
+  // An entity, whose industry was empty.
+  await edit('entity/e2', pencil);
+  await dialog(other).getByLabel('Industry').fill('Restaurants');
+  await save(other);
+  await expect(dialog(other)).toHaveCount(0);
+  await dialog(page).getByLabel('Industry').fill('Bakery');
+  await save(page);
+  await refused('nothing was saved');
+  expect(tables.entities[1].industry).toBe('Restaurants');
+
+  // Its owners: refused, and the stored ones are shown.
+  await edit('entity/e2', (p) => p.getByRole('button', { name: 'Edit owners' }).click());
+  const stake = (p) => dialog(p).getByLabel(/stake/i).first();
+  await stake(other).fill('70');
+  await save(other);
+  await expect(dialog(other)).toHaveCount(0);
+  await stake(page).fill('50');
+  await save(page);
+  await refused('have changed since you opened this');
+  await expect(stake(page)).toHaveValue('70');
+  expect(tables.entity_relationships[0].stake).toBe('70%');
+
+  // A thing in the home inventory. The database stamps each save.
+  await edit('inventory/a1', (p) => p.getByRole('button', { name: /^Edit Sofa/ }).click());
+  await dialog(other).getByLabel('Cost of a new one').fill('4000');
+  await save(other);
+  await expect(dialog(other)).toHaveCount(0);
+  tables.inventory_items[0].updated_at = '2026-12-31T10:00:00Z';
+  await dialog(page).getByLabel('Cost of a new one').fill('10');
+  await save(page);
+  await refused('nothing was saved');
+  expect(tables.inventory_items[0].value_each).toBe(4000);
+
+  // The reminder days are one list; turning the emails off from an old page leaves it alone.
+  for (const p of [page, other]) await p.goto('./#/keep/account');
+  const day = (p, name) => p.getByRole('button', { name, exact: true });
+  await expect(day(page, '14 days')).toHaveAttribute('aria-pressed', 'false');
+  await day(other, '14 days').click();
+  await expect.poll(() => tables.profiles[0].reminder_schedule).toEqual([60, 30, 14]);
+  await day(page, '7 days').click();
+  await expect(page.getByText("This wasn't saved. Please try again.")).toBeVisible();
+  expect(tables.profiles[0].reminder_schedule).toEqual([60, 30, 14]);
+  await page.getByRole('switch', { name: 'Email reminders' }).click();
+  await expect.poll(() => tables.profiles[0].reminder_email).toBe(false);
+  expect(tables.profiles[0].reminder_schedule).toEqual([60, 30, 14]);
+  // The refused page then shows the days as they are, by itself.
+  await readsAgain(page);
+  await expect(day(page, '14 days')).toHaveAttribute('aria-pressed', 'true');
+  await other.context().close();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S195b: what is searched, opened and moved to stays, and only looking marks nothing as read', async ({ page, renderWitness }) => {
+  test.setTimeout(60_000);
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'c');
+  const message = (id, subject) => ({ id, owner: u.uid, asset_id: null, asset_name: null, campaign: 'review', subject, body: 'Hello', sent_at: '2026-12-20T10:00:00Z', read_at: null });
+  const doc = (id, name) => ({ id, policy_id: 'p1', name, kind: 'declarations', file_path: `x/${id}.pdf`, file_type: 'application/pdf', added_at: '2026-12-01T00:00:00Z', removed_at: null });
+  const tables = { ...browseTables(u.uid), policy_documents: [doc('d1', 'Declarations'), doc('d2', 'Endorsement')], outreach_messages: [message('m1', 'First')], outreach_decisions: [] };
+  const writes = await routeTables(page, tables);
+  await routeRealtime(page);
+
+  // A search being typed keeps its words, its cursor and its results.
+  await page.goto('./#/keep/documents');
+  const search = page.getByLabel('Search documents');
+  await search.fill('Decla');
+  await search.press('ArrowLeft');
+  tables.policy_documents.push(doc('d3', 'Declarations, corrected'));
+  await readsAgain(page);
+  await expect(page.locator('.k-wrap')).toContainText('Declarations, corrected');
+  await expect(search).toHaveValue('Decla');
+  await expect(search).toBeFocused();
+  expect(await search.evaluate((n) => n.selectionStart)).toBe(4);
+  await expect(page.getByText('Endorsement')).toBeHidden();
+
+  // The map stays where it was dragged to.
+  await page.goto('./#/keep/entities');
+  const map = page.locator('.k-relmap'), at = () => map.locator('svg').first().evaluate((n) => n.style.transform);
+  await expect.poll(at).not.toBe('');
+  await page.waitForTimeout(300);
+  await map.scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  const moved = await at();
+  tables.entities[1].name = 'Coastal Cafe and Bar';
+  await readsAgain(page);
+  await expect(map).toContainText('Coastal Cafe and');
+  await page.waitForTimeout(300);
+  expect(await at()).toBe(moved);
+
+  // A message that comes in while the page is open shows, and is not read by that.
+  await page.goto('./#/keep/messages');
+  await expect(page.locator('.k-list')).toContainText('First');
+  const read = () => writes.filter((w) => w.table === 'outreach_messages').length;
+  await expect.poll(read).toBe(1);
+  tables.outreach_messages.unshift(message('m2', 'Second'));
+  await readsAgain(page);
+  await expect(page.locator('.k-list')).toContainText('Second');
+  expect(read()).toBe(1);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
+test('S198c: reminder days saved with the answer lost can be pressed again', async ({ page, renderWitness }) => {
+  renderWitness();
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), profiles: [{ id: u.uid, full_name: u.name, role: 'client', reminder_email: true, reminder_schedule: [60, 30] }] };
+  await routeTables(page, tables);
+  let lose = true;
+  await page.route(/\/rest\/v1\/profiles/, (route) => {
+    if (!lose || route.request().method() !== 'PATCH') return route.fallback();
+    lose = false;
+    Object.assign(tables.profiles[0], JSON.parse(route.request().postData()));
+    return route.abort();
+  });
+  await page.goto('./#/keep/account');
+  const week = page.getByRole('button', { name: '7 days', exact: true });
+  const note = page.locator('.k-grp', { has: week }).locator('.k-setnote');
+  await week.click();
+  await expect(note).toHaveText("This wasn't saved. Please try again.");
+  await expect(week).toHaveAttribute('aria-pressed', 'false');
+  await week.click();
+  await expect(week).toHaveAttribute('aria-pressed', 'true');
+  await expect(note).toContainText('Changes save');
+  expect(tables.profiles[0].reminder_schedule).toEqual([60, 30, 7]);
+});
+
+test('S198b: an older desk page does not rename a client or remove an underwriter over a newer save', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const id = KEEP_USERS.a.uid;
+  const tables = { ...placedTables(), clients: DESK_CLIENTS.map((c) => ({ ...c })), logins: [{ id, email: 'avery@example.com', joined: true }] };
+  const sent = await seedDesk(page, 'k', { tables });
+  await page.goto(`./#/desk/client/${id}/edit`);
+  await page.getByLabel("Client's name").fill('Avery H.');
+  tables.clients[0].full_name = 'Avery Harlow-Reed';
+  // A form open under someone's hands waits; it is not cleared.
+  await readsAgain(page);
+  await page.waitForTimeout(1200);
+  await expect(page.getByLabel("Client's name")).toHaveValue('Avery H.');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('.d-editform')).toContainText('has changed since you opened the page, so nothing was saved');
+  expect(sent.filter((s) => s.fn === 'rename_client')).toHaveLength(0);
+
+  // Its own rename, whose answer never came, is not somebody else's: it can be sent again.
+  await page.goto('about:blank');
+  await page.goto(`./#/desk/client/${id}/edit`);
+  let lose = true;
+  await page.route(/\/rpc\/rename_client/, async (route) => {
+    if (!lose || route.request().method() !== 'POST') return route.fallback();
+    lose = false;
+    tables.clients[0].full_name = 'Avery H. Reed';
+    return route.abort();
+  });
+  await page.getByLabel("Client's name").fill('Avery H. Reed');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.locator('.d-editform')).toContainText('That was not saved. Check your connection');
+  await page.getByLabel("Client's name").fill('Avery Reed');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(deskH1(page)).toHaveText('Avery Reed');
+
+  await page.goto('./#/desk/underwriter/u-una/edit');
+  await page.getByRole('button', { name: /^Remove/ }).click();
+  tables.desk_underwriters[0].updated_at = 'later';
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('.d-page')).toContainText('They were not removed');
+  expect(tables.desk_underwriters.map((x) => x.id)).toContain('u-una');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

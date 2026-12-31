@@ -1,7 +1,7 @@
 // keep/views/messages-view.js — messages the broker starts (#/keep/messages),
 // the notice about new ones on the home page, and the client's choice of which
 // kinds to get (Account). The conversation about a request is not here.
-import { el, mount } from "../../dom.js";
+import { draft, el, mount } from "../../dom.js";
 import { noAnswer, timeLimit } from "../../wait.js";
 import { icon } from "../../icons.js";
 import { authEpoch, getUnread, loadMessages, loadOutreachPrefs, markMessagesRead, saveOutreachPref } from "../../supabase.js";
@@ -28,7 +28,7 @@ function messageCard(m) {
 }
 
 export async function renderKeepMessages() {
-  const current = renderGuard();
+  const current = renderGuard(), byItself = Boolean(draft);
   const { ok, messages } = await loadMessages();
   if (!current()) return;
   mount(page("messages", [
@@ -40,8 +40,9 @@ export async function renderKeepMessages() {
     messages.length ? el("div", { class: "k-list" }, messages.map(messageCard)) : null,
     el("p", { class: "k-note" }, [el("span", { text: "Choose which kinds you get in " }), ilink("#/keep/account", "Account settings"), el("span", { text: "." })]),
   ].filter(Boolean), { read: true }));
-  // Opening the page is reading them. The "New" marks stay until the next visit.
-  markMessagesRead(messages.filter((m) => !m.readAt).map((m) => m.id));
+  // Opening the page is reading them; one that comes in while it is open is read on the next
+  // visit. The "New" marks stay until the next visit.
+  if (!byItself) markMessagesRead(messages.filter((m) => !m.readAt).map((m) => m.id));
 }
 
 // Above the home page's lists, only while something is unread.

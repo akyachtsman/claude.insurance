@@ -7,7 +7,7 @@ import { matchesFilters, readFilters, filterQuery, policyFilters } from "../logi
 import { renewalMonths, renewalsCalendar, renewalDate, monthKey } from "../logic/renewals.js";
 import { usd } from "../logic/format.js";
 import { renews } from "../logic/policies.js";
-import { money, sortableTable, saveFile } from "./shell.js";
+import { money, sortableTable, saveFile, stillSo } from "./shell.js";
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -70,8 +70,8 @@ export function filteredTable({ route, params, rows, filters, table, noun, betwe
 
 // ── A year of renewals ──────────────────────────────────────────────────────
 
-export function downloadRenewals(rows, name) {
-  saveFile(`${name}.ics`, "text/calendar", renewalsCalendar(rows, new Date()));
+export async function downloadRenewals(rows, name, btn) {
+  if (await stillSo(btn, "nothing was downloaded")) saveFile(`${name}.ics`, "text/calendar", renewalsCalendar(rows, new Date()));
 }
 
 function renewalStrip({ rows, filters, chosen, choose }) {
@@ -104,7 +104,7 @@ function renewalStrip({ rows, filters, chosen, choose }) {
   };
 
   const calendar = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Add to calendar" })]);
-  calendar.addEventListener("click", () => downloadRenewals(due, "renewals"));
+  calendar.addEventListener("click", () => downloadRenewals(due, "renewals", calendar));
 
   return el("section", { class: "k-year", attrs: { "aria-labelledby": "year-h" } }, [
     el("div", { class: "k-year__head" }, [

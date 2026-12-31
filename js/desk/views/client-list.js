@@ -1,5 +1,6 @@
 // desk/views/client-list.js — the brokerage's checklist of the coverage rows clients
 // see (#/desk/client-list): one for every client, with a panel for each state.
+import { waitsWhile } from "../../live.js";
 import { el } from "../../dom.js";
 import { icon } from "../../icons.js";
 import { getCoveragePanel, getCoverageParameters } from "../../content.js";
@@ -29,6 +30,7 @@ export async function renderClientList(alive) {
   // What is on file and what is ticked now, kept while the broker moves between states.
   const states = Object.fromEntries(TERRITORY.map(({ code }) => [code, { ...lists.of(code), draft: lists.of(code).choices }]));
   deskPage({ ...head, states: (code) => statePanel({ code, panels: panels[code], byKey, st: states[code], alive }) }, []);
+  waitsWhile(() => TERRITORY.some(({ code }) => { const { hides, shows } = changes(panels[code], states[code].choices, states[code].draft); return hides.length || shows.length; }));
 }
 
 function statePanel({ code, panels, byKey, st, alive }) {

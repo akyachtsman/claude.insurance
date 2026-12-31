@@ -4,7 +4,7 @@
 // layout math lives in logic/relmap.js; this module owns the DOM/SVG rendering and the
 // map's view state.
 // Public interface: relationshipMap() + relToolbar(drawMap, host, action).
-import { el } from "../../dom.js";
+import { draft, el } from "../../dom.js";
 import { s } from "../../svg.js";
 import { icon } from "../../icons.js";
 import { fetchRules, getEntity, getMapData } from "../../supabase.js";
@@ -190,7 +190,11 @@ function relLayout() {
 // On first paint it scales to fit the viewport but never below the readable node
 // floor, so a large chart overflows and you drag to reach the rest. A press that
 // lands on a node without moving opens it.
+// Where they moved the map to, so that a page drawn again by itself (js/live.js) keeps it.
+let movedTo = null;
 function setupRelViewport(wrap, svg, W, H, bounds) {
+  let keep = draft ? movedTo : null;
+  movedTo = keep;
   const MIN_K = REL_MIN_NODE_PX / REL_NODE_W;      // scale at which a node is exactly the floor width
   const MAX_K = 1.25;                              // don't over-zoom a tiny graph
   svg.style.transformOrigin = "0 0";               // predictable translate/scale from the top-left
@@ -200,6 +204,7 @@ function setupRelViewport(wrap, svg, W, H, bounds) {
   // which would sit the graph off to the side — measuring the nodes avoids that.
   let bx = bounds ? bounds.x : 0, by = bounds ? bounds.y : 0;
   let bw = bounds ? bounds.w : W, bh = bounds ? bounds.h : H;
+  const movedByHand = () => { keep = null; movedTo = { k, tx, ty, vw: wrap.clientWidth || 0 }; };
   const applyT = () => { svg.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`; };
   // Momentarily render at 1:1 and read the union rect of the node elements, in px
   // relative to the wrap (= user units at scale 1). Returns false if not yet laid out.
@@ -270,6 +275,7 @@ function setupRelViewport(wrap, svg, W, H, bounds) {
     const vh = wrap.clientHeight || boxH;
     tx = (vw - bw * k) / 2 - bx * k;
     ty = (vh - bh * k) / 2 - by * k;
+    if (keep && keep.vw === vw) ({ k, tx, ty } = keep);
     clampPan(vw, vh); applyT(); fitted = true;
   };
   if (typeof ResizeObserver !== "undefined") {
@@ -297,7 +303,7 @@ function setupRelViewport(wrap, svg, W, H, bounds) {
     if (nk === k) return;
     const cx = (fx - tx) / k, cy = (fy - ty) / k;   // content point under the focal point
     k = nk; tx = fx - cx * k; ty = fy - cy * k;
-    clampPan(wrap.clientWidth || 0, wrap.clientHeight || 0); applyT();
+    clampPan(wrap.clientWidth || 0, wrap.clientHeight || 0); applyT(); movedByHand();
   };
   // The on-map +/- buttons zoom around the viewport centre.
   const zoom = (dir) => {
@@ -315,7 +321,7 @@ function setupRelViewport(wrap, svg, W, H, bounds) {
     const r = wrap.getBoundingClientRect();
     zoomTo(k * Math.exp(-d * 0.0015), ev.clientX - r.left, ev.clientY - r.top);
   }, { passive: false });
-  wrap.__relfit = fit;     // exposed so the toolbar's "Fit to screen" can recentre
+  wrap.__relfit = () => { keep = movedTo = null; fit(); };     // exposed so the toolbar's "Fit to screen" can recentre
   wrap.__relzoom = zoom;   // exposed for the on-map zoom buttons
   fit();
 
@@ -337,7 +343,7 @@ function setupRelViewport(wrap, svg, W, H, bounds) {
     const dx = ev.clientX - sx, dy = ev.clientY - sy;
     if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
     tx = otx + dx; ty = oty + dy;
-    clampPan(wrap.clientWidth || 0, wrap.clientHeight || 0); applyT();
+    clampPan(wrap.clientWidth || 0, wrap.clientHeight || 0); applyT(); movedByHand();
     ev.preventDefault();
   });
   const end = () => { down = false; wrap.classList.remove("is-grabbing"); };

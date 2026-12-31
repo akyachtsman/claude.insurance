@@ -15,14 +15,14 @@ import { MESSAGE_MAX, SUBJECT_MAX, validateRequest, defaultSubject, stageInfo } 
 import { authEpoch, documentsState, fetchRules, findAsset, findPolicy, getEntities, addEnhancementRequest, loadRequestMessages, loadRequests, notifyEnhancement, viewing } from "../../supabase.js";
 import { cic, page, renderGuard, backLink, endDate, failedBox, startDate, expiryBadge, documentButton, requestStepper, setButtonBusy, detailGroup as grp, defList as pg, field, formError, ilink, noticePanel, saved, tellIfLeft } from "./shell.js";
 import { loadCoverageList } from "./coverage-details.js";
-import { claimAndProofButtons, keepLive, newestOnly } from "./conversation.js";
+import { claimAndProofButtons } from "./conversation.js";
 import { downloadRenewals } from "./browse.js";
 import { comparisonGroup, earlierTerms, loadComparer, termNotices } from "./terms.js";
 import { explainPolicyQuestion } from "../logic/help.js";
 
 function calendarButton(row) {
   const b = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Add renewal to calendar" })]);
-  b.addEventListener("click", () => downloadRenewals([row], `${row.policy.line} renewal`));
+  b.addEventListener("click", () => downloadRenewals([row], `${row.policy.line} renewal`, b));
   return b;
 }
 
@@ -235,8 +235,7 @@ export async function renderKeepRequest(policyId, params) {
 // them from the Broker desk's pipeline (js/desk/views/pipeline.js).
 export async function renderKeepRequests() {
   const current = renderGuard();
-  const read = () => Promise.all([loadRequests(), loadRequestMessages()]);
-  let [{ ok, requests }, messages] = await read();
+  const [{ ok, requests }, messages] = await Promise.all([loadRequests(), loadRequestMessages()]);
   if (!current()) return;
   const replies = (r) => {
     if (!messages) return "Open the messages";
@@ -261,11 +260,9 @@ export async function renderKeepRequests() {
     ]);
   }
 
-  const list = el("div");
-  const draw = () => list.replaceChildren(!ok ? failedBox("Your requests", renderKeepRequests)
+  const list = !ok ? failedBox("Your requests", renderKeepRequests)
     : requests.length ? el("div", { class: "k-reqlist" }, requests.map(card))
-      : el("div", { class: "k-empty", text: "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change." }));
-  draw();
+      : el("div", { class: "k-empty", text: "No requests yet. Use “New request” or the home prompt to ask your broker for a coverage change." });
 
   const view = page("requests", [
     backLink("#/keep", "home"),
@@ -283,13 +280,5 @@ export async function renderKeepRequests() {
     list,
   ], { read: true });
   mount(view);
-  // Only the list is drawn again, so the page stays where it was scrolled to, and a
-  // reading that fails leaves what is on screen.
-  keepLive(newestOnly(read, ([got, said]) => {
-    if (!current() || !got.ok) return;
-    ({ ok, requests } = got);
-    messages = said || messages;
-    draw();
-  }));
 }
 

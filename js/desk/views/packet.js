@@ -1,6 +1,7 @@
 // desk/views/packet.js — the submission packet for one asset: the broker says what they
 // are asking for and who it goes to, sees the page the underwriter will get, and prints
-// it, copies it or writes the email. Nothing is saved or sent from here.
+// it, copies it or writes the email, each from the facts as they are now. Nothing is saved or sent
+// from here.
 import { el, labelled } from "../../dom.js";
 import { replaceRoute } from "../../main.js";
 import { documentsState, fetchRules, findAsset, getUser, loadBrokerageName, loadClients, loadDirectory, loadRequests, refreshData } from "../../supabase.js";
@@ -8,7 +9,7 @@ import { assetState } from "../../keep/logic/coverage-details.js";
 import { requestsFor } from "../logic/coverage.js";
 import { directoryRows, networkInfo } from "../logic/markets.js";
 import { PACKET_LIMITS, askedFor, buildPacket, openAsks, packetEmail, packetText, filesOn, toFind, unanswered } from "../logic/packet.js";
-import { documentButton } from "../../keep/views/shell.js";
+import { documentButton, stillSo } from "../../keep/views/shell.js";
 import { approvalIn } from "../logic/territory.js";
 import { underwriterOptions } from "./placements.js";
 import { copyText, dateOf, dayText, deskPage, emptyState, facts, linked, loadFailed, pill, section, viewState } from "./shell.js";
@@ -77,7 +78,12 @@ export async function renderPacket(id, params, alive) {
   const status = el("p", { class: "card-sub", attrs: { role: "status" } });
   const email = el("a", { class: "btn", text: "Write the email" });
   // A link cannot carry a file.
-  email.addEventListener("click", () => { status.textContent = "Your email opens with the letter written. Save the packet as a PDF and attach it before you send."; });
+  email.addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (!(await stillSo(email, "no email was started"))) return;
+    location.assign(email.getAttribute("href"));
+    status.textContent = "Your email opens with the letter written. Save the packet as a PDF and attach it before you send.";
+  });
   const draw = () => {
     sheet.replaceChildren(sheetOf(packet()));
     status.textContent = "";
@@ -127,10 +133,11 @@ export async function renderPacket(id, params, alive) {
   });
 
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Print or save as PDF" });
-  print.addEventListener("click", () => printAs(`Submission, ${asset.name}`));
+  print.addEventListener("click", async () => { if (await stillSo(print, "nothing was printed")) printAs(`Submission, ${asset.name}`); });
   const copy = el("button", { class: "btn", attrs: { type: "button" }, text: "Copy as text" });
   copy.addEventListener("click", async () => {
-    status.textContent = (await copyText(packetText(packet()))) ? "Copied. Paste it into your email." : "Your browser did not allow copying. Print it or save it as a PDF.";
+    const ready = stillSo(copy, "nothing was copied"), copied = await copyText(ready.then((ok) => (ok ? packetText(packet()) : null)));
+    if (await ready) status.textContent = copied ? "Copied. Paste it into your email." : "Your browser did not allow copying. Print it or save it as a PDF.";
   });
   const files = filesOn(asset);
   const gaps = unanswered(asset);
@@ -140,7 +147,7 @@ export async function renderPacket(id, params, alive) {
   draw();
   deskPage({ ...frame, sub: [asset.name, client && client.name].filter(Boolean).join(" · "), actions: [email, copy, print] }, [
     status,
-    el("div", { class: "d-finder" }, [
+    el("div", { class: "d-finder", attrs: { "data-kept": "" } }, [
       el("div", { class: "d-stack d-packet__ask" }, [
         section("What goes in it", el("div", { class: "d-form" }, [
           people.length ? field("Underwriter", pick)

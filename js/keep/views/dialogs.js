@@ -4,7 +4,7 @@
 
 import { el } from "../../dom.js";
 import { go } from "../../main.js";
-import { rereadData, getEntities, getOwners, loadOwners, saveAssetAttrs, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
+import { CHANGED_SINCE, rereadData, getEntities, getOwners, loadOwners, saveAssetAttrs, updateAsset, updateEntity, deleteAsset, deleteEntity, viewing } from "../../supabase.js";
 import { withCoOwner } from "../logic/co-owner.js";
 import { coOwnerField } from "./co-owner.js";
 import { setButtonBusy } from "./shell.js";
@@ -96,7 +96,7 @@ async function editAsset(asset, entity, opener) {
   const value = el("input", { attrs: { type: "text", inputmode: "decimal", value: asset.value == null ? "" : String(asset.value) } });
   const owner = el("select", {}, getEntities().map((e) => el("option", { attrs: { value: e.id }, text: e.name })));
   owner.value = entity ? entity.id : "";
-  const before = asset.attrs.coOwner || "";
+  const before = asset.attrs.coOwner || "", sent = [before], was = { name: asset.name, value: asset.value, entity_id: entity?.id };
   const owned = coOwnerField(asset.type, dialogField, before);
   const sync = () => owned.sync(getEntities().find((e) => e.id === owner.value));
   owner.addEventListener("change", sync);
@@ -109,15 +109,19 @@ async function editAsset(asset, entity, opener) {
       if (!v.ok) { ({ name, value, entity: owner })[v.field].focus(); return v.error; }
       const joint = await owned.answer();
       if (!joint.ok) return joint.error || OFFLINE;
-      const res = joint.value === before ? await updateAsset(asset.id, v.patch) : await saveAssetAttrs(asset.id, (attrs) => withCoOwner(attrs, joint.value), v.patch);
-      return res.ok ? "" : OFFLINE;
+      // Over the co-owner shown, or one this form sent before, whose answer never came.
+      const ours = [...sent];
+      if (joint.value !== before) sent.push(joint.value);
+      const res = sent.length === 1 ? await updateAsset(asset.id, v.patch, was)
+        : await saveAssetAttrs(asset.id, (attrs) => (ours.includes(attrs?.coOwner || "") ? withCoOwner(attrs, joint.value) : null), v.patch, was);
+      return res.ok ? "" : res.stale ? CHANGED_SINCE : OFFLINE;
     },
   });
   if (saved || owned.tried()) await refresh(opener);
 }
 
 async function editEntity(entity, opener) {
-  const own = entity.kind === "personal";
+  const own = entity.kind === "personal", was = { name: entity.name, kind: entity.kind, subtype: entity.subtype, industry: entity.industry };
   const name = el("input", { attrs: { type: "text", maxlength: String(NAME_MAX), value: entity.name } });
   const current = entity.subtype || entity.label || "";
   const listed = ENTITY_TYPE_GROUPS.some((g) => g.types.includes(current));
@@ -140,7 +144,8 @@ async function editEntity(entity, opener) {
       if (type.value !== current && !(await loadOwners())) return OFFLINE;
       const v = entityPatch({ kind: entity.kind, subtype: current, owned: getOwners(entity.id).length > 0 }, { name: name.value, typeLabel: type.value, industry: industry.value });
       if (!v.ok) { ({ name, type })[v.field].focus(); return v.error; }
-      return (await updateEntity(entity.id, v.patch)).ok ? "" : OFFLINE;
+      const res = await updateEntity(entity.id, v.patch, was);
+      return res.ok ? "" : res.stale ? CHANGED_SINCE : OFFLINE;
     },
   });
   if (saved) await refresh(opener);
