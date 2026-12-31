@@ -10,6 +10,7 @@
 import { createClient } from "./vendor/supabase-js.js";
 import { draft } from "./dom.js";
 import { asRecords, liveFetch } from "./live.js";
+import { LIMIT } from "./wait.js";
 import { markReplaced } from "./keep/logic/analysis.js";
 import { linkCoOwners } from "./keep/logic/co-owner.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
@@ -44,7 +45,7 @@ if (emailed) history.replaceState(null, "", emailed.kind === "signin" ? "#/keep"
 // reads/writes. `detectSessionInUrl` is off because the line above does that job.
 export const supabase = createClient(CONFIG.url, CONFIG.anonKey, { auth: { detectSessionInUrl: false }, global: { fetch: liveFetch } });
 // The same read again, as the person signed in now, after anything they asked for themselves.
-export const readAnswer = (url, accept) => supabase.rest.fetch(url, { headers: { Accept: accept }, priority: "low" });
+export const readAnswer = (url, accept) => supabase.rest.fetch(url, { headers: { Accept: accept }, priority: "low", signal: AbortSignal.timeout(LIMIT * 1000) });
 
 // Public client — never carries a session, so the anonymous lead-capture path
 // always runs as the `anon` role even if a Keep user is signed in elsewhere.
@@ -1166,16 +1167,23 @@ function whileStill(query, patch, was = {}) {
 }
 // A form keeps one `was`, so its own earlier save, whose answer never came, is known for what it is.
 const earlier = new WeakMap();
-// → { ok } or { ok: false, stale }, `stale` when the row is not as they were shown it
-async function update(table, id, patch, was) {
+// → `mine`: what to send, and `over`: each set of values it may be saved over
+function ownSave(patch, was) {
   const sent = earlier.get(was) || [];
   const mine = { ...without(patch, was), ...Object.fromEntries(sent.flatMap(Object.keys).map((k) => [k, patch[k]])) };
-  if (!Object.keys(mine).length) return { ok: true };
   if (was) earlier.set(was, [...sent, mine]);
-  const over = (from) => changed(whileStill(supabase.from(table).update(mine).eq("id", id), mine, from), `update ${table}`);
-  let res = await over(was);
-  for (const own of sent) if (res.none) res = await over({ ...was, ...own });
-  return was && res.none ? { ok: false, stale: true } : res;
+  return { mine, over: [was, ...sent.map((own) => ({ ...was, ...own }))] };
+}
+// → { ok } or { ok: false, stale }, `stale` when the row is not as they were shown it
+async function update(table, id, patch, was) {
+  const { mine, over } = ownSave(patch, was);
+  if (!Object.keys(mine).length) return { ok: true };
+  let res;
+  for (const from of over) {
+    res = await changed(whileStill(supabase.from(table).update(mine).eq("id", id), mine, from), `update ${table}`);
+    if (!res.none) return res;
+  }
+  return was ? { ok: false, stale: true } : res;
 }
 export const updateAsset = (id, patch, was) => update("assets", id, patch, was);
 export const updateEntity = (id, patch, was) => update("entities", id, patch, was);
@@ -1215,7 +1223,7 @@ export async function deleteEntity(id) {
 // to save with it.
 // `change` answers null when what it replaces is no longer there. `patch`, `was`: as in `update`.
 export async function saveAssetAttrs(assetId, change, patch = {}, was = undefined) {
-  const mine = without(patch, was);
+  const { mine, over } = ownSave(patch, was);
   for (let tries = 0; tries < 3; tries += 1) {
     const read = await supabase.from("assets").select("attrs").eq("id", assetId).maybeSingle();
     if (read.error || !read.data) {
@@ -1224,10 +1232,12 @@ export async function saveAssetAttrs(assetId, change, patch = {}, was = undefine
     }
     const attrs = change(read.data.attrs);
     if (!attrs) return { ok: false, stale: true };
-    const { data, error } = await whileStill(supabase.from("assets").update({ ...mine, attrs })
-      .eq("id", assetId).eq("attrs", JSON.stringify(read.data.attrs)), mine, was).select("id");
-    if (error) { console.warn("saveAssetAttrs failed —", error.message); return { ok: false }; }
-    if ((data || []).length) { invalidate(); return { ok: true, attrs }; }
+    for (const from of over) {
+      const { data, error } = await whileStill(supabase.from("assets").update({ ...mine, attrs })
+        .eq("id", assetId).eq("attrs", JSON.stringify(read.data.attrs)), mine, from).select("id");
+      if (error) { console.warn("saveAssetAttrs failed —", error.message); return { ok: false }; }
+      if ((data || []).length) { invalidate(); return { ok: true, attrs }; }
+    }
   }
   return { ok: false, stale: Boolean(was) };
 }

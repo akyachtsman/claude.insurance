@@ -6,6 +6,7 @@
 // Only when an answer differs is the page drawn again, from those answers, by its own code: a
 // `draft` that `mount` (dom.js) puts in place of the old page with nothing moved.
 import { draft, setDraft, setLive } from "./dom.js";
+import { timeLimit } from "./wait.js";
 
 const MINUTE = 60_000, RETRY = 10_000, STILL = 800; // ms
 let app = null; // { read(url, accept), draw(draft), again(), viewing() }, from portal.js
@@ -124,20 +125,22 @@ const role = (answers) => [...answers].find(([key]) => tableOf(key) === "profile
 const ended = ({ got, changed }) => (changed.includes("shared_owners") && app.viewing())
   || (changed.includes("profiles") && role(shown) !== role(got)) || about().some((id) => isIn(shown, id) && !isIn(got, id));
 
-// `late`: something changed and is not on screen yet. Only the newest reading counts.
-let turn = 0, late = false, retry = 0, tries = 0, soon = 0;
+// `late`: something changed and is not on screen yet. A reading counts unless one begun after it
+// has come in (`heard`): none holds up another, and slow ones are not dropped for ever.
+let turn = 0, heard = 0, late = false, retry = 0, tries = 0, soon = 0;
 // The database says something changed: a save can be several writes.
 export function signal() { clearTimeout(soon); soon = setTimeout(check, 250); }
 async function check() {
   if (!page || !shown.size || document.hidden) return; // a public page reads nothing here
   if (draft) { late = true; return; }
   const mine = ++turn, on = page;
-  const current = () => mine === turn && on === page;
+  const current = () => mine >= heard && on === page;
   clearTimeout(retry);
+  late = false;
   try {
     const now = await readAgain();
     if (!current()) return;
-    late = false;
+    heard = mine;
     if (!now.changed.length) { tries = 0; return; }
     if (ended(now)) { app.again(); return; }
     if (own && now.changed.some((t) => own.tables.includes(t))) {
@@ -167,26 +170,40 @@ async function drawAgain(d, got) {
   setDraft(d);
   // One that is dropped may still be waiting for something.
   const drawn = app.draw(d).catch((e) => { if (e !== DROPPED) console.warn("not drawn again —", e && e.message); });
+  const stop = timeLimit(() => { if (draft === d) setDraft(null); });
   await Promise.race([drawn, dropped]);
+  stop();
   if (d.placed) await drawn;
   if (draft === d) setDraft(null);
 }
 
 // Before something is printed, copied or sent: is the page still what the records say?
 // → "same", "changed" (and drawn again), "typed" (changed, and left because of what is typed
-// in it) or "failed". `accept`: after a save of this page's own, what it changed is as it should be.
-export async function stillTrue({ accept = false } = {}) {
+// in it) or "failed".
+export async function stillTrue() {
   const mine = ++turn, on = page;
   try {
     const { got, changed } = await readAgain();
     if (on !== page) return "failed";
+    heard = mine;
     if (!changed.length) return "same";
-    const d = { asked: true, accept };
+    const d = { asked: true };
     await drawAgain(d, got);
     if (d.same) for (const [key, answer] of got) shown.set(key, answer);
     late = !d.same && !d.placed && mine === turn;
     return d.same ? "same" : d.typed ? "typed" : d.placed ? "changed" : "failed";
   } catch { return "failed"; }
+}
+
+// What this page has just added to `table` itself is not news to it: those rows, by id, and
+// nothing else that changed meanwhile.
+export async function ownRows(table, ids) {
+  const on = page;
+  const now = await readAgain().catch(() => null);
+  if (!now || on !== page) return;
+  for (const [key, answer] of now.got) {
+    if (tableOf(key) === table && !failed(answer) && JSON.parse(answer.slice(4)).every((r) => ids.includes(r.id) || shown.get(key).includes(JSON.stringify(r)))) shown.set(key, answer);
+  }
 }
 
 // ── Putting the new page in ─────────────────────────────────────────────────
@@ -214,7 +231,6 @@ export function place(root, node) {
   if (d.unread) throw DROPPED; // it would say so in place of what is on screen
   if (d.asked) {
     const now = words(node);
-    if (d.accept) first = now;
     d.same = now === first || now === words(root);
     d.typed = !d.same && typed();
     if (d.same || d.typed) throw DROPPED;

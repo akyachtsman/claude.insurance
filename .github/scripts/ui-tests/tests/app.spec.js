@@ -2845,15 +2845,6 @@ function helpSettingsStore({ model = 'claude-opus-5-6', deny = false } = {}) {
 // points, 44px where a finger does (claude.directives design.md).
 const minTarget = (page) => page.evaluate(() => (matchMedia('(hover: hover) and (pointer: fine)').matches ? 30 : 44));
 
-// Safari's engine reports a read cut off by leaving the page as an error, so a test waits for them.
-function readsOver(page) {
-  const reads = new Set();
-  let last = 0;
-  page.on('request', (r) => { if (REST_RE.test(r.url())) { reads.add(r); last = Date.now(); } });
-  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => reads.delete(r));
-  return async () => { await expect.poll(() => reads.size === 0 && Date.now() - last > 300).toBe(true); reads.clear(); };
-}
-
 async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore(), policies = null, assets = null, requests = null, outreach = {} } = {}) {
   const u = KEEP_USERS[who];
   await page.addInitScript(([key, session]) => {
@@ -5977,17 +5968,18 @@ test('S182b: a broker-card try given up at the code leaves the same client\'s ne
   await expect(page).toHaveURL(/#\/keep$/);
 });
 
-// WebKit calls a request that a reload cuts off a page error. This reload waits until no
+// WebKit calls a request that is cut off by leaving the page a page error. This waits until no
 // request of the page's is open and none has started for a moment.
-function quietReload(page) {
+function readsOver(page) {
   const open = new Set();
   let last = Date.now();
   page.on('request', (r) => { open.add(r); last = Date.now(); });
   for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => { open.delete(r); last = Date.now(); });
-  return async () => {
-    await expect.poll(() => open.size === 0 && Date.now() - last > 300, { timeout: 10_000 }).toBe(true);
-    await page.reload();
-  };
+  return () => expect.poll(() => open.size === 0 && Date.now() - last > 300, { timeout: 10_000 }).toBe(true);
+}
+function quietReload(page) {
+  const quiet = readsOver(page);
+  return async () => { await quiet(); await page.reload(); };
 }
 
 // Serve the Keep's own tables from `tables` and apply writes to them, so a test
@@ -13861,6 +13853,44 @@ test('S190: a client says what they own with their spouse, and is told when a po
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+test('S190d: a co-owner saved with its answer lost can be saved again, and not over somebody else', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = coupleTables(u.uid);
+  tables.entities.push({ ...tables.entities[0], id: 'sp1', kind: 'person', subtype: 'Spouse', name: 'Alex Mercer' });
+  await routeTables(page, tables);
+  // The first save arrives, and its answer does not.
+  let lose = true;
+  await page.route(/\/rest\/v1\/assets/, (route) => {
+    if (!lose || route.request().method() !== 'PATCH') return route.fallback();
+    lose = false;
+    Object.assign(tables.assets[0], JSON.parse(route.request().postData()));
+    return route.abort();
+  });
+  const dialog = page.locator('dialog.dialog[open]'), save = dialog.getByRole('button', { name: 'Save' });
+  await page.goto('./#/keep/asset/a1');
+  await page.getByRole('button', { name: 'Edit asset' }).click();
+  await dialog.getByLabel('Name').fill('Our home');
+  await dialog.getByLabel('Owned with spouse').selectOption({ label: 'Yes, with Alex Mercer' });
+  await save.click();
+  await expect(dialog.locator('.k-error')).toContainText("wasn't saved");
+  expect(tables.assets[0].attrs.coOwner).toBe('sp1');
+  await dialog.getByLabel('Name').fill('Our own home');
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(tables.assets[0]).toMatchObject({ name: 'Our own home', attrs: { coOwner: 'sp1' } });
+
+  await page.getByRole('button', { name: 'Edit asset' }).click();
+  await dialog.getByLabel('Owned with spouse').selectOption({ label: 'No, one owner' });
+  tables.assets[0].attrs = { ...tables.assets[0].attrs, coOwner: 'someone-else' };
+  await save.click();
+  await expect(dialog.locator('.k-error')).toContainText('changed since you opened it');
+  expect(tables.assets[0].attrs.coOwner).toBe('someone-else');
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 test('S190b: a spouse is added once when the asset fails to save, and a new asset takes the answer', async ({ page, renderWitness }) => {
   renderWitness();
   const u = await seedKeepSession(page, 'a');
@@ -14618,6 +14648,20 @@ test('S195: an open page waits while it is in use, keeps what is chosen, and out
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('h1')).toHaveText('Theirs');
 
+  // On a slow connection too: one reading at a time, each let finish.
+  let slow = 0;
+  const assets = /\/rest\/v1\/assets/;
+  await page.route(assets, async (route) => { slow += 1; await new Promise((done) => { setTimeout(done, 1200); }); return route.fallback(); });
+  await page.mouse.move(5, 5);
+  await page.mouse.down();
+  home('Slowly');
+  await readsAgain(page);
+  await page.waitForTimeout(1600);
+  await page.mouse.up();
+  await expect(page.locator('h1')).toHaveText('Slowly', { timeout: 8000 });
+  expect(slow, 'read over and over').toBeLessThan(4);
+  await page.unroute(assets);
+
   // A read that fails leaves the page as it is, and is tried again until it works.
   const down = /\/rest\/v1\/assets/;
   let tried = 0;
@@ -14626,7 +14670,7 @@ test('S195: an open page waits while it is in use, keeps what is chosen, and out
   await readsAgain(page);
   await expect.poll(() => tried).toBeGreaterThan(0);
   await page.waitForTimeout(400);
-  await expect(page.locator('h1')).toHaveText('Theirs');
+  await expect(page.locator('h1')).toHaveText('Slowly');
   await page.unroute(down);
   await expect(page.locator('h1')).toHaveText('Back again', { timeout: 15_000 });
 
@@ -14757,6 +14801,38 @@ test('S197: nothing is printed, copied or sent from facts that changed since', a
   await expect(page.getByText('so nothing was sent')).toBeVisible();
   expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(0);
 
+  // One of two fails while a name changes: its own sends are no news to the page, the name is.
+  tables.clients = DESK_CLIENTS.map((c) => ({ ...c }));
+  const answers = page.locator('.d-sendlog'), confirm = page.getByRole('dialog').getByRole('button', { name: 'Send' });
+  for (const renamed of [false, true]) {
+    tables.outreach_messages = [];
+    await page.goto('./#/desk/outreach');
+    await page.goto('./#/desk/outreach/write?message=briefing');
+    let down = true;
+    await page.route(/\/rest\/v1\/outreach_messages/, (route) => {
+      if (!down || route.request().method() !== 'POST' || JSON.parse(route.request().postData()).owner !== KEEP_USERS.b.uid) return route.fallback();
+      down = false;
+      if (renamed) tables.clients.find((c) => c.id === KEEP_USERS.b.uid).full_name = 'Pell Dental Group';
+      return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: '{"message":"down"}' });
+    });
+    await button('Send to 2 clients').click();
+    await confirm.click();
+    await expect(answers).toContainText('Sent to 1 of 2 clients.');
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(300);
+    await button('Send to 1 client').click();
+    await confirm.click();
+    if (renamed) {
+      await expect(page.getByText('so nothing was sent')).toBeVisible();
+      await expect(page.locator('.d-pick__row').filter({ hasText: 'Pell Dental Group' })).toBeVisible();
+      expect(tables.outreach_messages).toHaveLength(1);
+    } else {
+      await expect(answers).toContainText('Sent to 1 of 1 client.');
+      expect(tables.outreach_messages).toHaveLength(2);
+    }
+  }
+  const after = sent.filter((s) => s.table === 'outreach_messages').length;
+
   // No answer: nothing goes out, and it says so.
   await page.goto('./#/desk/packet/home1');
   await expect(button('Print or save as PDF')).toBeVisible();
@@ -14764,6 +14840,7 @@ test('S197: nothing is printed, copied or sent from facts that changed since', a
   await button('Print or save as PDF').click();
   await expect(page.locator('.inline-msg')).toContainText('could not be checked, so nothing was printed');
   expect(await got('printed')).toHaveLength(1);
+  expect(sent.filter((s) => s.table === 'outreach_messages')).toHaveLength(after);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

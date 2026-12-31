@@ -96,7 +96,7 @@ async function editAsset(asset, entity, opener) {
   const value = el("input", { attrs: { type: "text", inputmode: "decimal", value: asset.value == null ? "" : String(asset.value) } });
   const owner = el("select", {}, getEntities().map((e) => el("option", { attrs: { value: e.id }, text: e.name })));
   owner.value = entity ? entity.id : "";
-  const before = asset.attrs.coOwner || "", was = { name: asset.name, value: asset.value, entity_id: entity?.id };
+  const before = asset.attrs.coOwner || "", sent = [before], was = { name: asset.name, value: asset.value, entity_id: entity?.id };
   const owned = coOwnerField(asset.type, dialogField, before);
   const sync = () => owned.sync(getEntities().find((e) => e.id === owner.value));
   owner.addEventListener("change", sync);
@@ -109,8 +109,11 @@ async function editAsset(asset, entity, opener) {
       if (!v.ok) { ({ name, value, entity: owner })[v.field].focus(); return v.error; }
       const joint = await owned.answer();
       if (!joint.ok) return joint.error || OFFLINE;
-      const res = joint.value === before ? await updateAsset(asset.id, v.patch, was)
-        : await saveAssetAttrs(asset.id, (attrs) => ((attrs?.coOwner || "") === before ? withCoOwner(attrs, joint.value) : null), v.patch, was);
+      // Over the co-owner shown, or one this form sent before, whose answer never came.
+      const ours = [...sent];
+      if (joint.value !== before) sent.push(joint.value);
+      const res = sent.length === 1 ? await updateAsset(asset.id, v.patch, was)
+        : await saveAssetAttrs(asset.id, (attrs) => (ours.includes(attrs?.coOwner || "") ? withCoOwner(attrs, joint.value) : null), v.patch, was);
       return res.ok ? "" : res.stale ? CHANGED_SINCE : OFFLINE;
     },
   });
