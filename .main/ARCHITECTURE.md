@@ -90,7 +90,7 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
     `supabase.js` picks whose records are open; while they are someone else's, `viewing()` is set, `loadTree` reads the
     `shared_*` views, `portal.js` opens only the routes `logic/sharing.js` lists, and `page()` takes out links to the rest.
     **A button that writes must check `viewing()` itself**; S86 allow-lists the buttons a viewer sees.
-  - `conversation.js` — a request as messages, files and steps, live through Realtime; the claim and proof-of-insurance dialogs.
+  - `conversation.js` — a request as messages, files and steps; the claim and proof-of-insurance dialogs.
   - `quotes-view.js` — the quotes for one cover side by side, and the client's choice.
 - `js/keep/logic/` (pure, unit-tested, no DOM): `analysis` (asset → coverage analysis, reuses
   `rules.js`; an in-force policy proves a cover, `assets.held` only fills in where the policies are
@@ -186,6 +186,7 @@ components (`styles/components.css`, `window.House`); `css/desk.css` only places
   the nested shape the views use (it renames columns on the way, e.g. `type`, `number`); imports
   `ASSET_META` and nothing from the fixture. Exports `authEpoch()` ([CODING.md](CODING.md)).
   A stubbed `supabase.js` exists only as a scratchpad overlay for the offline harness, never committed.
+- `js/live.js` — keeps an open signed-in page up to date with what others save (CODING.md, *A page left open updates itself*).
 - `js/dom.js` — `textContent`-only DOM helpers, and `labelled(text, control)` for a form field.
 - Formatters: `js/keep/logic/format.js` (dollars and days, for the Keep and the desk), `js/keep/views/shell.js`
   (`money`, `dateFromDays` (takes days, not an ISO string), `expiryBadge`) and `js/keep/logic/policies.js`

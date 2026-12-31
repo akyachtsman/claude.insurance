@@ -238,7 +238,7 @@ export async function renderFinder(params, alive) {
 
     drawTraits(); draw();
     return el("div", { class: "d-finder" }, [
-      el("form", { class: "card d-form", on: { submit: (e) => e.preventDefault() } }, [
+      el("form", { class: "card d-form", attrs: { "data-kept": "" }, on: { submit: (e) => e.preventDefault() } }, [
         selectField("Asset", RISK_TYPES.map((t) => [t, typeName(t)]), st.type, (v) => { st.type = v; drawTraits(); draw(); }),
         code ? null : selectField("State", [["", "Choose a state"], ...US_STATES], st.state, (v) => { st.state = v; draw(); }),
         labelled("Insured value (US dollars)", value),

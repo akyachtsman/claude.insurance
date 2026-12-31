@@ -12,7 +12,7 @@ import { standardRows } from "../../keep/logic/standards.js";
 import { EXAMPLE, MESSAGE_KINDS, SUBJECT_MAX, blanksIn, fill, messagesByKind } from "../logic/messages.js";
 import { JOB_FILTERS, draftFor, filterJobs, outreachJobs, ownSubject, settleRows } from "../logic/outreach.js";
 import { renderWrite } from "./outreach-write.js";
-import { setButtonBusy } from "../../keep/views/shell.js";
+import { setButtonBusy, stillSo } from "../../keep/views/shell.js";
 import { copyText, dataTable, dateOf, dayText, deskPage, emptyState, facts, loadFailed, noClients, pill, rowLink, section, selectField, viewState } from "./shell.js";
 
 const HOME = "#/desk/outreach";
@@ -132,9 +132,14 @@ async function renderDraft(params, alive) {
   for (const f of [subject, body]) f.addEventListener("input", () => { check(); status.textContent = ""; });
   check();
   const button = (cls, label, onClick) => el("button", { class: cls, attrs: { type: "button" }, on: { click: onClick } }, [el("span", { text: label })]);
-  const copy = (label, field, done) => button("btn", label, async () => {
-    status.textContent = (await copyText(field.value, field)) ? done : "Your browser did not allow copying. The text is selected: copy it from there.";
-  });
+  // What a message names may have been settled while this page stood open.
+  const copy = (label, field, done) => {
+    const btn = button("btn", label, async () => {
+      const ready = stillSo(btn, "nothing was copied"), copied = await copyText(ready.then((ok) => (ok ? field.value : null)), field);
+      if (await ready) status.textContent = copied ? done : "Your browser did not allow copying. The text is selected: copy it from there.";
+    });
+    return btn;
+  };
   const kind = MESSAGE_KINDS[message.kind];
 
   const send = button("btn btn-primary", "Send to their account", async () => {
@@ -143,7 +148,7 @@ async function renderDraft(params, alive) {
     if (!words.subject || !words.body) { status.textContent = "Write a subject and a message first."; return; }
     if (!(await window.House.confirm({
       title: `Send this to ${job.client.name}?`, body: "They will see it the next time they sign in. It cannot be taken back.", confirm: "Send", kind: "primary", opener: send,
-    }))) return;
+    })) || !(await stillSo(send, "it was not sent"))) return;
     const done = setButtonBusy(send, "Sending…");
     status.textContent = "";
     const res = await sendToClient({ clientId: job.client.id, asset: job.asset, campaign: message.id, ...words, epoch });
@@ -156,6 +161,7 @@ async function renderDraft(params, alive) {
   // Settling a line records it for good; raising it again adds to the record.
   const settleStatus = el("p", { class: "card-sub", attrs: { role: "status", "aria-live": "polite" } });
   const settle = async (btn, decision, reason) => {
+    if (!(await stillSo(btn, "nothing was saved"))) return;
     const done = setButtonBusy(btn, "Saving…");
     const res = await saveDecisions(settleRows(job, decision, reason), epoch);
     if (!alive()) return;

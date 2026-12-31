@@ -3,7 +3,7 @@
 //         #/qualify, #/summary, #/keep/… (client portal), #/desk/… (broker desk).
 //         Deep-linkable; old #/hub redirects to #/residential.
 
-import { el, focusContent, mount } from "./dom.js";
+import { draft, el, focusContent, mount } from "./dom.js";
 import { renderLanding } from "./views/landing.js";
 import { renderSection } from "./views/section.js";
 import { renderCoverage } from "./views/coverage.js";
@@ -96,14 +96,15 @@ function giveUp(boot, top) {
   boot.replaceChildren(el("p", { text: `This page hasn't loaded. ${noAnswer("Loading…")}` }), again, savedCardsLink());
 }
 
+function address() {
+  const [pathPart, query] = (location.hash.replace(/^#/, "") || "/").split("?");
+  return { parts: pathPart.split("/").filter(Boolean), params: new URLSearchParams(query || "") }; // ["coverage","home"]
+}
 export async function route() {
   const fullHash = location.hash || "#/";
   nav.track(fullHash, navSignal());
-
-  const raw = location.hash.replace(/^#/, "") || "/";
-  const [pathPart, query] = raw.split("?");
-  const parts = pathPart.split("/").filter(Boolean); // ["coverage","home"]
-  const params = new URLSearchParams(query || "");
+  portal?.leavePage();
+  const { parts, params } = address();
 
   // Bumped here, after the code above that could throw: claiming the counter is a promise to
   // render something.
@@ -123,7 +124,7 @@ export async function route() {
     // A dialog hangs off <body>, so drawing a page does not remove it. It belongs
     // to the page, and the login, that opened it.
     for (const d of document.querySelectorAll("dialog[open]")) window.House.dialog.close(d);
-    await dispatch(parts, params, gen);
+    await dispatch(parts, params, () => gen === dispatchGen);
   } catch (err) {
     console.error("route error:", err);
     if (gen !== dispatchGen) return;
@@ -142,9 +143,19 @@ function mountFailure() {
   ]));
 }
 
-async function dispatch(parts, params, gen) {
+// Draw the page on screen again, by itself, as the draft `d` (js/live.js). Until it is put in,
+// the page on screen is the one that counts.
+export async function drawAgain(d) {
+  const { parts, params } = address();
+  let gen = null;
+  d.taken.push(() => { gen = ++dispatchGen; });
+  await dispatch(parts, params, () => (gen === null ? draft === d : gen === dispatchGen));
+  if (d.placed && gen === dispatchGen) nameTab(parts);
+}
+
+// `alive`: the page is still the one asked for.
+async function dispatch(parts, params, alive) {
   const [top, sub] = parts;
-  const alive = () => gen === dispatchGen; // the page is still the one asked for
   switch (top) {
     case undefined:
       return renderLanding();
@@ -191,14 +202,18 @@ function setActiveNav(path) {
 // load leaves focus at the top of the page, where Tab starts at "Skip to content".
 const HOME_TITLE = document.title;
 let arrived = false;
+function nameTab(parts) {
+  const app = document.getElementById("app");
+  document.title = pageTitle(parts, {
+    heading: app.querySelector("h1")?.textContent.trim(), signIn: Boolean(app.querySelector(".k-authcard")), home: HOME_TITLE,
+  });
+}
 function arrive(parts) {
   const app = document.getElementById("app");
   // An address that only sends on to another has drawn nothing: the next one arrives.
   if (app.querySelector(".boot")) return;
   shown = location.hash || "#/";
-  document.title = pageTitle(parts, {
-    heading: app.querySelector("h1")?.textContent.trim(), signIn: Boolean(app.querySelector(".k-authcard")), home: HOME_TITLE,
-  });
+  nameTab(parts);
   if (arrived) focusContent(false);
   arrived = true;
 }

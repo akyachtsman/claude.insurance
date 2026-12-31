@@ -3,7 +3,7 @@
 // sends the request. What each event asks and changes is logic/life-events.js.
 import { el, labelled, mount } from "../../dom.js";
 import { icon } from "../../icons.js";
-import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, getEntities, getRelationships, getUser, invalidate, loadRequests, notifyEnhancement, ownersKnown, recordsFailed, refreshData, saveAssetAttrs, updateAsset } from "../../supabase.js";
+import { addAsset, addEnhancementRequest, addEntity, addRelationship, authEpoch, findAsset, getEntities, getRelationships, getUser, invalidate, loadRequests, notifyEnhancement, ownersKnown, recordsFailed, refreshData, saveAssetAttrs, updateAsset } from "../../supabase.js";
 import { ASSET_GROUPS } from "../logic/asset-kinds.js";
 import { isoDay } from "../logic/days.js";
 import { LIFE_EVENTS, alreadySent, applies, lifeEvent, missingFor, optionsFor, planFor, questionsOf, readAnswers, resume } from "../logic/life-events.js";
@@ -25,7 +25,7 @@ const STEPS = {
     return res;
   },
   owner: (w, made) => addRelationship({ owner: made.uid, fromEntity: w.from, toEntity: w.to || made.entity, stake: w.stake }),
-  update: (w) => updateAsset(w.assetId, w.patch),
+  update: (w) => { const { asset } = findAsset(w.assetId); return updateAsset(w.assetId, w.patch, { value: asset.value, meta: asset.meta }); },
   answers: (w) => saveAssetAttrs(w.assetId, (attrs) => ({ ...attrs, uw: { ...((attrs || {}).uw || {}), ...w.uw } })),
 };
 

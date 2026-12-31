@@ -47,7 +47,7 @@ export async function renderRenewals(alive) {
   }
   draw();
   deskPage(page, [
-    el("div", { class: "toolbar d-toolbar" }, [
+    el("div", { class: "toolbar d-toolbar", attrs: { "data-kept": "" } }, [
       percent.node, selectField("Show", [["rose", "Those that rose past it"], ["all", "All renewals"]], st.show, (v) => { st.show = v; draw(); }),
     ]),
     count, results,

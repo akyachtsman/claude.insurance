@@ -2,7 +2,8 @@
 // client's words, the replies and files, and the step this person can take next.
 import { el } from "../../dom.js";
 import { getUser, loadClients, loadRequestMessages, loadRequests, refreshData } from "../../supabase.js";
-import { keepLive, messageThread, newestOnly } from "../../keep/views/conversation.js";
+import { CONVERSATION, messageThread, newestOnly } from "../../keep/views/conversation.js";
+import { drawsItself } from "../../live.js";
 import { requestCard } from "./pipeline.js";
 import { deskPage, emptyState, loadFailed } from "./shell.js";
 
@@ -29,5 +30,5 @@ export async function renderRequest(id, alive) {
   drawHead();
   const thread = messageThread(request, messages, refresh);
   deskPage(frame, [head, ...thread.nodes]);
-  keepLive(refresh);
+  drawsItself(CONVERSATION, refresh);
 }

@@ -85,7 +85,7 @@ test("an edit stores only what changed", () => {
   const edited = [{ ...same[0], pct: "50" }, { id: "", ownerId: "new", role: "Member", pct: "50" }, same[2]];
   assert.deepEqual(ownershipChanges(before, edited), {
     add: [{ from: "new", role: "Member", stake: "50%" }],
-    update: [{ id: "1", from: "me", role: "Owner", stake: "50%" }],
+    update: [{ id: "1", from: "me", role: "Owner", stake: "50%", was: { from_entity: "me", role: "Owner", stake: "60%" } }],
     remove: ["2"],
   });
 });

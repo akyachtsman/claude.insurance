@@ -7,7 +7,7 @@ import { getEntities, getHolder } from "../../supabase.js";
 import { usd } from "../logic/format.js";
 import { formatPremium, policyRows, policyStatusLabel } from "../logic/policies.js";
 import { scheduleGroups, scheduleCsv, limitLines } from "../logic/schedule.js";
-import { brokerName, backLink, dateFromDays, endDate, isDemo, page, saveFile, startDate } from "./shell.js";
+import { brokerName, backLink, dateFromDays, endDate, isDemo, page, saveFile, startDate, stillSo } from "./shell.js";
 
 const COLUMNS = ["Insured item", "Coverage", "Carrier and number", "Term", "Limits", "Premium"];
 
@@ -50,12 +50,12 @@ export function renderKeepSummary(params) {
   premiums.checked = params.get("premiums") !== "no";
 
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" } }, [el("span", { text: "Print or save as PDF" })]);
-  print.addEventListener("click", () => window.print());
+  print.addEventListener("click", async () => { if (await stillSo(print, "nothing was printed")) window.print(); });
   const csv = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Download spreadsheet" })]);
-  csv.addEventListener("click", () => saveFile("summary-of-insurance.csv", "text/csv", scheduleCsv(scheduleGroups(rows, entity.value), {
+  csv.addEventListener("click", async () => { if (await stillSo(csv, "nothing was downloaded")) saveFile("summary-of-insurance.csv", "text/csv", scheduleCsv(scheduleGroups(rows, entity.value), {
     premiums: premiums.checked,
     text: (p) => ({ status: policyStatusLabel(p), from: p.effectiveInDays == null ? "" : startDate(p), to: p.renewalInDays == null ? "" : endDate(p) }),
-  })));
+  })); });
 
   const sheet = el("div", { class: "k-sched__sheet" });
   function draw() {
@@ -80,7 +80,7 @@ export function renderKeepSummary(params) {
 
   mount(page("insurance", [
     backLink("#/keep/insurance", "policies"),
-    rows.length ? el("div", { class: "k-sched__bar" }, [
+    rows.length ? el("div", { class: "k-sched__bar", attrs: { "data-kept": "" } }, [
       labelled("Entity", entity),
       el("label", { class: "k-check" }, [premiums, el("span", { text: "Show premiums" })]),
       el("div", { class: "k-sched__acts" }, [csv, print]),

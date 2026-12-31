@@ -19,7 +19,7 @@ import {
 } from "../logic/inventory.js";
 import { dialogField, formDialog } from "./dialogs.js";
 import { readyToSend } from "./photo.js";
-import { brokerName, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, setButtonBusy, statTile, tellIfLeft, whileBusy } from "./shell.js";
+import { brokerName, backLink, dateFromDays, ilink, noticePanel, page, renderGuard, saveFile, setButtonBusy, statTile, stillSo, tellIfLeft, whileBusy } from "./shell.js";
 
 // How long the addresses of files are used for. They last an hour.
 const LINKS_FOR = 45 * 60_000;
@@ -232,14 +232,14 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener, here }
   sync();
   const files = filePicker(was.files);
 
-  let id = item ? item.id : null, lost = [], wrote = false, savedRoom = was.room;
+  let id = item ? item.id : null, seen = item ? item.updatedAt : null, lost = [], wrote = false, savedRoom = was.room;
   const fields = { name, room: ownRoom, quantity, value, year };
   async function send(row, unseen) {
-    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch, lost, ids });
+    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch, lost, ids, seen });
     if (res.unsure) { lost.push(row); wrote = true; }
     if (!res.ok) return res.error;
     // Kept, so pressing Save again after a photo fails changes this one, not adds a second.
-    ({ id } = res);
+    ({ id, seen } = res);
     wrote = true;
     savedRoom = row.room;
     return files.save(id, epoch, unseen);
@@ -391,6 +391,7 @@ function printPage(asset, items) {
   const print = el("button", { class: "btn btn-primary", attrs: { type: "button" }, text: "Print or save as PDF" });
   // A picture still on its way would print as a gap.
   print.addEventListener("click", async () => {
+    if (!(await stillSo(print, "nothing was printed"))) return;
     const done = setButtonBusy(print, "Getting it ready…");
     await load();
     if (!known()) return done();
@@ -401,6 +402,7 @@ function printPage(asset, items) {
   });
   const csv = el("button", { class: "btn btn-secondary", attrs: { type: "button" } }, [window.House.icon("download"), el("span", { text: "Download spreadsheet" })]);
   csv.addEventListener("click", async () => {
+    if (!(await stillSo(csv, "nothing was downloaded"))) return;
     const done = setButtonBusy(csv, "Getting it ready…");
     await load();
     done();

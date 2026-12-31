@@ -23,6 +23,23 @@
   `.main/design/LOOK_AND_COLOURS.md`).
 - No third-party code on the render path: dependencies are vendored ([SECURITY.md](SECURITY.md)).
 
+## A page left open updates itself
+claude.directives `design.md` section 20. One shared way, `js/live.js`; a page never has a timer or a listener of its own.
+- **A new page or table needs nothing:** every read through `supabase` goes through `liveFetch`, which is how the page names
+  its data. The same reads are made again when Realtime says so, each minute, and on coming back to the tab. Only when an
+  answer differs is the route drawn again, from those answers, as a `draft`: `mount()` swaps it in and keeps focus, scroll,
+  sorting, searches and what is folded open. S193, S194: add a new page's address to their list.
+- **A page's code runs again without a press,** so while `draft` (`js/dom.js`) is set it must not save (`markMessagesRead`,
+  `clearRemoved`). The page on screen stays the current one until the draft is in: always mount behind `alive()` or `renderGuard()`.
+- **It waits** for a held press, a busy button, an open dialog or menu, selected text, any `form`, and a field that was
+  changed. `data-kept` marks fields the page remembers itself (`viewState`, the address); `waitsWhile(test)` says there is
+  something unsaved outside a field; `drawsItself(tables, draw)` puts rows in around a message being typed. Access that has
+  ended waits for nothing.
+- **Before printing, copying, downloading or sending** from what is on screen: `if (!(await stillSo(btn, "nothing was printed"))) return;`
+  (`js/keep/views/shell.js`). S197.
+- **A save from an older page is refused:** send only what changed, over the value or stamp the page read (`updateAsset(id,
+  patch, was)`, `saveListed`, the `p_seen` functions). S198.
+
 ## Back controls
 - One predicate, `originRoute()` in `shell.js`, decides every origin; `originHref()` (the `backLink`
   call sites and `kProgress`'s cancel) and `originBackRow()` both go through it.
@@ -70,8 +87,8 @@ owner-scoping cannot fence them apart.
   is stored after a write that failed checks its answer (`loadOwners`).
 - The generation check after `getSession()` is kept for an expired session, which goes to the network.
 - Every client write path clears or refreshes the cache: `addEntity`, `addRelationship`, `addAsset`
-  call `invalidate()`; `savePrefs` updates `cache.prefs`. The cache otherwise lives for the login:
-  a broker-written change shows after a reload or a local write, not on refocus.
+  call `invalidate()`; `savePrefs` updates `cache.prefs`. What others write
+  is read again by `js/live.js` (above).
 - A render that awaits must re-check, before mounting, its own generation, that the hash still
   names its route, and `authEpoch()` (a sign-out changes neither of the first two).
 

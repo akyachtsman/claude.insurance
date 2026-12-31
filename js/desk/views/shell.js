@@ -199,8 +199,23 @@ export const linked = (note) => (note ? el("span", {}, linkParts(note).map((p) =
   : el("span", { text: p.text })))) : "");
 
 // Puts text on the clipboard. Where the browser refuses, `field` is selected to copy by hand.
+// `text` may be a promise, of null when there is nothing to copy after all: Safari only lets
+// a press write to the clipboard at once, so it is handed the promise itself.
 export async function copyText(text, field) {
-  try { await navigator.clipboard.writeText(text); return true; } catch { if (field) { field.focus(); field.select(); } return false; }
+  const words = Promise.resolve(text);
+  try {
+    if (typeof text !== "string" && window.ClipboardItem && navigator.clipboard.write) {
+      await navigator.clipboard.write([new window.ClipboardItem({ "text/plain": words.then((t) => { if (t === null) throw new Error("nothing to copy"); return new Blob([t], { type: "text/plain" }); }) })]);
+    } else {
+      const ready = await words;
+      if (ready === null) return false;
+      await navigator.clipboard.writeText(ready);
+    }
+    return true;
+  } catch {
+    if (field && await words !== null) { field.focus(); field.select(); }
+    return false;
+  }
 }
 
 // An action that reads records again returns its promise, and its button is busy until then.

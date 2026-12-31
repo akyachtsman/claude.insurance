@@ -40,14 +40,27 @@ import { renderClientList } from "./desk/views/client-list.js";
 import { renderKeepReset, renderKeepSetPassword } from "./keep/views/access.js";
 import { renderKeepSecondStep } from "./keep/views/second-step.js";
 import { checkSavedCards } from "./keep/views/saved-cards.js";
-import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, signOut, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed } from "./supabase.js";
-import { redirect, route } from "./main.js";
+import { getSession, ensureData, refreshData, onAuthChange, getUser, isStaff, signOut, emailedLinkOpened, passwordSetup, secondStepNeeded, viewing, getEntities, recordsFailed, invalidate, readAnswer, watchRequests } from "./supabase.js";
+import { drawAgain, redirect, route } from "./main.js";
+import { signal, startLive } from "./live.js";
+export { leavePage } from "./live.js";
+
+startLive({
+  read: readAnswer, viewing,
+  // The shared records are read again first, so every page drawn from them is.
+  draw: async (d) => { await refreshData(0); await drawAgain(d); },
+  again: () => { invalidate(); route(); },
+});
 
 // A login change, in this tab or another, dispatches the current route again: the route
 // guard then clears a page that was already on screen, which the epoch cannot do.
 // A dialog hangs from <body>, outside the page the re-render replaces, so one open over a
 // client's records is closed here too, unsaved.
+let stopWatching = null;
+const watch = () => { stopWatching ||= watchRequests(signal); };
 onAuthChange(() => {
+  stopWatching?.();
+  stopWatching = null;
   for (const box of document.querySelectorAll("dialog[open]")) window.House.dialog.close(box);
   route();
 });
@@ -82,6 +95,7 @@ export async function dispatchKeep(rest, params, alive) {
   await refreshData();
   // The last gate before a signed-in view mounts (see `dispatchGen` in main.js).
   if (!alive()) return;
+  watch();
   checkSavedCards();
   // Staff have their own portal; nothing in the Keep is for them.
   if (isStaff()) return redirect("#/desk");
@@ -197,6 +211,7 @@ export async function dispatchDesk(rest, params, alive) {
   }
   await ensureData(session.user);
   if (!alive()) return;
+  watch();
   checkSavedCards();
   if (!isStaff()) return notABroker() ? signOut() : redirect("#/keep");
   const { role } = getUser();

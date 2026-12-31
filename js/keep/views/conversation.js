@@ -6,9 +6,10 @@
 import { el, mount } from "../../dom.js";
 import { LIMIT, SLOW } from "../../wait.js";
 import { icon } from "../../icons.js";
+import { drawsItself } from "../../live.js";
 import {
   addEnhancementRequest, authEpoch, getEntities, getUser, recordsFailed,
-  loadQuotes, loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, watchRequests, viewing,
+  loadQuotes, loadRequestMessages, loadRequests, notifyEnhancement, sendMessage, viewing,
 } from "../../supabase.js";
 import {
   CONTEXT_MAX, FILE_TYPES, MESSAGE_MAX, REQUEST_KINDS, certificateRequest, claimRequest, stageInfo, statusDisplay, validateFile,
@@ -23,17 +24,8 @@ import { quoteLinks } from "./quotes-view.js";
 const ROLE = { client: "Client", broker: "Broker", underwriter: "Underwriter" };
 const sentAt = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-// Redraws whenever a request or message changes, while this page and login last.
-let stop = null;
-export function keepLive(redraw) {
-  if (stop) stop();
-  const here = location.hash, epoch = authEpoch();
-  const unwatch = watchRequests(() => { if (location.hash === here && authEpoch() === epoch) redraw(); });
-  const leave = () => { if (location.hash !== here && stop === end) end(); };
-  const end = () => { unwatch(); window.removeEventListener("hashchange", leave); stop = null; };
-  window.addEventListener("hashchange", leave);
-  stop = end;
-}
+// What a page with a message box puts in place by itself, so nothing typed has to wait.
+export const CONVERSATION = ["enhancement_requests", "request_messages", "client_quotes"];
 
 // `read`, then `draw` what it answered. Two reads can finish in either order, so an
 // answer that a later read has overtaken is dropped.
@@ -73,7 +65,7 @@ export async function renderKeepConversation(id) {
   showQuotes(sets);
   const thread = messageThread(request, first, refresh);
   mount(page("requests", [backLink("#/keep/requests", "my requests"), head, quotes, ...thread.nodes], { read: true }));
-  keepLive(refresh);
+  drawsItself(CONVERSATION, refresh);
 }
 
 // The messages on a request, oldest first, and the box to write the next one.

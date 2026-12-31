@@ -8,6 +8,8 @@ import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
+import { stillTrue } from "../../live.js";
+import { stillSo } from "../../keep/views/shell.js";
 import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, repick, sharedBlanks } from "../logic/messages.js";
 import { dateOf, deskPage, loadFailed, noClients, section, selectField, viewState } from "./shell.js";
 import { isOld } from "./storms.js";
@@ -119,7 +121,7 @@ export async function renderWrite(params, alive) {
     const count = `${chosen.length} client${chosen.length === 1 ? "" : "s"}`;
     if (!(await window.House.confirm({
       title: `Send this to ${count}?`, body: "Each will see it the next time they sign in. It cannot be taken back.", confirm: "Send", kind: "primary", opener: send,
-    }))) return;
+    })) || !(await stillSo(send, "nothing was sent"))) return;
     st.busy = true; drawPicked(who());
     // The words are fixed now: typing while it runs must not change what the rest get.
     const campaign = st.message.id;
@@ -147,6 +149,8 @@ export async function renderWrite(params, alive) {
       unanswered ? `No answer came for ${unanswered.r.client.name}. They may still have it: reload this page to check before you send it to them again.` : "",
       unanswered && done + refused.length + failed.length + 1 < letters.length ? "The others were not sent, and are still picked." : "",
     ].filter(Boolean).map((text) => el("p", { text })));
+    // What was just sent is not news to this page.
+    if (done) stillTrue({ accept: true });
     if (!unanswered) return;
     const { r, answer } = unanswered, res = await answer;
     if (!alive()) return;

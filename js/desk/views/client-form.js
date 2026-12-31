@@ -88,8 +88,8 @@ export async function renderEditClient(id, alive) {
     if (!renamed && !moved) { say("Nothing has changed yet."); return; }
     const done = setButtonBusy(save, "Saving…");
     if (renamed) {
-      const saved = await done.last(renameClient(id, res.row.name));
-      if (!saved.ok) { if (!alive()) return; done(); say("That was not saved. Check your connection and try again."); return; }
+      const saved = await done.last(renameClient(id, res.row.name, was.name));
+      if (!saved.ok) { if (!alive()) return; done(); say(saved.stale ? "This name has changed since you opened the page, so nothing was saved. Reload the page to see it." : "That was not saved. Check your connection and try again."); return; }
       was.name = res.row.name;
     }
     const sent = moved ? await done.last(inviteClient({ clientId: id, email: res.row.email })) : null;
