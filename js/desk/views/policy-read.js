@@ -47,16 +47,18 @@ export function pdfCard({ policy, keys, alive, onRead }) {
   });
   const result = el("div", { attrs: { role: "status" } });
 
+  let newest = 0; // read again with no answer in time: only the last reading fills the form
   read.addEventListener("click", async () => {
+    const press = ++newest;
     pick.say(""); // what the last file left to decide stays, unanswerable, until another one is read
     pick.hold(result.inert = true);
     const done = setButtonBusy(read, "Reading… up to 2 minutes", { seconds: SLOW, over: () => pick.hold(result.inert = false) });
     const file = pick.file(), from = file.name, asked = await keys();
-    if (!alive()) return;
+    if (!alive() || press !== newest) return;
     if (typeof asked === "string") { pick.hold(result.inert = false); done(); pick.say(asked); return; }
     const res = await asDataUrl(file).then((url) => readPolicyPdf({ policyId: policy.id, keys: asked, pdf: url.slice(url.indexOf(",") + 1) }), () => ({ ok: false, reason: "unreadable" }));
-    // Past the limit the broker may have taken the file out, or read it again and had that answer.
-    if (!alive()) return;
+    if (!alive() || press !== newest) return;
+    // Past the limit the broker may have taken the file out.
     if (pick.file() !== file) { done(); return; }
     pick.hold(result.inert = false);
     done();

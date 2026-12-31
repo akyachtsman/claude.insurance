@@ -14331,3 +14331,77 @@ test('S192d: a question with no answer frees Help for another, and only the newe
   await expect(page.locator('.k-help__a')).toHaveText('The third answer.');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
+
+test('S192e: sent or read a second time after the limit, only the last press has the form', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const pageErrors = [], answers = [];
+  await page.clock.install();
+  // Each request is answered by hand, in any order.
+  const held = (target, match, reply) => target.route(match, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const i = answers.length;
+    await new Promise((resolve) => { answers.push(resolve); });
+    return reply(route, i);
+  });
+
+  // A PDF: the older reading, back first, fills in nothing.
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const tables = deskTables();
+  Object.assign(tables.assets[0], { meta: 'Single-family home · Naples, FL', attrs: {} });
+  Object.assign(tables.policies[0], {
+    carrier: 'Example Mutual', number: '…6789', effective_date: '2020-01-05', renewal_date: '2099-01-05', premium_amount: 2100, premium_period: 'yr',
+    coverages: [], endorsements: [], deductibles: [], terms: {}, terms_checked_at: null,
+  });
+  await seedDesk(page, 'k', { tables });
+  await held(page, /\/functions\/v1\/policy-read/, (route, i) => route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({
+    ok: true, model: 'claude-opus-5-6', kind: 'policy', rows: [{ key: 'home.dwelling', answer: 'covered', value: i ? '700000' : '100000', page: 1, quote: '' }],
+    facts: { insurer: 'Example Mutual', insured: '', item: '', last4: '6789', effective: '', renewal: '', premium: '', premiumFor: '', page: 1 },
+  }) }));
+  await page.goto('./#/desk/cover/p1');
+  await expect(deskH1(page)).toHaveText('Record cover: Homeowners', { timeout: 15_000 });
+  await page.locator('#policy-pdf').setInputFiles({ name: 'dec.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 made for a test') });
+  const card = page.locator('.d-section', { has: page.getByRole('heading', { name: 'Read from a PDF' }) });
+  const read = card.getByRole('button', { name: 'Read this PDF' });
+  await read.click();
+  await expect.poll(() => answers.length).toBe(1);
+  await pastLimit(page, 180);
+  await expect(card).toContainText('trying again counts as another reading');
+  await read.click();
+  await expect.poll(() => answers.length).toBe(2);
+  const first = page.waitForResponse(/policy-read/);
+  answers[0]();
+  await first;
+  await expect(card.getByRole('button', { name: /Reading/ })).toBeDisabled();
+  await expect(card).not.toContainText('filled in from');
+  answers[1]();
+  await expect(card).toContainText('filled in from dec.pdf');
+  await expect(page.locator('[data-key="home.dwelling"]').getByRole('textbox')).toHaveValue('$700,000');
+
+  // A message: the older one, sent after all, neither frees nor clears the form.
+  const client = await context.newPage();
+  client.on('pageerror', (e) => pageErrors.push(e.message));
+  await client.clock.install();
+  const u = await seedKeepSession(client, 'a');
+  await routeTables(client, { ...browseTables(u.uid), enhancement_requests: [{ id: 'q1', owner: u.uid, policy_id: 'p1', asset_id: 'a1', subject: 'Umbrella review', message: 'Please check.', status: 'requested', created_at: '2026-12-01T00:00:00Z' }], request_messages: [] }, { request_messages: { author: u.uid, author_role: 'client' } });
+  answers.length = 0;
+  await held(client, /\/rest\/v1\/request_messages/, (route) => route.fallback());
+  await client.goto('./#/keep/conversation/q1');
+  const text = client.getByLabel('Write a message'), send = client.getByRole('button', { name: 'Send', exact: true });
+  await text.fill('Hello');
+  await send.click();
+  await expect.poll(() => answers.length).toBe(1);
+  await pastLimit(client);
+  await send.click();
+  await expect.poll(() => answers.length).toBe(2);
+  const sent = client.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/request_messages'));
+  answers[0]();
+  await sent;
+  await expect(client.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+  await expect(text).toHaveValue('Hello');
+  await expect(text).not.toBeEditable();
+  answers[1]();
+  await expect(text).toHaveValue('');
+  await expect(text).toBeEditable();
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});

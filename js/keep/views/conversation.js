@@ -161,16 +161,20 @@ function composer(requestId, done) {
     ]),
     error,
   ]);
+  let newest = 0;
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (send.disabled) return;
     error.textContent = "";
     if (!text.value.trim() && !file) { error.textContent = demo ? "Write a message." : "Write a message or attach a file."; text.focus(); return; }
+    const press = ++newest;
     const ready = setButtonBusy(send, "Sending…", { seconds: file ? SLOW : LIMIT });
     // What is being sent can't be changed until it has gone, or has failed.
     const hold = (on) => { text.readOnly = on; picker.disabled = on; clear.disabled = on; };
     hold(true);
     const res = await sendMessage(requestId, { body: text.value, file, epoch });
+    // Sent again since, with no answer in time: that press has the form, this one only the list.
+    if (press !== newest) { if (res.ok) await done(); return; }
     hold(false);
     ready();
     if (!res.ok) { error.textContent = res.error; return; }
