@@ -54,6 +54,7 @@ export function mount(node, { house = false } = {}) {
   clear(app);
   app.appendChild(node);
   if (held) focusContent(false);
-  window.scrollTo(0, 0);
+  // At once: a menu opened while it still moved would be closed by the scrolling.
+  window.scrollTo({ top: 0, behavior: "instant" });
   live?.pageDrawn(node);
 }

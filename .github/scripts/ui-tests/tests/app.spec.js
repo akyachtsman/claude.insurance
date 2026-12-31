@@ -14551,7 +14551,7 @@ for (const [i, routes] of OPEN_DESK.entries()) test(`S194: a broker's open pages
 });
 // The person's hands go first, and a reading that fails changes nothing.
 test('S195: an open page waits while it is in use, keeps what is chosen, and outlives a failed read', async ({ page, renderWitness }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   renderWitness();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -14565,14 +14565,26 @@ test('S195: an open page waits while it is in use, keeps what is chosen, and out
   await page.goto('./#/keep/assets');
   const rows = page.locator('.k-itable tbody tr');
   await expect(rows).toHaveCount(3);
-  await page.locator('.k-itable th', { hasText: 'Asset' }).getByRole('button').first().click();
-  await page.locator('.k-itable th', { hasText: 'Asset' }).getByRole('button').first().click();
+  const sort = page.locator('.k-itable th', { hasText: 'Asset' }).getByRole('button').first();
+  const sorts = await sort.isVisible(); // on a phone the rows are cards, with nothing to sort by
+  if (sorts) { await sort.click(); await sort.click(); }
   const order = await rows.locator('td:first-child').allInnerTexts();
   home('Harbour House, renamed');
   await push();
   await expect(rows.filter({ hasText: 'Harbour House, renamed' })).toHaveCount(1);
   expect((await rows.locator('td:first-child').allInnerTexts()).map((t) => t.replace(', renamed', ''))).toEqual(order);
-  await expect(page.locator('.k-itable th', { hasText: 'Asset' }).getByRole('button').first()).toBeFocused();
+  if (sorts) await expect(sort).toBeFocused();
+
+  // A menu opened on arriving from further down another page stays open.
+  await page.goto('./#/keep/asset/a1');
+  await expect(page.locator('h1')).toHaveText('Harbour House, renamed');
+  await page.evaluate(() => window.scrollTo({ top: 400, behavior: 'instant' }));
+  await page.goto('./#/keep/assets');
+  await expect(rows).toHaveCount(3);
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.waitForTimeout(600);
+  await expect(page.locator('.k-menu').getByRole('link', { name: 'My requests' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // A press that is held is not cut off; let go, the page catches up by itself.
   const box = await page.locator('h1').boundingBox();
