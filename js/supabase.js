@@ -680,8 +680,10 @@ async function sending(key, what, send) {
   const before = unheard.get(key) || [];
   unheard.set(key, [...before, what]);
   const res = await send(before);
-  if (res.ok) unheard.delete(key);
-  else if (!res.unsure) unheard.set(key, (unheard.get(key) || []).filter((x) => x !== what));
+  const sent = unheard.get(key) || [];
+  // Saved: nothing sent before it matters any more. One sent after it, with no answer, still does.
+  if (res.ok) unheard.set(key, sent.slice(sent.indexOf(what) + 1));
+  else if (!res.unsure) unheard.set(key, sent.filter((x) => x !== what));
   return res;
 }
 // The connection's own failure has no code: the server may have done it all the same.

@@ -15415,6 +15415,43 @@ test('S199b: a client\'s press repeated after a lost answer says it is done, and
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+test('S199e: an older save answered late does not hide a newer one that got no answer', async ({ page, renderWitness }) => {
+  renderWitness();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  await page.clock.install();
+  const tables = placedTables();
+  Object.assign(tables.policies[0], { coverages: [], endorsements: [], deductibles: [], terms: {}, terms_checked_at: null, premium_amount: 2400, premium_period: 'yr' });
+  await seedDesk(page, 'k', { tables });
+  // The server does each save. The first answer comes late, and the second never.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    let saves = 0;
+    window.fetch = async (url, init) => {
+      const nth = /save_policy_cover/.test(url.url || url) ? (saves += 1) : 0, res = await real(url, init);
+      if (nth === 1) { window.stored = 1; await new Promise((done) => { window.answerFirst = done; }); }
+      if (nth === 3) throw new TypeError('Failed to fetch'); // the second press's own: 2 was refused, as the first is on file
+      return res;
+    };
+  });
+  await page.goto('./#/desk/cover/p1');
+  const premium = page.getByLabel('Premium', { exact: true }), save = page.getByRole('button', { name: 'Save cover', exact: true });
+  await premium.fill('2600', { timeout: 15_000 });
+  await save.click();
+  await expect.poll(() => page.evaluate(() => window.stored)).toBe(1);
+  await pastLimit(page);
+  await premium.fill('2800');
+  await save.click();
+  await expect(page.locator('.d-page')).toContainText('That was not saved.');
+  expect(tables.policies[0].premium_amount).toBe(2800);
+  await page.evaluate(() => window.answerFirst());
+  await premium.fill('2400');
+  await save.click();
+  await expect(page).not.toHaveURL(/cover\/p1/);
+  expect(tables.policies[0].premium_amount, 'the page said saved, and the newer premium stayed').toBe(2400);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 test('S199c: a press behind one that never gets its answer goes through once the limit has passed', async ({ page, context, renderWitness }) => {
   renderWitness();
   test.setTimeout(90_000);
