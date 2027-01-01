@@ -15358,7 +15358,8 @@ test('S199: on the desk, a press repeated after a lost answer says it is done', 
   await expect(page.locator('.d-page')).toContainText('An earlier try may have been saved. Reload to see what is on file');
 
   await page.goto('./#/desk/client-list');
-  await page.locator('input[type=checkbox]:visible').first().click({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: /^Save the \w+ list/ })).toBeVisible({ timeout: 15_000 }); // the page being left has a tick box too
+  await page.locator('input[type=checkbox]:visible').first().click();
   await twice(async () => { await page.getByRole('button', { name: /^Save the \w+ list/ }).click(); await dialog.getByRole('button', { name: 'Save the list' }).click(); });
   await toast(/^The \w+ list is saved\.$/);
 
