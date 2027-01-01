@@ -7378,6 +7378,7 @@ async function routeRealtime(page) {
       const [joinRef, ref, topic, event, payload] = list ? m : [m.join_ref, m.ref, m.topic, m.event, m.payload];
       const out = (r, ev, body) => ws.send(JSON.stringify(list ? [joinRef, r, topic, ev, body] : { ref: r, topic, event: ev, payload: body }));
       out(ref, 'phx_reply', { status: 'ok', response: { postgres_changes: [] } });
+      if (event === 'phx_leave') joined.delete(topic.replace('realtime:', ''));
       if (event === 'phx_join' && payload.config.private) joined.set(topic.replace('realtime:', ''), () => out(null, 'broadcast', { type: 'broadcast', event: 'changed', payload: {} }));
     });
   });
@@ -14748,6 +14749,20 @@ test('S196: records leave the screen at once when sharing ends, a menu open or n
   const tables = { ...sharedTables(), entities: [], assets: [], policies: [], entity_relationships: [], profiles: [] };
   await routeTables(page, tables);
   const push = await routeRealtime(page);
+  // Somebody starts sharing with a person whose page is open: from then on their changes are told too.
+  const owners = tables.shared_owners, both = [`client:${KEEP_USERS.c.uid}`, `client:${VIEWED.owner}`].sort();
+  tables.shared_owners = [];
+  await page.goto('./#/keep/shared');
+  await expect.poll(push.channels).toEqual([`client:${KEEP_USERS.c.uid}`]);
+  await page.waitForLoadState('networkidle');
+  tables.shared_owners = owners;
+  await readsAgain(page);
+  await expect(page.locator('#app')).toContainText(VIEWED.owner_name);
+  await expect.poll(push.channels, 'their own, and the one shared with them').toEqual(both);
+  tables.shared_owners = [];
+  await push();
+  await expect.poll(push.channels, 'sharing has ended').toEqual([`client:${KEEP_USERS.c.uid}`]);
+  tables.shared_owners = owners;
   for (const route of ['asset/a1', 'policy/p1', 'insurance', 'summary', 'shared']) {
     const keep = tables.shared_owners;
     await page.goto('about:blank');
@@ -14764,7 +14779,6 @@ test('S196: records leave the screen at once when sharing ends, a menu open or n
     await page.mouse.up();
     tables.shared_owners = keep;
   }
-  expect(push.channels(), 'their own, and the one shared with them').toEqual([`client:${KEEP_USERS.c.uid}`, `client:${VIEWED.owner}`].sort());
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 

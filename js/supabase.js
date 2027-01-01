@@ -1554,12 +1554,16 @@ export async function inventoryLinks(files) {
 // private channel for each client and each brokerage (private.announce). What is saved while the
 // connection is lost waits for the next check (js/live.js): reading on every new connection would
 // read without end from one that keeps dropping.
-// Returns the function that stops it.
+// Called with every page drawn: who shares their records with this person may have changed.
+const channels = new Map();
 export function watchChanges(onChange) {
   const { id, brokerage } = getUser();
   const names = isStaff() ? [`desk:${brokerage}`] : [id, ...getShared().filter((o) => !o.locked).map((o) => o.owner)].map((o) => `client:${o}`);
-  const channels = names.map((name) => supabase.channel(name, { config: { private: true } }).on("broadcast", { event: "changed" }, onChange).subscribe());
-  return () => { for (const c of channels) supabase.removeChannel(c); };
+  stopWatching(names);
+  for (const name of names) if (!channels.has(name)) channels.set(name, supabase.channel(name, { config: { private: true } }).on("broadcast", { event: "changed" }, onChange).subscribe());
+}
+export function stopWatching(except = []) {
+  for (const [name, c] of channels) if (!except.includes(name)) { supabase.removeChannel(c); channels.delete(name); }
 }
 
 // ── Outreach: messages from the broker, and how each gap was settled ─────────
