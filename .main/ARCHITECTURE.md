@@ -107,7 +107,7 @@ demo logins, and no other. Styles: `css/keep.css` (`k-` prefixed); pages built o
   tiers and prices; one of three copies of the allow-list, [HELP-DESK.md](HELP-DESK.md)),
   `filters`, `renewals` (months and the calendar file), `schedule` (the summary's rows and CSV), `entity-mark` (the map's gap and renewal marks),
   `sharing` (whose records open, the routes a viewer may open, what the "Add a person" form accepts),
-  `record-edit` (what an edit saves; a record with a policy under it is never client-deletable),
+  `record-edit` (what an edit saves; a record with a policy under it is never client-deletable), `on-file` (whether a row already says what a save sent),
   `auth-link` (what an emailed link put in the hash; auth refusals in plain words),
   `asset-meta` (`ASSET_META`: asset-type icon/colour/label; the only one on the render path).
 - `js/keep/fixtures/sample.mjs` — the offline test fixture, Node-only and deliberately outside

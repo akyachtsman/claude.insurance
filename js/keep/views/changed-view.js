@@ -43,8 +43,8 @@ const UNREAD = "Your records could not be read. Check your connection and press 
 // Carries out the plan and sends its request. Returns what went wrong, or "". Nothing is
 // kept for later: the next press, or the same answers on another day, is planned from what
 // is on file by then, so what this one saved is left out (logic/life-events.js).
-async function carryOut(plan, epoch) {
-  const sameLogin = () => authEpoch() === epoch;
+async function carryOut(plan, epoch, newest) {
+  const sameLogin = () => authEpoch() === epoch && newest(); // pressed again since: that press goes on from here
   const made = { uid: getUser().id };
   for (const step of plan.writes) {
     const res = await STEPS[step.do](step, made, epoch);
@@ -182,12 +182,13 @@ function renderEvent(event, params, about, again = null) {
   // The records the last press planned its saves from, until they are read again: what came
   // on file since is what that press added.
   let tried = again ? again.tried : null;
-  let saves = Boolean(again && again.saves);
+  let saves = Boolean(again && again.saves), presses = 0;
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (send.disabled) return;
     window.House.message(send, "");
     if (!answers()) return;
+    const press = ++presses, newest = () => press === presses;
     setButtonBusy(send, "Sending…");
     set.disabled = true;
     const at = location.hash;
@@ -201,7 +202,7 @@ function renderEvent(event, params, about, again = null) {
     };
     const problem = await oneTab("keep.changed", async () => {
       const now = authEpoch() === epoch && await readRecords(event);
-      if (authEpoch() !== epoch) return "";
+      if (authEpoch() !== epoch || !newest()) return "";
       if (!now) return UNREAD;
       refresh(now);
       const { ok, values } = missingFor(event, ctx) ? { ok: false } : readAnswers(event, ctx, raw);
@@ -210,9 +211,9 @@ function renderEvent(event, params, about, again = null) {
       const plan = planFor(event, ctx, values);
       saves = saves || plan.writes.length > 0;
       tried = { ...ctx };
-      return carryOut(plan, epoch);
+      return carryOut(plan, epoch, newest);
     }).catch((err) => { console.warn("Something changed stopped —", err && err.message); return CUT_OFF; });
-    if (authEpoch() !== epoch) return;
+    if (authEpoch() !== epoch || !newest()) return;
     // The person may have gone to another page meanwhile, and stays there.
     const here = () => send.isConnected && location.hash === at;
     if (!problem) {

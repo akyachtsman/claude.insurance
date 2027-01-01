@@ -245,8 +245,7 @@ async function updateLine({ line, placement, opener }) {
       if (!v.ok) { f[v.field].focus(); return v.error; }
       if (authEpoch() !== login) return OFFLINE;
       const res = await savePlacementLine(v.row, line);
-      // Someone else's change, or an earlier save of this form whose answer was lost: the typing
-      // stays to copy, and closing shows the line as it is now.
+      // Someone else's change: the typing stays to copy, and closing shows the line as it is now.
       if (res.stale) { stale = true; return `Not saved: this line has changed since you opened it.${!othersRow.hidden && others.checked ? " The others were not changed." : ""} Cancel to see it as it is now.`; }
       if (!res.ok) return OFFLINE;
       after = `${line.name}: ${stageOf(v.row.stage).label.toLowerCase()}.`;

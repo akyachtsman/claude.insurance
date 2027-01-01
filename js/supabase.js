@@ -14,6 +14,7 @@ import { LIMIT } from "./wait.js";
 import { markReplaced } from "./keep/logic/analysis.js";
 import { linkCoOwners } from "./keep/logic/co-owner.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
+import { holds, leftToChange } from "./keep/logic/on-file.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/policies.js";
@@ -143,6 +144,7 @@ function announceLogin(key) {
   if (key) seenLogin = true;
   loginEpoch += 1;
   forget();
+  unheard.clear(); filesOf.clear(); // the last person's
   for (const fn of authListeners) {
     // One listener throwing must not stop the others, or a view's cleanup is
     // skipped by whatever ran before it.
@@ -261,10 +263,11 @@ export async function passwordSetup() {
 }
 
 // Asked again on saving: the form may have stood open past the half hour, or the sign-in changed.
-export async function setPassword(password) {
+// `again`: this form sent it before, and no answer came.
+export async function setPassword(password, again) {
   if ((await passwordSetup()).state !== "ready") return { ok: false, expired: true };
   const { error } = await supabase.auth.updateUser({ password });
-  if (error) return { ok: false, error };
+  if (error && !(again && error.code === "same_password")) return { ok: false, error };
   setupFlag.clear();
   return { ok: true };
 }
@@ -306,7 +309,7 @@ export async function cancelSecondStep(factorId) { await supabase.auth.mfa.unenr
 
 export async function removeSecondStep(factorId) {
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
-  if (error) return { ok: false, error: authProblem(error) };
+  if (error && error.code !== "mfa_factor_not_found") return { ok: false, error: authProblem(error) }; // gone is off
   // The stored session still lists the authenticator until it is renewed.
   await supabase.auth.refreshSession();
   return { ok: true };
@@ -659,12 +662,39 @@ export async function loadLeads(id) {
   };
 }
 
-// `from` is the status on the person's screen, as in advanceRequest.
-export async function setLeadStatus(id, status, from) {
-  const { data, error } = await supabase.from("leads").update({ status }).eq("id", id).eq("status", from).select("id");
-  if (error) { console.warn("setLeadStatus failed —", error.message); return { ok: false }; }
-  return (data || []).length ? { ok: true } : { ok: false, stale: true };
+// ── The same press again ────────────────────────────────────────────────────
+// A save whose answer got lost may have gone through, and the person presses again. What is on
+// file then settles it: a record that already says what was sent is saved, and one that is gone
+// is deleted (design.md section 4, "No answer comes"). A new save that names what it replaces
+// goes through one of these.
+const readRow = async (table, id, columns = "*") => {
+  const { data, error } = await supabase.from(table).select(columns).eq("id", id).maybeSingle();
+  return error ? { failed: true } : { row: data };
+};
+const isGone = async (table, id) => { const now = await readRow(table, id, "id"); return !now.failed && !now.row; };
+// What this page sent and has had no answer to, by what it was for. A form can be changed
+// between two presses: what the first one stored is then its own, to be saved over.
+const unheard = new Map();
+async function sending(key, what, send) {
+  const before = unheard.get(key) || [];
+  unheard.set(key, [...before, what]);
+  const res = await send(before);
+  if (res.ok) unheard.delete(key);
+  else if (!res.unsure) unheard.set(key, (unheard.get(key) || []).filter((x) => x !== what));
+  return res;
 }
+// The connection's own failure has no code: the server may have done it all the same.
+const noWord = (error) => Boolean(error) && !error.code;
+
+// `from` is the status on the person's screen, as in advanceRequest.
+async function moveOn(table, id, patch, from) {
+  const { data, error } = await supabase.from(table).update(patch).eq("id", id).eq("status", from).select("id");
+  if (error) { console.warn(`${table} move failed —`, error.message); return { ok: false }; }
+  if ((data || []).length) return { ok: true };
+  const now = await readRow(table, id, "status");
+  return now.failed ? { ok: false } : now.row?.status === patch.status ? { ok: true } : { ok: false, stale: true };
+}
+export const setLeadStatus = (id, status, from) => moveOn("leads", id, { status }, from);
 // After the invitation made the account: the lead is that client's, and what they told
 // the questionnaire they have is on their record. The database checks both are this broker's.
 export async function leadInvited(leadId, clientId) {
@@ -689,14 +719,28 @@ export async function loadDirectory() {
 
 // Add an entry, or change the one `entry` was read as. `stale`: someone else has
 // changed or removed it since, and nothing was written. `missing`: a record it names is gone.
-async function saveListed(table, row, entry) {
-  const { data, error } = entry
-    ? await supabase.from(table).update(row).eq("id", entry.id).eq("updated_at", entry.seen).select("*")
-    : await supabase.from(table).insert(row).select("*");
-  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, taken: error.code === "23505", missing: error.code === "23503", error: refusal(error, table) }; }
+// `done`: does this row, as it is on file, already say what was sent? `same`: of the rows on
+// file, which would be this new one, where the database takes only one such.
+const saveListed = (table, row, entry, { done = holds, same } = {}) => sending(`${table}:${entry ? entry.id : ""}`, row, async (before) => {
+  const over = (at) => supabase.from(table).update(row).eq("id", at.id).eq("updated_at", at.seen).select("*");
+  let { data, error } = await (entry ? over(entry) : supabase.from(table).insert(row).select("*"));
+  const taken = error?.code === "23505";
+  if ((!error && !data.length) || (taken && same)) {
+    const now = entry ? await readRow(table, entry.id) : await same();
+    if (now.failed) return { ok: false, unsure: true };
+    if (now.row && done(now.row, row)) return { ok: true, row: now.row };
+    if (now.row && before.some((sent) => done(now.row, sent))) ({ data, error } = await over({ id: now.row.id, seen: now.row.updated_at }));
+  }
+  if (error) { console.warn(`${table} save failed —`, error.message); return { ok: false, unsure: noWord(error), taken, missing: error.code === "23503", error: refusal(error, table) }; }
   return (data || []).length ? { ok: true, row: data[0] } : { ok: false, stale: true };
-}
-export const saveCompany = (row, entry) => saveListed("desk_companies", row, entry);
+});
+const likeIt = (text) => String(text || "").trim().toLowerCase();
+export const saveCompany = (row, entry) => saveListed("desk_companies", row, entry, {
+  same: async () => {
+    const { data, error } = await allRows(() => supabase.from("desk_companies").select("*").order("id"));
+    return error ? { failed: true } : { row: data.find((c) => likeIt(c.name) === likeIt(row.name)) };
+  },
+});
 export const saveUnderwriter = (row, entry) => saveListed("desk_underwriters", row, entry);
 
 // ── What a broker records about cover (js/desk/views/cover-entry.js, client-list.js) ──
@@ -704,7 +748,7 @@ export const saveUnderwriter = (row, entry) => saveListed("desk_underwriters", r
 // since, and nothing was written.
 async function saveSeen(fn, args) {
   const { data, error } = await supabase.rpc(fn, args);
-  if (error) { console.warn(`${fn} failed —`, error.message); return { ok: false }; }
+  if (error) { console.warn(`${fn} failed —`, error.message); return { ok: false, unsure: noWord(error) }; }
   return data ? { ok: true, stamp: data } : { ok: false, stale: true };
 }
 // `facts`: { effective, renewal, premium, period }, null for each that did not change.
@@ -718,9 +762,20 @@ export async function savePolicyRecord(policy, terms, facts) {
   // An amount means nothing without its period, so either one brings the other along.
   const pay = facts.premium !== null || facts.period !== null;
   const sent = changed.filter(([column, , now]) => now !== null || (pay && column.startsWith("premium")));
-  const res = await saveSeen("save_policy_cover", {
-    p_policy: policy.id, p_seen: policy.termsCheckedAt, p_terms: terms,
-    p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(sent.map(([column, was, now]) => [column, { was: was ?? null, now: now ?? was ?? null }])) },
+  const row = { line: policy.line, carrier: policy.carrier, terms, ...Object.fromEntries(sent.map(([column, was, now]) => [column, now ?? was])) };
+  const save = (on, seen) => saveSeen("save_policy_cover", {
+    p_policy: policy.id, p_seen: seen, p_terms: terms,
+    p_facts: { line: { was: policy.line ?? null }, carrier: { was: policy.carrier ?? null }, ...Object.fromEntries(sent.map(([column, was, now]) => [column, { was: on(column, was) ?? null, now: now ?? was ?? null }])) },
+  });
+  const res = await sending(`cover:${policy.id}`, row, async (before) => {
+    const first = await save((column, was) => was, policy.termsCheckedAt);
+    if (!first.stale) return first;
+    const { row: now, failed } = await readRow("desk_policies", policy.id);
+    if (failed) return { ok: false, unsure: true };
+    // Saved by somebody since this page read it, or it would not have been refused for that.
+    if (!now || !now.terms_checked_at || now.terms_checked_at === policy.termsCheckedAt) return first;
+    if (holds(now, row)) return { ok: true, stamp: now.terms_checked_at };
+    return before.some((b) => holds(now, b)) ? save((column) => now[column], now.terms_checked_at) : first;
   });
   invalidate();
   return res;
@@ -740,7 +795,15 @@ export async function findAddress(address) {
   if (error) console.warn("findAddress failed —", error.message);
   return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
 }
-export const saveChecklist = (state, seen, choices) => saveSeen("save_coverage_checklist", { p_state: state, p_seen: seen, p_choices: choices });
+export const saveChecklist = (state, seen, choices) => sending(`checklist:${state}`, { choices }, async (before) => {
+  const save = (from) => saveSeen("save_coverage_checklist", { p_state: state, p_seen: from, p_choices: choices });
+  const first = await save(seen);
+  if (!first.stale) return first;
+  const { data: now, error } = await supabase.from("coverage_checklists").select("choices, updated_at").eq("state", state).maybeSingle();
+  if (error) return { ok: false, unsure: true };
+  if (holds(now, { choices })) return { ok: true, stamp: now.updated_at };
+  return before.some((b) => holds(now, b)) ? save(now.updated_at) : first;
+});
 
 // The brokerage's checklist of coverage rows, for its brokers and its clients alike.
 // → { ok, of: (state) => ({ choices, seen }) }; a state never saved has no choices.
@@ -765,12 +828,19 @@ export async function mayAddClients() {
 // A new client, with their login: { name, email, invite }; or, for one who has not signed
 // in yet, the invitation again: { clientId } and a corrected `email`.
 // → { ok, clientId, invited, unsent } | { ok: false, reason }
-export async function inviteClient(body) {
+export const inviteClient = (body) => sending(`client:${body.email}`, body.name, async (before) => {
   const { data, error } = await supabase.functions.invoke("client-invite", { body });
   if (error) console.warn("inviteClient failed —", error.message);
   invalidate(); // a new client comes with an entity of their own, even when the answer was lost
-  return !error && data && typeof data.ok === "boolean" ? data : { ok: false, reason: "unavailable" };
-}
+  const res = !error && data && typeof data.ok === "boolean" ? data : { ok: false, unsure: true, reason: "unavailable" };
+  if (res.reason !== "already" || !before.length) return res;
+  // Added by an earlier press whose answer got lost, under the name typed then.
+  const [{ clients }, login] = await Promise.all([loadClients(), loadClientLogin(res.clientId)]);
+  const there = clients.find((c) => c.id === res.clientId);
+  if (!there || !before.includes(there.name) || !login || login.failed || login.joined) return res;
+  if (there.name !== body.name && !(await renameClient(res.clientId, body.name, [there.name])).ok) return res;
+  return { ok: true, clientId: res.clientId, invited: Boolean(login.invitedAt), unsent: login.invitedAt ? "" : body.invite ? "not_sent" : "not_asked" };
+});
 // → { email, invitedAt, joined }, null when there is none, or { failed: true }
 export async function loadClientLogin(id) {
   const { data, error } = await supabase.from("desk_client_logins").select("email, invited_at, joined").eq("id", id).maybeSingle();
@@ -808,12 +878,28 @@ export async function loadNumberSeen(policyId) {
 }
 // `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
 // `taken`: a renewal that was called off can't be brought back beside the one that replaced it.
-export async function changePolicy(id, changes) {
-  const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: changes });
-  invalidate(); // refused as stale, or without an answer, what is on screen is old too
-  if (error) { console.warn("changePolicy failed —", error.message); return { ...notSaved(error), taken: error.code === "23505" }; }
-  return data ? { ok: true } : { ok: false, stale: true };
-}
+export const changePolicy = (id, changes) => sending(`policy:${id}`, changes, async (before) => {
+  const save = async (left) => {
+    const { data, error } = await supabase.rpc("change_policy", { p_policy: id, p_changes: left });
+    invalidate(); // refused as stale, or without an answer, what is on screen is old too
+    if (error) { console.warn("changePolicy failed —", error.message); return { ...notSaved(error), unsure: noWord(error), taken: error.code === "23505" }; }
+    return data ? { ok: true } : { ok: false, stale: true };
+  };
+  const first = before.length ? { stale: true } : await save(changes);
+  if (!first.stale) return first;
+  // An earlier press may have saved some or all of it: only what is still missing is sent.
+  const [{ row, failed }, last] = await Promise.all([readRow("desk_policies", id), loadNumberSeen(id)]);
+  if (failed || !last.ok) return { ok: false, unsure: true };
+  // Of a number the desk sees only the end, so the log says whether it was changed since.
+  const sent = before.find((c) => c.number && row && last.seen !== c.number.seen && row.number === `…${c.number.now.slice(-4)}`);
+  const left = row && leftToChange(sent ? { ...row, number: sent.number.now } : row, changes, before);
+  // The number it had before can't be put back: nobody here has all of it.
+  if (!left || (left.number && !changes.number)) return { ok: false, stale: true };
+  if (!Object.keys(left).length) return { ok: true };
+  if (!before.length) return { ok: false, stale: true };
+  if (left.number) left.number = { ...left.number, was: row.number, seen: last.seen };
+  return save(left);
+});
 
 // The next term of a policy, beside the one on file. `id` is the new term's own, so
 // sending the same form twice files it once. `terms` is its cover, or null when that is
@@ -836,10 +922,8 @@ export async function renewPolicy({ policy, id, row, terms = null }) {
 // Take an underwriter off the list, and their company with the last of its people.
 export async function removeUnderwriter({ underwriter, company, last }) {
   const { data, error } = await supabase.from("desk_underwriters").delete().eq("id", underwriter.id).eq("updated_at", underwriter.seen).select("id");
-  if (error || !(data || []).length) {
-    if (error) console.warn("removeUnderwriter failed —", error.message);
-    return { ok: false };
-  }
+  if (error) console.warn("removeUnderwriter failed —", error.message);
+  if (error || (!data.length && !(await isGone("desk_underwriters", underwriter.id)))) return { ok: false };
   // Refused by the database when somebody has been added there since.
   if (last) await supabase.from("desk_companies").delete().eq("id", company.id);
   return { ok: true };
@@ -864,8 +948,16 @@ export async function loadPlacements() {
 }
 // → { ok, row } ; `taken` is the same cover already open on this asset, or the same
 // underwriter already on this placement ; `stale` a change made since by someone else.
-export const startPlacement = ({ assetId, requestId, cover }) => saveListed("placements", { asset_id: assetId, request_id: requestId || null, cover });
-export const closePlacement = (placement, closed) => saveListed("placements", { closed_at: closed ? new Date().toISOString() : null }, placement);
+export const startPlacement = ({ assetId, requestId, cover }) => saveListed("placements", { asset_id: assetId, request_id: requestId || null, cover }, null, {
+  same: async () => {
+    const { data, error } = await supabase.from("placements").select("*").eq("asset_id", assetId).is("closed_at", null);
+    return error ? { failed: true } : { row: data.find((p) => likeIt(p.cover) === likeIt(cover)) };
+  },
+  done: (now, sent) => now.request_id === sent.request_id && likeIt(now.cover) === likeIt(sent.cover),
+});
+export const closePlacement = (placement, closed) => saveListed("placements", { closed_at: closed ? new Date().toISOString() : null }, placement, {
+  done: (now, sent) => Boolean(now.closed_at) === Boolean(sent.closed_at),
+});
 // `closed`, `gone`: another broker closed or removed the placement while this page was open.
 export async function addPlacementLine(placementId, underwriterId) {
   const { data, error } = await supabase.from("placements").select("closed_at").eq("id", placementId).maybeSingle();
@@ -889,7 +981,12 @@ export async function endWaitingLines(lines) {
   const { data, error } = await supabase.from("placement_lines").update({ stage: "not_taken" })
     .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
   if (error) console.warn("endWaitingLines failed —", error.message);
-  return { ok: !error && (data || []).length === lines.length };
+  return { ok: !error && (data.length === lines.length || await inStage(lines, "not_taken") === lines.length) };
+}
+// How many of these are at a stage now: some may have been moved there by an earlier press.
+async function inStage(lines, stage) {
+  const { data, error } = await supabase.from("placement_lines").select("id").in("id", lines.map((l) => l.id)).eq("stage", stage);
+  return error ? 0 : data.length;
 }
 // The client reads a quote from here on. One changed by someone else meanwhile is left
 // alone, as is a placement another broker has closed or bound, where no client can choose.
@@ -903,13 +1000,13 @@ export async function showQuotes(placementId, lines) {
   const { data, error } = await supabase.from("placement_lines").update({ stage: "offered" })
     .in("id", lines.map((l) => l.id)).in("updated_at", lines.map((l) => l.seen)).select("id");
   if (error) console.warn("showQuotes failed —", error.message);
-  return { ok: !error, shown: (data || []).length };
+  return { ok: !error, shown: error || data.length === lines.length ? (data || []).length : await inStage(lines, "offered") };
 }
 // Only what was never sent can go; the database refuses the rest.
 export async function removePlaced(table, id) {
   const { data, error } = await supabase.from(table).delete().eq("id", id).select("id");
   if (error) console.warn("removePlaced failed —", error.message);
-  return { ok: !error && (data || []).length > 0 };
+  return { ok: !error && (data.length > 0 || await isGone(table, id)) };
 }
 
 // ── Quotes the broker shows the client (js/keep/views/quotes-view.js) ────────
@@ -1046,7 +1143,7 @@ export async function setHelpModel(model) {
     .not("id", "is", null)
     .select("help_model")
     .maybeSingle();
-  if (error) { console.warn("setHelpModel failed —", error.message); return { ok: false }; }
+  if (error) { console.warn("setHelpModel failed —", error.message); return { ok: false, unsure: noWord(error) }; }
   // No row back is a refusal: an UPDATE the row policy matches nothing for answers 204.
   if (!data) return { ok: false, error: "No settings row was updated." };
   return { ok: true, model: data.help_model };
@@ -1059,30 +1156,39 @@ const NOT_CONFIRMED = "We couldn't confirm that you are signed in. Check your co
 
 // `epoch`, when given: refuse any other login than the one the form was drawn for.
 // `id`: the caller's own, kept between tries, so one whose answer was lost is not added twice:
-// `again` says an earlier try stored it, under the name typed then.
-export async function addEntity({ id, kind, name, typeLabel, industry, epoch }) {
+// `again` says an earlier try stored it, under the name typed then, or with `over` as typed now.
+export async function addEntity({ id, kind, name, typeLabel, industry, epoch, over = false }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: NOT_CONFIRMED };
   if (epoch !== undefined && loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   // Don't store a free-text identity ("You · personal", "Company") — all labels
   // derive from `kind` + `subtype` via entity-display. `subtype` is the one
   // specific-type column; `label` is left null (display-only, always derived).
-  const { data, error } = await supabase.from("entities")
-    .insert({ ...(id ? { id } : {}), owner: user.id, kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) })
-    .select().single();
-  if (id && error?.code === "23505") { invalidate(); return { ok: true, id, owner: user.id, again: true }; }
+  const row = { kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) };
+  let { data, error } = await supabase.from("entities").insert({ ...(id ? { id } : {}), owner: user.id, ...row }).select().single();
+  const again = Boolean(id) && error?.code === "23505";
+  if (again && over) ({ error } = await putOver("entities", id, row));
+  if (again && (!over || !error)) { invalidate(); return { ok: true, id, owner: user.id, again: true }; }
   if (error) { invalidate(); console.warn("addEntity failed —", error.message); return { ok: false, error: refusal(error, "entities") }; }
   invalidate();
   return { ok: true, id: data.id, owner: user.id };
+}
+
+// What an earlier press stored under this id, with its answer lost, takes what is typed now.
+async function putOver(table, id, row) {
+  const { data, error } = await supabase.from(table).update(row).eq("id", id).select("id");
+  return { error: error || (data.length ? null : { message: "no row matched" }) };
 }
 
 // Create a directed ownership/relationship edge: `fromEntity` (owner) holds
 // `toEntity`, with a role and optional stake ("60%"). `owner` is whoever owns the
 // entity, never whoever is signed in by now: RLS keys owner=auth.uid(), so when another
 // tab changed the login the row is refused, not filed under the new one.
-export async function addRelationship({ owner, fromEntity, toEntity, role, stake }) {
-  const { error } = await supabase.from("entity_relationships")
-    .insert({ owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null });
+// `id`: as in addEntity. One an earlier try stored takes what is asked now.
+export async function addRelationship({ id, owner, fromEntity, toEntity, role, stake }) {
+  const row = { owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null };
+  let { error } = await supabase.from("entity_relationships").insert({ ...(id ? { id } : {}), ...row });
+  if (id && error?.code === "23505") ({ error } = await putOver("entity_relationships", id, row));
   if (error) { console.warn("addRelationship failed —", error.message); return { ok: false, error: refusal(error, "entity_relationships") }; }
   invalidate();
   return { ok: true };
@@ -1110,9 +1216,13 @@ export async function saveOwners(entityId, { add, update: changes, remove }) {
   const table = () => supabase.from("entity_relationships");
   const steps = [
     ...changes.map((u) => () => whileStill(table().update({ from_entity: u.from, role: u.role, stake: u.stake }).eq("id", u.id),
-      u.was, u.was).select("id").then((res) => (!res.error && !res.data.length ? { ok: false, error: OWNER_CHANGED } : res))),
-    ...add.map((a) => () => addRelationship({ owner: entity.owner, fromEntity: a.from, toEntity: entityId, role: a.role, stake: a.stake })),
-    ...remove.map((id) => () => table().delete().eq("id", id).select("id")),
+      u.was, u.was).select("id").then(async (res) => {
+      if (res.error || res.data.length) return res;
+      const now = await readRow("entity_relationships", u.id);
+      return now.failed ? { ok: false } : holds(now.row, { from_entity: u.from, role: u.role, stake: u.stake }) ? { ok: true } : { ok: false, error: OWNER_CHANGED };
+    })),
+    ...add.map((a) => () => addRelationship({ id: a.id, owner: entity.owner, fromEntity: a.from, toEntity: entityId, role: a.role, stake: a.stake })),
+    ...remove.map((id) => () => table().delete().eq("id", id).select("id").then(async (res) => (!res.error && !res.data.length && await isGone("entity_relationships", id) ? { ok: true } : res))),
   ];
   let ok = true, error;
   for (const step of steps) {
@@ -1127,14 +1237,11 @@ export async function saveOwners(entityId, { add, update: changes, remove }) {
   return { ok, error };
 }
 
-export async function addAsset({ entityId, type, name, meta, value, facts = [], attrs = {} }) {
-  const { error, data } = await supabase.from("assets")
-    .insert({
-      entity_id: entityId, type, name,
-      meta: meta || "", value: value != null ? value : null,
-      facts, attrs, held: [],
-    })
-    .select().single();
+// `id`: as in addRelationship.
+export async function addAsset({ id, entityId, type, name, meta, value, facts = [], attrs = {} }) {
+  const row = { entity_id: entityId, type, name, meta: meta || "", value: value != null ? value : null, facts, attrs };
+  let { error, data } = await supabase.from("assets").insert({ ...(id ? { id } : {}), ...row, held: [] }).select().single();
+  if (id && error?.code === "23505") { data = { id }; ({ error } = await putOver("assets", id, row)); }
   if (error) { console.warn("addAsset failed —", error.message); return { ok: false, error: refusal(error, "assets") }; }
   invalidate();
   return { ok: true, id: data.id };
@@ -1200,12 +1307,25 @@ async function hasPolicies(query) {
   return error ? { ok: false } : { ok: true, any: data.length > 0 };
 }
 
+// One that is gone was deleted by an earlier press, whose answer got lost. Its `files` are then
+// those that press read: with the record gone they can't be listed any more.
+const filesOf = new Map();
+async function erase(table, id, files) {
+  const all = [...new Set([...(filesOf.get(id) || []), ...files])];
+  filesOf.set(id, all);
+  const res = await changed(supabase.from(table).delete().eq("id", id), `delete from ${table}`);
+  if (!res.ok && !(res.none && await isGone(table, id))) return res;
+  invalidate();
+  filesOf.delete(id);
+  return dropAfter(all, { ok: true });
+}
+
 export async function deleteAsset(id) {
   const p = await hasPolicies(supabase.from("policies").select("id").eq("asset_id", id));
   if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
   const files = await inventoryFilesOf("inventory_items!inner(asset_id)", "inventory_items.asset_id", id);
   if (!files) return { ok: false };
-  return dropAfter(files, await changed(supabase.from("assets").delete().eq("id", id), "deleteAsset"));
+  return erase("assets", id, files);
 }
 
 export async function deleteEntity(id) {
@@ -1214,7 +1334,7 @@ export async function deleteEntity(id) {
   if (!p.ok || p.any) return { ok: false, hasPolicies: Boolean(p.any) };
   const files = await inventoryFilesOf("inventory_items!inner(assets!inner(entity_id))", "inventory_items.assets.entity_id", id);
   if (!files) return { ok: false };
-  return dropAfter(files, await changed(supabase.from("entities").delete().eq("id", id), "deleteEntity"));
+  return erase("entities", id, files);
 }
 
 // Replace an asset's `attrs`. `change` builds the new value from the row as it is
@@ -1639,8 +1759,13 @@ export async function loadGrants(clientId) {
   })) };
 }
 export async function addGrant(row, epoch) {
-  if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
+  const user = await userSince(epoch);
+  if (!user) return { ok: false, error: LOGIN_CHANGED };
   const { error } = await supabase.from("access_grants").insert(row);
+  if (error?.code === "23505") {
+    const { data } = await supabase.from("access_grants").select("name, relation").eq("owner", user.id).eq("email", row.email).is("ended_at", null);
+    if ((data || []).some((g) => holds(g, { name: row.name, relation: row.relation }))) return { ok: true };
+  }
   if (error) { console.warn("addGrant failed —", error.message); return { ok: false, error: grantProblem(error.code) }; }
   return { ok: true };
 }
@@ -1734,11 +1859,9 @@ export async function notifyEnhancement(requestId, event) {
 export async function advanceRequest(requestId, status, from) {
   const patch = { status };
   if (status === "approved") patch.approved_at = new Date().toISOString();
-  const { data, error } = await supabase.from("enhancement_requests").update(patch).eq("id", requestId).eq("status", from).select("id");
-  if (error) { console.warn("advanceRequest failed —", error.message); return { ok: false }; }
-  if (!(data || []).length) return { ok: false, stale: true };
-  notifyEnhancement(requestId, status);
-  return { ok: true };
+  const res = await moveOn("enhancement_requests", requestId, patch, from);
+  if (res.ok) notifyEnhancement(requestId, status); // the same step is emailed once, however often it is asked
+  return res;
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────

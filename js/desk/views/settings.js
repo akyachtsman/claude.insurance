@@ -6,6 +6,7 @@ import { getHelpModel, getUser, setHelpModel } from "../../supabase.js";
 import { HELP_MODEL_CHOICES, PRICES_AS_AT, helpModelLabel, priceLine } from "../../keep/logic/help-model.js";
 import { isDemoAddress } from "../../keep/logic/auth-link.js";
 import { secondStepCard } from "../../keep/views/second-step.js";
+import { noAnswer, timeLimit } from "../../wait.js";
 import { deskPage, facts, section } from "./shell.js";
 
 export function renderSettings() {
@@ -39,7 +40,7 @@ function helpTierCard() {
 
   // `null` until the read lands, and NOT the default: nobody knows yet what is stored.
   let current = null;
-  let busy = false;
+  let busy = false, newest = 0;
 
   const buttons = HELP_MODEL_CHOICES.map((c) => {
     const btn = el("button", {
@@ -70,12 +71,16 @@ function helpTierCard() {
 
   async function choose(id) {
     if (busy || id === current) return;
-    const previous = current;
+    const previous = current, press = ++newest;
     busy = true;
     current = id;                                  // optimistic, reverted below
     paint();
     status.textContent = `Switching to ${helpModelLabel(id)}…`;
+    // With no answer the tier stored before is marked again, so this one can be pressed again.
+    const stop = timeLimit(() => { busy = false; current = previous; paint(); status.textContent = noAnswer("Saving…"); });
     const res = await setHelpModel(id);
+    stop();
+    if (press !== newest) return; // pressed again since: that press has the say
     busy = false;
     if (!res.ok) {
       // ⚠️ REVERT. Leaving the clicked tier selected after a failed write is the
@@ -83,7 +88,8 @@ function helpTierCard() {
       // Haiku while the row says Opus.
       current = previous;
       paint();
-      status.textContent = `Could not switch tier — ${res.error || "it was not saved."} The stored tier is unchanged.`;
+      status.textContent = res.unsure ? "Could not switch tier — no answer came, so it may have been saved all the same. Choose it again to be sure."
+        : `Could not switch tier — ${res.error || "it was not saved."} The stored tier is unchanged.`;
       return;
     }
     current = res.model;

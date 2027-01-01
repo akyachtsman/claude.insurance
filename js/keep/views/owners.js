@@ -11,11 +11,12 @@ import { whileBusy } from "./shell.js";
 let uid = 0;
 
 // → { node, read() }. `choices` are the entities that may be owners; `rows` are
-// [{ id, ownerId, role, pct }] to start with. `read()` returns them as edited.
+// [{ id, ownerId, role, pct }] to start with. `read()` returns them as edited, each with the
+// `newId` it is stored under if it is new, so that saving twice adds it once.
 export function ownersEditor(choices, rows) {
   const list = el("div", { class: "k-own" });
   const total = el("div", { class: "k-own__total", attrs: { role: "status" } });
-  const read = () => [...list.children].map((r) => ({ id: r.dataset.id, ownerId: r.owner.value, role: r.role_.value, pct: r.pct.value }));
+  const read = () => [...list.children].map((r) => ({ id: r.dataset.id, newId: r.newId, ownerId: r.owner.value, role: r.role_.value, pct: r.pct.value }));
   function refresh() {
     const t = totalStake(read());
     total.textContent = `Total stake: ${t}%`;
@@ -37,7 +38,7 @@ export function ownersEditor(choices, rows) {
     };
     const row = el("div", { class: "k-own__row" }, [cell("Owner", owner), cell("Role", roleSelect), cell("Stake %", stake), remove]);
     row.dataset.id = id;
-    Object.assign(row, { owner, role_: roleSelect, pct: stake });
+    Object.assign(row, { owner, role_: roleSelect, pct: stake, newId: crypto.randomUUID() });
     remove.addEventListener("click", () => { row.remove(); refresh(); addButton.focus(); });
     stake.addEventListener("input", refresh);
     list.append(row);

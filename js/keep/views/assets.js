@@ -367,6 +367,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
     const error = formError();
     const submit = el("button", { class: "btn btn-primary btn--block", attrs: { type: "submit" } }, [el("span", { text: `Add ${lower}` }), icon("arrow-right", { size: 20 })]);
 
+    const id = crypto.randomUUID(); // kept between presses, so one whose answer got lost is not added twice
     async function create() {
       const name = nameInput.value.trim();
       if (!name) { error.textContent = "Give this asset a name."; return; }
@@ -376,7 +377,7 @@ export async function renderKeepAddAsset(preselectEntityId) {
       const done = setButtonBusy(submit, "Adding…");
       const joint = await owned.answer();
       const res = joint.ok ? await addAsset({
-        entityId: entSelect.value, type: state.type, name,
+        id, entityId: entSelect.value, type: state.type, name,
         meta: state.label, value: valueInput.value ? Number(valueInput.value) : null, attrs: withCoOwner({}, joint.value),
       }) : joint;
       if (!res.ok) {

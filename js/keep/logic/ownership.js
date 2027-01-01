@@ -80,7 +80,7 @@ export function ownershipChanges(before, rows) {
   for (const r of rows) {
     const next = { from: r.ownerId, role: r.role || "Owner", stake: stakeLabel(r.pct) };
     const was = r.id && before.find((b) => b.id === r.id);
-    if (!was) out.add.push(next);
+    if (!was) out.add.push({ ...(r.newId ? { id: r.newId } : {}), ...next });
     else if (was.from !== next.from || was.role !== next.role || (was.stake || null) !== next.stake) out.update.push({ id: r.id, ...next, was: { from_entity: was.from, role: was.role, stake: was.stake || null } });
   }
   return out;

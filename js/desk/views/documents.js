@@ -61,7 +61,7 @@ function removeButton({ doc, on }, redraw) {
     setButtonBusy(b, "Removing…");
     const res = await removeDocument(doc);
     await redraw();
-    if (res.stale) window.House.toast(`${doc.name} was already removed.`);
+    if (res.stale) window.House.toast(`${doc.name} is removed.`);
     else if (!res.ok) window.House.notice({ title: `${doc.name} may not have been removed`, body: "No clear answer came back. If it is still in the list, try again." });
   });
   return b;
