@@ -23,7 +23,8 @@
   A save that names what it replaces asks what is on file before it says "changed": `saveListed`, `moveOn` and `sending`
   ("The same press again" in `js/supabase.js`, compared by `logic/on-file`); a delete that finds nothing asks `isGone`. What
   this page sent and got no answer to may be saved over; anybody else's value may not. An insert sends the form's own `id`,
-  kept between presses, where the database grants that column. A lock (`oneTab`) ends at the limit. S199.
+  kept between presses, where the database grants that column (`addOwn`: a record somebody has changed since stays as
+  they left it). A lock (`oneTab`) ends at the limit. S199.
 - **Edge labels on their own lane** in a diagram, beside the shared connector rule (claude.directives
   `.main/design/LOOK_AND_COLOURS.md`).
 - No third-party code on the render path: dependencies are vendored ([SECURITY.md](SECURITY.md)).

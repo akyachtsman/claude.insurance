@@ -8019,7 +8019,8 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       if (fn === 'change_policy') {
         const policy = tables.policies.find((x) => x.id === body.p_policy), changes = Object.entries(body.p_changes);
         if (changes.some(([k, c]) => (policy[k] ?? null) !== c.was || (k === 'number' && c.seen !== ((tables.coverage_log || [])[0]?.id ?? null)))) return answer(false);
-        for (const [k, c] of changes) policy[k] = c.now;
+        for (const [k, c] of changes) policy[k] = k === 'number' ? `…${c.now.slice(-4)}` : c.now;
+        if (body.p_changes.number) tables.coverage_log = [{ id: ((tables.coverage_log || [])[0]?.id ?? 0) + 1, policy_id: policy.id, key: 'policy.number', staff_id: KEEP_USERS[who].uid }, ...(tables.coverage_log || [])];
         if (tables.lose) return route.abort();
         return answer(true);
       }
@@ -15276,6 +15277,33 @@ test('S199: on the desk, a press repeated after a lost answer says it is done', 
   await page.getByLabel('Premium', { exact: true }).fill('2600', { timeout: 15_000 });
   await twice(() => button('Save cover').click());
   await toast("Saved. The client's page shows it now.");
+  expect(tables.policies[0].premium_amount).toBe(2600);
+  // An amount put back between the presses is put back on file too.
+  await page.goto('./#/desk/policy/p1');
+  await page.goto('./#/desk/cover/p1');
+  await expect(page.getByLabel('Premium', { exact: true })).toHaveValue(/2,?600/, { timeout: 15_000 });
+  let premium = '3100';
+  await twice(async () => { await page.getByLabel('Premium', { exact: true }).fill(premium); await button('Save cover').click(); premium = '2600'; });
+  await expect.poll(() => tables.policies[0].premium_amount, 'the premium put back was not saved').toBe(2600);
+  await expect(page).not.toHaveURL(/cover\/p1/);
+
+  // A policy's number: only its end is shown, so another broker's with the same end is not taken for this one.
+  await page.goto('./#/desk/policy/p1');
+  await expect(deskH1(page)).toHaveText('Edit policy', { timeout: 15_000 });
+  await page.evaluate(() => { window.lostAnswers = 1; });
+  await page.getByLabel('Policy number').fill('FL-777774321');
+  await button('Save changes').click();
+  await expect.poll(() => page.evaluate(() => window.lostAnswers)).toBeGreaterThan(1);
+  await page.evaluate(() => { window.lostAnswers = 0; });
+  const log = tables.coverage_log;
+  tables.coverage_log = [{ ...log[0], id: 50, staff_id: 'another-broker' }, ...log];
+  await button('Save changes').click();
+  await expect(page.locator('.d-page')).toContainText('An earlier try may have been saved. Reload to see what is on file');
+  tables.coverage_log = log;
+  await button('Save changes').click();
+  await expect(deskH1(page)).not.toHaveText('Edit policy', { timeout: 15_000 });
+  expect(sent.filter((x) => x.fn === 'change_policy'), 'the number is saved once').toHaveLength(1);
+
   await page.goto('./#/desk/client-list');
   await page.locator('input[type=checkbox]:visible').first().click({ timeout: 15_000 });
   await twice(async () => { await page.getByRole('button', { name: /^Save the \w+ list/ }).click(); await dialog.getByRole('button', { name: 'Save the list' }).click(); });
@@ -15337,6 +15365,17 @@ test('S199b: a client\'s press repeated after a lost answer says it is done, and
   await twice(async () => { await page.getByLabel('Name').first().fill(name); await page.getByRole('button', { name: 'Add entity' }).click(); name = 'Dock Holdings LLC'; });
   await expect(page).not.toHaveURL(/add-entity/);
   expect(tables.entities.filter((e) => /^Dock/.test(e.name)).map((e) => e.name)).toEqual(['Dock Holdings LLC']);
+  // Changed by somebody else between the presses: theirs stays, and the person is told.
+  await page.goto('./#/keep/add-entity');
+  name = '';
+  await twice(async () => {
+    if (name) Object.assign(tables.entities.find((e) => e.name === name), { name: 'Pier Trust, renamed' });
+    name = 'Pier Trust';
+    await page.getByLabel('Name').first().fill(name);
+    await page.getByRole('button', { name: 'Add entity' }).click();
+  });
+  await expect(page.locator('form')).toContainText('An earlier try added this, and it has changed since, so nothing more was saved.');
+  expect(tables.entities.filter((e) => /^Pier/.test(e.name)).map((e) => e.name)).toEqual(['Pier Trust, renamed']);
   await page.goto('./#/keep/add-asset');
   await page.getByRole('button', { name: /Land \/ vacant lot/ }).click();
   await page.getByLabel('Belongs to').selectOption({ label: 'Me' });

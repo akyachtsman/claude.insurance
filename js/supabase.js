@@ -14,7 +14,7 @@ import { LIMIT } from "./wait.js";
 import { markReplaced } from "./keep/logic/analysis.js";
 import { linkCoOwners } from "./keep/logic/co-owner.js";
 import { assetMeta } from "./keep/logic/asset-meta.js";
-import { holds, leftToChange } from "./keep/logic/on-file.js";
+import { holds, leftToChange, sameValue } from "./keep/logic/on-file.js";
 import { getCoverageParameters } from "./content.js";
 import { listOf, withRecorded } from "./keep/logic/coverage-details.js";
 import { policyPresentation, REMINDER_SCHEDULE, termsOf } from "./keep/logic/policies.js";
@@ -144,7 +144,7 @@ function announceLogin(key) {
   if (key) seenLogin = true;
   loginEpoch += 1;
   forget();
-  unheard.clear(); filesOf.clear(); // the last person's
+  unheard.clear(); stored.clear(); filesOf.clear(); // the last person's
   for (const fn of authListeners) {
     // One listener throwing must not stop the others, or a view's cleanup is
     // skipped by whatever ran before it.
@@ -762,7 +762,9 @@ export async function savePolicyRecord(policy, terms, facts) {
   ];
   // An amount means nothing without its period, so either one brings the other along.
   const pay = facts.premium !== null || facts.period !== null;
-  const sent = changed.filter(([column, , now]) => now !== null || (pay && column.startsWith("premium")));
+  // One an earlier press changed, with its answer lost, and that was put back since is sent too.
+  const tried = unheard.get(`cover:${policy.id}`) || [];
+  const sent = changed.filter(([column, , now]) => now !== null || (pay && column.startsWith("premium")) || tried.some((b) => column in b));
   const row = { line: policy.line, carrier: policy.carrier, terms, ...Object.fromEntries(sent.map(([column, was, now]) => [column, now ?? was])) };
   const save = (on, seen) => saveSeen("save_policy_cover", {
     p_policy: policy.id, p_seen: seen, p_terms: terms,
@@ -871,9 +873,9 @@ export async function addClientRecord({ id, clientId, entity = null, asset, poli
 // The last change of a policy's number, or null. The desk sees only its last four
 // characters, which two numbers can share, so a new number is saved over this one only.
 export async function loadNumberSeen(policyId) {
-  const { data, error } = await supabase.from("coverage_log").select("id").eq("policy_id", policyId).eq("key", "policy.number").order("id", { ascending: false }).limit(1);
+  const { data, error } = await supabase.from("coverage_log").select("id, staff_id").eq("policy_id", policyId).eq("key", "policy.number").order("id", { ascending: false }).limit(20);
   if (error) console.warn("loadNumberSeen failed —", error.message);
-  return { ok: !error, seen: data && data[0] ? data[0].id : null };
+  return { ok: !error, seen: data && data[0] ? data[0].id : null, log: data || [] };
 }
 // `changes`: { column: { was, now } }, and the number's `seen`. `stale`: one of them has changed since.
 // `taken`: a renewal that was called off can't be brought back beside the one that replaced it.
@@ -887,10 +889,13 @@ export const changePolicy = (id, changes) => sending(`policy:${id}`, changes, as
   const first = before.length ? { stale: true } : await save(changes);
   if (!first.stale) return first;
   // An earlier press may have saved some or all of it: only what is still missing is sent.
-  const [{ row, failed }, last] = await Promise.all([readRow("desk_policies", id), loadNumberSeen(id)]);
+  const [{ row, failed }, last, session] = await Promise.all([readRow("desk_policies", id), loadNumberSeen(id), getSession()]);
   if (failed || !last.ok) return { ok: false, unsure: true };
-  // Of a number the desk sees only the end, so the log says whether it was changed since.
-  const sent = before.find((c) => c.number && row && last.seen !== c.number.seen && row.number === `…${c.number.now.slice(-4)}`);
+  // Of a number the desk sees only the end, which another broker's can share. It is ours when
+  // each change of it in the log since is this person's, and no more of them than were sent.
+  const numbers = before.filter((c) => c.number), since = numbers.length ? last.log.filter((l) => l.id > (numbers[0].number.seen ?? 0)) : [];
+  const ours = since.length > 0 && since.length <= numbers.length && since.every((l) => l.staff_id === session?.user.id);
+  const sent = ours && row && numbers.find((c) => row.number === `…${c.number.now.slice(-4)}`);
   const left = row && leftToChange(sent ? { ...row, number: sent.number.now } : row, changes, before);
   // The number it had before can't be put back: nobody here has all of it.
   if (!left || (left.number && !changes.number)) return { ok: false, stale: true };
@@ -1164,19 +1169,31 @@ export async function addEntity({ id, kind, name, typeLabel, industry, epoch, ov
   // derive from `kind` + `subtype` via entity-display. `subtype` is the one
   // specific-type column; `label` is left null (display-only, always derived).
   const row = { kind, name, label: null, subtype: typeLabel || null, ...(industry ? { industry } : {}) };
-  let { data, error } = await supabase.from("entities").insert({ ...(id ? { id } : {}), owner: user.id, ...row }).select().single();
-  const again = Boolean(id) && error?.code === "23505";
-  if (again && over) ({ error } = await putOver("entities", id, row));
-  if (again && (!over || !error)) { invalidate(); return { ok: true, id, owner: user.id, again: true }; }
-  if (error) { invalidate(); console.warn("addEntity failed —", error.message); return { ok: false, error: refusal(error, "entities") }; }
+  const { data, again, changed: theirs, error } = await addOwn("entities", id, row, { owner: user.id }, over);
   invalidate();
-  return { ok: true, id: data.id, owner: user.id };
+  if (error) { console.warn("addEntity failed —", error.message); return { ok: false, error: theirs ? ADDED_CHANGED : refusal(error, "entities") }; }
+  return { ok: true, id: data.id, owner: user.id, ...(again ? { again } : {}) };
 }
 
-// What an earlier press stored under this id, with its answer lost, takes what is typed now.
-async function putOver(table, id, row) {
-  const { data, error } = await supabase.from(table).update(row).eq("id", id).select("id");
-  return { error: error || (data.length ? null : { message: "no row matched" }) };
+// Add a record under the form's own id, or without one. What an earlier press stored under that
+// id takes what is typed now, unless somebody has changed it since: then `changed`.
+const ADDED_CHANGED = "An earlier try added this, and it has changed since, so nothing more was saved. Open it from your list to see what it says now.";
+const stored = new Map(); // id → what each press sent for it
+async function addOwn(table, id, row, extra = {}, over = true) {
+  const sent = stored.get(id) || [];
+  if (id) stored.set(id, [...sent, row]);
+  const res = await supabase.from(table).insert({ ...(id ? { id } : {}), ...extra, ...row }).select().single();
+  if (!id || res.error?.code !== "23505") return res;
+  if (!over) return { data: { id }, again: true };
+  const { row: now } = await readRow(table, id);
+  if (!now) return { error: { message: "what an earlier press stored could not be read" } };
+  if (holds(now, row)) return { data: now, again: true };
+  const changed = { changed: true, error: { message: "changed since an earlier press added it" } };
+  if (!sent.some((s) => holds(now, s))) return changed;
+  const patch = Object.fromEntries(Object.entries(row).filter(([k, v]) => !sameValue(now[k], v)));
+  const was = Object.fromEntries(Object.keys(patch).map((k) => [k, now[k] && typeof now[k] === "object" ? JSON.stringify(now[k]) : now[k]]));
+  const { data, error } = await whileStill(supabase.from(table).update(patch).eq("id", id), patch, was).select("*");
+  return error ? { error } : data.length ? { data: data[0], again: true } : changed;
 }
 
 // Create a directed ownership/relationship edge: `fromEntity` (owner) holds
@@ -1186,9 +1203,8 @@ async function putOver(table, id, row) {
 // `id`: as in addEntity. One an earlier try stored takes what is asked now.
 export async function addRelationship({ id, owner, fromEntity, toEntity, role, stake }) {
   const row = { owner, from_entity: fromEntity, to_entity: toEntity, role: role || "Owner", stake: stake || null };
-  let { error } = await supabase.from("entity_relationships").insert({ ...(id ? { id } : {}), ...row });
-  if (id && error?.code === "23505") ({ error } = await putOver("entity_relationships", id, row));
-  if (error) { console.warn("addRelationship failed —", error.message); return { ok: false, error: refusal(error, "entity_relationships") }; }
+  const { changed: theirs, error } = await addOwn("entity_relationships", id, row);
+  if (error) { console.warn("addRelationship failed —", error.message); return { ok: false, error: theirs ? OWNER_CHANGED : refusal(error, "entity_relationships") }; }
   invalidate();
   return { ok: true };
 }
@@ -1239,9 +1255,8 @@ export async function saveOwners(entityId, { add, update: changes, remove }) {
 // `id`: as in addRelationship.
 export async function addAsset({ id, entityId, type, name, meta, value, facts = [], attrs = {} }) {
   const row = { entity_id: entityId, type, name, meta: meta || "", value: value != null ? value : null, facts, attrs };
-  let { error, data } = await supabase.from("assets").insert({ ...(id ? { id } : {}), ...row, held: [] }).select().single();
-  if (id && error?.code === "23505") { data = { id }; ({ error } = await putOver("assets", id, row)); }
-  if (error) { console.warn("addAsset failed —", error.message); return { ok: false, error: refusal(error, "assets") }; }
+  const { data, changed: theirs, error } = await addOwn("assets", id, row, { held: [] });
+  if (error) { console.warn("addAsset failed —", error.message); return { ok: false, error: theirs ? ADDED_CHANGED : refusal(error, "assets") }; }
   invalidate();
   return { ok: true, id: data.id };
 }
