@@ -153,7 +153,10 @@ function composer(requestId, done) {
     ]),
     error,
   ]);
-  let newest = 0;
+  let newest = 0, same = crypto.randomUUID(); // one message, until it is changed (sendMessage)
+  const changed = () => { same = crypto.randomUUID(); };
+  text.addEventListener("input", changed);
+  for (const on of [picker, clear]) on.addEventListener(on === clear ? "click" : "change", changed);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (send.disabled) return;
@@ -164,12 +167,13 @@ function composer(requestId, done) {
     // What is being sent can't be changed until it has gone, or has failed.
     const hold = (on) => { text.readOnly = on; picker.disabled = on; clear.disabled = on; };
     hold(true);
-    const res = await sendMessage(requestId, { body: text.value, file, epoch });
+    const res = await sendMessage(requestId, { body: text.value, file, epoch, press: same });
     // Sent again since, with no answer in time: that press has the form, this one only the list.
     if (press !== newest) { if (res.ok) await done(); return; }
     hold(false);
     ready();
     if (!res.ok) { error.textContent = res.error; return; }
+    changed();
     text.value = "";
     picker.value = "";
     showFile();

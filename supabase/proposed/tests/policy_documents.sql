@@ -60,7 +60,7 @@ begin;
 select pg_temp.check_as(w, 'only the client''s broker starts a document: ' || w, pg_temp.add(), '42501') from unnest(array['a', 'b', 'd', 'e', 'f', '0', '9']) w;
 select pg_temp.check_as('c', 'nor for a policy that is not there', pg_temp.add(9), '42501');
 select pg_temp.check_as('c', 'a broker cannot choose ' || c, pg_temp.add(1, 'x', ', ' || c, ', ' || v), '42501') from (values
-  ('file_path', '''x/y.pdf'''), ('owner', '''00000000-0000-0000-0000-00000000000b'''), ('filed_at', 'now()'), ('added_by', 'null'), ('id', 'gen_random_uuid()')) r (c, v);
+  ('file_path', '''x/y.pdf'''), ('owner', '''00000000-0000-0000-0000-00000000000b'''), ('filed_at', 'now()'), ('added_by', 'null')) r (c, v);
 select pg_temp.check_as('c', 'a kind that is not listed is refused', replace(pg_temp.add(), 'id_cards', 'passport'), '23514');
 select pg_temp.check_as('c', 'a blank name is refused', pg_temp.add(1, '  '), '23514');
 select pg_temp.check_as('c', 'a file type that is not listed is refused', replace(pg_temp.add(), 'application/pdf', 'text/html'), '23514');

@@ -157,6 +157,7 @@ export async function renderUnderwriterForm(id, alive) {
     return !first;
   }
 
+  const newId = crypto.randomUUID(); // kept between presses, so one whose answer got lost is not added twice
   async function submit(e) {
     e.preventDefault();
     say("");
@@ -183,7 +184,7 @@ export async function renderUnderwriterForm(id, alive) {
       if (!pick.input.querySelector(`option[value="${now.id}"]`)) pick.input.append(el("option", { attrs: { value: now.id }, text: now.name }));
       pick.input.value = now.id;
     }
-    const res = await done.last(saveUnderwriter({ ...personRes.row, company_id: company.id }, u));
+    const res = await done.last(saveUnderwriter({ ...personRes.row, company_id: company.id }, u, newId));
     if (!alive()) return;
     if (!res.ok) {
       const kept = same ? "" : " The company was saved.";

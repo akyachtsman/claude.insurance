@@ -9,7 +9,7 @@
 // command, sha256 and when to revisit: js/vendor/README.md.
 import { createClient } from "./vendor/supabase-js.js";
 import { draft } from "./dom.js";
-import { asRecords, liveFetch } from "./live.js";
+import { asRecords, liveFetch, ownRows } from "./live.js";
 import { LIMIT } from "./wait.js";
 import { markReplaced } from "./keep/logic/analysis.js";
 import { linkCoOwners } from "./keep/logic/co-owner.js";
@@ -144,7 +144,7 @@ function announceLogin(key) {
   if (key) seenLogin = true;
   loginEpoch += 1;
   forget();
-  unheard.clear(); stored.clear(); filesOf.clear(); // the last person's
+  unheard.clear(); unanswered.clear(); stored.clear(); filesOf.clear(); // the last person's
   for (const fn of authListeners) {
     // One listener throwing must not stop the others, or a view's cleanup is
     // skipped by whatever ran before it.
@@ -688,6 +688,30 @@ async function sending(key, what, send) {
 }
 // The connection's own failure has no code: the server may have done it all the same.
 const noWord = (error) => Boolean(error) && !error.code;
+// Add a row, or several, that nobody can change afterwards. Each goes in under an id kept until
+// the server has answered, so the same ones sent again are found there, not added again. `key` is
+// what makes them the same: what they say, unless the form knows better.
+const unanswered = new Map();
+async function addOnce(table, rows, key = JSON.stringify(rows)) {
+  const at = `${table} ${key}`, kept = unanswered.get(at), many = Array.isArray(rows);
+  const ids = kept || [].concat(rows).map(() => crypto.randomUUID());
+  unanswered.set(at, ids);
+  let { data = null, error } = await (many ? supabase.from(table).insert(rows.map((row, i) => ({ id: ids[i], ...row })))
+    : supabase.from(table).insert({ id: ids[0], ...rows }).select("*").single());
+  if (kept && error?.code) {
+    const there = await supabase.from(table).select("*").in("id", ids);
+    if (there.error) error = { message: there.error.message };
+    else if (there.data.length === ids.length) ({ data, error } = { data: many ? there.data : there.data[0], error: null });
+  }
+  if (!noWord(error)) unanswered.delete(at);
+  return { data, error };
+}
+// One of those that did arrive is no news to the page that sent it (stillSo).
+export async function knowOwnRows() {
+  const ids = {};
+  for (const [at, its] of unanswered) (ids[at.split(" ")[0]] ||= []).push(...its);
+  for (const table of Object.keys(ids)) await ownRows(table, ids[table]);
+}
 
 // `from` is the status on the person's screen, as in advanceRequest.
 async function moveOn(table, id, patch, from) {
@@ -724,9 +748,9 @@ export async function loadDirectory() {
 // changed or removed it since, and nothing was written. `missing`: a record it names is gone.
 // `done`: does this row, as it is on file, already say what was sent? `same`: of the rows on
 // file, which would be this new one, where the database takes only one such.
-const saveListed = (table, row, entry, { done = holds, same } = {}) => sending(`${table}:${entry ? entry.id : ""}`, row, async (before) => {
+const saveListed = (table, row, entry, { done = holds, same, id } = {}) => sending(`${table}:${entry ? entry.id : ""}`, row, async (before) => {
   const over = (at) => supabase.from(table).update(row).eq("id", at.id).eq("updated_at", at.seen).select("*");
-  let { data, error } = await (entry ? over(entry) : supabase.from(table).insert(row).select("*"));
+  let { data, error } = await (entry ? over(entry) : supabase.from(table).insert({ ...(id ? { id } : {}), ...row }).select("*"));
   const taken = error?.code === "23505";
   if ((!error && !data.length) || (taken && same)) {
     const now = entry ? await readRow(table, entry.id) : await same();
@@ -744,7 +768,8 @@ export const saveCompany = (row, entry) => saveListed("desk_companies", row, ent
     return error ? { failed: true } : { row: data.find((c) => likeIt(c.name) === likeIt(row.name)) };
   },
 });
-export const saveUnderwriter = (row, entry) => saveListed("desk_underwriters", row, entry);
+// `id`: a new one's own, kept by the form between presses.
+export const saveUnderwriter = (row, entry, id) => saveListed("desk_underwriters", row, entry, { id, same: () => readRow("desk_underwriters", id) });
 
 // ── What a broker records about cover (js/desk/views/cover-entry.js, client-list.js) ──
 // Both saves name the version they were made from. `stale`: another broker has saved
@@ -1422,13 +1447,11 @@ export async function addEnhancementRequest({ subject, message, policyId, assetI
   if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
   // It would be filed under the viewer, about the client's policy.
   if (viewing()) return { ok: false, error: "These records are read only." };
-  const { data, error } = await supabase.from("enhancement_requests")
-    .insert({
-      owner: user.id, subject, message,
-      policy_id: policyId || null, asset_id: assetId || null, entity_id: entityId || null,
-      context: context || null, kind,
-    })
-    .select().single();
+  const { data, error } = await addOnce("enhancement_requests", {
+    owner: user.id, subject, message,
+    policy_id: policyId || null, asset_id: assetId || null, entity_id: entityId || null,
+    context: context || null, kind,
+  });
   if (error) { console.warn("addEnhancementRequest failed —", error.message); return { ok: false, error: refusal(error, "enhancement_requests") }; }
   return { ok: true, id: data.id };
 }
@@ -1460,7 +1483,9 @@ export async function loadRequestMessages(requestId) {
 // `epoch` is the login the form was drawn under, as in addEnhancementRequest. It is
 // asked again after the upload, which can take a while.
 const uploadedTo = new WeakMap();
-export async function sendMessage(requestId, { body, file, epoch }) {
+// `press`: what the form calls this message, the same until it is changed; the same words written
+// anew are another message.
+export async function sendMessage(requestId, { body, file, epoch, press }) {
   if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   const row = { request_id: requestId, body: (body || "").trim() };
   if (file) {
@@ -1474,7 +1499,7 @@ export async function sendMessage(requestId, { body, file, epoch }) {
     }
     if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
   }
-  const { data, error } = await supabase.from("request_messages").insert(row).select().single();
+  const { data, error } = await addOnce("request_messages", row, press);
   if (error) { console.warn("sendMessage failed —", error.message); return { ok: false, error: refusal(error, "request_messages") || "Your message could not be sent. Please try again." }; }
   if (file) uploadedTo.delete(file);
   if (isStaff()) notifyEnhancement(requestId, "message"); // the client's email; nobody waits for it
@@ -1505,27 +1530,41 @@ export function documentsState() { return cache ? cache.documents : "failed"; }
 
 // The row comes first because the database picks where the file goes, and the client
 // sees neither until the last step says the file is there. A failure on the way takes
-// back what was started. `epoch` as in sendMessage.
+// back what was started. Sent again while an earlier press has had no answer, it goes on
+// with the row that one made. `epoch` as in sendMessage.
+const started = new WeakMap(); // by file: the row's own id, for what, and how often pressed
 export async function addDocument({ policyId, kind, name, type, file, epoch }) {
   const offline = "That was not saved. Check your connection and try again.";
   const { user } = (await supabase.auth.getUser()).data;
   if (!user && authEpoch() === epoch) return { ok: false, error: offline }; // no answer, the same login
   if (loginChanged(user, epoch)) return { ok: false, error: LOGIN_CHANGED };
-  const { data: row, error } = await supabase.from("policy_documents")
-    .insert({ policy_id: policyId, kind, name, file_type: type }).select().single();
+  const what = { policy_id: policyId, kind, name, file_type: type };
+  if (!holds(started.get(file)?.what || null, what)) started.set(file, { id: crypto.randomUUID(), what, press: 0 });
+  const own = started.get(file), press = own.press += 1;
+  let { data: row, error } = await supabase.from("policy_documents").insert({ id: own.id, ...what }).select().single();
+  if (error?.code && press > 1) {
+    const there = await readRow("policy_documents", own.id);
+    if (there.failed) return { ok: false, error: offline };
+    if (there.row) ({ row, error } = there);
+  }
   if (error) {
     console.warn("addDocument failed —", error.message);
     return { ok: false, error: error.code === "54000" ? "This policy is full: it holds 20 documents at a time, and 300 over its life." : offline };
   }
+  if (row.filed_at) { invalidate(); return { ok: true }; }
   const doc = adaptDocument(row);
   const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank
-  const filed = up.error ? up : await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single();
+  const arrived = !up.error || (press > 1 && String(up.error.statusCode) === "409");
+  const filed = arrived ? await supabase.from("policy_documents").update({ filed_at: new Date().toISOString() }).eq("id", doc.id).select("id").single() : up;
   if (!filed.error) { invalidate(); return { ok: true }; }
   console.warn("addDocument upload failed —", filed.error.message);
+  const unsure = { ok: false, unsure: true, error: "The connection dropped, so this file may have been saved. Close this and check the list before you try again." };
+  if (press !== own.press) return unsure; // pressed again since: the row is that press's to finish
   const back = await takeBack(doc);
   invalidate();
-  if (back.ok) return { ok: false, error: "That file could not be sent. Please try again." };
-  return { ok: false, unsure: true, error: "The connection dropped, so this file may have been saved. Close this and check the list before you try again." };
+  if (!back.ok) return unsure;
+  started.delete(file);
+  return { ok: false, error: "That file could not be sent. Please try again." };
 }
 
 // The client loses it with the first step. The file goes with the second; one left behind
@@ -1593,25 +1632,26 @@ async function writeRefused(epoch) {
   return loginChanged(data.user, epoch) ? LOGIN_CHANGED : "";
 }
 
-// Adds a thing, or changes the one named by `id`. `epoch` is the login the form was drawn under.
-// `unsure` in the answer means a new thing may have been saved with only the answer lost.
-// Pass every row sent that way back in `lost`, and one that did arrive is changed, not added
-// twice. It is known by all it holds, and by not being in `ids`: what the list already had.
-// `seen`: when the row was last saved, as this form read it. A later save by someone else is not
-// written over.
-export async function saveInventoryItem({ id, assetId, row, epoch, lost = [], ids = [], seen = null }) {
+// Changes the thing named by `id`, or adds one under `newId`, which the form keeps between
+// presses: one that an earlier press added is then changed, as in addOwn, not added twice. `epoch` is the login
+// the form was drawn under. `unsure` in the answer: it may have been saved with only the answer
+// lost. Pass every row sent that way back in `lost`. `seen`: when the row was last saved, as this
+// form read it. A later save by someone else is not written over.
+export async function saveInventoryItem({ id, newId, assetId, row, epoch, lost = [], seen = null }) {
   if (viewing()) return { ok: false, error: "These records are read only." };
   const refused = await writeRefused(epoch);
   if (refused) return { ok: false, error: refused };
   const table = supabase.from("inventory_items");
-  for (const sent of id ? [] : lost) {
-    const { data, error } = await table.select("*").eq("asset_id", assetId).eq("name", sent.name).eq("room", sent.room);
-    if (error) return { ok: false, error: NOT_SAVED };
-    const there = data.find((r) => !ids.includes(r.id) && Object.keys(sent).every((k) => r[k] === sent[k]));
-    if (there) { ({ id } = there); break; }
-  }
+  const sent = stored.get(newId) || [];
+  if (!id) stored.set(newId, [...sent, row]);
   const over = id && table.update(row).eq("id", id);
-  const { data, error } = await (id ? (seen ? over.eq("updated_at", seen) : over) : table.insert({ asset_id: assetId, ...row })).select("id, updated_at");
+  const { data, error } = await (id ? (seen ? over.eq("updated_at", seen) : over) : table.insert({ id: newId, asset_id: assetId, ...row })).select("id, updated_at");
+  if (error?.code && !id) {
+    const { row: now, failed } = await readRow("inventory_items", newId);
+    if (failed) return { ok: false, error: NOT_SAVED, unsure: true };
+    if (now && holds(now, row)) return { ok: true, id: newId, seen: now.updated_at };
+    if (now) return sent.some((s) => holds(now, s)) ? saveInventoryItem({ id: newId, assetId, row, epoch, seen: now.updated_at }) : { ok: false, error: ADDED_CHANGED };
+  }
   if (error) { console.warn("saveInventoryItem failed —", error.message); return { ok: false, error: inventoryProblem(error, "This list is full. Remove something first."), unsure: !error.code }; }
   if (!data.length && seen) {
     const { data: now } = await supabase.from("inventory_items").select("*").eq("id", id).maybeSingle();
@@ -1730,9 +1770,9 @@ export async function loadDecisions() {
 // the client opted out of this kind or is not this broker's.
 export async function sendToClient({ clientId, asset, campaign, subject, body, epoch }) {
   if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
-  const { data, error } = await supabase.from("outreach_messages").insert({
+  const { data, error } = await addOnce("outreach_messages", {
     owner: clientId, asset_id: asset ? asset.id : null, asset_name: asset ? asset.name.slice(0, 200) : null, campaign, subject, body,
-  }).select("*").single();
+  });
   if (error) { console.warn("sendToClient failed —", error.message); return { ok: false, refused: error.code === "42501", error: "It could not be sent. Please try again." }; }
   return { ok: true, message: adaptOutreach(data) };
 }
@@ -1740,7 +1780,7 @@ export async function sendToClient({ clientId, asset, campaign, subject, body, e
 // `rows` from decisionRow (keep/logic/decisions.js).
 export async function saveDecisions(rows, epoch) {
   if (!await userSince(epoch)) return { ok: false, error: LOGIN_CHANGED };
-  const { error } = await supabase.from("outreach_decisions").insert(rows);
+  const { error } = await addOnce("outreach_decisions", rows);
   if (error) { console.warn("saveDecisions failed —", error.message); return { ok: false, error: "It could not be saved. Please try again." }; }
   return { ok: true };
 }

@@ -20,7 +20,7 @@ import { requestStages, stageInfo, statusDisplay } from "../logic/requests.js";
 import { entityAvatarIcon } from "../logic/entity-display.js";
 import { isDemoAddress } from "../logic/auth-link.js";
 import { viewerMayOpen } from "../logic/sharing.js";
-import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, recordsFailed, savePrefs, signOut, viewing } from "../../supabase.js";
+import { DOC_BUCKET, authEpoch, fileLink, getUser, getEntities, getEntity, getPrefs, getShared, getUnread, knowOwnRows, recordsFailed, savePrefs, signOut, viewing } from "../../supabase.js";
 // The house page script (claude.directives templates/styles/components.js,
 // verbatim — never edit it here). It is a classic IIFE that sets window.House;
 // importing it for its side effect puts it on the module graph, so it loads
@@ -191,7 +191,7 @@ export async function whileBusy(btn, words, act) {
 export async function stillSo(btn, undone) {
   const label = btn.textContent.trim(), epoch = authEpoch();
   if (btn.getAttribute("aria-busy") === "true") return false;
-  const got = await whileBusy(btn, "Checking…", stillTrue);
+  const got = await whileBusy(btn, "Checking…", async () => { await knowOwnRows(); return stillTrue(); });
   if (got === "same") return true;
   if (authEpoch() !== epoch || (got !== "changed" && !btn.isConnected)) return false;
   // Taken away by the next press.

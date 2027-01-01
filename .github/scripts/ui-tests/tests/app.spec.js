@@ -7461,7 +7461,7 @@ test('S64: a client and a broker talk on a request, with a file, and a reply app
   await expect(page.getByLabel('Write a message')).toHaveValue('');
   expect(uploads).toHaveLength(1);
   expect(uploads[0]).toMatch(/\/request-files\/q1\/[0-9a-f-]{36}\/Kitchen-floor\.png$/);
-  expect(Object.keys(writes[0].body).sort(), 'the author, role and time are the database\'s to set').toEqual(['body', 'file_name', 'file_path', 'request_id']);
+  expect(Object.keys(writes[0].body).sort(), 'the author, role and time are the database\'s to set').toEqual(['body', 'file_name', 'file_path', 'id', 'request_id']);
 
   // The broker replies while a message is half written: it appears, and the typing stays.
   await page.getByLabel('Write a message').fill('Also');
@@ -10303,13 +10303,16 @@ async function routeDocuments(page, rows, files = new Set(rows.filter((r) => r.f
     const req = route.request(), url = new URL(req.url()), one = /pgrst\.object/.test(req.headers()['accept'] || '');
     if (req.method() === 'OPTIONS') return options(route);
     if (refuse.table) return answer(route, refuse.table, refuse.table.code === 'PGRST205' ? 404 : 500);
+    if (req.method() === 'GET' && url.searchParams.has('id')) return answer(route, rows.filter((r) => `eq.${r.id}` === url.searchParams.get('id')));
     if (req.method() === 'GET') return answer(route, rows.filter((r) => (url.searchParams.get('removed_at') === 'is.null') === !r.removed_at));
     const body = req.postDataJSON();
     log.push({ [req.method()]: Object.keys(body).sort().join(' '), ...(body.name ? { name: body.name, kind: body.kind, type: body.file_type, policy: body.policy_id } : {}) });
     if (req.method() === 'POST') {
       if (refuse.full) return answer(route, { code: '54000', message: 'too many documents on this policy' }, 400);
-      const row = documentRow(`new${rows.length}`, body.policy_id, body.name, { ...body, added_at: new Date().toISOString(), filed_at: null });
+      if (rows.some((r) => r.id === body.id)) return answer(route, { code: '23505', message: 'duplicate key' }, 409);
+      const row = documentRow(body.id, body.policy_id, body.name, { ...body, added_at: new Date().toISOString(), filed_at: null });
       rows.unshift(row);
+      if (refuse.lose) return route.abort();
       return answer(route, one ? row : [row], 201);
     }
     if (refuse.change) return answer(route, { message: 'down' }, 500);
@@ -10468,7 +10471,7 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(dialog).toHaveCount(0);
   await expect(line('ID card, Pat')).toContainText('Umbrella');
   expect(log).toEqual([
-    { POST: 'file_type kind name policy_id', name: 'ID card, Pat', kind: 'id_cards', type: 'application/pdf', policy: 'p3' },
+    { POST: 'file_type id kind name policy_id', name: 'ID card, Pat', kind: 'id_cards', type: 'application/pdf', policy: 'p3' },
     { uploaded: `policy-files/${rows[0].file_path}`, type: 'application/pdf' }, { PATCH: 'filed_at' },
   ]);
 
@@ -10503,6 +10506,20 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   refuse.lose = false;
   await page.keyboard.press('Escape');
   await expect(line('Lost reply')).toHaveCount(0);
+
+  // The row was made and its answer lost: the same press again finishes that one.
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  await name.fill('Pressed twice');
+  refuse.lose = true;
+  await add.click();
+  await expect(dialog.locator('.k-error')).toContainText('That was not saved.');
+  refuse.lose = false;
+  await add.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(line('Pressed twice')).toHaveCount(1);
+  await expect(line('Pressed twice').getByRole('button', { name: 'Download Pressed twice' })).toBeVisible();
+  expect(rows.filter((x) => x.name === 'Pressed twice')).toHaveLength(1);
 
   // Neither the last step nor taking it back got through: said, and the list shows what is there.
   await card.getByRole('button', { name: 'Add a document' }).click();
@@ -13181,7 +13198,7 @@ test('S160: a client lists what is in a home, with photos, against the contents 
   await expect(rows).toHaveCount(6);
   expect(tables.inventory_items.filter((i) => i.name === 'Television')).toHaveLength(1);
   expect(tables.inventory_files, 'the row of the photo that failed was taken off').toHaveLength(3);
-  expect(Object.keys(writes[0].body).sort(), 'the owner is the database\'s to set').toEqual(['asset_id', 'bought_year', 'insured_apart', 'kind', 'name', 'notes', 'quantity', 'room', 'value_each']);
+  expect(Object.keys(writes[0].body).sort(), 'the owner is the database\'s to set').toEqual(['asset_id', 'bought_year', 'id', 'insured_apart', 'kind', 'name', 'notes', 'quantity', 'room', 'value_each']);
   expect(store.up).toHaveLength(1);
   expect(store.up[0].path).toBe('picked/by/the-database.jpg');
 
@@ -13225,7 +13242,8 @@ test('S160: a client lists what is in a home, with photos, against the contents 
   // The first try never arrives, the second does with only its answer lost: pressing Save again
   // changes that one, and leaves alone another of the same name that the list had not shown.
   let lost = 0;
-  const cut = async (route) => { if (route.request().method() !== 'POST' || lost > 1) return route.fallback(); lost += 1; if (lost === 1) return route.abort(); const b = route.request().postDataJSON(); tables.inventory_items.push({ ...tables.inventory_items[0], ...b, quantity: 3, id: 'other1' }, { ...tables.inventory_items[0], ...b, id: 'lost1' }); return route.abort(); };
+  const cut = async (route) => { if (route.request().method() !== 'POST' || lost > 1) return route.fallback(); lost += 1; if (lost === 1) return route.abort(); const b = route.request().postDataJSON(); tables.inventory_items.push({ ...tables.inventory_items[0], ...b, quantity: 3, id: 'other1' }, { ...tables.inventory_items[0], ...b }); return route.abort(); };
+  await refusesTaken(page, tables);
   await page.route(/\/rest\/v1\/inventory_items/, cut);
   await page.getByRole('button', { name: 'Add something' }).click();
   await dialog.getByLabel('What it is').fill('Miror');
@@ -13239,7 +13257,7 @@ test('S160: a client lists what is in a home, with photos, against the contents 
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
   await page.unroute(/\/rest\/v1\/inventory_items/, cut);
-  expect(tables.inventory_items.filter((i) => /mirr?or$/i.test(i.name)).map((i) => `${i.id} ${i.name}`)).toEqual(['other1 Mirror', 'lost1 Wall mirror']);
+  expect(tables.inventory_items.filter((i) => /mirr?or$/i.test(i.name)).map((i) => `${i.id === 'other1'} ${i.name}`)).toEqual(['true Mirror', 'false Wall mirror']);
   tables.inventory_items.splice(tables.inventory_items.findIndex((i) => i.id === 'other1'), 1);
   await page.getByRole('button', { name: 'Delete Wall mirror' }).click();
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
@@ -15188,6 +15206,12 @@ async function losesAnswers(page) {
     await press();
   };
 }
+// As the database does: an id that is there, or an address that can view already, is refused.
+const refusesTaken = (page, tables) => page.route(REST_RE, async (route) => {
+  const req = route.request(), list = tables[new URL(req.url()).pathname.split('/').pop()], sent = req.method() === 'POST' && list && [].concat(req.postDataJSON());
+  if (!sent || !list.some((r) => sent.some((b) => (b.email ? r.email === b.email && !r.ended_at : r.id === b.id)))) return route.fallback();
+  return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'duplicate key' }) });
+});
 const SOMEBODY = /someone else|somebody else|changed since|already|another broker|was not|wasn't|were not/i;
 
 test('S199: on the desk, a press repeated after a lost answer says it is done', async ({ page, renderWitness }) => {
@@ -15353,13 +15377,7 @@ test('S199b: a client\'s press repeated after a lost answer says it is done, and
   const tables = { ...browseTables(u.uid), entity_relationships: [], inventory_items: [], access_grants: [] };
   tables.entities.push({ id: 'e9', owner: u.uid, kind: 'trust', name: 'Old trust', created_at: '2026-01-01T00:00:00Z' });
   await routeTables(page, tables, { access_grants: { owner: u.uid, ended_at: null } });
-  // As the database does: an id that is there, or an address that can view already, is refused.
-  await page.route(/\/rest\/v1\/(assets|entities|entity_relationships|access_grants)/, async (route) => {
-    const req = route.request(), body = req.method() === 'POST' && req.postDataJSON();
-    const list = tables[new URL(req.url()).pathname.split('/').pop()];
-    if (!body || !list.some((r) => (body.email ? r.email === body.email && !r.ended_at : r.id === body.id))) return route.fallback();
-    return route.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'duplicate key' }) });
-  });
+  await refusesTaken(page, tables);
   const twice = await losesAnswers(page);
   const dialog = page.locator('dialog.dialog[open]');
 
@@ -15429,6 +15447,87 @@ test('S199b: a client\'s press repeated after a lost answer says it is done, and
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
+test('S199d: what is sent or added is there once when its answer is lost and the button pressed again', async ({ page, context, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(90_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const u = await seedKeepSession(page, 'a');
+  const tables = { ...browseTables(u.uid), enhancement_requests: [], request_messages: [], inventory_items: [], inventory_files: [], outreach_decisions: [] };
+  await routeTables(page, tables, { enhancement_requests: { status: 'requested' }, request_messages: { author: u.uid, author_role: 'client' }, inventory_items: { owner: u.uid, updated_at: '2026-12-01T00:00:00Z' }, outreach_decisions: { decided_at: '2026-12-01T00:00:00Z' } });
+  await refusesTaken(page, tables);
+  const asked = await routeNotify(page);
+  const twice = await losesAnswers(page);
+  const dialog = page.locator('dialog.dialog[open]'), button = (name) => page.getByRole('button', { name, exact: true });
+
+  await page.goto('./#/keep/request/p1');
+  await page.locator('#app form textarea').fill('Please add water backup cover.', { timeout: 15_000 });
+  await twice(() => button('Send request to broker').click());
+  await expect(page.locator('#app form textarea')).toHaveCount(0);
+  expect(tables.enhancement_requests).toHaveLength(1);
+  const { id } = tables.enhancement_requests[0];
+  await expect.poll(() => asked).toEqual([{ requestId: id, event: 'requested' }]);
+
+  await page.goto(`./#/keep/conversation/${id}`);
+  const text = page.getByLabel('Write a message');
+  await text.fill('Yes');
+  await twice(() => button('Send').click());
+  await expect(text).toHaveValue('');
+  expect(tables.request_messages.map((m) => m.body)).toEqual(['Yes']);
+  // The same word written anew is another message, also after one that got no answer.
+  await text.fill('Yes');
+  await button('Send').click();
+  await expect(text).toHaveValue('');
+  await expect.poll(() => tables.request_messages.length).toBe(2);
+
+  await page.goto('./#/keep/inventory/a1');
+  await button('Add something').click({ timeout: 15_000 });
+  let name = 'Oak';
+  await twice(async () => { await dialog.getByLabel('What it is').fill(name); await dialog.getByRole('button', { name: 'Save' }).click(); name = 'Oak table'; });
+  await expect(dialog).toHaveCount(0);
+  expect(tables.inventory_items.map((i) => i.name)).toEqual(['Oak table']);
+  // Changed from another tab between the presses: that stays, and the person is told.
+  await button('Add something').click();
+  name = '';
+  await twice(async () => {
+    if (name) Object.assign(tables.inventory_items[1], { quantity: 4, updated_at: '2026-12-02T00:00:00Z' });
+    name = 'Chair';
+    await dialog.getByLabel('What it is').fill(name);
+    await dialog.getByRole('button', { name: 'Save' }).click();
+  });
+  await expect(dialog).toContainText('An earlier try added this, and it has changed since, so nothing more was saved.');
+  expect(tables.inventory_items.map((i) => i.quantity), 'the other change was written over').toEqual([1, 4]);
+
+  await page.goto('./#/keep/review');
+  await twice(() => page.getByRole('button', { name: /^(Keep as it is|Saving…)/ }).first().click({ timeout: 15_000 }));
+  await expect(page.getByText('You chose this on')).toHaveCount(1);
+  expect(tables.outreach_decisions).toHaveLength(1);
+
+  // The desk: a letter whose first copy did arrive is not news that stops the second press.
+  const desk = await context.newPage();
+  desk.on('pageerror', (e) => pageErrors.push(e.message));
+  const theirs = { ...placedTables(), outreach_messages: [], outreach_decisions: [] };
+  await seedDesk(desk, 'k', { tables: theirs });
+  await refusesTaken(desk, theirs);
+  const again = await losesAnswers(desk), ask = desk.getByRole('dialog');
+  await desk.goto('./#/desk/outreach');
+  await desk.locator('table a').first().click({ timeout: 15_000 });
+  const body = desk.locator('#d-body');
+  await body.fill((await body.inputValue()).replace(/\{[^}]*\}/g, 'next week').concat(' Call me.'));
+  await again(async () => { await desk.getByRole('button', { name: 'Send to their account' }).click(); await ask.getByRole('button', { name: 'Send', exact: true }).click(); });
+  await expect(desk.getByText(/^Sent on .* has not read it yet/)).toBeVisible();
+  expect(theirs.outreach_messages).toHaveLength(1);
+
+  await desk.goto('./#/desk/underwriter/new');
+  await desk.getByLabel('Company', { exact: true }).selectOption({ label: 'Alder Mutual' });
+  await desk.locator('.d-checks input[value="home"]').check();
+  name = 'Dot Wren';
+  await again(async () => { await desk.getByLabel('Name', { exact: true }).fill(name); await desk.getByRole('button', { name: 'Add underwriter' }).click(); name = 'Dot Wrenn'; });
+  await expect(desk.getByText('Dot Wrenn is on your list.')).toBeVisible();
+  expect(theirs.desk_underwriters.filter((x) => /^Dot/.test(x.name)).map((x) => x.name)).toEqual(['Dot Wrenn']);
+  expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
+});
+
 test('S199e: an older save answered late does not hide a newer one that got no answer', async ({ page, renderWitness }) => {
   renderWitness();
   const pageErrors = [];
@@ -15482,7 +15581,7 @@ test('S199c: a press behind one that never gets its answer goes through once the
   await page.route(/\/rest\/v1\/enhancement_requests/, (route) => {
     if (!hold || route.request().method() !== 'POST') return route.fallback();
     hold = false;
-    tables.enhancement_requests.push({ id: `held-${tables.enhancement_requests.length}`, status: 'requested', created_at: new Date().toISOString(), owner: u.uid, ...route.request().postDataJSON() });
+    tables.enhancement_requests.push({ status: 'requested', created_at: new Date().toISOString(), owner: u.uid, ...route.request().postDataJSON() });
     return undefined;
   });
   const stored = (n) => expect.poll(() => tables.enhancement_requests.length).toBe(n);
@@ -15496,7 +15595,7 @@ test('S199c: a press behind one that never gets its answer goes through once the
   await shop.click();
   await expect(page.getByText('Sent to your broker.')).toBeVisible();
   await expect(page).toHaveURL(/keep\/requests/);
-  expect(asked, 'the broker is not told of the request').toEqual([{ requestId: 'held-0', event: 'requested' }]);
+  expect(asked, 'the broker is not told of the request').toEqual([{ requestId: tables.enhancement_requests[0].id, event: 'requested' }]);
 
   hold = true;
   await page.goto('./#/keep/changed/car');

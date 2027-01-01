@@ -101,11 +101,9 @@ function listPage(asset, items, cover, current) {
   }
 
   async function edit(item, opener) {
-    const ids = items.map((i) => i.id);
     for (let opening = item, batch = false; ; opening = null, batch = true) {
-      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), ids, room: lastRoom, batch, opener, here: current });
+      const done = await itemDialog({ asset, item: opening, rooms: byRoom(items).map((r) => r.room), room: lastRoom, batch, opener, here: current });
       if (!current()) return;
-      if (done.id) ids.push(done.id);
       if (done.id && !opening) search.value = ""; // what was just added is never hidden by a search
       if (done.wrote) { lastRoom = done.room; await whileBusy(opener, "Updating…", reload); if (!current()) return; }
       if (!done.again) return;
@@ -209,7 +207,7 @@ function notices(asset, items, cover) {
 
 // ── Adding and changing one thing ───────────────────────────────────────────
 // → { wrote, id, again, room }: whether anything was, or may have been, saved, its id, whether to open for another, and the room.
-async function itemDialog({ asset, item, rooms, ids, room, batch, opener, here }) {
+async function itemDialog({ asset, item, rooms, room, batch, opener, here }) {
   const epoch = authEpoch(), was = item || { name: "", room: room || rooms[0] || ROOMS[0], kind: "furniture", quantity: 1, valueEach: null, year: null, notes: "", apart: false, files: [] };
   const text = (value, attrs) => el("input", { attrs: { type: "text", autocomplete: "off", value: value == null ? "" : String(value), ...attrs } });
   const name = text(was.name, { maxlength: String(LIMITS.name) });
@@ -233,10 +231,11 @@ async function itemDialog({ asset, item, rooms, ids, room, batch, opener, here }
   sync();
   const files = filePicker(was.files);
 
+  const newId = crypto.randomUUID();
   let id = item ? item.id : null, seen = item ? item.updatedAt : null, lost = [], wrote = false, savedRoom = was.room;
   const fields = { name, room: ownRoom, quantity, value, year };
   async function send(row, unseen) {
-    const res = await saveInventoryItem({ id, assetId: asset.id, row, epoch, lost, ids, seen });
+    const res = await saveInventoryItem({ id, newId, assetId: asset.id, row, epoch, lost, seen });
     if (res.unsure) { lost.push(row); wrote = true; }
     if (!res.ok) return res.error;
     // Kept, so pressing Save again after a photo fails changes this one, not adds a second.
