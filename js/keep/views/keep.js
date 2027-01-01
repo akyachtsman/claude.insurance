@@ -373,6 +373,7 @@ export function renderKeepAddEntity() {
   typeSelect.addEventListener("change", syncType);
   syncType();
 
+  const id = crypto.randomUUID(); // kept between presses, so one whose answer got lost is not added twice
   async function create() {
     error.textContent = "";
     const name = nameInput.value.trim();
@@ -384,7 +385,7 @@ export function renderKeepAddEntity() {
 
     const done = setButtonBusy(submit, "Adding…");
     const typeLabel = typeSelect.value;
-    const res = await addEntity({ kind: kindForType(typeLabel), name, typeLabel });
+    const res = await addEntity({ id, kind: kindForType(typeLabel), name, typeLabel, over: true });
     if (!res.ok) {
       error.textContent = res.error || "Could not add the entity. Please try again.";
       tellIfLeft(current, login, `${name} was not added. ${res.error || "Please try again."}`);
@@ -394,7 +395,7 @@ export function renderKeepAddEntity() {
     // The entity is saved by now, so an owner that is not is said, not undone.
     let unsaved = 0;
     for (const r of rows) {
-      const owner = await addRelationship({ owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
+      const owner = await addRelationship({ id: r.newId, owner: res.owner, fromEntity: r.ownerId, toEntity: res.id, role: r.role || "Owner", stake: stakeLabel(r.pct) });
       if (!owner.ok) unsaved += 1;
     }
     if (unsaved && authEpoch() === login) await window.House.notice({ title: `${name} is added, but not ${unsaved === rows.length ? "its owners" : "every owner"}`, body: "The owners couldn't all be saved. Check them with Edit owners on its page.", opener: submit });

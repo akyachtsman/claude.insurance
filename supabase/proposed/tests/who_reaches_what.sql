@@ -322,25 +322,25 @@ insert into may_add values
   ('access_grants', 'authenticated: email name relation'),
   ('assets', 'authenticated: attrs created_at entity_id facts held id meta name type value'),
   ('desk_companies', 'authenticated: by_state kind market name network partner since states strength'),
-  ('desk_underwriters', 'authenticated: about company_id days declines email max_value min_value name needs phone submit title welcomes writes'),
-  ('enhancement_requests', 'authenticated: asset_id context entity_id kind message owner policy_id subject'),
+  ('desk_underwriters', 'authenticated: about company_id days declines email id max_value min_value name needs phone submit title welcomes writes'),
+  ('enhancement_requests', 'authenticated: asset_id context entity_id id kind message owner policy_id subject'),
   ('entities', 'authenticated: created_at id industry kind label meta name owner subtype'),
   ('entity_relationships', 'authenticated: created_at from_entity id owner role stake to_entity'),
   ('leads', 'anon: contact_email contact_name contact_phone domain needs profile source'),
-  ('outreach_decisions', 'authenticated: asset_id asset_name decision finding owner reason title'),
-  ('outreach_messages', 'authenticated: asset_id asset_name body campaign owner subject'),
-  ('request_messages', 'authenticated: body file_name file_path request_id');
+  ('outreach_decisions', 'authenticated: asset_id asset_name decision finding id owner reason title'),
+  ('outreach_messages', 'authenticated: asset_id asset_name body campaign id owner subject'),
+  ('request_messages', 'authenticated: body file_name file_path id request_id');
 \if :has_placements
 insert into may_add values
   ('placements', 'authenticated: asset_id cover note request_id'),
   ('placement_lines', 'authenticated: placement_id underwriter_id');
 \endif
 \if :has_documents
-insert into may_add values ('policy_documents', 'authenticated: file_type kind name policy_id');
+insert into may_add values ('policy_documents', 'authenticated: file_type id kind name policy_id');
 \endif
 \if :has_inventory
 insert into may_add values
-  ('inventory_items', 'authenticated: asset_id bought_year insured_apart kind name notes quantity room value_each'), ('inventory_files', 'authenticated: file_type item_id kind');
+  ('inventory_items', 'authenticated: asset_id bought_year id insured_apart kind name notes quantity room value_each'), ('inventory_files', 'authenticated: file_type item_id kind');
 \endif
 select pg_temp.verdict('what a browser adds to ' || rel, coalesce(g.adds, 'nothing'), coalesce(w.want, 'nothing')) from rels left join (
 select rel, string_agg(who || ': ' || cols, ' / ' order by who) as adds from (

@@ -89,13 +89,16 @@ export function renderKeepSetPassword({ state, email }) {
     el("label", { class: "k-check" }, [show, el("span", { text: "Show password" })]),
     btn, error,
   ]);
+  const sent = new Set(); // one whose answer got lost may be theirs already
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     error.textContent = passwordProblem(password.value);
     if (error.textContent) { password.focus(); return; }
-    const done = setButtonBusy(btn, "Saving…");
-    const res = await setPassword(password.value);
+    const done = setButtonBusy(btn, "Saving…"), typed = password.value, again = sent.has(typed);
+    sent.add(typed);
+    const res = await setPassword(typed, again);
     if (res.ok) { go("#/keep"); return; }
+    if (res.error?.code) sent.delete(typed);
     if (res.expired) { renderKeepSetPassword({ state: "expired" }); return; }
     error.textContent = authProblem(res.error);
     done();

@@ -52,7 +52,7 @@ select pg_temp.check_as('f', 'nor does a login with no profile', pg_temp.add('f'
 select pg_temp.check_as('a', 'only a home has one', pg_temp.add('a2'), '42501');
 select pg_temp.check_as('a', 'a home that is not there answers the same', pg_temp.add('8'), '42501');
 select pg_temp.check_as('a', 'a client cannot choose ' || c, pg_temp.add('a', ', ' || c, ', ' || v), '42501')
-from (values ('owner', '''00000000-0000-0000-0000-00000000000b'''), ('id', 'gen_random_uuid()'), ('created_at', 'now()'), ('updated_at', 'now()')) r (c, v);
+from (values ('owner', '''00000000-0000-0000-0000-00000000000b'''), ('created_at', 'now()'), ('updated_at', 'now()')) r (c, v);
 select pg_temp.check_as('a', 'refused: ' || c || ' ' || left(v, 20), pg_temp.add('a', ', ' || c, ', ' || v), want)
 from (values ('kind', '''drugs''', '23514'), ('quantity', '0', '23514'), ('value_each', '-1', '23514'), ('value_each', '100000001', '23514'), ('bought_year', '1500', '23514'), ('notes', 'repeat(''x'', 501)', '23514')) r (c, v, want);
 select pg_temp.check_as('a', 'a blank name is refused', replace(pg_temp.add('a'), 'Table', '  '), '23514');

@@ -8,11 +8,20 @@ import { addEnhancementRequest, authEpoch, findAsset, loadRequests, notifyEnhanc
 import { CONTEXT_MAX } from "../logic/requests.js";
 import { TRAIT_ASKS, US_STATES, answersOf, attrsWith, fieldsFor, mergeForm, openShopRequest, shopRequest, traitsFor } from "../logic/underwriting.js";
 import { placeOf } from "../logic/place.js";
+import { timeLimit } from "../../wait.js";
 import { backLink, cic, page, renderGuard, setButtonBusy, tellIfLeft } from "./shell.js";
 
 // One tab of this browser at a time runs `fn`, so two tabs sent together cannot
-// both find no open request and both send one.
-export const oneTab = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
+// both find no open request and both send one. Its turn ends at the time limit, or the same
+// press again would wait for good behind one that gets no answer: `fn` then checks, after
+// anything it waited for, that it is still the newest.
+export const oneTab = (name, fn) => (!navigator.locks ? fn() : new Promise((resolve, reject) => {
+  navigator.locks.request(name, () => {
+    const act = fn();
+    act.then(resolve, reject);
+    return Promise.race([act.catch(() => {}), new Promise((over) => { const stop = timeLimit(over); act.then(stop, stop); })]);
+  }).catch(reject);
+}));
 
 const PLACEHOLDER = { year: "1998", number: "1,200", money: "25,000", share: "100" };
 
@@ -98,9 +107,11 @@ export async function renderKeepShop(id) {
     send ? labelled("Anything else your broker should know", note) : null,
     buttons,
   ]);
+  let newest = 0, sent = false; // `sent`: this page sent it, and may have had no answer
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!send) { save.click(); return; }
+    const press = ++newest;
     const done = setButtonBusy(send, "Sending…");
     const saved = await done.last(keep());
     if (!sameLogin()) return;
@@ -108,11 +119,13 @@ export async function renderKeepShop(id) {
     // Asked again: another tab may have sent it since this page opened.
     const res = await oneTab(`shop-${id}`, async () => {
       const now = await loadRequests();
-      if (!now.ok || !sameLogin()) return { ok: false };
-      if (openShopRequest(asset, now.requests)) return { ok: false, already: true };
-      return addEnhancementRequest({ ...shopRequest(saved, note.value), assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, CONTEXT_MAX), epoch });
+      if (!now.ok || !sameLogin() || press !== newest) return { ok: false };
+      const open = openShopRequest(asset, now.requests), request = shopRequest(saved, note.value);
+      if (open) return sent ? { ok: true, id: open.id, older: open.message !== request.message } : { ok: false, already: true };
+      sent = true;
+      return addEnhancementRequest({ ...request, assetId: id, entityId: entity ? entity.id : null, context: asset.name.slice(0, CONTEXT_MAX), epoch });
     });
-    if (!sameLogin()) return;
+    if (!sameLogin() || press !== newest) return;
     if (res.already) { window.House.toast("Your broker already has this request."); if (current()) go("#/keep/requests"); return; }
     if (!res.ok) {
       done();
@@ -122,7 +135,7 @@ export async function renderKeepShop(id) {
     }
     await notifyEnhancement(res.id, "requested"); // best effort; the request is saved
     if (!sameLogin()) return;
-    window.House.toast("Sent to your broker.");
+    window.House.toast(res.older ? "An earlier try was sent, without your last changes. Add them as a message on it." : "Sent to your broker.");
     if (current()) go("#/keep/requests");
   });
 

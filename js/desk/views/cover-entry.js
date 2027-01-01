@@ -95,6 +95,7 @@ export async function renderCoverEntry(policyId, alive) {
   const say = (text) => window.House.message(save, text, { after: acts });
 
   let read = null; // what the PDF said, once its answers are used
+  let pressed = false; // an earlier press may have saved what has been put back since
   const nextId = crypto.randomUUID(); // the next term's, if that is what this turns out to be
   async function submit(e) {
     e.preventDefault();
@@ -107,7 +108,7 @@ export async function renderCoverEntry(policyId, alive) {
     if (!dates.ok) return;
     const first = rows.find((r) => res.errors[r.def.key]);
     if (first) { first.node.closest("details")?.setAttribute("open", ""); first.amount.focus(); return; }
-    if (rows.length && !Object.keys(res.terms).length && !policy.termsCheckedAt && Object.values(dates.facts).every((v) => v === null)) { say("Nothing is recorded yet. Answer at least one row."); return; }
+    if (!pressed && rows.length && !Object.keys(res.terms).length && !policy.termsCheckedAt && Object.values(dates.facts).every((v) => v === null)) { say("Nothing is recorded yet. Answer at least one row."); return; }
     const choice = await facts.choice(dates.facts, save);
     if (!choice || !alive()) return;
     if (choice === "taken") { say("These are the dates of a later term than this page is for. The next term is already on file: record its cover from the asset's page."); return; }
@@ -116,6 +117,7 @@ export async function renderCoverEntry(policyId, alive) {
     const row = choice === "renew" ? termOnFile(policy, dates.facts) : null, gap = row && (read && needsRenewForm(read, policy) ? "The PDF names another insurer or policy number, which this page can't record. File the next term with Renew on the asset's page, then record its cover." : termGap(row, policy));
     if (gap) { say(gap); return; }
     const done = setButtonBusy(save, "Saving…");
+    pressed = true;
     const saved = await done.last(row ? renewPolicy({ policy, id: nextId, row, terms: Object.keys(res.terms).length || policy.termsCheckedAt ? res.terms : null }) : savePolicyRecord(policy, res.terms, dates.facts));
     if (!alive()) return;
     if (!saved.ok) {

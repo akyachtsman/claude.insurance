@@ -12,19 +12,20 @@ import { control, oneTab } from "./shop-view.js";
 
 const BUSINESS_KINDS = ASSET_GROUPS.flatMap((g) => g.items).filter((i) => i.type === "business").map((i) => i.label);
 
-// One step of the plan. `made` holds the ids that earlier steps created.
+// One step of the plan. `made` holds the ids that earlier steps created. `ids`: the form's own id
+// for each kind of record it adds, never more than one of a kind, the same on every press.
 const STEPS = {
-  asset: async (w, made) => {
-    const res = await addAsset({ ...w, entityId: w.entityId || made.entity });
+  asset: async (w, made, epoch, ids) => {
+    const res = await addAsset({ ...w, id: ids.asset, entityId: w.entityId || made.entity });
     if (res.ok) made.asset = res.id;
     return res;
   },
-  entity: async (w, made, epoch) => {
-    const res = await addEntity({ ...w, epoch });
+  entity: async (w, made, epoch, ids) => {
+    const res = await addEntity({ ...w, id: ids.entity, epoch, over: true });
     if (res.ok) made.entity = res.id;
     return res;
   },
-  owner: (w, made) => addRelationship({ owner: made.uid, fromEntity: w.from, toEntity: w.to || made.entity, stake: w.stake }),
+  owner: (w, made, epoch, ids) => addRelationship({ id: ids.owner, owner: made.uid, fromEntity: w.from, toEntity: w.to || made.entity, stake: w.stake }),
   update: (w) => { const { asset } = findAsset(w.assetId); return updateAsset(w.assetId, w.patch, { value: asset.value, meta: asset.meta }); },
   answers: (w) => saveAssetAttrs(w.assetId, (attrs) => ({ ...attrs, uw: { ...((attrs || {}).uw || {}), ...w.uw } })),
 };
@@ -43,11 +44,11 @@ const UNREAD = "Your records could not be read. Check your connection and press 
 // Carries out the plan and sends its request. Returns what went wrong, or "". Nothing is
 // kept for later: the next press, or the same answers on another day, is planned from what
 // is on file by then, so what this one saved is left out (logic/life-events.js).
-async function carryOut(plan, epoch) {
-  const sameLogin = () => authEpoch() === epoch;
+async function carryOut(plan, epoch, newest, ids) {
+  const sameLogin = () => authEpoch() === epoch && newest(); // pressed again since: that press goes on from here
   const made = { uid: getUser().id };
   for (const step of plan.writes) {
-    const res = await STEPS[step.do](step, made, epoch);
+    const res = await STEPS[step.do](step, made, epoch, ids);
     if (!sameLogin()) return "";
     if (!res.ok) return res.error ? `Not everything was saved. ${res.error}` : CUT_OFF;
   }
@@ -88,7 +89,7 @@ export function renderKeepChanged(id, params) {
 }
 
 // `again`: the form as it was when a press did not get to the end, { typed, problem, wrong,
-// saves, records, tried }. It is drawn anew because what is on file, which the questions
+// saves, records, tried, ids }. It is drawn anew because what is on file, which the questions
 // follow, has changed.
 function renderEvent(event, params, about, again = null) {
   const ctx = { entities: getEntities(), relationships: getRelationships(), businessKinds: BUSINESS_KINDS, ...(again && again.records),
@@ -182,12 +183,14 @@ function renderEvent(event, params, about, again = null) {
   // The records the last press planned its saves from, until they are read again: what came
   // on file since is what that press added.
   let tried = again ? again.tried : null;
-  let saves = Boolean(again && again.saves);
+  const ids = again ? again.ids : { asset: crypto.randomUUID(), entity: crypto.randomUUID(), owner: crypto.randomUUID() };
+  let saves = Boolean(again && again.saves), presses = 0;
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (send.disabled) return;
     window.House.message(send, "");
     if (!answers()) return;
+    const press = ++presses, newest = () => press === presses;
     setButtonBusy(send, "Sending…");
     set.disabled = true;
     const at = location.hash;
@@ -201,7 +204,7 @@ function renderEvent(event, params, about, again = null) {
     };
     const problem = await oneTab("keep.changed", async () => {
       const now = authEpoch() === epoch && await readRecords(event);
-      if (authEpoch() !== epoch) return "";
+      if (authEpoch() !== epoch || !newest()) return "";
       if (!now) return UNREAD;
       refresh(now);
       const { ok, values } = missingFor(event, ctx) ? { ok: false } : readAnswers(event, ctx, raw);
@@ -210,9 +213,9 @@ function renderEvent(event, params, about, again = null) {
       const plan = planFor(event, ctx, values);
       saves = saves || plan.writes.length > 0;
       tried = { ...ctx };
-      return carryOut(plan, epoch);
+      return carryOut(plan, epoch, newest, ids);
     }).catch((err) => { console.warn("Something changed stopped —", err && err.message); return CUT_OFF; });
-    if (authEpoch() !== epoch) return;
+    if (authEpoch() !== epoch || !newest()) return;
     // The person may have gone to another page meanwhile, and stays there.
     const here = () => send.isConnected && location.hash === at;
     if (!problem) {
@@ -231,7 +234,7 @@ function renderEvent(event, params, about, again = null) {
     }
     if (now) refresh(now);
     const records = { entities: ctx.entities, relationships: ctx.relationships };
-    renderEvent(event, params, about, { typed: raw, problem, wrong, saves, records, tried });
+    renderEvent(event, params, about, { typed: raw, problem, wrong, saves, records, tried, ids });
   });
 
   draw();
