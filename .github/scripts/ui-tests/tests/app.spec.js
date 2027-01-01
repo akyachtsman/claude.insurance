@@ -2878,8 +2878,10 @@ async function seedKeepSession(page, who = 'a', { settings = helpSettingsStore()
         try { body = JSON.parse(req.postData() || '{}'); } catch { /* ignore */ }
         settings.patches.push(body);
         // Mirrors the real table: `help_model` is the only column `authenticated` may write.
-        if (settings.row && typeof body.help_model === 'string') settings.row = { ...settings.row, help_model: body.help_model };
-        const patched = settings.row ? [settings.row] : [];
+        // A late write finds another tier than the ones it may replace, and changes nothing.
+        const over = (new URL(req.url()).searchParams.get('help_model') || '').slice(4, -1).split(','), hit = settings.row && over.includes(settings.row.help_model);
+        if (hit && typeof body.help_model === 'string') settings.row = { ...settings.row, help_model: body.help_model };
+        const patched = hit ? [settings.row] : [];
         return route.fulfill({
           status: 200, headers: { ...CORS, 'content-type': 'application/json' },
           body: JSON.stringify(/pgrst\.object/.test(req.headers()['accept'] || '') ? (patched[0] ?? null) : patched),
@@ -10520,6 +10522,19 @@ test('S110: a broker adds a document to a policy, and removes one', async ({ pag
   await expect(line('Pressed twice')).toHaveCount(1);
   await expect(line('Pressed twice').getByRole('button', { name: 'Download Pressed twice' })).toBeVisible();
   expect(rows.filter((x) => x.name === 'Pressed twice')).toHaveLength(1);
+  // Removed by a colleague before the second press: that is said, and the next press adds it anew.
+  await card.getByRole('button', { name: 'Add a document' }).click();
+  await page.locator('#document-file').setInputFiles(PDF_FILE);
+  await name.fill('Removed between');
+  refuse.lose = true;
+  await add.click();
+  await expect(dialog.locator('.k-error')).toContainText('That was not saved.');
+  refuse.lose = false;
+  Object.assign(rows.find((x) => x.name === 'Removed between'), { filed_at: '2026-12-22T00:00:00Z', removed_at: '2026-12-22T00:01:00Z' });
+  await add.click();
+  await expect(dialog.locator('.k-error')).toContainText('it has been removed since');
+  await add.click();
+  await expect(line('Removed between')).toHaveCount(1);
 
   // Neither the last step nor taking it back got through: said, and the list shows what is there.
   await card.getByRole('button', { name: 'Add a document' }).click();
@@ -15528,8 +15543,9 @@ test('S199d: what is sent or added is there once when its answer is lost and the
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
-test('S199e: an older save answered late does not hide a newer one that got no answer', async ({ page, renderWitness }) => {
+test('S199e: an older save answered late does not hide a newer one that got no answer', async ({ page, context, renderWitness }) => {
   renderWitness();
+  test.setTimeout(60_000);
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await page.clock.install();
@@ -15562,6 +15578,40 @@ test('S199e: an older save answered late does not hide a newer one that got no a
   await save.click();
   await expect(page).not.toHaveURL(/cover\/p1/);
   expect(tables.policies[0].premium_amount, 'the page said saved, and the newer premium stayed').toBe(2400);
+
+  // A message: the first press is answered while the second is still open, and a third is made.
+  const keep = await context.newPage();
+  keep.on('pageerror', (e) => pageErrors.push(e.message));
+  await keep.clock.install();
+  const u = await seedKeepSession(keep, 'a');
+  const theirs = { ...browseTables(u.uid), request_messages: [], enhancement_requests: [{ id: 'q1', owner: u.uid, subject: 'Flood cover', message: 'Please quote.', status: 'requested', created_at: '2026-12-01T00:00:00Z' }] };
+  await routeTables(keep, theirs, { request_messages: { author: u.uid, author_role: 'client' } });
+  await refusesTaken(keep, theirs);
+  await keep.addInitScript(() => {
+    const real = window.fetch;
+    window.sends = 0;
+    window.fetch = async (url, init) => {
+      const nth = /request_messages/.test(url.url || url) && ((init && init.method) || url.method) === 'POST' ? (window.sends += 1) : 0, res = await real(url, init);
+      if (nth === 1) await new Promise((done) => { window.answerFirst = done; });
+      if (nth === 2) await new Promise(() => {});
+      return res;
+    };
+  });
+  await keep.goto('./#/keep/conversation/q1');
+  const text = keep.getByLabel('Write a message'), send = keep.getByRole('button', { name: 'Send', exact: true });
+  await text.fill('Any news?', { timeout: 15_000 });
+  for (const nth of [1, 2]) {
+    await send.click();
+    await expect.poll(() => keep.evaluate(() => window.sends)).toBe(nth);
+    await pastLimit(keep);
+    if (nth === 1) await expect(send).toBeEnabled();
+  }
+  await expect.poll(() => theirs.request_messages.length).toBe(1);
+  await keep.evaluate(() => window.answerFirst());
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(text).toHaveValue('');
+  expect(theirs.request_messages.map((m) => m.body)).toEqual(['Any news?']);
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });
 
@@ -15611,6 +15661,26 @@ test('S199c: a press behind one that never gets its answer goes through once the
   expect(tables.enhancement_requests).toHaveLength(2);
   expect(tables.assets.filter((a) => /CR-V/.test(a.name))).toHaveLength(1);
 
+  // A car the server adds only after the limit: both presses name it the same, so it is there once.
+  const cars = [];
+  await page.route(/\/rest\/v1\/assets/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    cars.push(route.request().postDataJSON().id);
+    return cars.length === 1 ? undefined : route.fallback();
+  });
+  await page.goto('./#/keep/changed');
+  await page.goto('./#/keep/changed/car');
+  await page.getByLabel('Year, make and model', { exact: true }).fill('2027 Honda Pilot', { timeout: 15_000 });
+  await page.getByLabel('How it is paid for', { exact: true }).selectOption('Financed');
+  await page.getByLabel('State it is kept in', { exact: true }).selectOption('CA');
+  await change.click();
+  await expect.poll(() => cars.length).toBe(1);
+  await pastLimit(page);
+  await change.click();
+  await expect.poll(() => cars.length).toBe(2);
+  expect(cars[0]).toBeTruthy();
+  expect(cars[1], 'the second press would add a second car').toBe(cars[0]);
+
   // The Help desk model: stored, and never answered. The tier marked before comes back.
   const desk = await context.newPage();
   desk.on('pageerror', (e) => pageErrors.push(e.message));
@@ -15634,5 +15704,22 @@ test('S199c: a press behind one that never gets its answer goes through once the
   await tierOpt(desk, 'Haiku').click();
   await expect(desk.getByText(/Haiku is now the stored tier/)).toBeVisible();
   await expect(on).toHaveText('Haiku');
+  // One that reaches the server after a newer choice was stored does not undo it.
+  let late = null;
+  await desk.route(/\/rest\/v1\/brokerages/, (route) => { if (late || route.request().method() !== 'PATCH') return route.fallback(); late = route; return undefined; });
+  await tierOpt(desk, 'Sonnet').click();
+  await expect.poll(() => Boolean(late)).toBe(true);
+  await pastLimit(desk);
+  await tierOpt(desk, 'Opus').click();
+  await expect(desk.getByText(/Opus is now the stored tier/)).toBeVisible();
+  const patches = settings.patches.length, opus = settings.row.help_model;
+  await late.fallback();
+  await expect.poll(() => settings.patches.length).toBe(patches + 1);
+  expect(settings.row.help_model, 'a late write undid a newer choice').toBe(opus);
+  // Somebody else's choice stays, and is shown.
+  settings.row = { ...settings.row, help_model: 'claude-sonnet-5-5' };
+  await tierOpt(desk, 'Haiku').click();
+  await expect(desk.getByText(/Someone else chose Sonnet since you opened this page/)).toBeVisible();
+  await expect(on).toHaveText('Sonnet');
   expect(pageErrors, `JS errors: ${pageErrors.join('; ')}`).toHaveLength(0);
 });

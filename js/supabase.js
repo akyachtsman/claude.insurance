@@ -694,8 +694,8 @@ const noWord = (error) => Boolean(error) && !error.code;
 const unanswered = new Map();
 async function addOnce(table, rows, key = JSON.stringify(rows)) {
   const at = `${table} ${key}`, kept = unanswered.get(at), many = Array.isArray(rows);
-  const ids = kept || [].concat(rows).map(() => crypto.randomUUID());
-  unanswered.set(at, ids);
+  const own = kept || { ids: [].concat(rows).map(() => crypto.randomUUID()), press: 0 }, press = own.press += 1, { ids } = own;
+  unanswered.set(at, own);
   let { data = null, error } = await (many ? supabase.from(table).insert(rows.map((row, i) => ({ id: ids[i], ...row })))
     : supabase.from(table).insert({ id: ids[0], ...rows }).select("*").single());
   if (kept && error?.code) {
@@ -703,13 +703,13 @@ async function addOnce(table, rows, key = JSON.stringify(rows)) {
     if (there.error) error = { message: there.error.message };
     else if (there.data.length === ids.length) ({ data, error } = { data: many ? there.data : there.data[0], error: null });
   }
-  if (!noWord(error)) unanswered.delete(at);
+  if (!noWord(error) && press === own.press && unanswered.get(at) === own) unanswered.delete(at); // sent again since: that one is still open
   return { data, error };
 }
 // One of those that did arrive is no news to the page that sent it (stillSo).
 export async function knowOwnRows() {
   const ids = {};
-  for (const [at, its] of unanswered) (ids[at.split(" ")[0]] ||= []).push(...its);
+  for (const [at, own] of unanswered) (ids[at.split(" ")[0]] ||= []).push(...own.ids);
   for (const table of Object.keys(ids)) await ownRows(table, ids[table]);
 }
 
@@ -1168,16 +1168,21 @@ export async function getHelpModel() {
   return { ok: true, model: data ? data.help_model : null };
 }
 
-export async function setHelpModel(model) {
-  // PostgREST refuses an update with no filter. The row policy is what limits it to their own.
+// `over`: the tiers it may replace, the one on screen and any sent before with no answer, so a
+// write that arrives late can't undo a newer choice. `stored`: somebody else's, which stays.
+export async function setHelpModel(model, over) {
+  // The row policy is what limits it to their own.
   const { data, error } = await supabase.from("brokerages")
     .update({ help_model: model })
-    .not("id", "is", null)
+    .in("help_model", [...new Set([...over, model])])
     .select("help_model")
     .maybeSingle();
   if (error) { console.warn("setHelpModel failed —", error.message); return { ok: false, unsure: noWord(error) }; }
   // No row back is a refusal: an UPDATE the row policy matches nothing for answers 204.
-  if (!data) return { ok: false, error: "No settings row was updated." };
+  if (!data) {
+    const now = await getHelpModel();
+    return { ok: false, error: "No settings row was updated.", stored: now.model && !over.includes(now.model) ? now.model : null };
+  }
   return { ok: true, model: data.help_model };
 }
 
@@ -1551,6 +1556,7 @@ export async function addDocument({ policyId, kind, name, type, file, epoch }) {
     console.warn("addDocument failed —", error.message);
     return { ok: false, error: error.code === "54000" ? "This policy is full: it holds 20 documents at a time, and 300 over its life." : offline };
   }
+  if (row.removed_at) { started.delete(file); invalidate(); return { ok: false, error: "An earlier try added this file, and it has been removed since. Press the button again to add it anew." }; }
   if (row.filed_at) { invalidate(); return { ok: true }; }
   const doc = adaptDocument(row);
   const up = await supabase.storage.from(DOC_BUCKET).upload(doc.path, new Blob([file], { type })); // the client sends a file's own type, which can be blank

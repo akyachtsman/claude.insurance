@@ -40,7 +40,7 @@ function helpTierCard() {
 
   // `null` until the read lands, and NOT the default: nobody knows yet what is stored.
   let current = null;
-  let busy = false, newest = 0;
+  let busy = false, newest = 0, unheard = []; // the tiers sent with no answer: one of them may be stored
 
   const buttons = HELP_MODEL_CHOICES.map((c) => {
     const btn = el("button", {
@@ -77,11 +77,20 @@ function helpTierCard() {
     paint();
     status.textContent = `Switching to ${helpModelLabel(id)}…`;
     // With no answer the tier stored before is marked again, so this one can be pressed again.
+    const over = [previous, ...unheard];
+    unheard = [...unheard, id];
     const stop = timeLimit(() => { busy = false; current = previous; paint(); status.textContent = noAnswer("Saving…"); });
-    const res = await setHelpModel(id);
+    const res = await setHelpModel(id, over);
     stop();
     if (press !== newest) return; // pressed again since: that press has the say
     busy = false;
+    if (!res.unsure) unheard = [];
+    if (res.stored) {
+      current = res.stored;
+      paint();
+      status.textContent = `Someone else chose ${helpModelLabel(res.stored)} since you opened this page, so nothing was changed. Choose again if you want another.`;
+      return;
+    }
     if (!res.ok) {
       // ⚠️ REVERT. Leaving the clicked tier selected after a failed write is the
       // "appears to work" failure in its smallest form: the screen would say
