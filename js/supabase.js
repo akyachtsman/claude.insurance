@@ -428,7 +428,7 @@ async function readTree(knownUser) {
   const uid = user.id;
 
   let [profileRes, entRes, assetRes, polRes, relRes, unreadRes, sharedRes, docRes] = await Promise.all([
-    supabase.from("profiles").select("full_name, role, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
+    supabase.from("profiles").select("full_name, role, brokerage_id, reminder_email, reminder_schedule").eq("id", uid).maybeSingle(),
     allRows(() => supabase.from("entities").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("assets").select("*").order("created_at").order("id")),
     allRows(() => supabase.from("policies").select("*").order("renewal_date").order("id")),
@@ -516,6 +516,7 @@ async function readTree(knownUser) {
       initials: initialsOf(name),
       email: (user && user.email) || "",
       role: profile.role || "client",
+      brokerage: profile.brokerage_id,
       id: uid,
       // False for someone who has a login only to view a client's records.
       isClient: profile.role === "client",
@@ -849,11 +850,9 @@ export async function loadClientLogin(id) {
 }
 // `seen`: the names it may be changed from
 export async function renameClient(id, name, seen) {
-  // Asked just before: rename_client itself takes no earlier name to check.
-  const now = (await loadClients()).clients.find((c) => c.id === id);
-  if (!now || !seen.includes(now.named ? now.name : "")) return { ok: false, stale: Boolean(now) };
-  const { error } = await supabase.rpc("rename_client", { p_client: id, p_name: name });
-  if (error) { console.warn("renameClient failed —", error.message); return { ok: false }; }
+  let data, error;
+  for (const from of seen) if (!error && !data) ({ data, error } = await supabase.rpc("rename_client", { p_client: id, p_name: name, p_seen: from }));
+  if (error || !data) { if (error) console.warn("renameClient failed —", error.message); return { ok: false, stale: !error }; }
   invalidate();
   return { ok: true };
 }
@@ -1671,16 +1670,20 @@ export async function inventoryLinks(files) {
   return new Map(got.flatMap((g) => g.data).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
 }
 
-// Calls back when a request or a message the caller can see is added or changed. What is saved
-// while the connection is lost waits for the next check (js/live.js): reading on every new
-// connection would read without end from one that keeps dropping.
-// Returns the function that stops it.
-export function watchRequests(onChange) {
-  const channel = supabase.channel("requests")
-    .on("postgres_changes", { event: "*", schema: "public", table: "enhancement_requests" }, onChange)
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "request_messages" }, onChange)
-    .subscribe();
-  return () => { supabase.removeChannel(channel); };
+// Calls back when something this login may see has changed: the database names the table, on a
+// private channel for each client and each brokerage (private.announce). What is saved while the
+// connection is lost waits for the next check (js/live.js): reading on every new connection would
+// read without end from one that keeps dropping.
+// Called with every page drawn: who shares their records with this person may have changed.
+const channels = new Map();
+export function watchChanges(onChange) {
+  const { id, brokerage } = getUser();
+  const names = isStaff() ? [`desk:${brokerage}`] : [id, ...getShared().filter((o) => !o.locked).map((o) => o.owner)].map((o) => `client:${o}`);
+  stopWatching(names);
+  for (const name of names) if (!channels.has(name)) channels.set(name, supabase.channel(name, { config: { private: true } }).on("broadcast", { event: "changed" }, onChange).subscribe());
+}
+export function stopWatching(except = []) {
+  for (const [name, c] of channels) if (!except.includes(name)) { supabase.removeChannel(c); channels.delete(name); }
 }
 
 // ── Outreach: messages from the broker, and how each gap was settled ─────────

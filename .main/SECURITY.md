@@ -182,7 +182,9 @@ A session asks the owner for the reading and never claims the setting from this 
   ownership links, desk companies and underwriters; the numbers are in that file. Request files: none from a demo login,
   otherwise 50 a request and 100 a day, plain uploads only. A new table that a browser may add rows to needs a cap there.
   Public `leads` have none: one visitor could use it up and block real ones.
-- **Realtime** (`supabase_realtime`) carries `enhancement_requests` and `request_messages`; delivery applies the tables' SELECT policies.
+- **Realtime** tells an open page only to read again: `private.announce` sends the changed table's name, and nothing else, on a private channel for each client (`client:<id>`) and
+  brokerage (`desk:<id>`), and `private.hears`, behind the policy on `realtime.messages`, decides who listens. A new table that a page shows needs the
+  `announce` trigger; `tests/live_signals.sql` fails without it.
 - Even with sign-up open, a self-made account sees an empty Keep and never reaches a paid Help desk
   ask, because `help-ask` requires a `profiles` row and no client can create one.
 

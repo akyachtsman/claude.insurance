@@ -2799,7 +2799,7 @@ const keepRows = (u, policies, assets, requests) => ({
   // broker identity would have rendered as a client and the control under test
   // would have been absent — a scenario that passes because the thing it checks
   // never appeared.
-  profiles: [{ id: u.uid, full_name: u.name, role: u.role, reminder_email: true, reminder_schedule: [60, 30, 14, 7, 1] }],
+  profiles: [{ id: u.uid, full_name: u.name, role: u.role, brokerage_id: 'bk1', reminder_email: true, reminder_schedule: [60, 30, 14, 7, 1] }],
   entities: [{ id: 'e1', owner: u.uid, kind: 'personal', name: 'Me', label: 'UBO', created_at: '2026-01-01T00:00:00Z' }],
   assets: assets || [{ id: 'a1', entity_id: 'e1', type: 'home', name: 'Harbour House', value: 900000, created_at: '2026-01-01T00:00:00Z' }],
   policies: policies || [{ id: 'p1', asset_id: 'a1', line: 'Home', carrier: 'Acme', policy_number: 'HO-1', status: 'active', renewal_date: '2027-03-12' }],
@@ -4117,6 +4117,7 @@ test('S23: a data load that outlived its login never reaches the cache', async (
   await page.goto('./#/keep');
   await expect.poll(() => gate.held(), 'the gate never held a request — the parked state was never reached').toBeGreaterThan(0);
   await expect(page.locator('.k-welcome__h')).toHaveCount(0);
+  await expect.poll(() => gate.held(), 'their load is on its way before they leave').toBeGreaterThan(0);
 
   // A DIFFERENT client signs in, while the first one's load is still parked.
   // `#/keep/login` renders without consulting the session, so there is nothing
@@ -7365,23 +7366,24 @@ test('S61: the site can be installed, and Account offers it once', async ({ page
 // SCENARIOS 50 and 64 — A request as a conversation; claims and proof (offline)
 // Source: .main/TESTING.md § Project-Specific Test Scenarios (S50, S64)
 // ─────────────────────────────────────────────────────────────────────────────
-// Answers Supabase Realtime's join and returns `push`, which tells the page that a
-// message was added. Both wire formats are answered: an array, or an object.
+// Answers Supabase Realtime's join and returns `push`, which tells the page that something
+// changed. `push.channels`: what the page listens on. Both wire formats are answered: an array,
+// or an object.
 async function routeRealtime(page) {
-  let send = null;
+  const joined = new Map();
   await page.routeWebSocket(/\/realtime\/v1\//, (ws) => {
     ws.onMessage((raw) => {
       const m = JSON.parse(raw), list = Array.isArray(m);
       const [joinRef, ref, topic, event, payload] = list ? m : [m.join_ref, m.ref, m.topic, m.event, m.payload];
       const out = (r, ev, body) => ws.send(JSON.stringify(list ? [joinRef, r, topic, ev, body] : { ref: r, topic, event: ev, payload: body }));
-      const changes = payload?.config?.postgres_changes;
-      out(ref, 'phx_reply', { status: 'ok', response: changes ? { postgres_changes: changes.map((c, i) => ({ ...c, id: i + 1 })) } : {} });
-      if (event === 'phx_join' && changes) {
-        send = () => out(null, 'postgres_changes', { ids: [2], data: { schema: 'public', table: 'request_messages', type: 'INSERT', commit_timestamp: '2026-12-22T15:00:00Z', columns: [], record: {}, errors: null } });
-      }
+      out(ref, 'phx_reply', { status: 'ok', response: { postgres_changes: [] } });
+      if (event === 'phx_leave') joined.delete(topic.replace('realtime:', ''));
+      if (event === 'phx_join' && payload.config.private) joined.set(topic.replace('realtime:', ''), () => out(null, 'broadcast', { type: 'broadcast', event: 'changed', payload: {} }));
     });
   });
-  return async () => { await expect.poll(() => Boolean(send), { message: 'the page never asked for live updates' }).toBe(true); send(); };
+  const push = async () => { await expect.poll(() => joined.size, { message: 'the page never asked for live updates' }).toBeGreaterThan(0); for (const send of joined.values()) send(); };
+  push.channels = () => [...joined.keys()].sort();
+  return push;
 }
 const requestRow = (uid, over = {}) => ({ id: 'q1', owner: uid, kind: 'claim', status: 'broker_review', subject: 'Claim on Home', message: 'Happened on December 20, 2026.',
   context: 'Home · Harbour House', policy_id: 'p1', asset_id: 'a1', entity_id: 'e1', created_at: '2026-12-21T10:00:00Z', ...over });
@@ -8001,7 +8003,7 @@ async function seedDesk(page, who = 'k', { shared = true, tables = deskTables() 
       sent.push({ fn, body });
       if (tables.refuse) return route.fulfill({ status: 500, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'down' }) });
       if (fn === 'lead_invited') return answer(true);
-      if (fn === 'rename_client') { tables.clients.find((c) => c.id === body.p_client).full_name = body.p_name; return route.fulfill({ status: 204, headers: CORS }); }
+      if (fn === 'rename_client') { const c = tables.clients.find((x) => x.id === body.p_client), ok = (c.full_name || '') === body.p_seen; if (ok) c.full_name = body.p_name; return answer(ok); }
       const stamp = `2026-12-26T00:00:${String(sent.length).padStart(2, '0')}Z`;
       if (fn === 'add_client_record') {
         const { p_client: owner, p_entity: e, p_asset: a, p_policy: p } = body;
@@ -10134,7 +10136,7 @@ test('S150: a broker adds a client, sends the invitation, and corrects the addre
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(deskH1(page)).toHaveText('Dana Q. Example', { timeout: 15_000 });
   await expect(signIn).toContainText('dana.q@example.com');
-  expect(sent).toEqual([{ fn: 'rename_client', body: { p_client: ID, p_name: 'Dana Q. Example' } }]);
+  expect(sent).toEqual([{ fn: 'rename_client', body: { p_client: ID, p_name: 'Dana Q. Example', p_seen: 'Dana Example' } }]);
   expect(calls.at(-1)).toEqual({ clientId: ID, email: 'dana.q@example.com' });
 
   // Once they have signed in, the address is theirs to change.
@@ -14298,7 +14300,8 @@ test('S192b: a broker is told to check first when a letter gets no answer', asyn
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await page.clock.install();
-  const sent = await seedDesk(page, 'k', { tables: { ...deskTables(), enhancement_requests: [] } });
+  const tables = { ...deskTables(), enhancement_requests: [] };
+  const sent = await seedDesk(page, 'k', { tables });
   await page.goto('./#/desk/outreach/draft?asset=van1&about=ended-p2');
   const letters = (r) => r.method() === 'POST' && r.url().includes('/outreach_messages');
   let hold = await holdRequests(page, letters);
@@ -14334,6 +14337,19 @@ test('S192b: a broker is told to check first when a letter gets no answer', asyn
   await expect(page.getByText('The others were not sent, and are still picked.')).toBeVisible();
   await expect(picked).toHaveCount(many - 1);
   expect(hold.asked(), 'the rest were tried on a dead connection').toBe(1);
+  // Something else changes meanwhile: the page is not drawn again with that client ticked.
+  tables.clients = DESK_CLIENTS.map((c) => ({ ...c, full_name: `${c.full_name} Renamed` }));
+  const read = page.waitForResponse((r) => r.url().includes('/desk_clients'));
+  await readsAgain(page);
+  await read;
+  await page.clock.runFor(3000);
+  await expect(picked).toHaveCount(many - 1);
+  // Sending to the rest asks first, and leaves the ticks as they are.
+  await all.click();
+  await confirmSend(page);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Keep what I typed' }).click();
+  await expect(picked).toHaveCount(many - 1);
+  expect(hold.asked()).toBe(1);
   await hold.answer();
   hold.stop();
   await expect(page.getByText('has it after all.')).toBeVisible();
@@ -14633,6 +14649,7 @@ test('S195: an open page waits while it is in use, keeps what is chosen, and out
   home('Harbour House, renamed');
   await push();
   await expect(rows.filter({ hasText: 'Harbour House, renamed' })).toHaveCount(1);
+  expect(push.channels(), 'a client listens to their own records alone').toEqual([`client:${u.uid}`]);
   expect((await rows.locator('td:first-child').allInnerTexts()).map((t) => t.replace(', renamed', ''))).toEqual(order);
   if (sorts) await expect(sort).toBeFocused();
 
@@ -14767,6 +14784,21 @@ test('S196: records leave the screen at once when sharing ends, a menu open or n
   await seedKeepSession(page, 'c');
   const tables = { ...sharedTables(), entities: [], assets: [], policies: [], entity_relationships: [], profiles: [] };
   await routeTables(page, tables);
+  const push = await routeRealtime(page);
+  // Somebody starts sharing with a person whose page is open: from then on their changes are told too.
+  const owners = tables.shared_owners, both = [`client:${KEEP_USERS.c.uid}`, `client:${VIEWED.owner}`].sort();
+  tables.shared_owners = [];
+  await page.goto('./#/keep/shared');
+  await expect.poll(push.channels).toEqual([`client:${KEEP_USERS.c.uid}`]);
+  await page.waitForLoadState('networkidle');
+  tables.shared_owners = owners;
+  await readsAgain(page);
+  await expect(page.locator('#app')).toContainText(VIEWED.owner_name);
+  await expect.poll(push.channels, 'their own, and the one shared with them').toEqual(both);
+  tables.shared_owners = [];
+  await push();
+  await expect.poll(push.channels, 'sharing has ended').toEqual([`client:${KEEP_USERS.c.uid}`]);
+  tables.shared_owners = owners;
   for (const route of ['asset/a1', 'policy/p1', 'insurance', 'summary', 'shared']) {
     const keep = tables.shared_owners;
     await page.goto('about:blank');
@@ -14777,7 +14809,7 @@ test('S196: records leave the screen at once when sharing ends, a menu open or n
     await page.mouse.move(700, 20);
     await page.mouse.down();
     tables.shared_owners = [];
-    await readsAgain(page);
+    await push();
     await expect(page.locator('#app'), route).not.toContainText(VIEWED.owner_name);
     await expect(page.locator('#app'), route).not.toContainText('Harbour House');
     await page.mouse.up();
@@ -15083,7 +15115,15 @@ test('S198b: an older desk page does not rename a client or remove an underwrite
   page.on('pageerror', (e) => pageErrors.push(e.message));
   const id = KEEP_USERS.a.uid;
   const tables = { ...placedTables(), clients: DESK_CLIENTS.map((c) => ({ ...c })), logins: [{ id, email: 'avery@example.com', joined: true }] };
-  const sent = await seedDesk(page, 'k', { tables });
+  await seedDesk(page, 'k', { tables });
+  const push = await routeRealtime(page);
+  // Told on its own brokerage's channel, the desk shows it at once.
+  await page.goto(`./#/desk/client/${id}`);
+  await expect(deskH1(page)).toHaveText('Avery Harlow');
+  tables.clients[0].full_name = 'Avery Harlow II';
+  await push();
+  await expect(deskH1(page)).toHaveText('Avery Harlow II');
+  expect(push.channels()).toEqual(['desk:bk1']);
   await page.goto(`./#/desk/client/${id}/edit`);
   await page.getByLabel("Client's name").fill('Avery H.');
   tables.clients[0].full_name = 'Avery Harlow-Reed';
@@ -15093,7 +15133,7 @@ test('S198b: an older desk page does not rename a client or remove an underwrite
   await expect(page.getByLabel("Client's name")).toHaveValue('Avery H.');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.locator('.d-editform')).toContainText('has changed since you opened the page, so nothing was saved');
-  expect(sent.filter((s) => s.fn === 'rename_client')).toHaveLength(0);
+  expect(tables.clients[0].full_name).toBe('Avery Harlow-Reed');
 
   // Its own rename, whose answer never came, is not somebody else's: it can be sent again.
   await page.goto('about:blank');

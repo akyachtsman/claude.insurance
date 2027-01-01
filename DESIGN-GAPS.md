@@ -15,11 +15,6 @@ The palette and fonts are this project's own by owner ruling (CLAUDE.md →
 Design Theme), so a moved screen takes the house components and patterns, not
 the house colours.
 
-## Open pages
-
-- Near-instant updates (`design.md` section 20): the database announces only requests and their messages, so other changes show within a minute. Announcing the rest is one database change for all tables: `js/live.js`, `supabase/`
-- Renaming a client checks for a newer name just before the save, not in the same step (`rename_client` takes no earlier name): `js/supabase.js`
-
 ## Public site
 
 - Site header and footer, with the `legacy-btn` call to action: `index.html`, `css/components.css`
