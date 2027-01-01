@@ -15303,6 +15303,20 @@ test('S199: on the desk, a press repeated after a lost answer says it is done', 
   await button('Save changes').click();
   await expect(deskH1(page)).not.toHaveText('Edit policy', { timeout: 15_000 });
   expect(sent.filter((x) => x.fn === 'change_policy'), 'the number is saved once').toHaveLength(1);
+  // Two numbers of this page's own that end alike, neither answered: which is on file is not guessed.
+  await page.goto('./#/desk/policy/p1');
+  await expect(deskH1(page)).toHaveText('Edit policy', { timeout: 15_000 });
+  await page.evaluate(() => { window.lostAnswers = 1; });
+  for (const [i, typed] of ['FL-111118888', 'FL-222228888'].entries()) {
+    await page.getByLabel('Policy number').fill(typed);
+    await button('Save changes').click();
+    await expect.poll(() => tables.coverage_log.length).toBe(log.length + i + 1);
+    await expect(button('Save changes')).toBeEnabled();
+  }
+  await page.evaluate(() => { window.lostAnswers = 0; });
+  await page.getByLabel('Policy number').fill('FL-111118888');
+  await button('Save changes').click();
+  await expect(page.locator('.d-page')).toContainText('An earlier try may have been saved. Reload to see what is on file');
 
   await page.goto('./#/desk/client-list');
   await page.locator('input[type=checkbox]:visible').first().click({ timeout: 15_000 });

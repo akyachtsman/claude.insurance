@@ -897,7 +897,8 @@ export const changePolicy = (id, changes) => sending(`policy:${id}`, changes, as
   // each change of it in the log since is this person's, and no more of them than were sent.
   const numbers = before.filter((c) => c.number), since = numbers.length ? last.log.filter((l) => l.id > (numbers[0].number.seen ?? 0)) : [];
   const ours = since.length > 0 && since.length <= numbers.length && since.every((l) => l.staff_id === session?.user.id);
-  const sent = ours && row && numbers.find((c) => row.number === `…${c.number.now.slice(-4)}`);
+  const alike = ours && row ? numbers.filter((c) => row.number === `…${c.number.now.slice(-4)}`) : [];
+  const sent = alike.every((c) => c.number.now === alike[0].number.now) && alike[0]; // two of ours can end alike too
   const left = row && leftToChange(sent ? { ...row, number: sent.number.now } : row, changes, before);
   // The number it had before can't be put back: nobody here has all of it.
   if (!left || (left.number && !changes.number)) return { ok: false, stale: true };
