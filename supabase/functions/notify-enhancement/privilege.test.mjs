@@ -1122,6 +1122,13 @@ function classifyTarget(raw) {
   return { kind: "unknown", what: t };
 }
 
+// The word `function` is written once for the whole list: `on function a(), b()`.
+function classifyTargets(list) {
+  const [first, ...rest] = topLevelSplit(list);
+  const word = first.match(/^\s*(?:function|routine|procedure)\s/i)?.[0] || "";
+  return [first, ...rest.map((t) => word + t)].map(classifyTarget);
+}
+
 // ── GRANTEES ARE IDENTIFIERS, NOT SUBSTRINGS
 //
 // ⚠️ `\bpublic\b` ON THE GRANTEE TEXT READ A QUOTED CUSTOM ROLE AS THE PUBLIC
@@ -1307,7 +1314,13 @@ function defaultPrivilegesRevokeOnly(head) {
     /\brevoke\b/i.test(head) && !/\bgrant\b/i.test(head);
 }
 
+// The one DO block read here, as a whole: the same trigger put on each table of a list. What the
+// trigger's function does is read where it is created.
+const TRIGGER_LOOP = new RegExp("^do\\s+\\$\\$\\s*declare\\s+t\\s+text;\\s*begin\\s+foreach\\s+t\\s+in\\s+array\\s+array\\[[\\w',\\s]+\\]\\s+loop\\s+" +
+  "execute\\s+format\\('create trigger \\w+ after [a-z ]+ on public\\.%I for each row execute function private\\.\\w+\\(\\)',\\s*t\\);\\s*end\\s+loop;\\s*end\\s*\\$\\$;?\\s*$", "i");
+
 function statementKind(head, text = head) {
+  if (TRIGGER_LOOP.test(text.trim())) return "benign";
   if (MODELLED_STATEMENT.test(head)) return "modelled";
   if (/^alter\s+(?:table|view|sequence|type|function|schema|materialized\s+view)[\s\S]*\bowner\s+to\b/i.test(head)) {
     return "owner";
@@ -1400,7 +1413,7 @@ function aclStatements(sql) {
       privList,
       roles,
       grantees: parseGrantees(roles),
-      targets: privs ?? topLevelSplit(targetList).map(classifyTarget),
+      targets: privs ?? classifyTargets(targetList),
       indirect: false,
       at,
     });
@@ -1982,6 +1995,15 @@ test("every GRANT/REVOKE in every migration is one this suite can account for", 
       classifyTarget(phrase).kind, kind,
       `classifyTarget("${phrase}") must be ${kind} — the completeness check above is only as good as this classification`,
     );
+  }
+
+  const both = aclStatements("grant execute on function private.a(uuid), public.b(uuid) to authenticated;")[0].targets;
+  assert.deepEqual(both.map((t) => t.kind), ["other", "function"], "every function of a list is read, the later ones too");
+  const loop = (run, tail = "") => `do $$ declare t text; begin foreach t in array array['a', 'b'] loop execute format('${run}', t);${tail} end loop; end $$`;
+  const trigger = "create trigger x after insert or update on public.%I for each row execute function private.f()";
+  assert.equal(statementKind("do", loop(trigger)), "benign");
+  for (const other of [loop("grant all on public.%I to anon"), loop(`${trigger}; grant all on public.%I to anon`), loop(trigger, " perform public.f();"), loop("alter table public.%I owner to anon")]) {
+    assert.equal(statementKind("do", other), "unknown", `a DO block that does anything else is not waved through: ${other}`);
   }
 
   // And the two spellings round 20 found must now REACH their replays, which is

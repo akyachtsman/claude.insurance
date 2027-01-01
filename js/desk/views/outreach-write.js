@@ -8,7 +8,7 @@ import { getBriefings, getOutreachMessages } from "../../content.js";
 import { authEpoch, getEntities, getUser, loadClients, loadMessages, refreshData, sendToClient } from "../../supabase.js";
 import { assetMeta } from "../../keep/logic/asset-meta.js";
 import { issuesFor } from "../../keep/logic/briefings.js";
-import { alsoSays, ownRows } from "../../live.js";
+import { alsoSays, ownRows, waitsWhile } from "../../live.js";
 import { stillSo } from "../../keep/views/shell.js";
 import { SUBJECT_MAX, everyoneMessages, fill, personal, recipients, repick, sharedBlanks } from "../logic/messages.js";
 import { dateOf, deskPage, loadFailed, noClients, section, selectField, viewState } from "./shell.js";
@@ -73,9 +73,10 @@ export async function renderWrite(params, alive) {
     pickAll();
   }
   // Everyone who can be written to and has not just had the same message.
+  const usual = (rows) => new Set(rows.filter((r) => !r.nameless && !r.sent).map((r) => r.client.id));
   function pickAll() {
     const rows = who();
-    st.picked = new Set(rows.filter((r) => !r.nameless && !r.sent).map((r) => r.client.id));
+    st.picked = usual(rows);
     st.had = new Set(rows.filter((r) => r.sent).map((r) => r.client.id));
     st.held = new Set();
     draw();
@@ -184,4 +185,6 @@ export async function renderWrite(params, alive) {
       ]),
     ]),
   ]);
+  // Ticks that drawing the page again would undo, a letter still without an answer among them.
+  waitsWhile(() => { const all = usual(who()); return all.size !== st.picked.size || [...all].some((id) => !st.picked.has(id)); });
 }
