@@ -14278,7 +14278,8 @@ test('S192b: a broker is told to check first when a letter gets no answer', asyn
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   await page.clock.install();
-  const sent = await seedDesk(page, 'k', { tables: { ...deskTables(), enhancement_requests: [] } });
+  const tables = { ...deskTables(), enhancement_requests: [] };
+  const sent = await seedDesk(page, 'k', { tables });
   await page.goto('./#/desk/outreach/draft?asset=van1&about=ended-p2');
   const letters = (r) => r.method() === 'POST' && r.url().includes('/outreach_messages');
   let hold = await holdRequests(page, letters);
@@ -14314,6 +14315,19 @@ test('S192b: a broker is told to check first when a letter gets no answer', asyn
   await expect(page.getByText('The others were not sent, and are still picked.')).toBeVisible();
   await expect(picked).toHaveCount(many - 1);
   expect(hold.asked(), 'the rest were tried on a dead connection').toBe(1);
+  // Something else changes meanwhile: the page is not drawn again with that client ticked.
+  tables.clients = DESK_CLIENTS.map((c) => ({ ...c, full_name: `${c.full_name} Renamed` }));
+  const read = page.waitForResponse((r) => r.url().includes('/desk_clients'));
+  await readsAgain(page);
+  await read;
+  await page.clock.runFor(3000);
+  await expect(picked).toHaveCount(many - 1);
+  // Sending to the rest asks first, and leaves the ticks as they are.
+  await all.click();
+  await confirmSend(page);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Keep what I typed' }).click();
+  await expect(picked).toHaveCount(many - 1);
+  expect(hold.asked()).toBe(1);
   await hold.answer();
   hold.stop();
   await expect(page.getByText('has it after all.')).toBeVisible();

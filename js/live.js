@@ -237,7 +237,7 @@ export function place(root, node) {
   if (d.asked) {
     const now = words(node);
     d.same = now === first || now === words(root);
-    d.typed = !d.same && typed();
+    d.typed = !d.same && (typed() || Boolean(unsaved?.()));
     if (d.same || d.typed) throw DROPPED;
   }
   const old = root.firstElementChild, at = document.activeElement;
